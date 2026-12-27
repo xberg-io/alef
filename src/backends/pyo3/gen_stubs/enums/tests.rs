@@ -24,7 +24,7 @@ fn untagged_and_external_payloads_do_not_invent_discriminator_dictionaries() {
         let stub = gen_enum_stub(&def, false, &no_dtos(), true, &[]);
         assert!(!stub.contains("CanonicalVariant(TypedDict)"), "{stub}");
         assert!(!stub.contains("Literal["), "{stub}");
-        assert!(stub.contains("canonical: Payload | None"), "{stub}");
+        assert!(stub.contains("def canonical(self) -> Payload | None:"), "{stub}");
         assert!(stub.contains("def from_canonical(value: Payload) -> Record"), "{stub}");
     }
 }
@@ -163,7 +163,7 @@ fn emits_staticmethod_constructor_per_struct_variant() {
     let stub = gen_enum_stub(&shape_enum(), false, &no_dtos(), true, &[]);
 
     assert!(stub.contains("class Shape:"), "{stub}");
-    assert!(stub.contains("    type: str"), "{stub}");
+    assert!(stub.contains("    def type(self) -> str:"), "{stub}");
     assert!(
         stub.contains("    @staticmethod\n    def circle(radius: float) -> Shape: ..."),
         "{stub}"
@@ -195,13 +195,13 @@ fn should_declare_the_struct_variant_payload_under_a_name_the_constructor_does_n
         stub.contains("    @staticmethod\n    def text(text: str) -> AssistantPart: ..."),
         "{stub}"
     );
-    assert!(stub.contains("    text_payload: Any | None"), "{stub}");
+    assert!(stub.contains("    def text_payload(self) -> Any | None:"), "{stub}");
     assert!(
-        !stub.lines().any(|line| line == "    text: Any | None"),
+        !stub.lines().any(|line| line.starts_with("    def text(self)")),
         "an attribute named like the constructor is shadowed at runtime: {stub}"
     );
     assert!(
-        stub.contains("    empty: Any | None"),
+        stub.contains("    def empty(self) -> Any | None:"),
         "a variant without a constructor keeps its bare getter name: {stub}"
     );
 }
@@ -357,10 +357,10 @@ fn skips_unit_tuple_excluded_and_sanitized_variants() {
 
     let stub = gen_enum_stub(&def, false, &no_dtos(), true, &[]);
 
-    assert!(!stub.contains("def empty("), "{stub}");
-    assert!(!stub.contains("def pair("), "{stub}");
-    assert!(!stub.contains("def hidden("), "{stub}");
-    assert!(!stub.contains("def raw("), "{stub}");
+    assert!(!stub.contains("@staticmethod\n    def empty("), "{stub}");
+    assert!(!stub.contains("@staticmethod\n    def pair("), "{stub}");
+    assert!(!stub.contains("@staticmethod\n    def hidden("), "{stub}");
+    assert!(!stub.contains("@staticmethod\n    def raw("), "{stub}");
     assert!(
         stub.contains("    @staticmethod\n    def real(value: str) -> Shape: ..."),
         "{stub}"
@@ -625,7 +625,7 @@ fn external_tagging_does_not_declare_a_type_attribute() {
 
     let stub = gen_enum_stub(&def, false, &no_dtos(), true, &[]);
 
-    assert!(!stub.contains("    type: str"), "{stub}");
+    assert!(!stub.contains("def type(self)"), "{stub}");
     assert!(
         stub.contains("    def __init__(self, value: dict[str, Any] | str | None = None, **kwargs: Any) -> None: ..."),
         "the `#[new]` constructor is genuinely unconditional (no sanitized fields), unlike `.type`: {stub}"
@@ -638,7 +638,7 @@ fn external_tagging_does_not_declare_a_type_attribute() {
 fn internal_tagging_keeps_the_tag_attribute() {
     let stub = gen_enum_stub(&shape_enum(), false, &no_dtos(), true, &[]);
 
-    assert!(stub.contains("    type: str"), "{stub}");
+    assert!(stub.contains("    @property\n    def type(self) -> str:"), "{stub}");
 }
 
 /// `EntityCategory::Custom(String)` / `PiiCategory::Custom(String)` shaped fixture: a single-field
@@ -702,9 +702,9 @@ fn every_variant_getter_is_declared_on_the_wrapper_class() {
         ..Default::default()
     };
     let stub = gen_enum_stub(&def, false, &no_dtos(), true, &[]);
-    assert!(stub.contains("    text: Any | None"), "{stub}");
-    assert!(stub.contains("    parts: Any | None"), "{stub}");
-    assert!(stub.contains("    single: ContentPart | None"), "{stub}");
+    assert!(stub.contains("    def text(self) -> Any | None:"), "{stub}");
+    assert!(stub.contains("    def parts(self) -> Any | None:"), "{stub}");
+    assert!(stub.contains("    def single(self) -> ContentPart | None:"), "{stub}");
 }
 
 #[path = "metadata_getters_tests.rs"]

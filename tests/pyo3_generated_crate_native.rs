@@ -644,8 +644,13 @@ const STUB_SHAPES_CONSUMER: &str = r##"import _sample as native
 
 options = native.Options(2)
 assert options.width == 2
+options.width = 3  # rejected
+odd = native.Odd(1, 2)
+odd.property = 3  # rejected
+odd.size = 3  # rejected
 size = native.Size.new(4)
 assert size.side == 4
+size.side = 5  # rejected
 native.Size(4)  # rejected
 detector = native.Detector.from_profile(options)
 assert detector.width() == 2
@@ -655,12 +660,17 @@ assert native.Builder(3, 4).limit() == 7
 native.Builder(3)  # rejected
 native.Builder()  # rejected
 shape = native.Shape.square(side=1)
+shape.kind = "Round"  # rejected
+shape.round = None  # rejected
 plain = native.Plain.one(key=1)
 native.Plain()  # rejected
+plain.one_payload = None  # rejected
 mode = native.Mode("fast")
 assert mode != native.Mode.SLOW
 info = native.failure_info(ValueError())
 assert info.code == 0
+info.code = 1  # rejected
+info.is_transient = True  # rejected
 native.FailureInfo()  # rejected
 error = native.RejectedError("rejected")
 error.status = 1
@@ -721,7 +731,7 @@ fn assert_type_checker_rejects_marked_lines(fixture: &Fixture) {
         .filter(|(_, line)| line.ends_with("# rejected"))
         .map(|(index, _)| index + 1)
         .collect();
-    assert_eq!(marked.len(), 6);
+    assert_eq!(marked.len(), 15);
     assert_eq!(reported, marked, "{report}\n{}", stubs[0].content);
 }
 

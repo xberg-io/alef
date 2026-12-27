@@ -1,6 +1,6 @@
 use super::{
-    NOT_CONSTRUCTIBLE_INIT, SHADOWABLE_BUILTIN_TYPES, pyi_docstring, python_safe_name, qualify_parameter_type,
-    qualify_shadowed_builtin_types,
+    NOT_CONSTRUCTIBLE_INIT, SHADOWABLE_BUILTIN_TYPES, property_decorator, property_stub, pyi_docstring,
+    python_safe_name, qualify_parameter_type, qualify_shadowed_builtin_types,
 };
 use crate::backends::pyo3::type_map::python_type;
 use crate::core::ir::{EnumDef, EnumVariant, FieldDef, TypeDef, TypeRef};
@@ -166,10 +166,8 @@ fn gen_data_enum_class_stub(
     // getter when the enum has an explicit `#[serde(tag = "...")]` -- true for Internal and
     // Adjacent representations, both of which set `EnumDef::serde_tag`. External and Untagged
     // enums never set it, so the wrapper pyclass exposes no such attribute for them at all. ~keep
-    if enum_def.serde_tag.is_some() {
-        lines.push(format!("    {}: str", tag_field));
-    }
-    gen_data_enum_variant_accessor_stubs(lines, enum_def);
+    let tag = enum_def.serde_tag.is_some().then_some(tag_field);
+    gen_data_enum_variant_accessor_stubs(lines, enum_def, tag);
     gen_data_enum_variant_constructor_stubs(lines, enum_def, coercible_dtos, is_host_enum);
     // The runtime wrapper exposes a `#[new]` accepting a tag string, a `{"type": ...}` dict, or
     // serde-based `#[new]` is omitted and the type is return-only. Mirror that here so a converter
@@ -255,9 +253,9 @@ fn gen_data_enum_typeddicts(
     gen_data_enum_class_stub(lines, enum_def, tag_field, coercible_dtos, is_host_enum);
 }
 
-/// Emit a bare-annotation stub property for each typed `#[getter]` the PyO3 binding exposes on a
-/// data enum's wrapper `#[pyclass]` -- `write_pyo3_variant_accessors`
-/// (`codegen::generators::enums`) emits one such getter per single-tuple-field variant whose
+/// Emit a read-only property for each `#[getter]` the PyO3 binding exposes on a data enum's
+/// wrapper `#[pyclass]`: the serde tag, then one per variant. `write_pyo3_variant_accessors`
+/// (`codegen::generators::enums`) emits a typed getter per single-tuple-field variant whose
 /// payload is a `TypeRef::Named` type (e.g. `FormatMetadata::Excel(ExcelMetadata)` becomes
 /// `metadata.format.excel: ExcelMetadata | None`). `variant_accessor` shares the exact
 /// eligibility rule with that emitter, so this can never declare a property the runtime pyclass
@@ -269,27 +267,25 @@ fn gen_data_enum_typeddicts(
 /// A struct variant's getter is named `<variant>_payload` (`dict_getter_py_name`), because the bare
 /// name belongs to the variant's `@staticmethod` constructor.
 ///
-/// Bare annotation (not `@property`) matches the precedent `gen_type_stub`
-/// (`backends::pyo3::gen_stubs::classes`) already sets for `#[pyo3(get)]` struct fields.
-///
 /// The runtime getter is unconditional per variant: `write_pyo3_variant_accessors` iterates every
 /// variant with no cfg filter on the loop itself, and only drops the match ARM inside a
 /// foreign-cfg-gated variant's getter body (falling back to `_ => None`), never the getter method.
 /// So, unlike `gen_data_enum_variant_constructor_stubs`'s `@staticmethod`s (which really can be
 /// absent under some cfg), this property is always present and needs no `is_host_enum` filter.
-fn gen_data_enum_variant_accessor_stubs(lines: &mut Vec<String>, enum_def: &EnumDef) {
-    use crate::codegen::generators::variant_accessor;
+fn gen_data_enum_variant_accessor_stubs(lines: &mut Vec<String>, enum_def: &EnumDef, tag: Option<&str>) {
+    use crate::codegen::generators::{dict_getter_py_name, variant_accessor};
 
+    let mut properties: Vec<(String, String)> = Vec::new();
+    if let Some(tag) = tag {
+        properties.push((tag.to_string(), "str".to_string()));
+    }
     let mut declared: AHashSet<String> = AHashSet::new();
     for variant in &enum_def.variants {
+        let name = dict_getter_py_name(enum_def, variant);
         if let Some(accessor) = variant_accessor(variant) {
-            let name = crate::codegen::generators::dict_getter_py_name(enum_def, variant);
+            let inner = python_type(&TypeRef::Named(accessor.inner_type_name.to_string()));
             declared.insert(name.clone());
-            lines.push(format!(
-                "    {}: {} | None",
-                name,
-                python_type(&TypeRef::Named(accessor.inner_type_name.to_string()))
-            ));
+            properties.push((name, format!("{inner} | None")));
             continue;
         }
         if !enum_def.has_serde {
@@ -299,14 +295,20 @@ fn gen_data_enum_variant_accessor_stubs(lines: &mut Vec<String>, enum_def: &Enum
         // reading `content.text` or `content.parts` must find it declared. A name Python
         // reserves cannot be spelled in a stub, and one already declared (the tag attribute
         // or a sibling variant) must not be redefined. ~keep
-        let name = crate::codegen::generators::dict_getter_py_name(enum_def, variant);
         if python_safe_name(&name) != name || enum_def.serde_tag.as_deref() == Some(name.as_str()) {
             continue;
         }
         if declared.insert(name.clone()) {
-            lines.push(format!("    {name}: Any | None"));
+            properties.push((name, "Any | None".to_string()));
         }
     }
+
+    let decorator = property_decorator(properties.iter().map(|(name, _)| name.as_str()));
+    lines.extend(
+        properties
+            .iter()
+            .map(|(name, return_type)| property_stub(decorator, name, return_type, None)),
+    );
 }
 
 /// Emit a `@staticmethod` stub for each per-variant constructor the PyO3 binding exposes.

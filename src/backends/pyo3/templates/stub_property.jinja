@@ -1,0 +1,7 @@
+    @{{ decorator }}
+{% if docstring %}
+    def {{ name }}(self) -> {{ return_type }}:
+{{ docstring }}
+{% else %}
+    def {{ name }}(self) -> {{ return_type }}: ...
+{% endif %}

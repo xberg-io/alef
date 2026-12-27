@@ -20,6 +20,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   such as an opaque type built only by a factory, a struct with its own `new`, or a data enum without
   `Serialize` and `Deserialize`. Its `__init__` takes a `Never` argument, so the call that raised `TypeError` at run
   time is now a type error. A registration variant type declares the `__init__` it does have.
+- **Breaking** (Python): the stubs declare the attributes the native module only lets you read as `@property` (#1295):
+  struct fields, a data enum's tag and variant getters, and the fields of an `{Error}Info` class. Assigning one
+  raised `AttributeError` at run time and is now a type error.
 - **Breaking** (Python): methods and associated functions returning `Result` raise the typed exception a free
   function raises, not `RuntimeError` (#1291). `except RuntimeError` no longer catches it.
 - A Python function or method returning another crate's error with the same name as one of the source crate's errors

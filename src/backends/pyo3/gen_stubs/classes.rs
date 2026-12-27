@@ -1,7 +1,7 @@
 use super::{
     NOT_CONSTRUCTIBLE_INIT, OptionsFieldBridges, SHADOWABLE_BUILTIN_TYPES, constructor_param_type,
-    constructor_rust_type_to_python, is_python_builtin_name, pyi_docstring, python_safe_name, qualify_parameter_type,
-    qualify_shadowed_builtin_types, substitute_capsule_type,
+    constructor_rust_type_to_python, is_python_builtin_name, property_decorator, property_stub, pyi_docstring,
+    python_safe_name, qualify_parameter_type, qualify_shadowed_builtin_types, substitute_capsule_type,
 };
 use crate::backends::pyo3::type_map::python_type;
 use crate::codegen::generators::methods::has_field_constructor;
@@ -170,6 +170,15 @@ pub(super) fn gen_type_stub(
 
     let shadowed = shadowed_builtins(typ, config);
     let mut emitted_attribute_names: std::collections::HashSet<String> = std::collections::HashSet::new();
+    let member_names: Vec<String> = binding_fields(&typ.fields)
+        .map(|field| {
+            config
+                .resolve_field_name(Language::Python, &typ.name, &field.name)
+                .unwrap_or_else(|| field.name.clone())
+        })
+        .chain(typ.methods.iter().map(|method| python_safe_name(&method.name)))
+        .collect();
+    let decorator = property_decorator(member_names.iter().map(String::as_str));
     // The underlying `#[pyo3(get, name = "class")]` attribute on the Rust struct exposes
     for field in binding_fields(&typ.fields) {
         let type_str = if let Some((_, type_alias, trait_name)) = options_field_bridges.get(typ.name.as_str()) {
@@ -196,10 +205,8 @@ pub(super) fn gen_type_stub(
             .resolve_field_name(Language::Python, &typ.name, &field.name)
             .unwrap_or_else(|| field.name.clone());
         emitted_attribute_names.insert(stub_field_name.clone());
-        lines.push(format!("    {stub_field_name}: {field_type}"));
-        if emit_docstrings && let Some(docstring) = pyi_docstring(&field.doc, "    ") {
-            lines.push(docstring);
-        }
+        let doc = emit_docstrings.then_some(field.doc.as_str());
+        lines.push(property_stub(decorator, &stub_field_name, &field_type, doc));
     }
 
     if has_field_constructor(typ) {

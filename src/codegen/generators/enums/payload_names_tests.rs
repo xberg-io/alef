@@ -67,7 +67,7 @@ fn payload_getters_avoid_sibling_factories_and_other_payload_getters() {
         );
         assert!(generated.contains("#[pyo3(name = \"text_payload\")]"), "{generated}");
         let stub = stub_content(&definition);
-        assert!(stub.contains(&format!("{getter}: Any | None")), "{stub}");
+        assert!(stub.contains(&format!("def {getter}(self) -> Any | None:")), "{stub}");
     }
 }
 
@@ -98,7 +98,7 @@ fn unit_payload_getters_share_the_legal_rust_name_with_the_stub() {
             "{generated}"
         );
         let stub = stub_content(&definition);
-        assert!(stub.contains(&format!("{expected}: Any | None")), "{stub}");
+        assert!(stub.contains(&format!("def {expected}(self) -> Any | None:")), "{stub}");
     }
 }
 
@@ -131,7 +131,7 @@ fn typed_tuple_getters_share_collision_allocations_with_the_stub() {
         "{generated}"
     );
     let stub = stub_content(&definition);
-    assert!(stub.contains("from_text_2: SampleValue | None"), "{stub}");
+    assert!(stub.contains("def from_text_2(self) -> SampleValue | None:"), "{stub}");
 }
 
 fn naming_definition(names: &[&str]) -> EnumDef {

@@ -4,6 +4,8 @@ mod constructibility_tests;
 mod enums;
 mod errors;
 mod functions;
+#[cfg(test)]
+mod property_tests;
 mod protocol;
 
 use crate::backends::pyo3::gen_bindings::enums::sanitize_python_doc;
@@ -54,6 +56,32 @@ pub(super) fn python_safe_name(name: &str) -> String {
 /// The `__init__` of a class whose native counterpart has no `#[new]`. Without one a type checker
 /// assumes the class takes no arguments; a `Never` parameter leaves no call that checks. ~keep
 pub(super) const NOT_CONSTRUCTIBLE_INIT: &str = "    def __init__(self, uninstantiable: Never, /) -> None: ...";
+
+/// The decorator for a property of a class declaring `member_names`: a member named `property`
+/// shadows the builtin for the rest of the class body.
+pub(super) fn property_decorator<'a>(mut member_names: impl Iterator<Item = &'a str>) -> &'static str {
+    if member_names.any(|name| name == "property") {
+        "builtins.property"
+    } else {
+        "property"
+    }
+}
+
+/// A read-only attribute. The native getters have no setters, so a plain annotation would let a
+/// type checker accept an assignment that raises `AttributeError`.
+pub(super) fn property_stub(decorator: &str, name: &str, return_type: &str, doc: Option<&str>) -> String {
+    crate::backends::pyo3::template_env::render(
+        "stub_property.jinja",
+        crate::alef_context! {
+            decorator => decorator,
+            name => name,
+            return_type => return_type,
+            docstring => doc.and_then(|doc| pyi_docstring(doc, "        ")),
+        },
+    )
+    .trim_end()
+    .to_string()
+}
 
 /// Check if a parameter name shadows a Python builtin (triggers ruff A002).
 pub fn is_python_builtin_name(name: &str) -> bool {
@@ -437,8 +465,10 @@ pub fn gen_stubs(
             let struct_name = crate::codegen::error_gen::pyo3_error_info_struct_name(error);
             let fn_name = crate::codegen::error_gen::pyo3_error_info_fn_name(error);
             info_lines.push(format!("class {struct_name}:"));
-            for (field, py_type) in crate::codegen::error_gen::pyo3_error_info_field_specs(error) {
-                info_lines.push(format!("    {field}: {py_type}"));
+            let specs = crate::codegen::error_gen::pyo3_error_info_field_specs(error);
+            let decorator = property_decorator(specs.iter().map(|(field, _)| field.as_str()));
+            for (field, py_type) in &specs {
+                info_lines.push(property_stub(decorator, field, py_type, None));
             }
             info_lines.push(NOT_CONSTRUCTIBLE_INIT.to_string());
             info_lines.push("".to_string());
@@ -739,13 +769,13 @@ module_name = "test_lib"
         let stub = gen_stubs(&api, &[], &python_config(), &ahash::AHashSet::default()).expect("valid stub surface");
 
         assert!(
-            stub.contains("providers: str | None"),
+            stub.contains("def providers(self) -> str | None:"),
             "the attribute must still be declared:\n{stub}"
         );
-        let methods = stub.matches("def providers(").count();
+        let declarations = stub.matches("def providers(").count();
         assert_eq!(
-            methods, 0,
-            "the same-named method stub must be dropped, found {methods}:\n{stub}"
+            declarations, 1,
+            "the same-named method stub must be dropped, found {declarations}:\n{stub}"
         );
     }
 
@@ -777,7 +807,7 @@ module_name = "test_lib"
         let stub = gen_stubs(&api, &[], &python_config(), &ahash::AHashSet::default()).expect("valid stub surface");
         let public = stub.split("class NativeOnly").next().expect("split");
         assert!(public.contains("class PublicConfig"), "{stub}");
-        assert!(public.contains("label: str"), "{stub}");
+        assert!(public.contains("def label(self) -> str:"), "{stub}");
         assert!(
             public.contains("def validate("),
             "native class must retain validate:\n{stub}"
@@ -940,10 +970,13 @@ module_name = "test_lib"
             stub.contains("class LiterLlmErrorInfo:"),
             "missing LiterLlmErrorInfo class declaration:\n{stub}"
         );
-        assert!(stub.contains("    code: int"), "missing code: int field:\n{stub}");
         assert!(
-            stub.contains("    status_code: int"),
-            "missing status_code: int field:\n{stub}"
+            stub.contains("    def code(self) -> int:"),
+            "missing code: int property:\n{stub}"
+        );
+        assert!(
+            stub.contains("    def status_code(self) -> int:"),
+            "missing status_code: int property:\n{stub}"
         );
         assert!(
             stub.contains("def liter_llm_error_info(err: Any) -> LiterLlmErrorInfo: ..."),
@@ -978,7 +1011,7 @@ module_name = "test_lib"
 
         let stub = gen_stubs(&api, &[], &python_config(), &ahash::AHashSet::default()).expect("valid stub surface");
 
-        assert!(stub.contains("    retry_after: int | None"), "{stub}");
+        assert!(stub.contains("    def retry_after(self) -> int | None:"), "{stub}");
     }
 
     /// An error with no whitelisted introspection methods gets no companion info class or
