@@ -72,3 +72,19 @@ fn shared_streaming_producers_use_core_paths_and_preserve_bare_method_calls() {
     }
     assert_eq!(checked, 18);
 }
+
+/// Dropping the Python iterator before the response headers arrive cancels the request (#1279), so
+/// the producer task races the open itself against the channel closing.
+#[test]
+fn the_python_producer_abandons_an_open_whose_iterator_was_dropped() {
+    let config = ResolvedCrateConfig {
+        name: "sample".into(),
+        ..Default::default()
+    };
+    let (body, _) = generate_body(&adapter(), Language::Python, &config).unwrap();
+    let closed = body.find("_ = tx.closed() => {}").expect(&body);
+    let open = body
+        .find("match sample::Engine::events(&inner, core_req).await {")
+        .expect(&body);
+    assert!(closed < open, "{body}");
+}

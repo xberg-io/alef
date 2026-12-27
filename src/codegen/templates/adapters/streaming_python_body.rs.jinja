@@ -1,26 +1,32 @@
 let inner = self.inner.clone();
     {{ bindings_block }}let (tx, rx) = tokio::sync::mpsc::channel(32);
     let producer = pyo3_async_runtimes::tokio::get_runtime().spawn(async move {
-        match {{ core_call }}.await {
-            Err(e) => {
-                let _ = tx.send(Err(e)).await;
-            }
-            Ok(mut stream) => {
-                loop {
-                    tokio::select! {
-                        _ = tx.closed() => break,
-                        chunk = futures::StreamExt::next(&mut stream) => match chunk {
-                            Some(chunk) => {
-                                if tx.send(chunk).await.is_err() {
-                                    break;
-                                }
+        // The open is raced too: the iterator can be dropped before the response headers arrive. ~keep
+        tokio::select! {
+            _ = tx.closed() => {}
+            () = async {
+                match {{ core_call }}.await {
+                    Err(e) => {
+                        let _ = tx.send(Err(e)).await;
+                    }
+                    Ok(mut stream) => {
+                        loop {
+                            tokio::select! {
+                                _ = tx.closed() => break,
+                                chunk = futures::StreamExt::next(&mut stream) => match chunk {
+                                    Some(chunk) => {
+                                        if tx.send(chunk).await.is_err() {
+                                            break;
+                                        }
+                                    }
+                                    None => break,
+                                },
                             }
-                            None => break,
-                        },
+                        }
+                        drop(stream);
                     }
                 }
-                drop(stream);
-            }
+            } => {}
         }
     });
     let iter = {{ iter_name }} {

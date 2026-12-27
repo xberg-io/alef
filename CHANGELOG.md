@@ -9,12 +9,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- A Python stream iterator that is dropped before the response headers arrive now cancels the request (#1279).
 - **Breaking** (C FFI trait bridges and their C#, Go, Java and Zig hosts): a trait method with an `Option<primitive>`
   or `Duration` parameter compiles (#1277). An optional one crosses the vtable as nullable JSON text (`const char *`,
   a `Duration` as milliseconds) and a required `Duration` as `uint64_t` milliseconds. Host implementations receive
   the optional types (`*uint32`, `Integer`, `uint?`), so update implementations that name the old ones.
 - A backend registered by a Java or Python `follow_up` step stays registered until the test ends.
 - A documentation snippet no longer renders a fixture's `repeat` or `follow_up` calls.
+- `follow_up` assertions on request bodies and assertion recipes are checked like the main call's.
 
 ### Added
 
