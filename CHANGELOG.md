@@ -11,6 +11,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - `alef verify` without `poly` no longer reports a Markdown page as drifted when it differs from the render, since the
   page may have been formatted with `poly`; it counts the page as skipped. Such a run cannot detect a stale page (#1287).
+- The Swift API reference declares `throws` and `async throws` as the generated function does (#1288).
 - **Breaking** (e2e): PHP and C# tests, and PHP, C# and Go snippets, call the function a fixture or `follow_up` step
   names, even when its input omits a required argument (#1285). Only an unnamed fixture is re-routed.
 - **Breaking** (C FFI trait bridges and their C#, Go, Java and Zig hosts): a trait method returning `Option<T>` or

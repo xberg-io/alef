@@ -394,7 +394,7 @@ pub(crate) fn render_kotlin_fn_sig(func: &FunctionDef, ffi_prefix: &str) -> Stri
     format!("{throws}fun {name}({}){ret_part}", params.join(", "))
 }
 
-pub(crate) fn render_swift_fn_sig(func: &FunctionDef, ffi_prefix: &str) -> String {
+pub(crate) fn render_swift_fn_sig(func: &FunctionDef, ffi_prefix: &str, api: &crate::core::ir::ApiSurface) -> String {
     // ~keep A free function has no owning type, so there is no `is_swift_static_constructor`
     // shape to divert here -- only the generic keyword escape in `func_name` applies. A free
     // Swift function literally named `init` (declaration-keyword collision) or any other
@@ -420,13 +420,19 @@ pub(crate) fn render_swift_fn_sig(func: &FunctionDef, ffi_prefix: &str) -> Strin
             }
         })
         .collect();
-    let throws = if func.error_type.is_some() { " throws" } else { "" };
+    let effects = crate::backends::swift::gen_bindings::effects_clause(
+        &func.params,
+        &func.return_type,
+        func.error_type.is_some(),
+        func.is_async,
+        &crate::backends::swift::gen_bindings::throwing_dto_names(api),
+    );
     let ret_part = if ret == "Void" {
         String::new()
     } else {
         format!(" -> {ret}")
     };
-    format!("public static func {name}({}){throws}{ret_part}", params.join(", "))
+    format!("public static func {name}({}){effects}{ret_part}", params.join(", "))
 }
 
 pub(crate) fn render_dart_fn_sig(func: &FunctionDef, ffi_prefix: &str, api: &crate::core::ir::ApiSurface) -> String {

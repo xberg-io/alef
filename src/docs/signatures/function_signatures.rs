@@ -455,7 +455,7 @@ fn test_render_swift_fn_sig_no_error_no_return() {
         false,
         None,
     );
-    let sig = render_swift_fn_sig(&func, TEST_PREFIX);
+    let sig = render_swift_fn_sig(&func, TEST_PREFIX, &Default::default());
     assert_eq!(sig, "public static func run(input: String)");
 }
 
@@ -471,7 +471,7 @@ fn test_render_swift_fn_sig_with_optional_param_emits_nil_default() {
         false,
         None,
     );
-    let sig = render_swift_fn_sig(&func, TEST_PREFIX);
+    let sig = render_swift_fn_sig(&func, TEST_PREFIX, &Default::default());
     assert_eq!(
         sig,
         "public static func search(query: String, limit: UInt32? = nil) -> [String]"
@@ -487,8 +487,36 @@ fn test_render_swift_fn_sig_with_error_emits_throws() {
         false,
         Some("ConversionError"),
     );
-    let sig = render_swift_fn_sig(&func, TEST_PREFIX);
+    let sig = render_swift_fn_sig(&func, TEST_PREFIX, &Default::default());
     assert_eq!(sig, "public static func convert(html: String) throws -> String");
+}
+
+#[test]
+fn a_swift_signature_throws_when_a_dto_return_is_converted() {
+    let api = crate::core::ir::ApiSurface {
+        types: vec![crate::core::ir::TypeDef {
+            name: "DataUrl".to_string(),
+            has_serde: true,
+            fields: vec![crate::core::ir::FieldDef {
+                name: "mime".to_string(),
+                ty: TypeRef::String,
+                ..Default::default()
+            }],
+            ..Default::default()
+        }],
+        ..Default::default()
+    };
+    let func = make_function(
+        "decode_data_url",
+        vec![make_param("url", TypeRef::String, false)],
+        TypeRef::Optional(Box::new(TypeRef::Named("DataUrl".to_string()))),
+        false,
+        None,
+    );
+    assert_eq!(
+        render_swift_fn_sig(&func, TEST_PREFIX, &api),
+        "public static func decodeDataUrl(url: String) throws -> DataUrl?"
+    );
 }
 
 /// ~keep Every generated Dart free function is `Future<T>` (`Future<void>` for a `Unit`

@@ -1122,3 +1122,30 @@ sources = ["src/lib.rs"]
         );
     }
 }
+
+/// The DTO names whose Swift conversion can throw, for callers outside the backend.
+pub(crate) fn throwing_dto_names(api: &crate::core::ir::ApiSurface) -> std::collections::HashSet<String> {
+    let no_exclusions = std::collections::HashSet::new();
+    dto::FirstClassClassifier::classify(&api.types, &api.enums, &no_exclusions)
+        .known()
+        .clone()
+}
+
+/// The `async`/`throws` words of the Swift declaration generated for a function or method: an
+/// async one always throws, and a sync one throws for its own error or a DTO conversion. ~keep
+pub(crate) fn effects_clause(
+    params: &[crate::core::ir::ParamDef],
+    return_type: &crate::core::ir::TypeRef,
+    has_error: bool,
+    is_async: bool,
+    dto_names: &std::collections::HashSet<String>,
+) -> &'static str {
+    if is_async {
+        return " async throws";
+    }
+    let converts = forwarders::return_value_conversion_throws(return_type, dto_names)
+        || params
+            .iter()
+            .any(|param| forwarders::param_conversion_throws(&param.ty, dto_names));
+    if has_error || converts { " throws" } else { "" }
+}

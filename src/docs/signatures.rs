@@ -28,7 +28,7 @@ pub(crate) fn render_function_signature(
         Language::Csharp => render_csharp_fn_sig(func, ffi_prefix),
         Language::Rust => render_rust_fn_sig_with_api(func, ffi_prefix, api),
         Language::Kotlin | Language::KotlinAndroid => render_kotlin_fn_sig(func, ffi_prefix),
-        Language::Swift => render_swift_fn_sig(func, ffi_prefix),
+        Language::Swift => render_swift_fn_sig(func, ffi_prefix, api),
         Language::Dart => render_dart_fn_sig(func, ffi_prefix, api),
         Language::Zig => render_zig_fn_sig(func, ffi_prefix, api),
         Language::Gleam => {
@@ -509,7 +509,13 @@ pub(crate) fn render_method_signature_with_override(
                     }
                 })
                 .collect();
-            let throws = if method.error_type.is_some() { " throws" } else { "" };
+            let throws = crate::backends::swift::gen_bindings::effects_clause(
+                &method.params,
+                &method.return_type,
+                method.error_type.is_some(),
+                method.is_async,
+                &crate::backends::swift::gen_bindings::throwing_dto_names(api),
+            );
             // ~keep A static `new` returning `Self` is a Swift initializer, not a member named
             // `init` -- `public static func init(...)` is a syntax error no identifier fix can
             // repair, since Swift constructors have no `static`, no `func`, and no name at all.

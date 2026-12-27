@@ -464,15 +464,13 @@ pub(super) fn emit_single_free_function_forwarder(
     let client_class_names = context.client_class_names;
     let owned_vector_types = context.owned_vector_types;
     let return_conversion_throws = return_value_conversion_throws(&func.return_type, known_dto_names);
-    let any_param_throws = func
-        .params
-        .iter()
-        .any(|p| param_conversion_throws(&p.ty, known_dto_names));
-    let throws_clause = if func.error_type.is_some() || return_conversion_throws || any_param_throws {
-        " throws"
-    } else {
-        ""
-    };
+    let throws_clause = super::effects_clause(
+        &func.params,
+        &func.return_type,
+        func.error_type.is_some(),
+        false,
+        known_dto_names,
+    );
     let return_ty = forwarder_return_type(&func.return_type);
     let return_clause = if matches!(&func.return_type, TypeRef::Unit) {
         String::new()
