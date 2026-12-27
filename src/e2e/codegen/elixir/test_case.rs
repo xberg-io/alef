@@ -164,6 +164,113 @@ pub(super) fn render_test_case(
     let test_name = sanitize_ident(&fixture.id);
     let test_label = fixture.id.replace('"', "\\\"");
 
+    // Non-HTTP non-mock_response fixtures (e.g. AsyncAPI, WebSocket, OpenRPC
+    // protocol-only fixtures) cannot be tested via the configured `[e2e.call]`
+    // function when the binding does not expose it. Emit a documented `@tag :skip`
+    // test so the suite stays compilable. HTTP fixtures dispatch via render_http_test_case
+    // and never reach here.
+    if fixture.mock_response.is_none() && !fixture_has_elixir_callable(fixture, e2e_config) {
+        let _ = writeln!(out, "  describe \"{test_name}\" do");
+        let _ = writeln!(out, "    @tag :skip");
+        let _ = writeln!(out, "    test \"{test_label}\" do");
+        let _ = writeln!(
+            out,
+            "      # non-HTTP fixture: Elixir binding does not expose a callable for the configured `[e2e.call]` function"
+        );
+        let _ = writeln!(out, "      :ok");
+        let _ = writeln!(out, "    end");
+        let _ = writeln!(out, "  end");
+        return;
+    }
+
+    let _ = writeln!(out, "  describe \"{test_name}\" do");
+    let _ = writeln!(out, "    test \"{test_label}\" do");
+    render_call(
+        out,
+        fixture,
+        e2e_config,
+        _default_module_path,
+        _default_function_name,
+        _default_result_var,
+        _args,
+        options_type,
+        options_default_fn,
+        _enum_fields,
+        handle_struct_type,
+        _handle_atom_list_fields,
+        adapters,
+        enums,
+        config,
+        type_defs,
+        errors,
+        functions,
+    );
+    for step in fixture.follow_up_fixtures() {
+        let mut body = String::new();
+        render_call(
+            &mut body,
+            &step,
+            e2e_config,
+            _default_module_path,
+            _default_function_name,
+            _default_result_var,
+            _args,
+            options_type,
+            options_default_fn,
+            _enum_fields,
+            handle_struct_type,
+            _handle_atom_list_fields,
+            adapters,
+            enums,
+            config,
+            type_defs,
+            errors,
+            functions,
+        );
+        crate::e2e::codegen::error_path_assertions::emit_runtime_with_errors(
+            &mut body,
+            &step,
+            "      # ",
+            "elixir",
+            &crate::e2e::codegen::error_field_checks::reachable_errors(
+                errors,
+                crate::e2e::codegen::error_field_checks::STATUS_CODE,
+            ),
+        );
+        // ~keep An anonymous function gives the step its own variables, inside the same test.
+        let _ = writeln!(out, "      (fn ->");
+        for line in body.lines() {
+            let indent = if line.is_empty() { "" } else { "  " };
+            let _ = writeln!(out, "{indent}{line}");
+        }
+        let _ = writeln!(out, "      end).()");
+    }
+    let _ = writeln!(out, "    end");
+    let _ = writeln!(out, "  end");
+}
+
+/// The statements that make one call of `fixture` and check its result.
+#[allow(clippy::too_many_arguments)]
+fn render_call(
+    out: &mut String,
+    fixture: &Fixture,
+    e2e_config: &E2eConfig,
+    _default_module_path: &str,
+    _default_function_name: &str,
+    _default_result_var: &str,
+    _args: &[crate::e2e::config::ArgMapping],
+    options_type: Option<&str>,
+    options_default_fn: Option<&str>,
+    _enum_fields: &HashMap<String, String>,
+    handle_struct_type: Option<&str>,
+    _handle_atom_list_fields: &std::collections::HashSet<String>,
+    adapters: &[crate::core::config::extras::AdapterConfig],
+    enums: &[crate::core::ir::EnumDef],
+    config: &ResolvedCrateConfig,
+    type_defs: &[crate::core::ir::TypeDef],
+    errors: &[crate::core::ir::ErrorDef],
+    functions: &[crate::core::ir::FunctionDef],
+) {
     // ~keep Trait-bridge setup blocks separate module definitions from runtime statements:
     //   <module definitions ending with "end\n">
     //   \n__TRAIT_BRIDGE_MODULE_DEFS_END__\n
@@ -185,25 +292,6 @@ pub(super) fn render_test_case(
             // No marker: entire block is test-level setup (legacy or non-trait-bridge code)
             (String::new(), setup_block.to_string())
         }
-    }
-
-    // Non-HTTP non-mock_response fixtures (e.g. AsyncAPI, WebSocket, OpenRPC
-    // protocol-only fixtures) cannot be tested via the configured `[e2e.call]`
-    // function when the binding does not expose it. Emit a documented `@tag :skip`
-    // test so the suite stays compilable. HTTP fixtures dispatch via render_http_test_case
-    // and never reach here.
-    if fixture.mock_response.is_none() && !fixture_has_elixir_callable(fixture, e2e_config) {
-        let _ = writeln!(out, "  describe \"{test_name}\" do");
-        let _ = writeln!(out, "    @tag :skip");
-        let _ = writeln!(out, "    test \"{test_label}\" do");
-        let _ = writeln!(
-            out,
-            "      # non-HTTP fixture: Elixir binding does not expose a callable for the configured `[e2e.call]` function"
-        );
-        let _ = writeln!(out, "      :ok");
-        let _ = writeln!(out, "    end");
-        let _ = writeln!(out, "  end");
-        return;
     }
 
     // Resolve per-fixture call config (falls back to default if fixture.call is None).
@@ -455,9 +543,6 @@ pub(super) fn render_test_case(
         }
     }
 
-    let _ = writeln!(out, "  describe \"{test_name}\" do");
-    let _ = writeln!(out, "    test \"{test_label}\" do");
-
     if needs_api_key_skip {
         let api_key_var = api_key_var_opt.unwrap_or("");
         let _ = writeln!(out, "      if System.get_env(\"{api_key_var}\") in [nil, \"\"] do");
@@ -534,8 +619,6 @@ pub(super) fn render_test_case(
         if needs_api_key_skip {
             let _ = writeln!(out, "      end");
         }
-        let _ = writeln!(out, "    end");
-        let _ = writeln!(out, "  end");
         return;
     }
 
@@ -588,8 +671,6 @@ pub(super) fn render_test_case(
         if needs_api_key_skip {
             let _ = writeln!(out, "      end");
         }
-        let _ = writeln!(out, "    end");
-        let _ = writeln!(out, "  end");
         return;
     }
 
@@ -721,6 +802,22 @@ pub(super) fn render_test_case(
         result_var.to_string()
     };
 
+    // `repeat` must pass the same objects to every call, so arguments built inline are bound first.
+    let repeated = fixture.repeated_calls();
+    let effective_args = if repeated == 0 {
+        effective_args
+    } else {
+        let (declarations, arguments) = crate::e2e::codegen::repeat::hoist_arguments(
+            &effective_args,
+            |position| format!("alef_arg{position}"),
+            |name, value| format!("{name} = {value}"),
+        );
+        for declaration in declarations {
+            let _ = writeln!(out, "      {declaration}");
+        }
+        arguments
+    };
+
     // Render function call: omit args entirely if effective_args is empty (no-arg functions).
     // This prevents emitting `func(nil)` which causes FunctionClauseError on nil-free function signatures.
     let call_invocation = if effective_args.is_empty() {
@@ -728,6 +825,11 @@ pub(super) fn render_test_case(
     } else {
         format!("{module_path}.{function_name}({effective_args})")
     };
+
+    let earlier_binding = if returns_result { "{:ok, _}" } else { "_" };
+    for _ in 0..repeated {
+        let _ = writeln!(out, "      {earlier_binding} = {call_invocation}");
+    }
 
     if returns_result {
         let _ = writeln!(out, "      {{:ok, {actual_result_var}}} = {call_invocation}");
@@ -814,8 +916,6 @@ pub(super) fn render_test_case(
     if needs_api_key_skip {
         let _ = writeln!(out, "      end");
     }
-    let _ = writeln!(out, "    end");
-    let _ = writeln!(out, "  end");
 }
 
 /// The call-shape facts the fallback consults. Grouped into one value because the elixir

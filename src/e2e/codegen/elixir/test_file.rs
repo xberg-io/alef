@@ -35,11 +35,16 @@ pub(super) fn render_test_file(
     out.push_str(&hash::e2e_header(CommentStyle::Hash));
     let _ = writeln!(out, "# E2e tests for category: {category}");
 
+    // What the file declares must also cover the calls each fixture makes after its main one.
+    let follow_ups: Vec<Fixture> = fixtures.iter().flat_map(|f| f.follow_up_fixtures()).collect();
+    let calls: Vec<&Fixture> = fixtures.iter().copied().chain(&follow_ups).collect();
+
     // First pass: collect all trait-bridge module definitions from fixtures.
     // These must be emitted at the file level (before the test module defmodule),
     // not nested inside it, so modules can be defined at the correct scope.
     let mut trait_bridge_module_defs = Vec::new();
-    for fixture in fixtures {
+    let mut seen_module_defs = std::collections::HashSet::new();
+    for fixture in &calls {
         let call_config = e2e_config.resolve_call_for_fixture(
             fixture.call.as_deref(),
             &fixture.id,
@@ -80,9 +85,11 @@ pub(super) fn render_test_file(
                 if let Some(pos) = emission.setup_block.find("__TRAIT_BRIDGE_MODULE_DEFS_END__") {
                     let marker_start = emission.setup_block[..pos].rfind('\n').unwrap_or(0);
                     let module_defs_str = emission.setup_block[..marker_start].trim_end().to_string();
-                    for line in module_defs_str.lines() {
-                        if !line.is_empty() {
-                            trait_bridge_module_defs.push(line.to_string());
+                    if seen_module_defs.insert(module_defs_str.clone()) {
+                        for line in module_defs_str.lines() {
+                            if !line.is_empty() {
+                                trait_bridge_module_defs.push(line.to_string());
+                            }
                         }
                     }
                 }
@@ -118,7 +125,7 @@ pub(super) fn render_test_file(
 
     // Emit a shared helper for array field contains assertions — extracts string
     // representations from each item's attributes so String.contains? works on struct lists.
-    let has_array_contains = fixtures.iter().any(|fixture| {
+    let has_array_contains = calls.iter().any(|fixture| {
         let cc = e2e_config.resolve_call_for_fixture(
             fixture.call.as_deref(),
             &fixture.id,
@@ -161,7 +168,7 @@ pub(super) fn render_test_file(
 
     // Emit a helper to convert FormatMetadata struct to a string representation
     // (pattern-match on the image field and extract the format string).
-    let has_format_metadata = fixtures.iter().any(|fixture| {
+    let has_format_metadata = calls.iter().any(|fixture| {
         fixture.assertions.iter().any(|a| {
             a.field
                 .as_deref()

@@ -95,7 +95,7 @@ fn render_error_test_body(cmd: &str, declared_error: Option<&str>) -> String {
     out
 }
 
-/// Render a single `test_{id}()` function for a fixture.
+/// Render a single `test_{id}()` function for a fixture: its call, then each `follow_up` command.
 #[allow(clippy::too_many_arguments)]
 fn render_test_function(
     out: &mut String,
@@ -110,13 +110,71 @@ fn render_test_function(
     let fn_name = sanitize_ident(&fixture.id);
     let description = &fixture.description;
 
-    let expects_error = fixture.assertions.iter().any(|a| a.assertion_type == "error");
-
     out.push_str(&crate::e2e::template_env::render(
         "brew/bats_test_header.jinja",
         crate::alef_context! { name => fn_name },
     ));
     let _ = writeln!(out, "  # {description}");
+
+    let steps: Vec<Fixture> = fixture.follow_up_fixtures().collect();
+    // Check if any call is unsupported in brew. If so, skip the test with a documented reason.
+    let unsupported = std::iter::once(fixture).chain(&steps).find_map(|call| {
+        let call_config = e2e_config.resolve_call_for_fixture(
+            call.call.as_deref(),
+            &call.id,
+            &call.resolved_category(),
+            &call.tags,
+            &call.input,
+        );
+        call_config.unsupported_in.get("brew")
+    });
+    if let Some(reason) = unsupported {
+        let _ = writeln!(out, "  # SKIP [brew unsupported]: {reason}");
+        let _ = writeln!(out, "  skip {}", crate::core::config::shell::quote_word(reason));
+        let _ = writeln!(out, "}}");
+        return;
+    }
+
+    render_call(
+        out,
+        fixture,
+        false,
+        binary_name,
+        default_subcommand,
+        static_cli_args,
+        cli_flags,
+        e2e_config,
+    );
+    // ~keep No subshell: macOS bash 3.2 does not stop on a failed one under `set -e`, and every
+    // command captures its output afresh.
+    for step in &steps {
+        render_call(
+            out,
+            step,
+            true,
+            binary_name,
+            default_subcommand,
+            static_cli_args,
+            cli_flags,
+            e2e_config,
+        );
+    }
+    let _ = writeln!(out, "}}");
+}
+
+/// The commands and checks of one call of `fixture`.
+#[allow(clippy::too_many_arguments)]
+fn render_call(
+    out: &mut String,
+    fixture: &Fixture,
+    is_follow_up: bool,
+    binary_name: &str,
+    default_subcommand: &str,
+    static_cli_args: &[String],
+    cli_flags: &std::collections::HashMap<String, String>,
+    e2e_config: &E2eConfig,
+) {
+    let expects_error = fixture.assertions.iter().any(|a| a.assertion_type == "error");
 
     // Resolve fixture-specific call config if provided, otherwise use defaults.
     let call_config = e2e_config.resolve_call_for_fixture(
@@ -127,13 +185,6 @@ fn render_test_function(
         &fixture.input,
     );
 
-    // Check if this call is unsupported in brew. If so, skip the test with a documented reason.
-    if let Some(reason) = call_config.unsupported_in.get("brew") {
-        let _ = writeln!(out, "  # SKIP [brew unsupported]: {reason}");
-        let _ = writeln!(out, "  skip {}", crate::core::config::shell::quote_word(reason));
-        let _ = writeln!(out, "}}");
-        return;
-    }
     let call_field_resolver = FieldResolver::new(
         e2e_config.effective_fields(call_config),
         e2e_config.effective_fields_optional(call_config),
@@ -153,14 +204,17 @@ fn render_test_function(
 
     // Determine subcommand: authoritative from brew override function if present,
     // otherwise fall back to tag-derived determination.
-    let subcommand = if let Some(brew_override) = call_config.overrides.get("brew") {
-        if let Some(override_fn) = &brew_override.function {
-            override_fn.clone()
-        } else {
-            determine_subcommand(&fixture.tags, default_subcommand)
-        }
-    } else {
-        determine_subcommand(&fixture.tags, default_subcommand)
+    // A follow-up call names its own function; the default and the tag routing describe the
+    // fixture's main call only.
+    let subcommand = match call_config.overrides.get("brew").and_then(|o| o.function.as_ref()) {
+        Some(function) => function.clone(),
+        None => call_config
+            .effective_function("brew")
+            .filter(|_| is_follow_up)
+            .map_or_else(
+                || determine_subcommand(&fixture.tags, default_subcommand),
+                str::to_string,
+            ),
     };
 
     // Build the CLI command using the resolved call config.
@@ -178,7 +232,6 @@ fn render_test_function(
         let body = render_error_test_body(&cmd, crate::e2e::codegen::declared_error_value(fixture));
         let _ = writeln!(out, "{body}");
         crate::e2e::codegen::error_path_assertions::emit(out, fixture, "  # ", "brew");
-        let _ = writeln!(out, "}}");
         return;
     }
 
@@ -191,6 +244,10 @@ fn render_test_function(
 
     // Capture output (only if there are active assertions that reference it).
     let cmd = cmd_parts.join(" ");
+    // `repeat` runs the identical command again; the checks read the last run.
+    for _ in 0..fixture.repeated_calls() {
+        let _ = writeln!(out, "  {cmd} >/dev/null");
+    }
     if has_active_assertions {
         let _ = writeln!(out, "  local output");
         let _ = writeln!(out, "  output=$({cmd})");
@@ -215,8 +272,6 @@ fn render_test_function(
         &fixture.assertions,
     );
     crate::e2e::codegen::fail_on_unsupported_assertion_type_markers(&out[assertions_start..], "brew", &fixture.id);
-
-    let _ = writeln!(out, "}}");
 }
 
 /// Determine the brew subcommand based on fixture tags.

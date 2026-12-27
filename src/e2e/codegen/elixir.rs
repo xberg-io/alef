@@ -70,28 +70,33 @@ impl E2eCodegen for ElixirCodegen {
             .unwrap_or(&empty_atom_fields);
         let result_var = call.effective_result_var();
 
+        let follow_ups: Vec<Fixture> = groups
+            .iter()
+            .flat_map(|g| &g.fixtures)
+            .filter(|f| super::should_include_fixture(f, lang, e2e_config))
+            .flat_map(Fixture::follow_up_fixtures)
+            .collect();
+
         // Check if any fixture in any group is an HTTP test.
         let has_http_tests = groups.iter().any(|g| g.fixtures.iter().any(|f| f.is_http_test()));
         let has_nif_tests = groups.iter().any(|g| g.fixtures.iter().any(|f| !f.is_http_test()));
         // Check if any fixture needs the mock server (either via http or mock_response or client_factory).
-        let has_mock_server_tests = groups.iter().any(|g| {
-            g.fixtures.iter().any(|f| {
-                if f.needs_mock_server() {
-                    return true;
-                }
-                let cc = e2e_config.resolve_call_for_fixture(
-                    f.call.as_deref(),
-                    &f.id,
-                    &f.resolved_category(),
-                    &f.tags,
-                    &f.input,
-                );
-                let elixir_override = cc
-                    .overrides
-                    .get("elixir")
-                    .or_else(|| e2e_config.call.overrides.get("elixir"));
-                elixir_override.and_then(|o| o.client_factory.as_deref()).is_some()
-            })
+        let has_mock_server_tests = groups.iter().flat_map(|g| &g.fixtures).chain(&follow_ups).any(|f| {
+            if f.needs_mock_server() {
+                return true;
+            }
+            let cc = e2e_config.resolve_call_for_fixture(
+                f.call.as_deref(),
+                &f.id,
+                &f.resolved_category(),
+                &f.tags,
+                &f.input,
+            );
+            let elixir_override = cc
+                .overrides
+                .get("elixir")
+                .or_else(|| e2e_config.call.overrides.get("elixir"));
+            elixir_override.and_then(|o| o.client_factory.as_deref()).is_some()
         });
 
         // Resolve package reference (path or version) for the NIF dependency.

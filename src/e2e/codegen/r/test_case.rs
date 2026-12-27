@@ -56,6 +56,63 @@ pub(super) fn render_test_case(
     type_defs: &[crate::core::ir::TypeDef],
     errors: &[crate::core::ir::ErrorDef],
 ) {
+    let test_name = sanitize_ident(&fixture.id);
+    let description = fixture.description.replace('"', "\\\"");
+
+    let _ = writeln!(out, "test_that(\"{test_name}: {description}\", {{");
+    let mut teardown = render_call(
+        out,
+        fixture,
+        e2e_config,
+        default_result_is_simple,
+        default_result_is_r_list,
+        config,
+        type_defs,
+        errors,
+    );
+    for step in fixture.follow_up_fixtures() {
+        let mut body = String::new();
+        teardown.push_str(&render_call(
+            &mut body,
+            &step,
+            e2e_config,
+            default_result_is_simple,
+            default_result_is_r_list,
+            config,
+            type_defs,
+            errors,
+        ));
+        crate::e2e::codegen::error_path_assertions::emit_runtime(&mut body, &step, "  # ", "r");
+        // ~keep `local` gives the step its own variables, inside the same test.
+        let _ = writeln!(out, "  local({{");
+        for line in body.lines() {
+            let indent = if line.is_empty() { "" } else { "  " };
+            let _ = writeln!(out, "{indent}{line}");
+        }
+        let _ = writeln!(out, "  }})");
+    }
+
+    // Trait-bridge teardown runs after the last call, once per backend.
+    let mut seen = std::collections::HashSet::new();
+    for line in teardown.lines().filter(|line| seen.insert(*line)) {
+        let _ = writeln!(out, "{line}");
+    }
+    let _ = writeln!(out, "}})");
+}
+
+/// The statements that make one call of `fixture` and check its result. Returns the teardown
+/// lines the call's test backends need.
+#[allow(clippy::too_many_arguments)]
+fn render_call(
+    out: &mut String,
+    fixture: &Fixture,
+    e2e_config: &E2eConfig,
+    default_result_is_simple: bool,
+    default_result_is_r_list: bool,
+    config: &ResolvedCrateConfig,
+    type_defs: &[crate::core::ir::TypeDef],
+    errors: &[crate::core::ir::ErrorDef],
+) -> String {
     let call_config = e2e_config.resolve_call_for_fixture(
         fixture.call.as_deref(),
         &fixture.id,
@@ -113,9 +170,6 @@ pub(super) fn render_test_case(
         default_result_is_r_list
     };
     let result_is_option = call_config.result_is_option || r_override.is_some_and(|o| o.result_is_option);
-
-    let test_name = sanitize_ident(&fixture.id);
-    let description = fixture.description.replace('"', "\\\"");
 
     let expects_error = fixture.assertions.iter().any(|a| a.assertion_type == "error");
 
@@ -189,19 +243,34 @@ pub(super) fn render_test_case(
     };
 
     if expects_error {
-        let _ = writeln!(out, "test_that(\"{test_name}: {description}\", {{");
         for line in &setup_lines {
             let _ = writeln!(out, "  {line}");
         }
         let error_check = render_r_error_check(&function_name, &final_args, fixture, errors);
         let _ = writeln!(out, "{error_check}");
-        let _ = writeln!(out, "}})");
-        return;
+        return String::new();
     }
 
-    let _ = writeln!(out, "test_that(\"{test_name}: {description}\", {{");
     for line in &setup_lines {
         let _ = writeln!(out, "  {line}");
+    }
+    // `repeat` must pass the same objects to every call, so arguments built inline are bound first.
+    let repeated = fixture.repeated_calls();
+    let final_args = if repeated == 0 {
+        final_args
+    } else {
+        let (declarations, arguments) = crate::e2e::codegen::repeat::hoist_arguments(
+            &final_args,
+            |position| format!("alef_arg{position}"),
+            |name, value| format!("{name} <- {value}"),
+        );
+        for declaration in declarations {
+            let _ = writeln!(out, "  {declaration}");
+        }
+        arguments
+    };
+    for _ in 0..repeated {
+        let _ = writeln!(out, "  invisible({function_name}({final_args}))");
     }
     // The extendr extraction wrappers return JSON strings carrying the
     // serialized core result; parse into an R list so tests can use `$`
@@ -303,12 +372,7 @@ pub(super) fn render_test_case(
         &fixture.id,
     ));
 
-    // Emit teardown for trait-bridge tests to clean up registered test backends.
-    for line in teardown_block.lines() {
-        let _ = writeln!(out, "{line}");
-    }
-
-    let _ = writeln!(out, "}})");
+    teardown_block
 }
 
 /// When a fixture declares at least one assertion but the rendered body has no

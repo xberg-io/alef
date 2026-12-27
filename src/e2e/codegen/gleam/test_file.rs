@@ -27,6 +27,10 @@ pub(super) fn render_test_file(
     let _ = writeln!(out, "import gleeunit");
     let _ = writeln!(out, "import gleeunit/should");
 
+    // What the file imports must also cover the calls each fixture makes after its main one.
+    let follow_ups: Vec<Fixture> = fixtures.iter().flat_map(|f| f.follow_up_fixtures()).collect();
+    let calls: Vec<&Fixture> = fixtures.iter().copied().chain(&follow_ups).collect();
+
     let has_http_fixtures = fixtures.iter().any(|f| f.is_http_test());
     if has_http_fixtures {
         let _ = writeln!(out, "import gleam/httpc");
@@ -43,7 +47,7 @@ pub(super) fn render_test_file(
         let _ = writeln!(out, "import {module_path}");
         let _ = writeln!(out, "import e2e_gleam");
         let needs_envoy_for_binding = !has_http_fixtures
-            && fixtures.iter().filter(|f| !f.is_http_test()).any(|f| {
+            && calls.iter().filter(|f| !f.is_http_test()).any(|f| {
                 let cc = e2e_config.resolve_call_for_fixture(
                     f.call.as_deref(),
                     &f.id,
@@ -68,7 +72,7 @@ pub(super) fn render_test_file(
 
     let mut needed_modules: std::collections::BTreeSet<&'static str> = std::collections::BTreeSet::new();
 
-    for fixture in fixtures {
+    for fixture in &calls {
         if fixture.is_http_test() {
             continue;
         }

@@ -210,6 +210,9 @@ pub fn fixture_inclusion(fixture: &Fixture, language: &str, e2e_config: &E2eConf
     if let Some(reason) = follow_up::exclusion(fixture, language, e2e_config) {
         return InclusionDecision::Exclude(reason);
     }
+    if let Some(reason) = sequence_exclusion(fixture, language, e2e_config) {
+        return InclusionDecision::Exclude(reason);
+    }
     let call_config = e2e_config.resolve_call_for_fixture(
         fixture.call.as_deref(),
         &fixture.id,
@@ -227,6 +230,31 @@ pub fn fixture_inclusion(fixture: &Fixture, language: &str, e2e_config: &E2eConf
         return InclusionDecision::Exclude("no callable function");
     }
     InclusionDecision::Include
+}
+
+/// A fixture that makes more than one call was never rendered for these targets when it needs an
+/// in-process test backend: they have no stub emitter, and a CLI process cannot keep a backend for
+/// the next command. Leave it out rather than reach the emitter's panic.
+fn sequence_exclusion(fixture: &Fixture, language: &str, e2e_config: &E2eConfig) -> Option<&'static str> {
+    if fixture.repeated_calls() == 0 && fixture.follow_up.is_empty() {
+        return None;
+    }
+    if !matches!(language, "brew" | "c" | "gleam" | "kotlin") {
+        return None;
+    }
+    let registers_backend = with_follow_up_steps(fixture).any(|call| {
+        let config = e2e_config.resolve_call_for_fixture(
+            call.call.as_deref(),
+            &call.id,
+            &call.resolved_category(),
+            &call.tags,
+            &call.input,
+        );
+        call.resolved_args(config)
+            .iter()
+            .any(|arg| arg.arg_type == "test_backend")
+    });
+    registers_backend.then_some("an in-process test backend cannot be rendered for this language")
 }
 
 pub(crate) fn should_include_fixture(fixture: &Fixture, language: &str, e2e_config: &E2eConfig) -> bool {

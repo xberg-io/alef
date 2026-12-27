@@ -176,6 +176,8 @@ fn render_snippet_in_session(
     let result_is_simple = call.result_is_simple || r_override.is_some_and(|value| value.result_is_simple);
     let result_is_r_list = r_override.is_some_and(|value| value.result_is_r_list);
     let mut snippet_fixture = fixture.clone();
+    snippet_fixture.follow_up.clear();
+    snippet_fixture.repeat = None;
     if !fixture
         .assertions
         .iter()

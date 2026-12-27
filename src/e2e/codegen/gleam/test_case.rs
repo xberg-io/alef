@@ -14,7 +14,7 @@ use std::fmt::Write as FmtWrite;
 use super::args::build_args_and_setup;
 use super::assertions::render_assertion;
 
-/// Emit an error assertion for a call expression, closing the enclosing test function.
+/// Emit an error assertion for a call expression.
 ///
 /// ~keep `string.inspect/1` renders any Gleam value as text (a String reason's quoted
 /// content, or a custom error type's constructor name and fields), so a single substring
@@ -44,7 +44,6 @@ fn emit_error_assertion(out: &mut String, call_expr: &str, fixture: &Fixture, er
             let _ = writeln!(out, "  {}", skip_line("", "//", variant, &fixture.id, "gleam"));
         }
     }
-    let _ = writeln!(out, "}}");
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -62,6 +61,90 @@ pub(super) fn render_test_case(
     enums: &[crate::core::ir::EnumDef],
     errors: &[crate::core::ir::ErrorDef],
 ) {
+    let raw_name = sanitize_ident(&fixture.id);
+    let stripped = raw_name.trim_start_matches(|c: char| c == '_' || c.is_ascii_digit());
+    let test_name = if stripped.is_empty() {
+        raw_name.as_str()
+    } else {
+        stripped
+    };
+    let description = &fixture.description;
+
+    let _ = writeln!(out, "// {description}");
+    let _ = writeln!(out, "pub fn {test_name}_test() {{");
+
+    let mut body = String::new();
+    let mut rendered = render_call(
+        &mut body,
+        fixture,
+        e2e_config,
+        module_path,
+        _function_name,
+        _result_var,
+        _args,
+        element_constructors,
+        json_object_wrapper,
+        ir,
+        enums,
+        errors,
+    );
+    for step in fixture.follow_up_fixtures() {
+        if rendered.is_err() {
+            break;
+        }
+        let mut step_body = String::new();
+        rendered = render_call(
+            &mut step_body,
+            &step,
+            e2e_config,
+            module_path,
+            _function_name,
+            _result_var,
+            _args,
+            element_constructors,
+            json_object_wrapper,
+            ir,
+            enums,
+            errors,
+        );
+        crate::e2e::codegen::error_path_assertions::emit_runtime(&mut step_body, &step, "  // ", "gleam");
+        // ~keep A block gives the step its own variables, inside the same test.
+        let _ = writeln!(body, "  {{");
+        for line in step_body.lines() {
+            let indent = if line.is_empty() { "" } else { "  " };
+            let _ = writeln!(body, "{indent}{line}");
+        }
+        let _ = writeln!(body, "  }}");
+    }
+
+    // One call that Gleam cannot express skips the whole test: a partial sequence proves nothing.
+    match rendered {
+        Ok(()) => out.push_str(&body),
+        Err(reason) => {
+            let _ = writeln!(out, "  // skipped: {reason}");
+            let _ = writeln!(out, "  Nil");
+        }
+    }
+    let _ = writeln!(out, "}}");
+}
+
+/// The statements that make one call of `fixture` and check its result, or why Gleam cannot
+/// express the call.
+#[allow(clippy::too_many_arguments)]
+fn render_call(
+    out: &mut String,
+    fixture: &Fixture,
+    e2e_config: &E2eConfig,
+    module_path: &str,
+    _function_name: &str,
+    _result_var: &str,
+    _args: &[crate::e2e::config::ArgMapping],
+    element_constructors: &[crate::core::config::GleamElementConstructor],
+    json_object_wrapper: Option<&str>,
+    ir: crate::e2e::codegen::call_ir::CallIr<'_>,
+    enums: &[crate::core::ir::EnumDef],
+    errors: &[crate::core::ir::ErrorDef],
+) -> Result<(), String> {
     let call_config = e2e_config.resolve_call_for_fixture(
         fixture.call.as_deref(),
         &fixture.id,
@@ -125,14 +208,6 @@ pub(super) fn render_test_case(
     let result_var = call_config.effective_result_var();
     let args = fixture.resolved_args(call_config);
 
-    let raw_name = sanitize_ident(&fixture.id);
-    let stripped = raw_name.trim_start_matches(|c: char| c == '_' || c.is_ascii_digit());
-    let test_name = if stripped.is_empty() {
-        raw_name.as_str()
-    } else {
-        stripped
-    };
-    let description = &fixture.description;
     let expects_error = fixture.assertions.iter().any(|a| a.assertion_type == "error");
 
     let options_type: Option<&str> = call_overrides.and_then(|o| o.options_type.as_deref());
@@ -159,24 +234,29 @@ pub(super) fn render_test_case(
         fixture.config.as_ref(),
     );
 
-    let _ = writeln!(out, "// {description}");
-    let _ = writeln!(out, "pub fn {test_name}_test() {{");
-
-    let (setup_lines, args_str) = match build_result {
-        Ok(built) => built,
-        Err(reason) => {
-            let _ = writeln!(out, "  // skipped: {reason}");
-            let _ = writeln!(out, "  Nil");
-            let _ = writeln!(out, "}}");
-            return;
-        }
-    };
+    let (setup_lines, args_str) = build_result?;
 
     for line in &setup_lines {
         let _ = writeln!(out, "  {line}");
     }
 
-    let call_prefix = if let Some(ref factory) = client_factory {
+    // `repeat` must pass the same objects to every call, so arguments built inline are bound first.
+    let repeated = fixture.repeated_calls();
+    let args_str = if repeated == 0 {
+        args_str
+    } else {
+        let (declarations, arguments) = crate::e2e::codegen::repeat::hoist_arguments(
+            &args_str,
+            |position| format!("alef_arg{position}"),
+            |name, value| format!("let {name} = {value}"),
+        );
+        for declaration in declarations {
+            let _ = writeln!(out, "  {declaration}");
+        }
+        arguments
+    };
+
+    if let Some(ref factory) = client_factory {
         let factory_snake = factory.to_snake_case();
         let trailing = if client_factory_trailing_args.is_empty() {
             String::new()
@@ -220,20 +300,23 @@ pub(super) fn render_test_case(
         if expects_error {
             let call_expr = format!("{module_path}.{function_name}({full_args})");
             emit_error_assertion(out, &call_expr, fixture, errors);
-            return;
+            return Ok(());
+        }
+        for _ in 0..repeated {
+            let _ = writeln!(out, "  let assert Ok(_) = {module_path}.{function_name}({full_args})");
         }
         let _ = writeln!(out, "  let {result_var} = {module_path}.{function_name}({full_args})");
-        None
     } else {
         if expects_error {
             let call_expr = format!("{module_path}.{function_name}({args_str})");
             emit_error_assertion(out, &call_expr, fixture, errors);
-            return;
+            return Ok(());
+        }
+        for _ in 0..repeated {
+            let _ = writeln!(out, "  let assert Ok(_) = {module_path}.{function_name}({args_str})");
         }
         let _ = writeln!(out, "  let {result_var} = {module_path}.{function_name}({args_str})");
-        Some(())
-    };
-    let _ = call_prefix;
+    }
     let _ = writeln!(out, "  {result_var} |> should.be_ok()");
     let _ = writeln!(out, "  let assert Ok(r) = {result_var}");
 
@@ -285,5 +368,5 @@ pub(super) fn render_test_case(
         "gleam",
         &fixture.id,
     ));
-    let _ = writeln!(out, "}}");
+    Ok(())
 }
