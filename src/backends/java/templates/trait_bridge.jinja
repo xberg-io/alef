@@ -155,16 +155,27 @@ public final class {{ bridge_class }} implements AutoCloseable {
 {% endfor %}
 {% if method.has_return and method.marshal_result %}
             {{ method.return_type }} callbackResult = impl.{{ method.name }}({{ method.call_args }});
-{% if method.raw_result %}
+{% if method.byte_result %}
+            if (callbackResult == null) {
+                outResult.reinterpret(ValueLayout.ADDRESS.byteSize()).set(ValueLayout.ADDRESS, 0, MemorySegment.NULL);
+                outResultLen.reinterpret(ValueLayout.JAVA_LONG.byteSize()).set(ValueLayout.JAVA_LONG, 0, 0L);
+            } else {
+                MemorySegment __alefBytes = allocateCallbackBytes(callbackResult);
+                outResult.reinterpret(ValueLayout.ADDRESS.byteSize()).set(ValueLayout.ADDRESS, 0, __alefBytes);
+                outResultLen.reinterpret(ValueLayout.JAVA_LONG.byteSize())
+                    .set(ValueLayout.JAVA_LONG, 0, (long) callbackResult.length);
+            }
+{% elif method.raw_result %}
             MemorySegment jsonCs = allocateCallbackString({{ method.raw_expr }});
 {% else %}
             String json = {{ method.json_expr }};
             MemorySegment jsonCs = allocateCallbackString(json);
 {% endif %}
+{% if not method.byte_result %}
             outResult.reinterpret(ValueLayout.ADDRESS.byteSize()).set(ValueLayout.ADDRESS, 0, jsonCs);
+{% endif %}
 {% elif method.has_return %}
-            // This slot has no out_result channel on the C ABI (infallible
-            // Optional<non-primitive>/Bytes return) — the value cannot be
+            // This slot has no out_result channel on the C ABI — the value cannot be
             // marshaled; the call still runs for its effects.
             impl.{{ method.name }}({{ method.call_args }});
 {% elif method.writeback_local %}
@@ -220,6 +231,17 @@ public final class {{ bridge_class }} implements AutoCloseable {
         return segment;
     }
 
+{% if has_byte_results %}
+    /** Copy bytes handed to native code, one byte at least: a null pointer means "no value". */
+    private MemorySegment allocateCallbackBytes(byte[] value) {
+        Arena bytesArena = Arena.ofShared();
+        MemorySegment segment = bytesArena.allocate(Math.max(value.length, 1));
+        MemorySegment.copy(value, 0, segment, ValueLayout.JAVA_BYTE, 0, value.length);
+        callbackStrings.put(segment.address(), bytesArena);
+        return segment;
+    }
+
+{% endif %}
     private void freeString(MemorySegment ptr) {
         Arena stringArena = callbackStrings.remove(ptr.address());
         if (stringArena != null) {

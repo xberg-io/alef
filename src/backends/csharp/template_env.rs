@@ -381,6 +381,10 @@ static TEMPLATES: &[(&str, &str)] = &[
         include_str!("templates/callback_result_call.jinja"),
     ),
     (
+        "callback_result_bytes.jinja",
+        include_str!("templates/callback_result_bytes.jinja"),
+    ),
+    (
         "callback_result_serialize.jinja",
         include_str!("templates/callback_result_serialize.jinja"),
     ),

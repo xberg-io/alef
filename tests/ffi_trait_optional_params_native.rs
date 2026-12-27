@@ -1,5 +1,5 @@
-//! Trait-bridge methods with `Option<primitive>` and `Duration` parameters and returns compile, and
-//! each value, or its absence, crosses the C ABI (#1277 and the return side).
+//! Trait-bridge methods with `Option<primitive>` and `Duration` parameters and returns, and byte
+//! buffer returns, compile, and each value, or its absence, crosses the C ABI (#1277, #1284, #1286).
 
 #[path = "support/ffi_cancel.rs"]
 mod ffi_cancel;
@@ -25,6 +25,11 @@ const RETURNS_JAVA_PROBE: &str = include_str!("fixtures/ffi_trait_returns/Probe.
 const RETURNS_CSHARP_PROBE: &str = include_str!("fixtures/ffi_trait_returns/Probe.cs");
 const RETURNS_ZIG_PROBE: &str = include_str!("fixtures/ffi_trait_returns/main.zig");
 const RETURNS_GO_PROBE: &str = include_str!("fixtures/ffi_trait_returns/probe_test.go.txt");
+const BYTES_CORE: &str = include_str!("fixtures/ffi_trait_bytes/core.rs.txt");
+const BYTES_JAVA_PROBE: &str = include_str!("fixtures/ffi_trait_bytes/Probe.java");
+const BYTES_CSHARP_PROBE: &str = include_str!("fixtures/ffi_trait_bytes/Probe.cs");
+const BYTES_ZIG_PROBE: &str = include_str!("fixtures/ffi_trait_bytes/main.zig");
+const BYTES_GO_PROBE: &str = include_str!("fixtures/ffi_trait_bytes/probe_test.go.txt");
 const CONFIG: &str = r#"
 [[crates.trait_bridges]]
 trait_name = "Scorer"
@@ -82,6 +87,9 @@ const EXPECTED: &str = "false 0 -7 2.5 1500 20|null null null null 0 null";
 const RETURNS_EXPECTED: &str =
     "Some(5) Some(-7) Some(\"tag\") Some(20)|None None None None|1500 1600 7 2.5 3000000000 true";
 
+/// What Rust reads back: buffers with NUL and high bytes, empty ones, absent ones and a host error.
+const BYTES_EXPECTED: &str = "[1, 0, 255] [2, 0] [] Some([])|[9, 0]|Some([3]) Some([4, 0, 4])|None None|failed: true";
+
 /// A core crate, the probes of its hosts and what each of them must print.
 struct Case {
     core: &'static str,
@@ -108,6 +116,15 @@ const RETURNS: Case = Case {
     zig: RETURNS_ZIG_PROBE,
     go: RETURNS_GO_PROBE,
     expected: RETURNS_EXPECTED,
+};
+
+const BYTES: Case = Case {
+    core: BYTES_CORE,
+    java: BYTES_JAVA_PROBE,
+    csharp: BYTES_CSHARP_PROBE,
+    zig: BYTES_ZIG_PROBE,
+    go: BYTES_GO_PROBE,
+    expected: BYTES_EXPECTED,
 };
 
 fn native(root: &Path, core: &str) -> (ApiSurface, ResolvedCrateConfig, PathBuf) {
@@ -167,6 +184,13 @@ fn the_ffi_crate_compiles_with_returned_scalars_and_optionals() {
 }
 
 #[test]
+fn the_ffi_crate_compiles_with_returned_byte_buffers() {
+    let directory = tempfile::tempdir().expect("native fixture");
+    let (_, _, library) = native(directory.path(), BYTES.core);
+    assert!(library.is_file());
+}
+
+#[test]
 #[ignore = "requires Cargo FFI dependencies, a JDK 25 and Maven"]
 fn native_java_host_receives_optional_scalars_and_durations() {
     run_java_host(&PARAMS);
@@ -176,6 +200,12 @@ fn native_java_host_receives_optional_scalars_and_durations() {
 #[ignore = "requires Cargo FFI dependencies, a JDK 25 and Maven"]
 fn native_java_host_returns_scalars_and_optionals() {
     run_java_host(&RETURNS);
+}
+
+#[test]
+#[ignore = "requires Cargo FFI dependencies, a JDK 25 and Maven"]
+fn native_java_host_returns_byte_buffers() {
+    run_java_host(&BYTES);
 }
 
 fn run_csharp_host(case: &Case) {
@@ -210,6 +240,12 @@ fn native_csharp_host_receives_optional_scalars_and_durations() {
 #[ignore = "requires Cargo FFI dependencies and the .NET SDK"]
 fn native_csharp_host_returns_scalars_and_optionals() {
     run_csharp_host(&RETURNS);
+}
+
+#[test]
+#[ignore = "requires Cargo FFI dependencies and the .NET SDK"]
+fn native_csharp_host_returns_byte_buffers() {
+    run_csharp_host(&BYTES);
 }
 
 fn run_go_host(case: &Case) {
@@ -261,6 +297,12 @@ fn native_go_host_returns_scalars_and_optionals() {
     run_go_host(&RETURNS);
 }
 
+#[test]
+#[ignore = "requires Cargo FFI dependencies and Go"]
+fn native_go_host_returns_byte_buffers() {
+    run_go_host(&BYTES);
+}
+
 fn run_zig_host(case: &Case) {
     let directory = tempfile::tempdir().expect("native fixture");
     let root = directory.path();
@@ -307,4 +349,10 @@ fn native_zig_host_receives_optional_scalars_and_durations() {
 #[ignore = "requires Cargo FFI dependencies and Zig"]
 fn native_zig_host_returns_scalars_and_optionals() {
     run_zig_host(&RETURNS);
+}
+
+#[test]
+#[ignore = "requires Cargo FFI dependencies and Zig"]
+fn native_zig_host_returns_byte_buffers() {
+    run_zig_host(&BYTES);
 }

@@ -1247,10 +1247,17 @@ fn fallible_primitive_property_is_read_without_parentheses() {
 }
 
 #[test]
-fn return_without_an_out_result_slot_is_not_serialized() {
+fn a_byte_buffer_return_crosses_with_its_length() {
     let content = render_bridge(make_method("payload", TypeRef::Bytes), &[]);
-    assert!(!content.contains("outResult"), "{content}");
-    assert!(content.contains("_ = bridge._impl.Payload;"), "{content}");
+    assert!(
+        content.contains("out IntPtr outResult, out UIntPtr outResultLen, out IntPtr outError"),
+        "{content}"
+    );
+    assert!(
+        content.contains("outResultLen = (UIntPtr)__result_bytes.Length;"),
+        "{content}"
+    );
+    assert!(!content.contains("ToJsonString(methodResult)"), "{content}");
 }
 
 #[test]

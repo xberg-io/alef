@@ -1,0 +1,22 @@
+{% if optional %}
+                    const _bytes = {{ ok_binding }} orelse {
+                        if (out_result) |ptr| ptr.* = null;
+                        if (out_result_len) |ptr| ptr.* = 0;
+                        return 0;
+                    };
+{% else %}
+                    const _bytes: []const u8 = {{ ok_binding }};
+{% endif %}
+                    // An empty buffer still needs an address: null means "no value". ~keep
+                    const _owned_bytes = std.heap.c_allocator.alloc(u8, @max(_bytes.len, 1)) catch {
+                        if (out_error) |ptr| ptr.* = null;
+                        return 1;
+                    };
+                    @memcpy(_owned_bytes[0.._bytes.len], _bytes);
+                    if (out_result_len) |ptr| ptr.* = _bytes.len;
+                    if (out_result) |ptr| {
+                        ptr.* = _owned_bytes.ptr;
+                    } else {
+                        std.heap.c_allocator.free(_owned_bytes);
+                    }
+                    return 0;

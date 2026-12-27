@@ -155,7 +155,9 @@ fn method_callback(method: &MethodDef) -> Callback {
     for parameter in out_params {
         let (name, rust_type) = parameter.split_once(':').expect("FFI out parameter");
         params.push(format!("{} {}", c_rust_type(rust_type.trim()), name));
-        initializers.push(format!("*{name} = NULL;"));
+        // `out_len` is a length, every other out-parameter a pointer.
+        let empty = if rust_type.trim() == "*mut usize" { "0" } else { "NULL" };
+        initializers.push(format!("*{name} = {empty};"));
     }
     Callback {
         field: method.name.clone(),
@@ -184,6 +186,8 @@ fn c_rust_type(value: &str) -> String {
         "*mut std::ffi::c_void" => "void *",
         "*const std::ffi::c_char" => "const char *",
         "*mut *mut std::ffi::c_char" => "char **",
+        "*mut *mut u8" => "uint8_t **",
+        "*mut usize" => "size_t *",
         "*const u8" => "const uint8_t *",
         "usize" => "size_t",
         "isize" => "ptrdiff_t",

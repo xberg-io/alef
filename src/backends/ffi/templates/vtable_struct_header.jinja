@@ -14,7 +14,8 @@
 pub struct {{ vtable_name }} {
     /// Size in bytes of the struct the caller filled in.
     pub struct_size: usize,
-    /// Optional string destructor: called for strings returned by vtable callbacks.
+    /// Optional destructor: called for strings and byte buffers returned by vtable callbacks. It
+    /// gets the pointer only, so it must not rely on a NUL terminator.
     pub free_string: Option<unsafe extern "C" fn(*mut std::ffi::c_char)>,
     /// Optional destructor: called once with `user_data` when the bridge is dropped.
     pub free_user_data: Option<unsafe extern "C" fn(*mut std::ffi::c_void)>,

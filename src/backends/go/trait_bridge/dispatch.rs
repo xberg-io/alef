@@ -56,7 +56,10 @@ pub(super) fn gen_trampoline(
 
     let direct_type = direct_c_type(method);
     let is_direct = direct_type.is_some();
-    if !is_direct && !matches!(method.return_type, TypeRef::Unit) {
+    if crate::backends::ffi::trait_bridge::returns_byte_buffer(&method.return_type) {
+        params.push("outResult **C.uint8_t".to_string());
+        params.push("outResultLen *C.size_t".to_string());
+    } else if !is_direct && !matches!(method.return_type, TypeRef::Unit) {
         params.push("outResult **C.char".to_string());
     }
     params.push("outError **C.char".to_string());
@@ -208,6 +211,17 @@ fn gen_result_conversion(out: &mut String, return_type: &TypeRef, direct_type: O
             }
             _ => out.push_str(&format!("\treturn C.{direct_type}(callbackResult)\n")),
         }
+    } else if crate::backends::ffi::trait_bridge::returns_byte_buffer(return_type) {
+        // `C.CBytes` allocates even for an empty slice: a null pointer means "no value". ~keep
+        let optional = matches!(return_type, TypeRef::Optional(_));
+        let value = if optional { "*callbackResult" } else { "callbackResult" };
+        if optional {
+            out.push_str(
+                "\tif callbackResult == nil {\n\t\t*outResult = nil\n\t\t*outResultLen = 0\n\t\treturn 0\n\t}\n",
+            );
+        }
+        out.push_str(&format!("\t*outResult = (*C.uint8_t)(C.CBytes({value}))\n"));
+        out.push_str(&format!("\t*outResultLen = C.size_t(len({value}))\n"));
     } else {
         match return_type {
             TypeRef::String | TypeRef::Char | TypeRef::Path => {

@@ -1,0 +1,10 @@
+            // An empty buffer still needs an address: null means "no value". ~keep
+            byte[]? __result_bytes = methodResult;
+            if (__result_bytes == null) {
+                outResult = IntPtr.Zero;
+                outResultLen = UIntPtr.Zero;
+            } else {
+                outResult = global::System.Runtime.InteropServices.Marshal.AllocCoTaskMem(Math.Max(__result_bytes.Length, 1));
+                global::System.Runtime.InteropServices.Marshal.Copy(__result_bytes, 0, outResult, __result_bytes.Length);
+                outResultLen = (UIntPtr)__result_bytes.Length;
+            }

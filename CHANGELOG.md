@@ -16,7 +16,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   optional or fallible scalar now comes back through `out_result` as JSON text (a `Duration` as milliseconds). Go hosts
   returning an infallible `u8`, `u16`, `i8`, `i16` or float no longer read a stray pointer. An
   infallible `char` or `Path` return gains the `out_error` slot the Rust side already passed, so the crate compiles.
-  A `Bytes` or `Option<Bytes>` return has no slot and now fails with a `compile_error!` naming `ffi_skip_methods`.
 - The Zig `unregister` and clear wrappers of a trait bridge compile when `error_type` is unset or is not an extracted
   error enum (#1283).
 - A Go trait bridge without a `super_trait` compiles (#1282). The caller names the plugin, `Register<Trait>(impl, name)`,
@@ -35,6 +34,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **Breaking** (C FFI trait bridges and their C#, Go, Java and Zig hosts): a trait method can return `Vec<u8>` or
+  `Option<Vec<u8>>` (#1286). The slot takes `uint8_t **out_result, size_t *out_result_len, char **out_error`; a null buffer
+  is `None` and an empty one is non-null with length 0. The library releases the buffer with `free_string`, so a
+  hand-written vtable's `free_string` must not rely on a NUL terminator. The generated Zig `free_string` now calls
+  `free`. Host methods return `byte[]`, `[]byte` (`*[]byte`) or `[]const u8` (`?[]const u8`). A borrowed `&[u8]`
+  return still fails with a `compile_error!` naming `ffi_skip_methods`.
 - **`"repeat"` (#1263) and `follow_up` (#1264) render for every e2e target that runs fixtures:** Rust, C, C#, Dart,
   Elixir, Gleam, Go, Java, Kotlin, Kotlin Android, Node, PHP, Python, R, Ruby, Swift, WASM, Zig and Brew. `homebrew`
   and `php_ext` render no fixture calls. C, Brew, Gleam and Kotlin (JVM) have no in-process test backend stub, so they

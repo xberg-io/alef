@@ -39,7 +39,10 @@ pub(super) fn c_trampoline_signature(_export_name: &str, method: &MethodDef, wri
         }
     }
 
-    if direct_c_type(method).is_none() && !matches!(method.return_type, TypeRef::Unit) {
+    if crate::backends::ffi::trait_bridge::returns_byte_buffer(&method.return_type) {
+        params.push("uint8_t** out_result".to_string());
+        params.push("size_t* out_result_len".to_string());
+    } else if direct_c_type(method).is_none() && !matches!(method.return_type, TypeRef::Unit) {
         params.push("char** out_result".to_string());
     }
     params.push("char** out_error".to_string());

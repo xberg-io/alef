@@ -37,7 +37,7 @@ fn struct_emits_zig_struct() {
 }
 
 #[test]
-fn trait_bridge_complex_return_passes_through_as_cstring() {
+fn trait_bridge_bytes_return_is_copied_with_its_length() {
     let api = ApiSurface {
         docs_only: Default::default(),
         unresolved_modules: Vec::new(),
@@ -80,33 +80,20 @@ fn trait_bridge_complex_return_passes_through_as_cstring() {
     let files = ZigBackend.generate_bindings(&api, &make_trait_bridge_config()).unwrap();
     let content = &files[0].content;
 
-    // Commit f42122826 ("fix(zig): close callback string ownership") replaced the
-    // zero-copy `@constCast` pass-through with an owned sentinel copy: the old path
-    // aliased a pointer returned by the Zig callback and handed it to the Rust side,
-    // which then freed it with a mismatched allocator. The value is still treated as
-    // an already-NUL-terminated C string — it is copied into allocator-matched
-    // storage rather than re-serialized as JSON. ~keep
+    // The host's slice is copied into storage `free_string` can release: aliasing it would hand Rust
+    // a pointer it then frees with the wrong allocator. ~keep
     assert!(
-        content.contains("std.heap.c_allocator.dupeSentinel(u8, std.mem.span(value), 0)"),
-        "complex Zig trait-vtable return must copy the callback string into \
-         allocator-matched storage rather than alias it: {content}"
+        content.contains("@memcpy(_owned_bytes[0.._bytes.len], _bytes);")
+            && content.contains("if (out_result_len) |ptr| ptr.* = _bytes.len;"),
+        "a byte return must be copied and cross with its length: {content}"
     );
     assert!(
-        content.contains("std.heap.c_allocator.free(std.mem.span(ptr))"),
+        content.contains("if (ptr != null) std.c.free(ptr);"),
         "free_string must release callback strings through the matching allocator: {content}"
     );
     assert!(
         !content.contains("std.json.fmt("),
-        "complex return is already a [*c]const u8; re-serializing with std.json.fmt is invalid \
-         under zig 0.16: {content}"
-    );
-    assert!(
-        !content.contains("dupeSentinel(u8, _json_slice, 0)"),
-        "no sentinel copy of a JSON slice — the value is already a NUL-terminated C string: {content}"
-    );
-    assert!(
-        !content.contains("Unsupported: JSON serialization for this complex return type"),
-        "the silent-null placeholder marker must be gone: {content}"
+        "a byte buffer is not serialized as JSON: {content}"
     );
 }
 

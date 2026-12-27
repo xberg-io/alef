@@ -73,6 +73,11 @@ fn method_needs_out_result(method: &MethodDef) -> bool {
     crate::backends::ffi::trait_bridge::returns_through_out_result(&method.return_type, method.error_type.is_some())
 }
 
+/// Whether the vtable slot hands a byte buffer back through `out_result` and `out_result_len`.
+fn method_returns_bytes(method: &MethodDef) -> bool {
+    crate::backends::ffi::trait_bridge::returns_byte_buffer(&method.return_type)
+}
+
 /// Zig return type for a vtable slot.
 ///
 /// Fallible methods always return `i32` (0 = success, non-zero = error).
@@ -117,6 +122,9 @@ fn vtable_c_params(method: &MethodDef) -> Vec<(String, String)> {
     }
     if method_needs_out_result(method) {
         params.push(("out_result".to_string(), "?*[*c]u8".to_string()));
+    }
+    if method_returns_bytes(method) {
+        params.push(("out_result_len".to_string(), "?*usize".to_string()));
     }
     if method.error_type.is_some() || method_needs_out_result(method) {
         params.push(("out_error".to_string(), "?*[*c]u8".to_string()));
@@ -254,7 +262,10 @@ pub fn emit_make_vtable(
                 },
             ));
             let mut success_path_diverges = false;
-            if has_result_out {
+            if method_returns_bytes(method) {
+                out.push_str(&bytes_result_thunk(&method.return_type, ok_binding));
+                success_path_diverges = true;
+            } else if has_result_out {
                 // The host returns a scalar as itself and anything else as JSON text. ~keep
                 let is_string_like = !matches!(method.return_type, TypeRef::Primitive(_) | TypeRef::Duration);
                 out.push_str(&crate::backends::zig::template_env::render(
@@ -299,13 +310,17 @@ pub fn emit_make_vtable(
             out.push('(');
             out.push_str(&args_str);
             out.push_str(");\n");
-            out.push_str(&crate::backends::zig::template_env::render(
-                "thunk_owned_string_result.jinja",
-                crate::alef_context! {
-                    ok_binding => &ok_binding,
-                    has_out_error => true,
-                },
-            ));
+            if method_returns_bytes(method) {
+                out.push_str(&bytes_result_thunk(&method.return_type, ok_binding));
+            } else {
+                out.push_str(&crate::backends::zig::template_env::render(
+                    "thunk_owned_string_result.jinja",
+                    crate::alef_context! {
+                        ok_binding => &ok_binding,
+                        has_out_error => true,
+                    },
+                ));
+            }
         } else {
             match &method.return_type {
                 TypeRef::Unit => {
@@ -361,6 +376,18 @@ pub fn emit_make_vtable(
 
     out.push_str("    };\n");
     out.push_str("}\n");
+}
+
+/// The thunk statements that copy the host's slice, bound to `ok_binding`, into a buffer the
+/// library releases with `free_string`.
+fn bytes_result_thunk(return_type: &TypeRef, ok_binding: &str) -> String {
+    crate::backends::zig::template_env::render(
+        "thunk_bytes_result.jinja",
+        crate::alef_context! {
+            ok_binding => ok_binding,
+            optional => matches!(return_type, TypeRef::Optional(_)),
+        },
+    )
 }
 
 /// Emit the vtable extern struct and registration shim for a single trait bridge.
@@ -482,6 +509,9 @@ pub fn emit_trait_bridge(
 
         if method_needs_out_result(method) {
             params.push("out_result: ?*[*c]u8".to_string());
+        }
+        if method_returns_bytes(method) {
+            params.push("out_result_len: ?*usize".to_string());
         }
         if method.error_type.is_some() || method_needs_out_result(method) {
             params.push("out_error: ?*[*c]u8".to_string());

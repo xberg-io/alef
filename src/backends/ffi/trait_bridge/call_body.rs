@@ -29,15 +29,12 @@ impl FfiBridgeGenerator {
             return format!("self.{name}_strs\n");
         }
 
-        // No host encodes bytes as the Rust side would read them back, so refuse by name. ~keep
-        let returned = match &method.return_type {
-            TypeRef::Optional(inner) => inner.as_ref(),
-            other => other,
-        };
-        if matches!(returned, TypeRef::Bytes) {
+        // A borrowed buffer has nothing to borrow from: the host's bytes are copied and released. ~keep
+        let byte_buffer = super::returns_byte_buffer(&method.return_type);
+        if byte_buffer && method.returns_ref {
             return format!(
-                "compile_error!(\"trait bridge method `{name}` returns bytes, which the C ABI cannot carry: \
-                 list it in `ffi_skip_methods`\")\n"
+                "compile_error!(\"trait bridge method `{name}` returns borrowed bytes, which the C ABI cannot \
+                 carry: return `Vec<u8>`, or list it in `ffi_skip_methods`\")\n"
             );
         }
 
@@ -314,7 +311,12 @@ impl FfiBridgeGenerator {
         }
 
         let needs_result_out = super::returns_through_out_result(&method.return_type, has_error);
-        if needs_result_out {
+        if byte_buffer {
+            out.push_str("let mut _out_result: *mut u8 = std::ptr::null_mut();\n");
+            out.push_str("let mut _out_result_len: usize = 0;\n");
+            call_args.push("&mut _out_result".to_string());
+            call_args.push("&mut _out_result_len".to_string());
+        } else if needs_result_out {
             out.push_str("let mut _out_result: *mut std::ffi::c_char = std::ptr::null_mut();\n");
             call_args.push("&mut _out_result".to_string());
         }
@@ -391,6 +393,22 @@ impl FfiBridgeGenerator {
                         "Ok(())
 ",
                     );
+                }
+                ty if super::returns_byte_buffer(ty) => {
+                    let optional = matches!(ty, TypeRef::Optional(_));
+                    out.push_str("if _out_result.is_null() {\n");
+                    if optional {
+                        out.push_str("    return Ok(None);\n");
+                    } else {
+                        let null_result_msg = crate::backends::ffi::template_env::render(
+                            "ffi_vtable_null_out_result_msg.jinja",
+                            crate::alef_context! { name => name },
+                        );
+                        out.push_str(&make_err(null_result_msg));
+                    }
+                    out.push_str("}\n");
+                    out.push_str(&take_out_bytes("self.vtable"));
+                    out.push_str(if optional { "Ok(Some(bytes))\n" } else { "Ok(bytes)\n" });
                 }
                 TypeRef::String | TypeRef::Char | TypeRef::Path => {
                     out.push_str(&crate::backends::ffi::template_env::render(
@@ -492,6 +510,22 @@ impl FfiBridgeGenerator {
             }
             match &method.return_type {
                 TypeRef::Unit => {}
+                ty if super::returns_byte_buffer(ty) => {
+                    let optional = matches!(ty, TypeRef::Optional(_));
+                    out.push_str("if _out_result.is_null() {\n");
+                    if optional {
+                        out.push_str("    return None;\n");
+                    } else {
+                        out.push_str(&format!(
+                            "    tracing::warn!(wrapper = \"{wrapper}\", method = \"{name}\", \"host wrote no result; returning default\");\n",
+                            wrapper = spec.wrapper_name(),
+                        ));
+                        out.push_str("    return Default::default();\n");
+                    }
+                    out.push_str("}\n");
+                    out.push_str(&take_out_bytes("self.vtable"));
+                    out.push_str(if optional { "Some(bytes)\n" } else { "bytes\n" });
+                }
                 TypeRef::String | TypeRef::Char | TypeRef::Path => {
                     out.push_str(&crate::backends::ffi::template_env::render(
                         "ffi_decode_string_value.jinja",
@@ -586,7 +620,7 @@ impl FfiBridgeGenerator {
                     out.push_str(convert);
                     out.push('\n');
                 }
-                TypeRef::Bytes => {}
+                TypeRef::Bytes => {} // handled by the byte-buffer arm
             }
         }
 
@@ -646,6 +680,18 @@ fn take_out_result(vtable_expr: &str) -> String {
          if let Some(free_fn) = {vtable_expr}.free_string {{\n    \
              // SAFETY: free_fn is the vtable-provided destructor for callback strings.\n    \
              unsafe {{ free_fn(_out_result) }};\n\
+         }}\n"
+    )
+}
+
+/// Copy the callee's `out_result` buffer and hand it back to the host's destructor.
+fn take_out_bytes(vtable_expr: &str) -> String {
+    format!(
+        "// SAFETY: the callee wrote `_out_result_len` initialised bytes at the non-null out_result.\n\
+         let bytes = unsafe {{ std::slice::from_raw_parts(_out_result, _out_result_len) }}.to_vec();\n\
+         if let Some(free_fn) = {vtable_expr}.free_string {{\n    \
+             // SAFETY: free_fn is the vtable-provided destructor for callback allocations.\n    \
+             unsafe {{ free_fn(_out_result.cast()) }};\n\
          }}\n"
     )
 }

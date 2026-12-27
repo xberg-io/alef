@@ -240,8 +240,13 @@ fn emit_test_backend_inner(
                 method.return_type,
                 TypeRef::Primitive(crate::core::ir::PrimitiveType::Bool)
             );
+        // A byte buffer is a slice the thunk copies, not JSON or C text. ~keep
+        let byte_buffer =
+            writeback.is_none() && crate::backends::ffi::trait_bridge::returns_byte_buffer(&method.return_type);
         let ret_ty = match writeback {
             Some(wb) => zig_type_for_stub(&wb.ty, excluded_types),
+            None if byte_buffer && optional_return => "?[]const u8".to_string(),
+            None if byte_buffer => "[]const u8".to_string(),
             None if optional_return => "[*c]const u8".to_string(),
             None if fallible_bool => "bool".to_string(),
             None => zig_type_for_stub(&method.return_type, excluded_types),
@@ -253,6 +258,8 @@ fn emit_test_backend_inner(
             "null".to_string()
         } else if fallible_bool {
             "false".to_string()
+        } else if byte_buffer {
+            "\"\"".to_string()
         } else if method_needs_json_default(method) {
             zig_json_default_for_type(&method.return_type)
         } else {

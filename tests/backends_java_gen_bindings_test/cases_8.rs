@@ -137,8 +137,10 @@ fn trait_bridge_sync_infallible_primitive_uses_direct_value_convention() {
         "an infallible Path slot carries outResult and outError, as String does: {bridge}"
     );
     assert!(
-        bridge.contains("private int handleRawState(MemorySegment userData)"),
-        "infallible Bytes handler must carry no out-pointers: {bridge}"
+        bridge.contains(
+            "handleRawState(MemorySegment userData, MemorySegment outResult, MemorySegment outResultLen, MemorySegment outError)"
+        ),
+        "a byte buffer crosses with its length: {bridge}"
     );
 }
 

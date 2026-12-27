@@ -127,12 +127,16 @@ impl FfiBridgeGenerator {
     /// Map a `TypeRef` return to the C-ABI out-param + return-type convention.
     ///
     /// Returns:
-    /// - A list of additional out-parameters to append to the function signature.
+    /// - A list of additional out-parameters to append to the function signature. A byte buffer
+    ///   ([`returns_byte_buffer`]) takes `out_result` and `out_result_len`.
     /// - The C return type (`i32` status, or the value itself for [`returns_through_out_result`] exceptions).
     pub(crate) fn c_return_convention(ty: &TypeRef, has_error: bool) -> (Vec<String>, String) {
         let has_out_result = returns_through_out_result(ty, has_error);
         let mut out_params = Vec::new();
-        if has_out_result {
+        if returns_byte_buffer(ty) {
+            out_params.push("out_result: *mut *mut u8".to_string());
+            out_params.push("out_result_len: *mut usize".to_string());
+        } else if has_out_result {
             out_params.push("out_result: *mut *mut std::ffi::c_char".to_string());
         }
         if has_out_result || has_error {
@@ -150,8 +154,18 @@ impl FfiBridgeGenerator {
     }
 }
 
-/// Whether a vtable slot hands its value back through `out_result`, as a C string, rather than as
-/// the callback's return. An infallible scalar is returned directly. A fallible one cannot be: the
+/// Whether a vtable slot hands its value back as a byte buffer: `out_result` points at `out_result_len`
+/// bytes, which the bridge copies and releases with `free_string`. A null `out_result` is an absent
+/// `Option`; a present but empty buffer is a non-null pointer with `out_result_len` 0. ~keep
+pub(crate) fn returns_byte_buffer(ty: &TypeRef) -> bool {
+    match ty {
+        TypeRef::Optional(inner) => matches!(**inner, TypeRef::Bytes),
+        other => matches!(other, TypeRef::Bytes),
+    }
+}
+
+/// Whether a vtable slot hands its value back through `out_result`, as a C string or a byte buffer,
+/// rather than as the callback's return. An infallible scalar is returned directly. A fallible one cannot be: the
 /// return is the status code. An `Option` has no absent scalar, so it crosses as nullable JSON.
 ///
 /// Every host of the C ABI asks this, so their callbacks cannot drift from the vtable. ~keep
@@ -161,12 +175,13 @@ pub(crate) fn returns_through_out_result(ty: &TypeRef, has_error: bool) -> bool 
         | TypeRef::Char
         | TypeRef::Path
         | TypeRef::Json
+        | TypeRef::Bytes
         | TypeRef::Named(_)
         | TypeRef::Vec(_)
         | TypeRef::Map(_, _)
         | TypeRef::Optional(_) => true,
         TypeRef::Primitive(_) | TypeRef::Duration => has_error,
-        TypeRef::Unit | TypeRef::Bytes => false,
+        TypeRef::Unit => false,
     }
 }
 

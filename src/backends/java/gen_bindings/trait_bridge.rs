@@ -14,7 +14,7 @@
 //! All complex parameter and return marshalling goes through Jackson JSON, matching
 //! how the FFI vtable receives values from native callers.
 
-use crate::backends::ffi::trait_bridge::returns_through_out_result;
+use crate::backends::ffi::trait_bridge::{returns_byte_buffer, returns_through_out_result};
 use crate::core::ir::{MethodDef, PrimitiveType, TypeDef, TypeRef};
 use ahash::AHashSet;
 use heck::{ToPascalCase, ToSnakeCase};
@@ -578,6 +578,9 @@ fn gen_bridge_file(
         if has_out_result {
             method_type_params.push("MemorySegment.class".to_string());
         }
+        if returns_byte_buffer(&method.return_type) {
+            method_type_params.push("MemorySegment.class".to_string());
+        }
         if has_out_error {
             method_type_params.push("MemorySegment.class".to_string());
         }
@@ -599,6 +602,9 @@ fn gen_bridge_file(
             }
         }
         if has_out_result {
+            func_desc_params.push("ValueLayout.ADDRESS".to_string());
+        }
+        if returns_byte_buffer(&method.return_type) {
             func_desc_params.push("ValueLayout.ADDRESS".to_string());
         }
         if has_out_error {
@@ -668,6 +674,10 @@ fn gen_bridge_file(
             }
             if has_out_result {
                 sig_params.push("MemorySegment outResult".to_string());
+            }
+            let byte_result = returns_byte_buffer(&method.return_type);
+            if byte_result {
+                sig_params.push("MemorySegment outResultLen".to_string());
             }
             if has_out_error {
                 sig_params.push("MemorySegment outError".to_string());
@@ -766,6 +776,7 @@ fn gen_bridge_file(
                 direct_return_stmt => direct_return_stmt,
                 direct_default_stmt => direct_default_stmt,
                 marshal_result => has_out_result,
+                byte_result => byte_result,
                 has_out_error => has_out_error,
                 writeback_local => writeback.map(|wb| java_param_name(&wb.name)),
                 writeback_out => writeback.map(|wb| format!("out{}", wb.name.to_pascal_case())),
@@ -857,6 +868,7 @@ fn gen_bridge_file(
         num_methods => num_methods,
         num_super_slots => num_super_slots,
         num_vtable_fields => num_vtable_fields,
+        has_byte_results => bridge_methods.iter().any(|m| returns_byte_buffer(&m.return_type)),
         vtable_layout_fields_list => std::iter::once("ValueLayout.JAVA_LONG")
             .chain(std::iter::repeat_n("ValueLayout.ADDRESS", num_vtable_fields))
             .collect::<Vec<_>>(),

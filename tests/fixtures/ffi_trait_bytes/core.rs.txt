@@ -1,0 +1,78 @@
+
+#[derive(Debug, thiserror::Error)]
+pub enum ScoreError {
+    #[error("{0}")]
+    Failed(String),
+}
+
+impl From<String> for ScoreError {
+    fn from(message: String) -> Self {
+        Self::Failed(message)
+    }
+}
+
+pub trait Plugin: Send + Sync {
+    fn name(&self) -> &str;
+    fn version(&self) -> String;
+    fn initialize(&self) -> Result<(), ScoreError>;
+    fn shutdown(&self) -> Result<(), ScoreError>;
+}
+
+pub trait Scorer: Plugin {
+    fn render(&self) -> Vec<u8>;
+    fn checked_render(&self, fail: bool) -> Result<Vec<u8>, ScoreError>;
+    fn maybe_render(&self, present: bool) -> Option<Vec<u8>>;
+    fn checked_maybe_render(&self, present: bool) -> Result<Option<Vec<u8>>, ScoreError>;
+    fn blank(&self) -> Vec<u8>;
+    fn maybe_blank(&self) -> Option<Vec<u8>>;
+    fn echo(&self, buffer: &[u8]) -> Vec<u8>;
+}
+
+#[derive(Default)]
+pub struct Registry(Vec<std::sync::Arc<dyn Scorer>>);
+
+impl Registry {
+    pub fn register(&mut self, scorer: std::sync::Arc<dyn Scorer>) -> Result<(), ScoreError> {
+        self.0.push(scorer);
+        Ok(())
+    }
+
+    pub fn remove(&mut self, _name: &str) -> Result<(), ScoreError> {
+        self.0.pop();
+        Ok(())
+    }
+}
+
+pub struct Lock(std::sync::Mutex<Registry>);
+
+impl Lock {
+    pub fn write(&self) -> std::sync::MutexGuard<'_, Registry> {
+        self.0.lock().expect("registry lock")
+    }
+}
+
+pub fn registry() -> &'static Lock {
+    static REGISTRY: std::sync::OnceLock<Lock> = std::sync::OnceLock::new();
+    REGISTRY.get_or_init(|| Lock(std::sync::Mutex::new(Registry::default())))
+}
+
+/// Calls every byte-returning method of the registered scorer, with a value, an empty one and none.
+pub fn run_scorer() -> Result<String, ScoreError> {
+    let scorer = registry().write().0.last().cloned().ok_or_else(|| ScoreError::Failed("no scorer".to_string()))?;
+    let mut rows = vec![format!(
+        "{:?} {:?} {:?} {:?}",
+        scorer.render(),
+        scorer.checked_render(false)?,
+        scorer.blank(),
+        scorer.maybe_blank(),
+    )];
+    rows.push(format!("{:?}", scorer.echo(&[9, 0])));
+    for present in [true, false] {
+        rows.push(format!("{:?} {:?}", scorer.maybe_render(present), scorer.checked_maybe_render(present)?));
+    }
+    rows.push(match scorer.checked_render(true) {
+        Ok(bytes) => format!("{bytes:?}"),
+        Err(error) => format!("failed: {}", error.to_string().ends_with("boom")),
+    });
+    Ok(rows.join("|"))
+}

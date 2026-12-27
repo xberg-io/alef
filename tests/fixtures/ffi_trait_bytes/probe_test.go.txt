@@ -1,0 +1,47 @@
+package PACKAGE
+
+import (
+	"errors"
+	"fmt"
+	"testing"
+)
+
+type scorer struct{}
+
+func (scorer) Name() string      { return "host" }
+func (scorer) Version() string   { return "1" }
+func (scorer) Initialize() error { return nil }
+func (scorer) Shutdown() error   { return nil }
+
+func some(present bool, value []byte) *[]byte {
+	if !present {
+		return nil
+	}
+	return &value
+}
+
+func (scorer) Render() []byte { return []byte{1, 0, 255} }
+func (scorer) CheckedRender(fail bool) ([]byte, error) {
+	if fail {
+		return nil, errors.New("boom")
+	}
+	return []byte{2, 0}, nil
+}
+func (scorer) MaybeRender(present bool) *[]byte { return some(present, []byte{3}) }
+func (scorer) CheckedMaybeRender(present bool) (*[]byte, error) {
+	return some(present, []byte{4, 0, 4}), nil
+}
+func (scorer) Blank() []byte       { return nil }
+func (scorer) MaybeBlank() *[]byte { return some(true, nil) }
+func (scorer) Echo(buffer []byte) []byte  { return buffer }
+
+func TestProbe(t *testing.T) {
+	if err := RegisterScorer(scorer{}); err != nil {
+		t.Fatal(err)
+	}
+	output, err := RunScorer()
+	if err != nil {
+		t.Fatal(err)
+	}
+	fmt.Println(output)
+}

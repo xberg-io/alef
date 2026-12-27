@@ -7,7 +7,7 @@
 //! 4. Static registration helpers: `RegisterTextBackend(ITextBackend impl)`, `UnregisterTextBackend(string name)`
 
 use crate::backends::csharp::type_map::csharp_type;
-use crate::backends::ffi::trait_bridge::returns_through_out_result;
+use crate::backends::ffi::trait_bridge::{returns_byte_buffer, returns_through_out_result};
 use crate::codegen::generators::trait_bridge::is_delegate_forwardable_defaulted_method;
 use crate::codegen::naming::{csharp_type_name, to_csharp_name};
 use crate::core::config::{BridgeBinding, TraitBridgeConfig};
@@ -453,6 +453,9 @@ fn gen_single_trait_bridge(
             if returns_through_out_result(&method.return_type, has_error) {
                 all_params.push("out IntPtr outResult".to_string());
             }
+            if returns_byte_buffer(&method.return_type) {
+                all_params.push("out UIntPtr outResultLen".to_string());
+            }
             if has_error || returns_through_out_result(&method.return_type, has_error) {
                 all_params.push("out IntPtr outError".to_string());
             }
@@ -682,8 +685,12 @@ fn gen_single_trait_bridge(
 
         let mut params_with_userdata = vec!["IntPtr userData".to_string()];
         params_with_userdata.extend(sig_parts.iter().cloned());
+        let byte_buffer = returns_byte_buffer(&method.return_type);
         if slot_out_result {
             params_with_userdata.push("out IntPtr outResult".to_string());
+        }
+        if byte_buffer {
+            params_with_userdata.push("out UIntPtr outResultLen".to_string());
         }
         if slot_out_error {
             params_with_userdata.push("out IntPtr outError".to_string());
@@ -704,6 +711,9 @@ fn gen_single_trait_bridge(
         } else {
             if slot_out_result {
                 callbacks.push_str("            outResult = IntPtr.Zero;\n");
+            }
+            if byte_buffer {
+                callbacks.push_str("            outResultLen = UIntPtr.Zero;\n");
             }
             if slot_out_error {
                 callbacks.push_str("            outError = global::System.Runtime.InteropServices.Marshal.StringToCoTaskMemUTF8($\"Bridge not found for userData (likely unregistered): {userData}\");\n");
@@ -864,10 +874,14 @@ fn gen_single_trait_bridge(
                 } else {
                     "ToJsonString(methodResult)".to_string()
                 };
-                callbacks.push_str(&render(
-                    "callback_result_serialize.jinja",
-                    crate::alef_context! { serialize_expr },
-                ));
+                if byte_buffer {
+                    callbacks.push_str(&render("callback_result_bytes.jinja", crate::alef_context! {}));
+                } else {
+                    callbacks.push_str(&render(
+                        "callback_result_serialize.jinja",
+                        crate::alef_context! { serialize_expr },
+                    ));
+                }
             }
             if slot_out_error {
                 callbacks.push_str("            outError = IntPtr.Zero;\n");
@@ -885,6 +899,9 @@ fn gen_single_trait_bridge(
             callbacks.push_str("        } catch (Exception ex) {\n");
             if slot_out_result {
                 callbacks.push_str("            outResult = IntPtr.Zero;\n");
+            }
+            if byte_buffer {
+                callbacks.push_str("            outResultLen = UIntPtr.Zero;\n");
             }
             if slot_out_error {
                 callbacks.push_str("            outError = IntPtr.Zero;\n");
