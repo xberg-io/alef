@@ -5,7 +5,9 @@ let inner = self.inner.clone();
         tokio::select! {
             _ = tx.closed() => {}
             () = async {
-                match {{ core_call }}.await {
+                // Bound first: a `match` on the call would keep an owner's lock for the whole stream. ~keep
+                let opened = {{ core_call }}.await;
+                match opened {
                     Err(e) => {
                         let _ = tx.send(Err(e)).await;
                     }

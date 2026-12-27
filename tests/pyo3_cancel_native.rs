@@ -53,6 +53,8 @@ fn run_probe(async_runtime: &str) {
         "[workspace]\nlanguages=['python']\n[[crates]]\nname='sample-core'\nsources=['src/lib.rs']\n\
          [crates.python]\nmodule_name='_sample'\nasync_runtime='{async_runtime}'\n\
          [[crates.adapters]]\nname='items'\npattern='streaming'\ncore_path='items'\nowner_type='Feed'\n\
+         item_type='String'\nerror_type='CoreError'\n\
+         [[crates.adapters]]\nname='numbers'\npattern='streaming'\ncore_path='numbers'\nowner_type='Feed'\n\
          item_type='String'\nerror_type='CoreError'\n"
     ))
     .expect("configuration");
@@ -88,7 +90,7 @@ fn run_probe(async_runtime: &str) {
         String::from_utf8_lossy(&output.stderr)
     );
     assert!(output.status.success(), "{diagnostics}");
-    assert!(diagnostics.contains("cancellation: 7 checks passed"), "{diagnostics}");
+    assert!(diagnostics.contains("cancellation: 8 checks passed"), "{diagnostics}");
 }
 
 #[test]

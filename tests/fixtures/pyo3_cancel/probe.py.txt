@@ -39,6 +39,19 @@ async def consume(feed):
         pass
 
 
+async def calls_while_streaming(feed):
+    """The owner's lock is free while one of its streams is open."""
+    global checks
+    stream = feed.numbers()
+    received = [await anext(stream)]
+    # The producer has filled the channel by now, and waits for this consumer.
+    await asyncio.sleep(0.1)
+    assert await asyncio.wait_for(feed.reset(), 5) == 0
+    received += [item async for item in stream]
+    assert received == [str(number) for number in range(100)], received
+    checks += 1
+
+
 async def main():
     global checks
     # A call that is left alone finishes and is not counted as dropped.
@@ -56,6 +69,7 @@ async def main():
     await cancels("timeout", lambda: asyncio.wait_for(native.nap(60_000), 60))
     await cancels("stream", lambda: consume(native.Feed.new()))
     assert native.finished() == 2, native.finished()
+    await calls_while_streaming(native.Feed.new())
 
 
 asyncio.run(main())

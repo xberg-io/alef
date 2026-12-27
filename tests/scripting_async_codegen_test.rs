@@ -92,7 +92,7 @@ fn python_default_runtime_widens_worker_stacks_and_refuses_a_forked_child() {
 #[test]
 fn python_streams_lock_their_owner_and_surface_a_panicked_producer() {
     let source = native_source(&Pyo3Backend);
-    assert!(source.contains("match inner.lock().await.events("), "{source}");
+    assert!(source.contains("let opened = inner.lock().await.events("), "{source}");
     assert!(source.contains("if e.is_panic()"), "{source}");
 }
 

@@ -84,7 +84,7 @@ fn the_python_producer_abandons_an_open_whose_iterator_was_dropped() {
     let (body, _) = generate_body(&adapter(), Language::Python, &config).unwrap();
     let closed = body.find("_ = tx.closed() => {}").expect(&body);
     let open = body
-        .find("match sample::Engine::events(&inner, core_req).await {")
+        .find("let opened = sample::Engine::events(&inner, core_req).await;")
         .expect(&body);
     assert!(closed < open, "{body}");
 }

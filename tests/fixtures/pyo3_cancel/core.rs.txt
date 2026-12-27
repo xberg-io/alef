@@ -77,8 +77,18 @@ impl Feed {
         Self
     }
 
+    /// The `&mut self` method that puts the feed behind a lock.
+    pub async fn reset(&mut self) -> u32 {
+        0
+    }
+
+    /// More items than the channel between the producer and Python holds.
+    pub async fn numbers(&self) -> Result<impl futures::Stream<Item = Result<String, CoreError>> + Unpin + use<>, CoreError> {
+        Ok(futures::stream::iter((0..100).map(|number| Ok(number.to_string()))))
+    }
+
     /// A stream whose first item takes a minute.
-    pub async fn items(&self) -> Result<impl futures::Stream<Item = Result<String, CoreError>> + Unpin, CoreError> {
+    pub async fn items(&self) -> Result<impl futures::Stream<Item = Result<String, CoreError>> + Unpin + use<>, CoreError> {
         Ok(Box::pin(futures::stream::once(async {
             run(60_000).await;
             Ok(String::new())

@@ -264,8 +264,8 @@ impl Backend for ConfiguredPyo3Backend {
             &mut adapter_bodies,
             &config.adapters,
             &tokio_locked.map(|t| t.name.clone()).collect(),
-            "match inner.",
-            "match inner.lock().await.",
+            "let opened = inner.",
+            "let opened = inner.lock().await.",
         );
         let mut opaque_names_vec: Vec<String> = opaque_types.iter().cloned().collect();
         let serializable_opaque_names_vec: Vec<String> = data_enum_names.clone();
