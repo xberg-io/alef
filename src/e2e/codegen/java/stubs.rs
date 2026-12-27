@@ -228,6 +228,41 @@ pub(super) fn java_stub_default_from_fixture(
     java_stub_default_with_context(ty, excluded_types, defaults)
 }
 
+/// Build a direct DTO return from an explicitly supplied backend fixture object.
+/// Optional and excluded types have different Java representations and keep their
+/// existing defaults. ~keep
+fn java_stub_named_fixture(
+    method: &crate::core::ir::MethodDef,
+    binding_pkg: &str,
+    excluded_types: &std::collections::HashSet<&str>,
+    opaque_types: &std::collections::HashSet<String>,
+    backend_input: Option<&serde_json::Map<String, serde_json::Value>>,
+) -> Option<String> {
+    let crate::core::ir::TypeRef::Named(name) = &method.return_type else {
+        return None;
+    };
+    if excluded_types.contains(name.as_str()) || opaque_types.contains(name.as_str()) {
+        return None;
+    }
+    let input = backend_input?;
+    let value = input
+        .get(&method.name.to_lowercase())
+        .or_else(|| input.get(&method.name.to_lower_camel_case()))?;
+    if !value.is_object() {
+        return None;
+    }
+    let json = serde_json::to_string(value).ok()?;
+    let qualifier = if binding_pkg.is_empty() {
+        String::new()
+    } else {
+        format!("{binding_pkg}.")
+    };
+    Some(format!(
+        "{qualifier}JsonUtil.fromJson({}, {qualifier}{name}.class)",
+        super::values::java_string_literal(&json)
+    ))
+}
+
 /// Emit a single Java stub method with excluded-types context.
 ///
 /// Like `emit_java_stub_method` but with excluded_types substitution.
@@ -250,9 +285,21 @@ pub(super) fn emit_java_stub_method_with_context(
     let writeback = crate::codegen::generators::trait_bridge::writeback_param(method, opaque_types);
     let return_type = writeback.map_or(&method.return_type, |param| &param.ty);
     let ret_java = java_stub_type_with_context(return_type, binding_pkg, excluded_types);
+    let named_fixture = if writeback.is_none() {
+        java_stub_named_fixture(method, binding_pkg, excluded_types, opaque_types, backend_input)
+    } else {
+        None
+    };
+    let throws = if named_fixture.is_some() {
+        " throws Exception"
+    } else {
+        ""
+    };
     let default_val = match writeback {
         Some(param) => param.name.to_lower_camel_case(),
-        None => java_stub_default_from_fixture(method, &method.return_type, excluded_types, backend_input, defaults),
+        None => named_fixture.unwrap_or_else(|| {
+            java_stub_default_from_fixture(method, &method.return_type, excluded_types, backend_input, defaults)
+        }),
     };
 
     // Use java_stub_type_with_context for all parameter types to handle excluded types
@@ -277,7 +324,7 @@ pub(super) fn emit_java_stub_method_with_context(
     if ret_java == "void" {
         let _ = writeln!(out, "    public void {method_java}({params_str}) {{}}");
     } else {
-        let _ = writeln!(out, "    public {ret_java} {method_java}({params_str}) {{");
+        let _ = writeln!(out, "    public {ret_java} {method_java}({params_str}){throws} {{");
         let _ = writeln!(out, "        return {default_val};");
         let _ = writeln!(out, "    }}");
     }
@@ -534,6 +581,30 @@ mod test_backend_tests {
             assertion_recipes: vec![],
             config: None,
         }
+    }
+
+    #[test]
+    fn java_stub_returns_named_callback_dto_from_backend_fixture() {
+        let mut method = make_method("process_image", true);
+        method.return_type = TypeRef::Named("ExtractedDocument".to_string());
+        let backend = serde_json::json!({"processImage": {"content": "sentinel"}});
+        let excluded = std::collections::HashSet::new();
+        let defaults = crate::codegen::defaults::language_defaults("java");
+        let mut output = String::new();
+        super::emit_java_stub_method_with_context(
+            &mut output,
+            "process_image",
+            &method,
+            &*defaults,
+            "dev.example",
+            &excluded,
+            &Default::default(),
+            backend.as_object(),
+        );
+        assert!(output.contains("dev.example.ExtractedDocument process_image() throws Exception"));
+        assert!(output.contains(
+            r#"return dev.example.JsonUtil.fromJson("{\"content\":\"sentinel\"}", dev.example.ExtractedDocument.class);"#
+        ));
     }
 
     /// Verify that no sample-domain names leak into the generated output when
