@@ -31,7 +31,11 @@ pub(super) fn assembly_has_registry_mutating_fixture(
         .flat_map(|g| g.fixtures.iter())
         .filter(|f| crate::e2e::codegen::should_include_fixture(f, lang, e2e_config))
         .filter(|f| fixture_has_callable(f, e2e_config))
-        .any(|f| crate::e2e::codegen::recipe::trait_bridge_function_identity(config, f).is_some())
+        .any(|f| {
+            std::iter::once(f.clone())
+                .chain(f.follow_up_fixtures())
+                .any(|call| crate::e2e::codegen::recipe::trait_bridge_function_identity(config, &call).is_some())
+        })
 }
 
 pub(super) fn render_csproj(

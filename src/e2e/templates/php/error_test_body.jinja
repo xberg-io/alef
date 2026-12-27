@@ -1,5 +1,5 @@
 {# ~keep PHPUnit assertion failures can be Exceptions, so evaluate assertions after the application catch. #}
-{% if pattern or field_checks %}
+{% if pattern or field_checks or catches %}
         $caughtException = null;
         try {
 {% for line in setup_lines %}

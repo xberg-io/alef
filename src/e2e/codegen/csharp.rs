@@ -152,9 +152,8 @@ impl E2eCodegen for CSharpCodegen {
         // conftest spawn pattern. Without this, every fixture-bound test
         // can fail with a client builder error because reqwest
         // rejected the relative URL when MOCK_SERVER_URL was unset.
-        let needs_mock_server = groups
+        let needs_mock_server = super::follow_up::every_call(groups.iter().flat_map(|g| g.fixtures.iter()))
             .iter()
-            .flat_map(|g| g.fixtures.iter())
             .any(|f| f.needs_mock_server());
 
         // See `project::assembly_has_registry_mutating_fixture` for why: a fixture that mutates a
@@ -356,29 +355,42 @@ fn render_test_file(
     // Build fixtures body
     let mut fixtures_body = String::new();
     for (i, fixture) in fixtures.iter().enumerate() {
-        render_test_method(
-            &mut fixtures_body,
-            &mut visitor_class_decls,
-            fixture,
-            class_name,
-            function_name,
-            exception_class,
-            result_var,
-            args,
-            field_resolver,
-            result_is_simple,
-            is_async,
-            e2e_config,
-            enum_fields,
-            assert_enum_fields,
-            nested_types,
-            adapters,
-            config,
-            type_defs,
-            enums,
-            functions,
-            errors,
-        );
+        let render = |out: &mut String, visitor_class_decls: &mut Vec<String>, fixture: &Fixture| {
+            render_test_method(
+                out,
+                visitor_class_decls,
+                fixture,
+                class_name,
+                function_name,
+                exception_class,
+                result_var,
+                args,
+                field_resolver,
+                result_is_simple,
+                is_async,
+                e2e_config,
+                enum_fields,
+                assert_enum_fields,
+                nested_types,
+                adapters,
+                config,
+                type_defs,
+                enums,
+                functions,
+                errors,
+            );
+        };
+        let helpers = crate::e2e::codegen::follow_up::render_steps(fixture, |step, position| {
+            let (mut helper, mut class_decls) = (String::new(), Vec::new());
+            render(&mut helper, &mut class_decls, step);
+            let helper = follow_up::into_helper(&helper, &mut class_decls, step, position);
+            visitor_class_decls.append(&mut class_decls);
+            helper
+        });
+        let mut main = String::new();
+        render(&mut main, &mut visitor_class_decls, fixture);
+        let teardown = crate::e2e::codegen::follow_up::take_deferred_teardown();
+        fixtures_body.push_str(&follow_up::join(main, fixture, helpers, teardown));
         if i + 1 < fixtures.len() {
             fixtures_body.push('\n');
         }
@@ -641,6 +653,7 @@ fn render_test_method(
         visitor_class_decls,
         &mut teardown_lines,
     );
+    crate::e2e::codegen::follow_up::defer_step_teardown(&mut teardown_lines);
 
     // For streaming methods with mock_url_list (batch_crawl_stream), wrap the URL list
     // in the request type before passing to the method.
@@ -1011,6 +1024,7 @@ mod client_options;
 mod declared_error_value;
 mod discriminated;
 mod error_field_checks;
+mod follow_up;
 mod http;
 mod project;
 mod setup;

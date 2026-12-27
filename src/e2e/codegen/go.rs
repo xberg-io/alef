@@ -187,10 +187,8 @@ impl E2eCodegen for GoCodegen {
 
         let emits_executable_test =
             |fixture: &Fixture| fixture.is_http_test() || fixture_has_go_callable(fixture, e2e_config);
-        let needs_json_stringify = groups
-            .iter()
-            .flat_map(|group| group.fixtures.iter())
-            .any(emits_executable_test);
+        let every_call = super::follow_up::every_call(groups.iter().flat_map(|group| group.fixtures.iter()));
+        let needs_json_stringify = every_call.iter().any(emits_executable_test);
 
         // Generate helpers_test.go with jsonString if needed, emitted exactly once.
         if needs_json_stringify {
@@ -209,7 +207,7 @@ impl E2eCodegen for GoCodegen {
         //
         // TestMain runs before all tests and changes to the test_documents directory,
         // ensuring that relative file paths like "pdf/fake_memo.pdf" resolve correctly.
-        let has_file_fixtures = groups.iter().flat_map(|g| g.fixtures.iter()).any(|f| {
+        let has_file_fixtures = every_call.iter().any(|f| {
             if f.http.is_some() {
                 return false;
             }
@@ -224,15 +222,12 @@ impl E2eCodegen for GoCodegen {
         });
 
         // Determine if any fixture needs the mock-server binary or HTTP integration tests.
-        let needs_mock_server = groups
-            .iter()
-            .flat_map(|g| g.fixtures.iter())
-            .any(|f| f.http.is_none() && f.needs_mock_server());
+        let needs_mock_server = every_call.iter().any(|f| f.http.is_none() && f.needs_mock_server());
         let needs_http_tests = groups.iter().flat_map(|g| g.fixtures.iter()).any(|f| f.http.is_some());
 
         let needs_main_test = has_file_fixtures
             || needs_http_tests
-            || groups.iter().flat_map(|g| g.fixtures.iter()).any(|f| {
+            || every_call.iter().any(|f| {
                 if f.http.is_none() && f.needs_mock_server() {
                     return true;
                 }

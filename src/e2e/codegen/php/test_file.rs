@@ -42,7 +42,7 @@ pub(super) fn render_test_file(
     //     generated `new StreamItemsRequest($url)` resolves to
     //     `DemoCrawler\E2e\StreamItemsRequest` (the test namespace) and PHPUnit
     //     errors with `Class "...\StreamItemsRequest" not found`.
-    let mut options_type_imports: Vec<String> = fixtures
+    let mut options_type_imports: Vec<String> = crate::e2e::codegen::follow_up::every_call(fixtures.iter().copied())
         .iter()
         .flat_map(|f| {
             let call = e2e_config.resolve_call_for_fixture(
@@ -101,27 +101,39 @@ pub(super) fn render_test_file(
         if fixture.is_http_test() {
             http::render_http_test_method(&mut fixtures_body, fixture, fixture.http.as_ref().unwrap());
         } else {
-            test_method::render_test_method(
-                &mut fixtures_body,
-                fixture,
-                e2e_config,
-                lang,
-                namespace,
-                class_name,
-                type_defs,
-                enums,
-                functions,
-                php_enum_lowering,
-                enum_fields,
-                result_is_simple,
-                php_client_factory,
-                options_via,
-                adapters,
-                &php_lang_rename_all,
-                config,
-                errors,
-                &mut trait_bridge_imports,
-            );
+            let mut render = |out: &mut String, fixture: &Fixture| {
+                test_method::render_test_method(
+                    out,
+                    fixture,
+                    e2e_config,
+                    lang,
+                    namespace,
+                    class_name,
+                    type_defs,
+                    enums,
+                    functions,
+                    php_enum_lowering,
+                    enum_fields,
+                    result_is_simple,
+                    php_client_factory,
+                    options_via,
+                    adapters,
+                    &php_lang_rename_all,
+                    config,
+                    errors,
+                    &mut trait_bridge_imports,
+                );
+            };
+            let helpers = crate::e2e::codegen::follow_up::render_steps(fixture, |step, position| {
+                let mut helper = String::new();
+                render(&mut helper, step);
+                test_method::into_follow_up_helper(&helper, step, position)
+            });
+            render(&mut fixtures_body, fixture);
+            for helper in helpers {
+                fixtures_body.push('\n');
+                fixtures_body.push_str(&helper);
+            }
         }
         if i + 1 < fixtures.len() {
             fixtures_body.push('\n');

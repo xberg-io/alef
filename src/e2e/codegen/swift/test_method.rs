@@ -381,7 +381,11 @@ pub(super) fn render_test_method(
     // For backwards compatibility: qualified_function_name unused when client_factory is set.
     let _ = function_name;
 
-    if is_async {
+    // A test that awaits a follow-up call is async whatever its own call is.
+    let awaits_a_step = fixture
+        .follow_up_fixtures()
+        .any(|step| follow_up_is_async(e2e_config, &step));
+    if is_async || awaits_a_step {
         let _ = writeln!(out, "    func test{method_name}() async throws {{");
     } else {
         let _ = writeln!(out, "    func test{method_name}() throws {{");
@@ -742,6 +746,7 @@ pub(super) fn render_test_method(
     }
 
     // Emit teardown for test backends: unregister to prevent leaking into subsequent tests.
+    let mut teardown: Vec<String> = Vec::new();
     for arg in args {
         if arg.arg_type == "test_backend"
             && let Some(trait_name) = &arg.trait_name
@@ -758,12 +763,28 @@ pub(super) fn render_test_method(
                 .get("name")
                 .and_then(|v| v.as_str())
                 .unwrap_or(&fixture.id);
-            let _ = writeln!(out, "        try? {module_name}.{unregister_fn}(\"{plugin_name}\")");
+            teardown.push(format!("        try? {module_name}.{unregister_fn}(\"{plugin_name}\")"));
         }
+    }
+    crate::e2e::codegen::follow_up::settle_teardown(&mut teardown, fixture, |position| {
+        let step = fixture.follow_up_fixtures().nth(position - 1);
+        let awaited = if step.is_some_and(|step| follow_up_is_async(e2e_config, &step)) {
+            "await "
+        } else {
+            ""
+        };
+        format!("        try {awaited}{}()", follow_up_name(&method_name, position))
+    });
+    for line in teardown {
+        let _ = writeln!(out, "{line}");
     }
 
     let _ = writeln!(out, "    }}");
 }
+
+mod follow_up;
+pub(super) use follow_up::into_follow_up_helper;
+use follow_up::{follow_up_is_async, follow_up_name};
 
 mod inert_refusal;
 use inert_refusal::render_swift_refusal;

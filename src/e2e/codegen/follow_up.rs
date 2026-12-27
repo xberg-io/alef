@@ -1,0 +1,80 @@
+//! Shared support for a fixture's `follow_up` calls.
+//!
+//! A backend renders each step as a test of its own, renames that into a private helper, and
+//! calls the helpers from the main test before the main test's teardown. A step must not tear
+//! down what it registered when its helper returns, because a later step may call through it, so
+//! its teardown is deferred to the end of the main test.
+
+use std::cell::{Cell, RefCell};
+
+use crate::e2e::fixture::Fixture;
+
+thread_local! {
+    static IN_STEP: Cell<bool> = const { Cell::new(false) };
+    static DEFERRED_TEARDOWN: RefCell<Vec<String>> = const { RefCell::new(Vec::new()) };
+}
+
+/// Each fixture followed by its follow-up calls, for analysis that must cover every call:
+/// imports, helpers and harness setup.
+pub(crate) fn every_call<'a>(fixtures: impl IntoIterator<Item = &'a Fixture>) -> Vec<Fixture> {
+    fixtures
+        .into_iter()
+        .flat_map(|fixture| std::iter::once(fixture.clone()).chain(fixture.follow_up_fixtures()))
+        .collect()
+}
+
+/// Render every step of `fixture`; `render` receives the step's 1-based position. Call this
+/// before rendering the main test, which collects the teardown the steps deferred.
+pub(crate) fn render_steps(fixture: &Fixture, mut render: impl FnMut(&Fixture, usize) -> String) -> Vec<String> {
+    DEFERRED_TEARDOWN.with(|deferred| deferred.borrow_mut().clear());
+    fixture
+        .follow_up_fixtures()
+        .enumerate()
+        .map(|(index, step)| {
+            IN_STEP.set(true);
+            let rendered = render(&step, index + 1);
+            IN_STEP.set(false);
+            rendered
+        })
+        .collect()
+}
+
+/// Whether the call being rendered is a follow-up step, whose test method becomes a helper.
+pub(crate) fn in_step() -> bool {
+    IN_STEP.get()
+}
+
+/// Move a step's teardown out of its helper, to run at the end of the main test.
+pub(crate) fn defer_step_teardown(teardown: &mut Vec<String>) {
+    if in_step() {
+        DEFERRED_TEARDOWN.with(|deferred| deferred.borrow_mut().append(teardown));
+    }
+}
+
+/// The teardown the steps deferred, each statement once.
+pub(crate) fn take_deferred_teardown() -> Vec<String> {
+    let mut lines = DEFERRED_TEARDOWN.with(|deferred| std::mem::take(&mut *deferred.borrow_mut()));
+    let mut seen = std::collections::HashSet::new();
+    lines.retain(|line| seen.insert(line.clone()));
+    lines
+}
+
+/// Finish a test's teardown statements. A step's are deferred; the main test runs its
+/// follow-up calls first, then its own teardown, then what the steps deferred.
+pub(crate) fn settle_teardown(teardown: &mut Vec<String>, fixture: &Fixture, call: impl Fn(usize) -> String) {
+    if in_step() {
+        defer_step_teardown(teardown);
+        return;
+    }
+    if fixture.follow_up.is_empty() {
+        return;
+    }
+    let own = std::mem::take(teardown);
+    teardown.extend((1..=fixture.follow_up.len()).map(call));
+    teardown.extend(own);
+    for line in take_deferred_teardown() {
+        if !teardown.contains(&line) {
+            teardown.push(line);
+        }
+    }
+}

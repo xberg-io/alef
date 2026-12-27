@@ -41,15 +41,37 @@ fn trait_from_register_function(fn_name: &str) -> Option<String> {
     }
 }
 
-/// Emit cleanup call for trait-bridge fixtures to avoid cgo finalizer panics.
-fn emit_trait_bridge_cleanup(out: &mut String, fixture: &Fixture, base_function_name: &str, import_alias: &str) {
+fn follow_up_name(fixture: &Fixture, position: usize) -> String {
+    format!("followUp{}_{position}", fixture.id.to_upper_camel_case())
+}
+
+/// Turn a follow-up step rendered as a test into the helper the main test calls. A stub the step
+/// declares is renamed too, because Go declares it at package level like the main test's.
+pub(super) fn into_follow_up_helper(rendered: &str, step: &Fixture, position: usize) -> String {
+    let test = format!("func Test_{}(", step.id.to_upper_camel_case());
+    let stub = format!("testStub_{}", crate::e2e::escape::sanitize_ident(&step.id));
+    rendered
+        .replacen(&test, &format!("func {}(", follow_up_name(step, position)), 1)
+        .replace(&stub, &format!("{stub}_then{position}"))
+}
+
+/// Emit what runs after the assertions: the follow-up calls, then the cleanup call for
+/// trait-bridge fixtures to avoid cgo finalizer panics.
+fn emit_closing(out: &mut String, fixture: &Fixture, base_function_name: &str, import_alias: &str) {
+    let mut lines = Vec::new();
     if fixture.tags.contains(&"trait-bridge".to_string())
         && let Some(trait_type) = trait_from_register_function(base_function_name)
         && let Some(clear_fn) = clear_function_for_trait(&trait_type)
     {
-        let _ = writeln!(out, "\tif err := {import_alias}.{clear_fn}(); err != nil {{");
-        let _ = writeln!(out, "\t\tt.Logf(\"{clear_fn} cleanup failed: %v\", err)");
-        let _ = writeln!(out, "\t}}");
+        lines.push(format!(
+            "\tif err := {import_alias}.{clear_fn}(); err != nil {{\n\t\tt.Logf(\"{clear_fn} cleanup failed: %v\", err)\n\t}}"
+        ));
+    }
+    crate::e2e::codegen::follow_up::settle_teardown(&mut lines, fixture, |position| {
+        format!("\t{}(t)", follow_up_name(fixture, position))
+    });
+    for line in lines {
+        let _ = writeln!(out, "{line}");
     }
 }
 
@@ -370,7 +392,7 @@ pub(super) fn render_test_function_with_facts(
         let reachable =
             declared_error_assertion::emit_field_checks(out, fixture, errors, import_alias, &config.go_package_name());
         crate::e2e::codegen::error_path_assertions::emit_runtime_with_errors(out, fixture, "\t// ", "go", &reachable);
-        emit_trait_bridge_cleanup(out, fixture, base_function_name, import_alias);
+        emit_closing(out, fixture, base_function_name, import_alias);
         let _ = writeln!(out, "}}");
         return;
     }
@@ -472,7 +494,7 @@ pub(super) fn render_test_function_with_facts(
         let _ = writeln!(out, "\tif err != nil {{");
         let _ = writeln!(out, "\t\tt.Fatalf(\"call failed: %v\", err)");
         let _ = writeln!(out, "\t}}");
-        emit_trait_bridge_cleanup(out, fixture, base_function_name, import_alias);
+        emit_closing(out, fixture, base_function_name, import_alias);
         let _ = writeln!(out, "}}");
         return;
     } else {
@@ -747,7 +769,7 @@ pub(super) fn render_test_function_with_facts(
         &fixture.id,
     ));
 
-    emit_trait_bridge_cleanup(out, fixture, base_function_name, import_alias);
+    emit_closing(out, fixture, base_function_name, import_alias);
     let _ = writeln!(out, "}}");
 }
 

@@ -279,6 +279,9 @@ pub(super) fn render_chat_stream_example(
 
     // Trait-bridge teardown (e.g. unregister test backend) so RSpec's
     // shared-process registry state is restored between tests.
+    crate::e2e::codegen::follow_up::settle_teardown(&mut teardown_lines, fixture, |position| {
+        super::spec_file::follow_up_name(fixture, position)
+    });
     for line in &teardown_lines {
         out.push_str(&format!("    {line}\n"));
     }
@@ -411,7 +414,7 @@ pub(super) fn render_example(
     let expects_error = fixture.assertions.iter().any(|a| a.assertion_type == "error");
     let fixture_id = fixture.id.clone();
 
-    let (mut setup_lines, args_str, teardown_lines) = build_args_and_setup(
+    let (mut setup_lines, args_str, mut teardown_lines) = build_args_and_setup(
         &fixture.input,
         args,
         call_receiver,
@@ -548,6 +551,10 @@ pub(super) fn render_example(
     } else {
         String::new()
     };
+
+    crate::e2e::codegen::follow_up::settle_teardown(&mut teardown_lines, fixture, |position| {
+        super::spec_file::follow_up_name(fixture, position)
+    });
 
     crate::e2e::template_env::render(
         "ruby/test_function.jinja",

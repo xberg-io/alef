@@ -35,7 +35,8 @@ pub(super) fn render_test_file(
     // The Swift binding's `extractBytes`/`extractFile` e2e wrappers consult
     // `FIXTURES_DIR` first, otherwise resolve against the current directory.
     // Mirrors the Ruby/Python conftest pattern that chdirs to test_documents.
-    let needs_chdir = fixtures.iter().any(|f| {
+    let every_call = crate::e2e::codegen::follow_up::every_call(fixtures.iter().copied());
+    let needs_chdir = every_call.iter().any(|f| {
         let call_config =
             e2e_config.resolve_call_for_fixture(f.call.as_deref(), &f.id, &f.resolved_category(), &f.tags, &f.input);
         file_input_scan.fixture_uses_test_documents(f, call_config)
@@ -267,23 +268,35 @@ pub(super) fn render_test_file(
         if fixture.is_http_test() {
             http::render_http_test_method(&mut fixtures_body, fixture);
         } else {
-            test_method::render_test_method(
-                &mut fixtures_body,
-                fixture,
-                e2e_config,
-                function_name,
-                result_var,
-                args,
-                result_is_simple,
-                client_factory,
-                swift_first_class_map,
-                module_name,
-                config,
-                type_defs,
-                enums,
-                functions,
-                errors,
-            );
+            let render = |out: &mut String, fixture: &Fixture| {
+                test_method::render_test_method(
+                    out,
+                    fixture,
+                    e2e_config,
+                    function_name,
+                    result_var,
+                    args,
+                    result_is_simple,
+                    client_factory,
+                    swift_first_class_map,
+                    module_name,
+                    config,
+                    type_defs,
+                    enums,
+                    functions,
+                    errors,
+                );
+            };
+            let helpers = crate::e2e::codegen::follow_up::render_steps(fixture, |step, position| {
+                let mut helper = String::new();
+                render(&mut helper, step);
+                test_method::into_follow_up_helper(&helper, step, position)
+            });
+            render(&mut fixtures_body, fixture);
+            for helper in helpers {
+                fixtures_body.push('\n');
+                fixtures_body.push_str(&helper);
+            }
         }
         let _ = writeln!(fixtures_body);
     }

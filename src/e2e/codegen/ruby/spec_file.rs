@@ -51,7 +51,8 @@ pub(super) fn render_spec_file(
     let call_receiver = class_name.map(|s| s.to_string()).unwrap_or_else(|| ruby_module.clone());
 
     // Check for array contains assertions
-    let has_array_contains = fixtures.iter().any(|fixture| {
+    let every_call = crate::e2e::codegen::follow_up::every_call(fixtures.iter().copied());
+    let has_array_contains = every_call.iter().any(|fixture| {
         let cc = e2e_config.resolve_call_for_fixture(
             fixture.call.as_deref(),
             &fixture.id,
@@ -74,6 +75,138 @@ pub(super) fn render_spec_file(
         })
     });
 
+    // A fixture's call, or one of its follow-up steps, as a complete example.
+    let render_call = |fixture: &Fixture| -> String {
+        // Resolve per-fixture call config so we can detect streaming up front.
+        let fixture_call = e2e_config.resolve_call_for_fixture(
+            fixture.call.as_deref(),
+            &fixture.id,
+            &fixture.resolved_category(),
+            &fixture.tags,
+            &fixture.input,
+        );
+        // Build per-call field resolver using the effective field sets for this call.
+        let (ir_reachable_fields, ir_known_excluded_fields, ir_optional_fields) =
+            FieldResolver::ir_field_sets(type_defs);
+        // Anchor the IR-derived enum classification (`with_ir_enum_map`) at the call's
+        // declared Rust return type so a leaf field name that means different things on
+        // different types resolves per owner, mirroring the rust/csharp/gleam/swift/dart
+        // e2e generators. This is purely additive: `is_enum` still consults
+        // `with_enum_fields` (the hand-maintained `fields_enum` config) FIRST, so an
+        // explicit config entry always wins. ~keep
+        let call_root_type = resolve_declared_result_type(fixture_call, "ruby", CallIr { functions, type_defs });
+        let fixture_call_resolver = FieldResolver::new(
+            e2e_config.effective_fields(fixture_call),
+            e2e_config.effective_fields_optional(fixture_call),
+            e2e_config.effective_result_fields(fixture_call),
+            e2e_config.effective_fields_array(fixture_call),
+            &std::collections::HashSet::new(),
+        )
+        .with_list_result(
+            fixture_call,
+            "ruby",
+            crate::e2e::codegen::call_ir::CallIr { functions, type_defs },
+        )
+        .with_enum_fields(e2e_config.effective_fields_enum(fixture_call).clone())
+        .with_display_as_text_fields(e2e_config.effective_fields_display_as_text(fixture_call).clone())
+        .with_ir_enum_map(FieldResolver::ir_enum_fields(type_defs, enums), call_root_type.clone())
+        .with_ruby_hash_serialized_enum_names(super::enum_variant_access::hash_serialized_enum_names(enums))
+        .with_ruby_typed_variant_payloads(type_defs, enums)
+        .with_ir_result_fields(FieldResolver::ir_result_field_facts(type_defs, "ruby"), call_root_type)
+        .with_ir_fields(ir_reachable_fields, ir_known_excluded_fields, ir_optional_fields);
+        let field_resolver = &fixture_call_resolver;
+        let fixture_call_overrides = fixture_call.overrides.get("ruby");
+        let raw_function_name = fixture_call_overrides
+            .and_then(|o| o.function.as_ref())
+            .cloned()
+            .unwrap_or_else(|| fixture_call.function.clone());
+
+        let is_streaming =
+            crate::e2e::codegen::streaming_assertions::resolve_is_streaming(fixture, fixture_call.streaming_enabled());
+
+        let fixture_result_var = fixture_call.effective_result_var();
+        // Use fixture.resolved_args() so per-fixture args (e.g. trait-bridge
+        // test_backend stubs) take precedence over the call-config default.
+        let fixture_args = fixture.resolved_args(fixture_call);
+        let fixture_client_factory = fixture_call_overrides
+            .and_then(|o| o.client_factory.as_deref())
+            .or(client_factory);
+        let fixture_function_name = if fixture_call.r#async
+            && !is_streaming
+            && fixture_client_factory.is_some()
+            && !raw_function_name.ends_with("_async")
+        {
+            format!("{raw_function_name}_async")
+        } else {
+            raw_function_name
+        };
+        let fixture_options_type = fixture_call_overrides
+            .and_then(|o| o.options_type.as_deref())
+            .or(options_type);
+
+        let fixture_extra_args: Vec<String> = fixture_call_overrides.map(|o| o.extra_args.clone()).unwrap_or_default();
+        // Use per-fixture-call result_is_simple so per-call overrides like
+        // `speech` (returns bytes) take precedence over the top-level call default.
+        let fixture_result_is_simple =
+            fixture_call.result_is_simple || fixture_call_overrides.is_some_and(|o| o.result_is_simple);
+        // Per-call enum_fields take precedence — e.g. `[crates.e2e.calls.create_batch.overrides.ruby] enum_fields`
+        // labels `status = "BatchStatus"` for the batch lifecycle, but the global
+        // `[crates.e2e.call.overrides.ruby]` map only carries chat-shape entries.
+        let fixture_enum_fields: &HashMap<String, String> =
+            fixture_call_overrides.map(|o| &o.enum_fields).unwrap_or(enum_fields);
+        let adapter_lookup_name = fixture_call.core_lookup_name("ruby");
+        let adapter_lookup_names: Vec<&str> = adapter_lookup_name.as_deref().into_iter().collect();
+        let adapter_req_type_owned: Option<String> = adapter_lookup_names
+            .iter()
+            .find_map(|name| adapters.iter().find(|a| a.name == *name))
+            .and_then(|a| a.request_type.as_deref())
+            .map(|rt| rt.rsplit("::").next().unwrap_or(rt).to_string());
+        let streaming_item_type_owned =
+            crate::e2e::codegen::recipe::streaming_item_type(fixture_call, adapters, &adapter_lookup_names)
+                .map(str::to_string);
+        if is_streaming {
+            super::examples::render_chat_stream_example(
+                fixture,
+                &fixture_function_name,
+                &call_receiver,
+                &ruby_module,
+                fixture_args,
+                fixture_options_type,
+                fixture_enum_fields,
+                e2e_config,
+                fixture_client_factory,
+                &fixture_extra_args,
+                adapter_req_type_owned.as_deref(),
+                streaming_item_type_owned.as_deref(),
+                config,
+                type_defs,
+                errors,
+            )
+        } else {
+            super::examples::render_example(
+                fixture,
+                &fixture_function_name,
+                &call_receiver,
+                &ruby_module,
+                fixture_result_var,
+                fixture_args,
+                field_resolver,
+                fixture_options_type,
+                fixture_enum_fields,
+                e2e_config.effective_fields_enum(fixture_call),
+                fixture_result_is_simple,
+                fixture_call.returns_void,
+                e2e_config,
+                fixture_client_factory,
+                &fixture_extra_args,
+                adapter_req_type_owned.as_deref(),
+                config,
+                type_defs,
+                errors,
+            )
+        }
+    };
+
     // Build examples
     let mut examples = Vec::new();
     for fixture in fixtures {
@@ -87,7 +220,6 @@ pub(super) fn render_spec_file(
             }
             examples.push(out);
         } else {
-            // Resolve per-fixture call config so we can detect streaming up front.
             let fixture_call = e2e_config.resolve_call_for_fixture(
                 fixture.call.as_deref(),
                 &fixture.id,
@@ -95,50 +227,16 @@ pub(super) fn render_spec_file(
                 &fixture.tags,
                 &fixture.input,
             );
-            // Build per-call field resolver using the effective field sets for this call.
-            let (ir_reachable_fields, ir_known_excluded_fields, ir_optional_fields) =
-                FieldResolver::ir_field_sets(type_defs);
-            // Anchor the IR-derived enum classification (`with_ir_enum_map`) at the call's
-            // declared Rust return type so a leaf field name that means different things on
-            // different types resolves per owner, mirroring the rust/csharp/gleam/swift/dart
-            // e2e generators. This is purely additive: `is_enum` still consults
-            // `with_enum_fields` (the hand-maintained `fields_enum` config) FIRST, so an
-            // explicit config entry always wins. ~keep
-            let call_root_type = resolve_declared_result_type(fixture_call, "ruby", CallIr { functions, type_defs });
-            let fixture_call_resolver = FieldResolver::new(
+            let field_resolver = FieldResolver::new(
                 e2e_config.effective_fields(fixture_call),
                 e2e_config.effective_fields_optional(fixture_call),
                 e2e_config.effective_result_fields(fixture_call),
                 e2e_config.effective_fields_array(fixture_call),
                 &std::collections::HashSet::new(),
-            )
-            .with_list_result(
-                fixture_call,
-                "ruby",
-                crate::e2e::codegen::call_ir::CallIr { functions, type_defs },
-            )
-            .with_enum_fields(e2e_config.effective_fields_enum(fixture_call).clone())
-            .with_display_as_text_fields(e2e_config.effective_fields_display_as_text(fixture_call).clone())
-            .with_ir_enum_map(FieldResolver::ir_enum_fields(type_defs, enums), call_root_type.clone())
-            .with_ruby_hash_serialized_enum_names(super::enum_variant_access::hash_serialized_enum_names(enums))
-            .with_ruby_typed_variant_payloads(type_defs, enums)
-            .with_ir_result_fields(FieldResolver::ir_result_field_facts(type_defs, "ruby"), call_root_type)
-            .with_ir_fields(ir_reachable_fields, ir_known_excluded_fields, ir_optional_fields);
-            let field_resolver = &fixture_call_resolver;
-            let fixture_call_overrides = fixture_call.overrides.get("ruby");
-            let raw_function_name = fixture_call_overrides
-                .and_then(|o| o.function.as_ref())
-                .cloned()
-                .unwrap_or_else(|| fixture_call.function.clone());
-
-            let is_streaming = crate::e2e::codegen::streaming_assertions::resolve_is_streaming(
-                fixture,
-                fixture_call.streaming_enabled(),
             );
-
             if !renders_a_real_example(
                 fixture,
-                field_resolver,
+                &field_resolver,
                 result_is_simple,
                 fixture_call.streaming_enabled(),
             ) {
@@ -151,89 +249,11 @@ pub(super) fn render_spec_file(
                 out.push_str("  end\n");
                 examples.push(out);
             } else {
-                let fixture_result_var = fixture_call.effective_result_var();
-                // Use fixture.resolved_args() so per-fixture args (e.g. trait-bridge
-                // test_backend stubs) take precedence over the call-config default.
-                let fixture_args = fixture.resolved_args(fixture_call);
-                let fixture_client_factory = fixture_call_overrides
-                    .and_then(|o| o.client_factory.as_deref())
-                    .or(client_factory);
-                let fixture_function_name = if fixture_call.r#async
-                    && !is_streaming
-                    && fixture_client_factory.is_some()
-                    && !raw_function_name.ends_with("_async")
-                {
-                    format!("{raw_function_name}_async")
-                } else {
-                    raw_function_name
-                };
-                let fixture_options_type = fixture_call_overrides
-                    .and_then(|o| o.options_type.as_deref())
-                    .or(options_type);
-
-                let fixture_extra_args: Vec<String> =
-                    fixture_call_overrides.map(|o| o.extra_args.clone()).unwrap_or_default();
-                // Use per-fixture-call result_is_simple so per-call overrides like
-                // `speech` (returns bytes) take precedence over the top-level call default.
-                let fixture_result_is_simple =
-                    fixture_call.result_is_simple || fixture_call_overrides.is_some_and(|o| o.result_is_simple);
-                // Per-call enum_fields take precedence — e.g. `[crates.e2e.calls.create_batch.overrides.ruby] enum_fields`
-                // labels `status = "BatchStatus"` for the batch lifecycle, but the global
-                // `[crates.e2e.call.overrides.ruby]` map only carries chat-shape entries.
-                let fixture_enum_fields: &HashMap<String, String> =
-                    fixture_call_overrides.map(|o| &o.enum_fields).unwrap_or(enum_fields);
-                let adapter_lookup_name = fixture_call.core_lookup_name("ruby");
-                let adapter_lookup_names: Vec<&str> = adapter_lookup_name.as_deref().into_iter().collect();
-                let adapter_req_type_owned: Option<String> = adapter_lookup_names
-                    .iter()
-                    .find_map(|name| adapters.iter().find(|a| a.name == *name))
-                    .and_then(|a| a.request_type.as_deref())
-                    .map(|rt| rt.rsplit("::").next().unwrap_or(rt).to_string());
-                let streaming_item_type_owned =
-                    crate::e2e::codegen::recipe::streaming_item_type(fixture_call, adapters, &adapter_lookup_names)
-                        .map(str::to_string);
-                let example = if is_streaming {
-                    super::examples::render_chat_stream_example(
-                        fixture,
-                        &fixture_function_name,
-                        &call_receiver,
-                        &ruby_module,
-                        fixture_args,
-                        fixture_options_type,
-                        fixture_enum_fields,
-                        e2e_config,
-                        fixture_client_factory,
-                        &fixture_extra_args,
-                        adapter_req_type_owned.as_deref(),
-                        streaming_item_type_owned.as_deref(),
-                        config,
-                        type_defs,
-                        errors,
-                    )
-                } else {
-                    super::examples::render_example(
-                        fixture,
-                        &fixture_function_name,
-                        &call_receiver,
-                        &ruby_module,
-                        fixture_result_var,
-                        fixture_args,
-                        field_resolver,
-                        fixture_options_type,
-                        fixture_enum_fields,
-                        e2e_config.effective_fields_enum(fixture_call),
-                        fixture_result_is_simple,
-                        fixture_call.returns_void,
-                        e2e_config,
-                        fixture_client_factory,
-                        &fixture_extra_args,
-                        adapter_req_type_owned.as_deref(),
-                        config,
-                        type_defs,
-                        errors,
-                    )
-                };
-                examples.push(example);
+                let helpers = crate::e2e::codegen::follow_up::render_steps(fixture, |step, position| {
+                    into_follow_up_helper(&render_call(step), step, position)
+                });
+                examples.push(render_call(fixture));
+                examples.extend(helpers);
             }
         }
     }
@@ -265,6 +285,28 @@ pub(super) fn render_spec_file(
     super::values::use_identity_matchers(&spec)
 }
 
+pub(super) fn follow_up_name(fixture: &Fixture, position: usize) -> String {
+    format!(
+        "follow_up_{}_{position}",
+        crate::e2e::escape::sanitize_ident(&fixture.id)
+    )
+}
+
+/// Turn a follow-up step rendered as an example into the method the main example calls.
+fn into_follow_up_helper(rendered: &str, step: &Fixture, position: usize) -> String {
+    let mut declared = false;
+    rendered
+        .split_inclusive('\n')
+        .map(|line| {
+            if declared || !line.starts_with("  it ") {
+                return line.to_string();
+            }
+            declared = true;
+            format!("  def {}\n", follow_up_name(step, position))
+        })
+        .collect()
+}
+
 /// Whether [`render_spec_file`] emits a real example for this fixture rather than a `skip` stub.
 ///
 /// The category-level gate in `ruby.rs` decides whether to emit the spec file at all, and this
@@ -290,6 +332,7 @@ pub(super) fn renders_a_real_example(
         || has_not_error
         || is_streaming
         || !fixture.assertions.is_empty()
+        || !fixture.follow_up.is_empty()
         || has_usable_assertion(fixture, field_resolver, result_is_simple)
 }
 

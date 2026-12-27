@@ -159,6 +159,8 @@ fn render_error_test_body(
             pattern => pattern,
             message_value => message_value,
             field_checks => field_checks.trim_end(),
+            // `expectException` would end the whole test at a follow-up call's throw.
+            catches => crate::e2e::codegen::follow_up::in_step(),
             skip_marker => skip_marker,
             collect_snippet => collect_snippet,
             result_var => result_var,
@@ -166,6 +168,20 @@ fn render_error_test_body(
     )
     .trim_end()
     .to_string()
+}
+
+fn follow_up_name(method_name: &str, position: usize) -> String {
+    format!("followUp_{method_name}_{position}")
+}
+
+/// Turn a follow-up step rendered as a test into the private method the main test calls.
+pub(super) fn into_follow_up_helper(rendered: &str, step: &Fixture, position: usize) -> String {
+    let method_name = crate::e2e::escape::sanitize_filename(&step.id);
+    rendered.replacen(
+        &format!("public function test_{method_name}("),
+        &format!("private function {}(", follow_up_name(&method_name, position)),
+        1,
+    )
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -558,6 +574,12 @@ pub(super) fn render_test_method(
     } else {
         String::new()
     };
+
+    let mut teardown: Vec<String> = Vec::from_iter(Some(teardown_block).filter(|block| !block.is_empty()));
+    crate::e2e::codegen::follow_up::settle_teardown(&mut teardown, fixture, |position| {
+        format!("        $this->{}();\n", follow_up_name(&method_name, position))
+    });
+    let teardown_block = teardown.concat();
 
     let rendered = crate::e2e::template_env::render(
         "php/test_method.jinja",

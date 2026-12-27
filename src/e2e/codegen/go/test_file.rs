@@ -72,6 +72,12 @@ pub(super) fn render_test_file(category: &str, fixtures: &[&Fixture], context: G
     out.push_str(&hash::e2e_header(CommentStyle::DoubleSlash));
     let _ = writeln!(out);
 
+    // A follow-up call needs the same imports as a fixture of its own.
+    let rendered_fixtures = fixtures;
+    let every_call = crate::e2e::codegen::follow_up::every_call(fixtures.iter().copied());
+    let fixtures: Vec<&Fixture> = every_call.iter().collect();
+    let fixtures = fixtures.as_slice();
+
     let needs_pkg = fixtures
         .iter()
         .any(|f| fixture_has_go_callable(f, e2e_config) || f.is_http_test() || f.visitor.is_some());
@@ -192,24 +198,29 @@ pub(super) fn render_test_file(category: &str, fixtures: &[&Fixture], context: G
             let _ = writeln!(body);
         }
     }
-    for (i, fixture) in fixtures.iter().enumerate() {
-        render_test_function_with_facts(
-            &mut body,
-            fixture,
-            GoTestFunctionContext {
-                import_alias,
-                e2e_config,
-                adapters,
-                data_enum_names,
-                config,
-                type_defs,
-                enums,
-                errors,
-                functions,
-            },
-            crate_facts,
-        );
-        if i + 1 < fixtures.len() {
+    let context = || GoTestFunctionContext {
+        import_alias,
+        e2e_config,
+        adapters,
+        data_enum_names,
+        config,
+        type_defs,
+        enums,
+        errors,
+        functions,
+    };
+    for (i, fixture) in rendered_fixtures.iter().enumerate() {
+        let helpers = crate::e2e::codegen::follow_up::render_steps(fixture, |step, position| {
+            let mut helper = String::new();
+            render_test_function_with_facts(&mut helper, step, context(), crate_facts);
+            super::test_function::into_follow_up_helper(&helper, step, position)
+        });
+        render_test_function_with_facts(&mut body, fixture, context(), crate_facts);
+        for helper in helpers {
+            let _ = writeln!(body);
+            body.push_str(&helper);
+        }
+        if i + 1 < rendered_fixtures.len() {
             let _ = writeln!(body);
         }
     }

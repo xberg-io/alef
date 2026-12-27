@@ -92,11 +92,12 @@ impl E2eCodegen for RubyCodegen {
         let has_mock_server_fixtures = groups
             .iter()
             .flat_map(|g| g.fixtures.iter())
-            .any(|f| f.needs_mock_server());
+            .any(|f| f.needs_mock_server() || f.follow_up_fixtures().any(|step| step.needs_mock_server()));
 
+        let every_call = super::follow_up::every_call(groups.iter().flat_map(|g| g.fixtures.iter()));
         let file_input_scan = super::file_inputs::FileInputScan::new(type_defs, enums);
         // Check if any fixture uses file_path or bytes args (needs chdir to test_documents).
-        let has_file_fixtures = groups.iter().flat_map(|g| g.fixtures.iter()).any(|f| {
+        let has_file_fixtures = every_call.iter().any(|f| {
             let cc = e2e_config.resolve_call_for_fixture(
                 f.call.as_deref(),
                 &f.id,
