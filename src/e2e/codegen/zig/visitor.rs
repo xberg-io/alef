@@ -83,6 +83,7 @@ pub(super) fn emit_visitor_test_body(
     expects_error: bool,
     field_resolver: &FieldResolver,
     use_test_assertions: bool,
+    repeated_calls: usize,
 ) {
     // Allocator for the JSON-parse of the result blob (and any helper allocs).
     let _ = writeln!(out, "    var gpa: std.heap.DebugAllocator(.{{}}) = .init;");
@@ -152,6 +153,22 @@ pub(super) fn emit_visitor_test_body(
         "    const _html_z = try std.heap.c_allocator.dupeSentinel(u8, \"{escaped_html}\", 0);"
     );
     let _ = writeln!(out, "    defer std.heap.c_allocator.free(_html_z);");
+    // The earlier calls of a `repeat` reuse the options and visitor; each result is released.
+    for _ in 0..repeated_calls {
+        let _ = writeln!(out, "    {{");
+        let _ = writeln!(
+            out,
+            "        const _repeated = {module_name}.c.{function_name}(_html_z.ptr, _options);",
+            function_name = symbols.function_name
+        );
+        let _ = writeln!(out, "        try testing.expect(_repeated != 0);");
+        let _ = writeln!(
+            out,
+            "        {module_name}.c.{result_free}(_repeated);",
+            result_free = symbols.result_free
+        );
+        let _ = writeln!(out, "    }}");
+    }
     let _ = writeln!(
         out,
         "    const _result = {module_name}.c.{function_name}(_html_z.ptr, _options);",
@@ -324,6 +341,7 @@ mod zig_visitor_tests {
             false,
             &resolver,
             true,
+            0,
         );
         assert_eq!(generated.matches("std.heap.c_allocator.dupeSentinel(u8,").count(), 2);
         assert!(generated.contains("std.heap.c_allocator.dupeSentinel(u8, \"{}\", 0)"));
@@ -351,6 +369,7 @@ mod zig_visitor_tests {
             false,
             &resolver,
             true,
+            0,
         );
 
         assert!(
@@ -386,6 +405,7 @@ mod zig_visitor_tests {
             false,
             &resolver,
             true,
+            0,
         );
 
         assert!(
@@ -423,6 +443,7 @@ mod zig_visitor_tests {
             false,
             &resolver,
             true,
+            0,
         );
 
         assert!(
@@ -453,6 +474,7 @@ mod zig_visitor_tests {
                 expects_error,
                 &resolver,
                 true,
+                0,
             );
 
             let expected_check = if expects_error {
@@ -554,6 +576,7 @@ mod zig_visitor_tests {
             false,
             &resolver,
             true,
+            0,
         );
 
         assert!(content.contains("sample.c.abc_render_options_from_json"));

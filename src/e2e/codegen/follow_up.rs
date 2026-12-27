@@ -83,7 +83,7 @@ pub(crate) fn settle_teardown(teardown: &mut Vec<String>, fixture: &Fixture, cal
 }
 
 /// Why `fixture`'s `follow_up` calls keep it out of `language`'s suite.
-pub(super) fn exclusion(fixture: &Fixture, language: &str, e2e_config: &E2eConfig) -> Option<&'static str> {
+pub(crate) fn exclusion(fixture: &Fixture, language: &str, e2e_config: &E2eConfig) -> Option<&'static str> {
     if fixture.follow_up.is_empty() {
         return None;
     }

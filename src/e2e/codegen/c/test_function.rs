@@ -100,6 +100,29 @@ pub(super) fn emit_c_error_epilogue(
     crate::e2e::codegen::error_path_assertions::emit_runtime_with_errors(out, fixture, "    // ", "c", &reachable);
 }
 
+/// The calls before the asserted one of a `repeat` (#1263). `statements` make one call, check it
+/// and release what it returned; every argument they name was built once, ahead of the loop.
+pub(super) fn emit_repeated_calls(out: &mut String, fixture: &Fixture, statements: &[String]) {
+    let repeated = fixture.repeated_calls();
+    if repeated == 0 {
+        return;
+    }
+    let _ = writeln!(out, "    for (int _repeat = 0; _repeat < {repeated}; ++_repeat) {{");
+    for statement in statements {
+        let _ = writeln!(out, "        {statement}");
+    }
+    let _ = writeln!(out, "    }}");
+}
+
+/// The statements of a repeated call returning an owned handle: it must succeed and is freed.
+pub(super) fn repeated_handle_call(handle_ty: &str, call: &str, free_fn: &str) -> [String; 3] {
+    [
+        format!("{handle_ty} _repeated = {call};"),
+        "assert(_repeated != 0 && \"expected call to succeed\");".to_string(),
+        format!("{free_fn}(_repeated);"),
+    ]
+}
+
 /// Snippet-local definition of the `ALEF_TEST_SKIP` guard macro.
 ///
 /// The generated e2e runner declares this macro in its `test_runner.h`, but a
@@ -662,6 +685,14 @@ pub(super) fn render_test_function_impl(
         };
         arg_parts.extend(extra_args.iter().cloned());
         let args_str = arg_parts.join(", ");
+        emit_repeated_calls(
+            out,
+            fixture,
+            &[
+                format!("int32_t _repeated = {function_name}({args_str});"),
+                "assert(_repeated == 0 && \"expected call to succeed\");".to_string(),
+            ],
+        );
         let _ = writeln!(out, "    int32_t {result_var} = {function_name}({args_str});");
         if expects_error {
             let _ = writeln!(out, "    assert({result_var} != 0 && \"expected call to fail\");");
@@ -964,7 +995,10 @@ pub(super) fn render_test_function_impl(
             return Ok(());
         }
 
-        let _ = writeln!(out, "    {handle_ty} {result_var} = {call_fn}(client{method_args});");
+        let free_result = format!("{prefix}_{}_free", result_type_name.to_snake_case());
+        let call = format!("{call_fn}(client{method_args})");
+        emit_repeated_calls(out, fixture, &repeated_handle_call(&handle_ty, &call, &free_result));
+        let _ = writeln!(out, "    {handle_ty} {result_var} = {call};");
         let _ = writeln!(out, "    assert({result_var} != 0 && \"expected call to succeed\");");
 
         let mut intermediate_handles: Vec<(String, String)> = Vec::new();
@@ -1198,8 +1232,30 @@ pub(super) fn render_test_function_impl(
             let _ = writeln!(out, "    {line}");
         }
 
+        let call = format!("{function_name}({args_str})");
+        if fixture.repeated_calls() > 0 {
+            let has_not_error = fixture.assertions.iter().any(|a| a.assertion_type == "not_error");
+            let mut statements = vec![format!("{raw_type} _repeated = {call};")];
+            match raw_type {
+                "char*" => {
+                    let free_fn = c_free_fn.map_or_else(|| format!("{prefix}_free_string"), str::to_string);
+                    if result_is_option {
+                        statements.push(format!("if (_repeated != NULL) {{ {free_fn}(_repeated); }}"));
+                    } else {
+                        statements.push("assert(_repeated != NULL && \"expected call to succeed\");".to_string());
+                        statements.push(format!("{free_fn}(_repeated);"));
+                    }
+                }
+                "int32_t" if has_not_error => {
+                    statements.push("assert(_repeated >= 0 && \"expected call to succeed\");".to_string());
+                }
+                _ => statements.push("(void)_repeated;".to_string()),
+            }
+            emit_repeated_calls(out, fixture, &statements);
+        }
+
         // Declare result variable.
-        let _ = writeln!(out, "    {raw_type} {result_var} = {function_name}({args_str});");
+        let _ = writeln!(out, "    {raw_type} {result_var} = {call};");
 
         for line in &arg_cleanup {
             let _ = writeln!(out, "    {line}");
@@ -1480,6 +1536,14 @@ pub(super) fn render_test_function_impl(
     // semantics the Go/Zig bindings get for free via GC / borrow checking.
     if let Some(capsule) = config.ffi.as_ref().and_then(|f| f.capsule_types.get(result_type_label)) {
         let c_return_type = &capsule.c_return_type;
+        emit_repeated_calls(
+            out,
+            fixture,
+            &[
+                format!("const {c_return_type} *_repeated = {prefixed_fn}({args_str});"),
+                "assert(_repeated != NULL && \"expected call to succeed\");".to_string(),
+            ],
+        );
         let _ = writeln!(
             out,
             "    const {c_return_type} *{result_var} = {prefixed_fn}({args_str});"
@@ -1519,7 +1583,10 @@ pub(super) fn render_test_function_impl(
     }
 
     // The FFI returns an opaque handle; extract the content string from it.
-    let _ = writeln!(out, "    {handle_ty} {result_var} = {prefixed_fn}({args_str});");
+    let call = format!("{prefixed_fn}({args_str})");
+    let free_result = format!("{prefix}_{}_free", result_type_name.to_snake_case());
+    emit_repeated_calls(out, fixture, &repeated_handle_call(&handle_ty, &call, &free_result));
+    let _ = writeln!(out, "    {handle_ty} {result_var} = {call};");
     let _ = writeln!(out, "    assert({result_var} != 0 && \"expected call to succeed\");");
 
     // Collect fields accessed by assertions so we can emit accessor calls.

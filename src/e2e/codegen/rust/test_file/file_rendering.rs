@@ -38,6 +38,13 @@ pub fn render_test_file(
 
     let module = resolve_module(e2e_config, dep_name);
 
+    // A follow-up call is rendered inside its fixture's test, but its imports, helpers and
+    // `mod` declarations are decided here like any other call's. ~keep
+    let follow_ups: Vec<Fixture> = fixtures.iter().flat_map(|f| f.follow_up_fixtures()).collect();
+    let rendered_fixtures = fixtures;
+    let fixtures: Vec<&Fixture> = fixtures.iter().copied().chain(&follow_ups).collect();
+    let fixtures = fixtures.as_slice();
+
     // Call-based: has mock_response OR is a plain function-call fixture (no http, no mock) with a
     // configured function name. Pure schema/spec stubs (function name empty) use the stub path.
     let file_has_call_based = fixtures.iter().any(|f| {
@@ -145,7 +152,7 @@ pub fn render_test_file(
     // on whether the body actually references each imported symbol. Emitting unused
     // imports trips `-D unused_imports` in the consumer crate.
     let mut body_buf = String::new();
-    for fixture in fixtures {
+    for fixture in rendered_fixtures {
         render_test_function(
             &mut body_buf,
             fixture,

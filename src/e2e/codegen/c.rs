@@ -264,7 +264,7 @@ impl E2eCodegen for CCodegen {
         let needs_mock_server = active_groups
             .iter()
             .flat_map(|(_, fixtures)| fixtures.iter())
-            .any(|f| f.needs_mock_server());
+            .any(|f| f.needs_mock_server() || f.follow_up_fixtures().any(|step| step.needs_mock_server()));
         files.push(GeneratedFile {
             path: output_base.join("Makefile"),
             content: render_makefile(
@@ -349,7 +349,18 @@ impl E2eCodegen for CCodegen {
         if !visitor_fixtures.is_empty() {
             files.push(GeneratedFile {
                 path: output_base.join("test_visitor.c"),
-                content: render_visitor_test_file(&visitor_fixtures, &header, &prefix, e2e_config, config, ir)?,
+                content: {
+                    let mut content =
+                        render_visitor_test_file(&visitor_fixtures, &header, &prefix, e2e_config, config, ir)?;
+                    let render_call = call_renderer(result_var, e2e_config, lang, config, type_defs, enums, errors, ir);
+                    for fixture in &visitor_fixtures {
+                        follow_up::append(&mut content, fixture, &render_call)?;
+                    }
+                    if let Some(includes_offset) = content.find("#include \"test_runner.h\"") {
+                        append_file_helpers(&mut content, includes_offset);
+                    }
+                    content
+                },
                 generated_header: true,
             });
         }
@@ -399,6 +410,12 @@ fn render_c_snippet(
     functions: &[crate::core::ir::FunctionDef],
 ) -> Result<String> {
     let ir = CallIr { functions, type_defs };
+    // A snippet shows the call once; repeating it and following it up are test behaviour. ~keep
+    let fixture = &Fixture {
+        repeat: None,
+        follow_up: Vec::new(),
+        ..fixture.clone()
+    };
     let mut info = resolve_fixture_call_info(fixture, e2e_config, config, "c", ir);
     let call = e2e_config.resolve_call_for_fixture(
         fixture.call.as_deref(),
@@ -1058,6 +1075,7 @@ mod enum_field_inference;
 #[cfg(test)]
 mod error_status_code_tests;
 mod ffi_constructors;
+mod follow_up;
 mod list_element;
 #[cfg(test)]
 mod mock_capture_gate_tests;
@@ -1102,53 +1120,29 @@ mod client_options;
 use test_function::render_test_function_impl;
 use visitor::render_visitor_test_file;
 
-#[allow(clippy::too_many_arguments)]
-fn render_test_file(
-    category: &str,
-    fixtures: &[&Fixture],
-    header: &str,
-    _prefix: &str,
-    result_var: &str,
-    e2e_config: &E2eConfig,
-    lang: &str,
-    field_resolver: &FieldResolver,
-    config: &ResolvedCrateConfig,
-    type_defs: &[crate::core::ir::TypeDef],
-    enums: &[crate::core::ir::EnumDef],
-    errors: &[crate::core::ir::ErrorDef],
-    ir: CallIr<'_>,
-) -> anyhow::Result<String> {
-    let mut out = String::new();
-    out.push_str(&hash::e2e_header(CommentStyle::Block));
-    let _ = writeln!(out, "/* E2e tests for category: {category} */");
-    let _ = writeln!(out);
-    let _ = writeln!(out, "#include <assert.h>");
-    let _ = writeln!(out, "#include <stdint.h>");
-    let _ = writeln!(out, "#include <string.h>");
-    let _ = writeln!(out, "#include <stdio.h>");
-    let _ = writeln!(out, "#include <stdlib.h>");
-    let mut headers = std::collections::BTreeSet::from([header.to_string()]);
-    for fixture in fixtures {
-        let call = e2e_config.resolve_call_for_fixture(
-            fixture.call.as_deref(),
-            &fixture.id,
-            &fixture.resolved_category(),
-            &fixture.tags,
-            &fixture.input,
-        );
-        headers.insert(effective_c_header(call, config));
+/// Emit the helpers this file's rendered test functions call.
+fn append_file_helpers(out: &mut String, includes_offset: usize) {
+    if out.contains("alef_e2e_client_json(") {
+        out.insert_str(includes_offset, &client_options::helpers());
     }
-    for header in headers {
-        let _ = writeln!(out, "#include \"{header}\"");
-    }
-    let _ = writeln!(out, "#include \"test_runner.h\"");
-    let _ = writeln!(out);
-    // Byte offset right after the fixed `#include` block, before any fixture body -- passed to
-    // `assertion_mock_capture::append_helper_if_referenced` below so it can insert the mock
-    // helper's own extra includes (sys/socket.h et al.) at the top of the file, not after the
-    // fixture bodies where the helper definition itself lands. ~keep
-    let includes_offset = out.len();
+    // The `mock.*` once-per-suite request-count helper (alef issue #443) -- see
+    // `assertion_mock_capture::append_helper_if_referenced` for why C also needs extra
+    // `#include`s injected here, unlike every other wired backend.
+    assertion_mock_capture::append_helper_if_referenced(out, includes_offset);
+}
 
+/// The renderer of one fixture's `void test_<id>(void)` function.
+#[allow(clippy::too_many_arguments)]
+fn call_renderer<'a>(
+    result_var: &'a str,
+    e2e_config: &'a E2eConfig,
+    lang: &'a str,
+    config: &'a ResolvedCrateConfig,
+    type_defs: &'a [crate::core::ir::TypeDef],
+    enums: &'a [crate::core::ir::EnumDef],
+    errors: &'a [crate::core::ir::ErrorDef],
+    ir: CallIr<'a>,
+) -> impl Fn(&mut String, &Fixture) -> anyhow::Result<()> + 'a {
     // Extend the operator-declared `fields_c_types` with entries the IR itself proves are
     // enum-typed, before any per-fixture derivation runs. Neither input varies per fixture
     // (`type_defs`/`enums` are the whole crate's IR), so this is computed once. Config always
@@ -1164,7 +1158,7 @@ fn render_test_file(
         effective_fields_c_types.entry(key).or_insert(type_name);
     }
 
-    for (i, fixture) in fixtures.iter().enumerate() {
+    move |out: &mut String, fixture: &Fixture| -> anyhow::Result<()> {
         // Visitor fixtures are filtered out before render_test_file is called.
         // This guard is a safety net in case a fixture reaches here unexpectedly.
         if fixture.visitor.is_some() {
@@ -1212,7 +1206,6 @@ fn render_test_file(
         effective_fields_enum.extend(enum_fields_from_ir(&effective_fields_c_types, enums));
 
         let per_call_field_resolver = call_field_resolver::build(e2e_config, fixture_call, lang, ir, enums);
-        let _ = field_resolver; // top-level resolver retained for compat; per-call wins
         let field_resolver = &per_call_field_resolver;
 
         // Which `result_fields`/`fields` collections govern THIS fixture's call, by the
@@ -1237,7 +1230,7 @@ fn render_test_file(
             TargetParams::resolve(fixture_call, lang, ir)
         };
         render_test_function_impl(
-            &mut out,
+            out,
             fixture,
             &prefix,
             &call_info.function_name,
@@ -1278,20 +1271,70 @@ fn render_test_file(
             &fixture.assertions,
         );
         crate::e2e::codegen::fail_on_unsupported_assertion_type_markers(&out[fixture_start..], "c", &fixture.id);
-        crate::e2e::codegen::inert_example::warn_completed_test(&mut out, fixture_start, &fixture.id);
+        crate::e2e::codegen::inert_example::warn_completed_test(out, fixture_start, &fixture.id);
+        Ok(())
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+fn render_test_file(
+    category: &str,
+    fixtures: &[&Fixture],
+    header: &str,
+    _prefix: &str,
+    result_var: &str,
+    e2e_config: &E2eConfig,
+    lang: &str,
+    _field_resolver: &FieldResolver,
+    config: &ResolvedCrateConfig,
+    type_defs: &[crate::core::ir::TypeDef],
+    enums: &[crate::core::ir::EnumDef],
+    errors: &[crate::core::ir::ErrorDef],
+    ir: CallIr<'_>,
+) -> anyhow::Result<String> {
+    let mut out = String::new();
+    out.push_str(&hash::e2e_header(CommentStyle::Block));
+    let _ = writeln!(out, "/* E2e tests for category: {category} */");
+    let _ = writeln!(out);
+    let _ = writeln!(out, "#include <assert.h>");
+    let _ = writeln!(out, "#include <stdint.h>");
+    let _ = writeln!(out, "#include <string.h>");
+    let _ = writeln!(out, "#include <stdio.h>");
+    let _ = writeln!(out, "#include <stdlib.h>");
+    let mut headers = std::collections::BTreeSet::from([header.to_string()]);
+    let follow_ups: Vec<Fixture> = fixtures.iter().flat_map(|f| f.follow_up_fixtures()).collect();
+    for fixture in fixtures.iter().copied().chain(&follow_ups) {
+        let call = e2e_config.resolve_call_for_fixture(
+            fixture.call.as_deref(),
+            &fixture.id,
+            &fixture.resolved_category(),
+            &fixture.tags,
+            &fixture.input,
+        );
+        headers.insert(effective_c_header(call, config));
+    }
+    for header in headers {
+        let _ = writeln!(out, "#include \"{header}\"");
+    }
+    let _ = writeln!(out, "#include \"test_runner.h\"");
+    let _ = writeln!(out);
+    // Byte offset right after the fixed `#include` block, before any fixture body -- passed to
+    // `assertion_mock_capture::append_helper_if_referenced` below so it can insert the mock
+    // helper's own extra includes (sys/socket.h et al.) at the top of the file, not after the
+    // fixture bodies where the helper definition itself lands. ~keep
+    let includes_offset = out.len();
+
+    let render_call = call_renderer(result_var, e2e_config, lang, config, type_defs, enums, errors, ir);
+
+    for (i, fixture) in fixtures.iter().enumerate() {
+        render_call(&mut out, fixture)?;
+        follow_up::append(&mut out, fixture, &render_call)?;
         if i + 1 < fixtures.len() {
             let _ = writeln!(out);
         }
     }
 
-    // Emit the `mock.*` once-per-suite request-count helper (alef issue #443) iff this file's
-    // rendered test functions actually call it -- see `assertion_mock_capture::
-    // append_helper_if_referenced` for why C also needs extra `#include`s injected here, unlike
-    // every other wired backend.
-    if out.contains("alef_e2e_client_json(") {
-        out.insert_str(includes_offset, &client_options::helpers());
-    }
-    assertion_mock_capture::append_helper_if_referenced(&mut out, includes_offset);
+    append_file_helpers(&mut out, includes_offset);
 
     Ok(out)
 }

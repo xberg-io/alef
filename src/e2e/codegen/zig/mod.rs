@@ -86,6 +86,7 @@ mod http;
 mod is_true_tests;
 #[cfg(test)]
 mod mock_capture_gate_tests;
+mod repeat_follow_up;
 #[cfg(test)]
 mod result_is_json_struct_ir_tests;
 mod result_shape;
@@ -332,6 +333,14 @@ impl E2eCodegen for ZigE2eCodegen {
 
         // Generate build.zig - collect test file names first.
 
+        // A follow-up call needs the same build wiring as any other call.
+        let follow_ups: Vec<Fixture> = groups
+            .iter()
+            .flat_map(|g| g.fixtures.iter())
+            .flat_map(|f| f.follow_up_fixtures())
+            .collect();
+        let all_calls = || groups.iter().flat_map(|g| g.fixtures.iter()).chain(&follow_ups);
+
         let file_input_scan = super::file_inputs::FileInputScan::new(type_defs, enums);
         // Whether any active fixture uses file-based args (`file_path` or
         // `bytes`). Only when true do the generated tests need the working
@@ -340,7 +349,7 @@ impl E2eCodegen for ZigE2eCodegen {
         // `test_documents/` directory, so emitting `setCwd` for them causes
         // `FileNotFound` at spawn time because zig tries to `chdir` into a
         // directory that does not exist before execing the test binary.
-        let has_file_fixtures = groups.iter().flat_map(|g| g.fixtures.iter()).any(|f| {
+        let has_file_fixtures = all_calls().any(|f| {
             let cc = e2e_config.resolve_call_for_fixture(
                 f.call.as_deref(),
                 &f.id,
@@ -359,7 +368,7 @@ impl E2eCodegen for ZigE2eCodegen {
         // binary and exports `MOCK_SERVER_URL`. Without it the
         // tests fall back to `http://localhost:8080` and fail with connection
         // refused (the server binds an ephemeral 127.0.0.1 port).
-        let needs_mock_server = groups.iter().flat_map(|g| g.fixtures.iter()).any(|f| {
+        let needs_mock_server = all_calls().any(|f| {
             if f.needs_mock_server() {
                 return true;
             }

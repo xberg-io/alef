@@ -164,11 +164,16 @@ pub(super) fn render_visitor_test_file(
         let _ = writeln!(out, "    {prefix}_options_set_visitor(_options, _visitor);");
         let _ = writeln!(out);
 
-        // Call the configured C FFI function.
-        let _ = writeln!(
-            out,
-            "    {handle_ty} _result = {function_name}(\"{html_escaped}\", _options);"
+        let call = format!("{function_name}(\"{html_escaped}\", _options)");
+        let free_result = format!("{prefix}_{result_type_snake}_free");
+        super::test_function::emit_repeated_calls(
+            &mut out,
+            fixture,
+            &super::test_function::repeated_handle_call(&handle_ty, &call, &free_result),
         );
+
+        // Call the configured C FFI function.
+        let _ = writeln!(out, "    {handle_ty} _result = {call};");
         let _ = writeln!(out, "    assert(_result != 0 && \"visitor call failed\");");
         let _ = writeln!(out);
 

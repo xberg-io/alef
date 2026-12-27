@@ -18,6 +18,9 @@ use crate::e2e::codegen::rust::mock_server::render_mock_server_setup;
 
 use super::helpers::{resolve_function_name_for_call, resolve_module_for_call};
 
+mod repeat;
+use repeat::share_argument;
+
 /// The local used when streaming assertions or documentation read drained items.
 ///
 /// ~keep Tests discard an unobserved collection; docs restore this binding before presenting
@@ -82,8 +85,71 @@ pub fn render_test_function(
         // Non-empty function name: fall through to emit a real function call below.
     }
 
+    let render_body = |call_fixture: &Fixture| {
+        render_call_body(
+            call_fixture,
+            e2e_config,
+            config,
+            type_defs,
+            enums,
+            functions,
+            dep_name,
+            client_factory,
+            docs_client,
+            snippet_expects_error,
+        )
+    };
+    let main = render_body(fixture);
+    let steps: Vec<CallBody> = fixture.follow_up_fixtures().map(|step| render_body(&step)).collect();
+
     let fn_name = crate::e2e::escape::sanitize_ident(&fixture.id);
-    let description = &fixture.description;
+    let is_async = main.is_async || steps.iter().any(|step| step.is_async);
+    let has_mock = fixture.mock_response.is_some();
+    let _ = writeln!(out, "#[test]");
+    let _ = writeln!(out, "fn test_{fn_name}() {{");
+    if is_async {
+        let _ = writeln!(out, "    common::runtime().block_on(async {{");
+    }
+    let _ = writeln!(out, "    // {}", fixture.description);
+
+    // Each follow-up call runs in a block of its own, before the main call's handle is torn
+    // down. ~keep
+    let mut body = main.body;
+    for step in steps {
+        let _ = writeln!(body, "    {{");
+        body.push_str(&step.body);
+        body.push_str(&step.teardown);
+        let _ = writeln!(body, "    }}");
+    }
+    body.push_str(&main.teardown);
+    if is_async {
+        let _ = writeln!(body, "    }});");
+    }
+    let _ = writeln!(body, "}}");
+    finalize_test_body(out, fixture, e2e_config, has_mock, &body);
+}
+
+/// One call of a test function: its statements and assertions, and the teardown that follows any
+/// later call.
+struct CallBody {
+    body: String,
+    teardown: String,
+    is_async: bool,
+}
+
+#[allow(clippy::too_many_arguments)]
+fn render_call_body(
+    fixture: &Fixture,
+    e2e_config: &E2eConfig,
+    config: &crate::core::config::ResolvedCrateConfig,
+    type_defs: &[crate::core::ir::TypeDef],
+    enums: &[crate::core::ir::EnumDef],
+    functions: &[crate::core::ir::FunctionDef],
+    dep_name: &str,
+    client_factory: Option<&str>,
+    docs_client: Option<&crate::e2e::fixture::FixtureDocsClient>,
+    snippet_expects_error: bool,
+) -> CallBody {
     let call_config = e2e_config.resolve_call_for_fixture(
         fixture.call.as_deref(),
         &fixture.id,
@@ -158,19 +224,6 @@ pub fn render_test_function(
         crate::e2e::codegen::streaming_assertions::resolve_is_streaming(fixture, call_config.streaming_enabled());
     let call_is_async = call_config.r#async || has_mock;
     let is_async = call_is_async || is_streaming || handle_teardown.is_some();
-    let _ = writeln!(out, "#[test]");
-    let _ = writeln!(out, "fn test_{fn_name}() {{");
-    if is_async {
-        let _ = writeln!(out, "    common::runtime().block_on(async {{");
-    }
-    let _ = writeln!(out, "    // {description}");
-
-    // Render the rest of the function body into a side buffer so we can post-process
-    // the `mock_server` binding name: if the body never reads `mock_server.url` (typical
-    // for error-path fixtures that only need the server held alive via Drop), we rename
-    // the binding to `_mock_server` to silence `-D unused_variables`. The original `out`
-    // is renamed to `final_out`; the inner code below writes to `out` (the body buffer).
-    let final_out = out;
     let mut body_buf = String::new();
     let out = &mut body_buf;
 
@@ -353,6 +406,8 @@ pub fn render_test_function(
         };
         arg_exprs.push(final_expr);
     }
+    // Entries past this one are configured constants, the same text on every call. ~keep
+    let mut object_args = arg_exprs.len();
 
     // Emit visitor if present in fixture.
     if let Some(visitor_spec) = &fixture.visitor {
@@ -379,6 +434,7 @@ pub fn render_test_function(
         } else {
             // Binding uses a visitor_function override that takes visitor as positional arg.
             arg_exprs.push("Some(visitor)".to_string());
+            object_args = arg_exprs.len();
         }
     } else {
         // No fixture-supplied visitor: append any extra positional args declared in
@@ -386,7 +442,25 @@ pub fn render_test_function(
         arg_exprs.extend(extra_args);
     }
 
+    // Rust calls take some arguments by value, so every call but the last is given a clone. ~keep
+    let mut earlier_args = arg_exprs.clone();
+    if fixture.repeated_calls() > 0 {
+        for (index, (last, earlier)) in arg_exprs
+            .iter_mut()
+            .zip(&mut earlier_args)
+            .take(object_args)
+            .enumerate()
+        {
+            let (declaration, shared, cloned) = share_argument(last, index + 1);
+            if let Some(declaration) = declaration {
+                let _ = writeln!(out, "    {declaration}");
+            }
+            *last = shared;
+            *earlier = cloned;
+        }
+    }
     let args_str = arg_exprs.join(", ");
+    let earlier_args_str = earlier_args.join(", ");
 
     let await_suffix = if call_is_async { ".await" } else { "" };
 
@@ -414,7 +488,7 @@ pub fn render_test_function(
                 out,
                 "    let client = {module}::{from_json_factory}(&client_config.to_string()).unwrap();"
             );
-            format!("client.{function_name}({args_str})")
+            "client.".to_string()
         } else if let Some((from_json_factory, json)) =
             crate::e2e::codegen::client_factory::client_config_call(fixture, e2e_config, call_config, "rust")
         {
@@ -423,7 +497,7 @@ pub fn render_test_function(
                 "    let client = {module}::{from_json_factory}({}).unwrap();",
                 crate::e2e::escape::rust_raw_string(&json)
             );
-            format!("client.{function_name}({args_str})")
+            "client.".to_string()
         } else {
             // `docs_client` is `None` on the e2e path, so the mock server keeps the
             // base-URL slot there no matter what a fixture's docs metadata says. ~keep
@@ -444,11 +518,13 @@ pub fn render_test_function(
                 out,
                 "    let client = {module}::{factory}(\"test-key\".to_string(), {base_url_arg}{trailing}).unwrap();"
             );
-            format!("client.{function_name}({args_str})")
+            "client.".to_string()
         }
     } else {
-        format!("{function_name}({args_str})")
+        String::new()
     };
+    let receiver = call_expr;
+    let call_expr = format!("{receiver}{function_name}({args_str})");
 
     let result_is_tree = call_config.effective_result_var() == "tree";
     // When the call config or rust override sets result_is_simple, the function
@@ -526,13 +602,9 @@ pub fn render_test_function(
                 None,
             );
         }
-        render_handle_teardown(out, handle_teardown, true);
-        if is_async {
-            let _ = writeln!(out, "    }});");
-        }
-        let _ = writeln!(out, "}}");
-        finalize_test_body(final_out, fixture, e2e_config, has_mock, &body_buf);
-        return;
+        let mut teardown = String::new();
+        render_handle_teardown(&mut teardown, handle_teardown, true);
+        return finish_call_body(body_buf, teardown, is_async, fixture);
     }
 
     // Non-error path: unwrap the result.
@@ -665,6 +737,22 @@ pub fn render_test_function(
     } else {
         format!("let {result_binding} = ")
     };
+
+    // The earlier calls of a `repeat`: each must succeed, and only the last one is asserted on. ~keep
+    if fixture.repeated_calls() > 0 {
+        let expect = if returns_result { ".expect(\"call failed\")" } else { "" };
+        let discard = if crate::e2e::codegen::call_ir::declared_result_is_unit(call_config, "rust", call_ir) {
+            ""
+        } else {
+            "let _ = "
+        };
+        for _ in 0..fixture.repeated_calls() {
+            let _ = writeln!(
+                out,
+                "    {discard}{receiver}{function_name}({earlier_args_str}){await_suffix}{expect};"
+            );
+        }
+    }
 
     let mut streaming_assertions = String::new();
     if is_streaming {
@@ -819,13 +907,20 @@ pub fn render_test_function(
         }
     }
 
-    render_handle_teardown(out, handle_teardown, false);
+    let mut teardown = String::new();
+    render_handle_teardown(&mut teardown, handle_teardown, false);
+    finish_call_body(body_buf, teardown, is_async, fixture)
+}
 
-    if is_async {
-        let _ = writeln!(out, "    }});");
+/// Record the markers `body` carries for assertions that could not be rendered.
+fn finish_call_body(body: String, teardown: String, is_async: bool, fixture: &Fixture) -> CallBody {
+    crate::e2e::codegen::fail_on_unavailable_field_markers(&body, "rust", &fixture.id, &fixture.assertions);
+    crate::e2e::codegen::fail_on_unsupported_assertion_type_markers(&body, "rust", &fixture.id);
+    CallBody {
+        body,
+        teardown,
+        is_async,
     }
-    let _ = writeln!(out, "}}");
-    finalize_test_body(final_out, fixture, e2e_config, has_mock, &body_buf);
 }
 
 fn render_handle_teardown(out: &mut String, teardown: Option<(&str, &str)>, handle_is_optional: bool) {
@@ -857,8 +952,6 @@ fn finalize_test_body(out: &mut String, fixture: &Fixture, e2e_config: &E2eConfi
         };
         render_mock_server_setup(out, fixture, e2e_config, var_name);
     }
-    crate::e2e::codegen::fail_on_unavailable_field_markers(body, "rust", &fixture.id, &fixture.assertions);
-    crate::e2e::codegen::fail_on_unsupported_assertion_type_markers(body, "rust", &fixture.id);
     out.push_str(&crate::e2e::codegen::inert_example::completed_body(
         body,
         "rust",

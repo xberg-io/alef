@@ -60,14 +60,12 @@ use crate::e2e::fixture::{Fixture, FixtureGroup};
 use super::E2eCodegen;
 use test_file::{is_skipped, render_test_file};
 
-/// Whether the Rust suite leaves `fixture` out: its own `skip` names rust, it declares
-/// `client_options` the Rust client factory configuration cannot apply, or it sets `repeat`
-/// (Rust calls take their arguments by value).
+/// Whether the Rust suite leaves `fixture` out: its own `skip` names rust, or it declares
+/// `client_options` the Rust client factory configuration cannot apply.
 fn rust_skips(fixture: &Fixture, e2e_config: &E2eConfig) -> bool {
     is_skipped(fixture, "rust")
-        || fixture.repeated_calls() > 0
-        || !fixture.follow_up.is_empty()
         || crate::e2e::codegen::client_factory::client_options_exclusion(fixture, e2e_config, "rust").is_some()
+        || crate::e2e::codegen::follow_up::exclusion(fixture, "rust", e2e_config).is_some()
 }
 
 /// The JSON crate path an emitted Rust test body may name.
@@ -113,7 +111,8 @@ impl E2eCodegen for RustE2eCodegen {
         let needs_mock_server = groups
             .iter()
             .flat_map(|g| g.fixtures.iter())
-            .any(|f| !rust_skips(f, e2e_config) && f.needs_mock_server());
+            .filter(|f| !rust_skips(f, e2e_config))
+            .any(|f| f.needs_mock_server() || f.follow_up_fixtures().any(|step| step.needs_mock_server()));
 
         // Check if any fixture uses the http integration test pattern (sample_project http fixtures).
         let needs_http_tests = groups
@@ -302,6 +301,9 @@ fn render_docs_snippet(
     let enums = session.enums();
     let dep_name = resolve_crate_name(e2e_config, config).replace('-', "_");
     let mut call_fixture = fixture.docs_call_fixture();
+    // A snippet shows the call once; repeating it and following it up are test behaviour. ~keep
+    call_fixture.repeat = None;
+    call_fixture.follow_up.clear();
     let expects_error = fixture
         .assertions
         .iter()

@@ -183,6 +183,26 @@ pub(super) fn render_engine_factory_test_function(
         String::new()
     };
 
+    if fixture.repeated_calls() > 0 {
+        let call = format!("{prefix}_{function_name}(engine, url{extra_call_args})");
+        let (result_type, free_fn) = match raw_c_result_type {
+            Some("char*") => ("char*".to_string(), format!("{prefix}_free_string")),
+            other => (
+                handle_ty.clone(),
+                format!("{prefix}_{}_free", other.unwrap_or(result_type_name).to_snake_case()),
+            ),
+        };
+        // Without a verifiable assertion the asserted call tolerates a null result, and so do
+        // the earlier ones. ~keep
+        let release = format!("if (_repeated) {{ {free_fn}(_repeated); }}");
+        let mut statements = vec![format!("{result_type} _repeated = {call};")];
+        if raw_c_result_type.is_none() && has_active_assertions {
+            statements.push("assert(_repeated != 0 && \"expected call to succeed\");".to_string());
+        }
+        statements.push(release);
+        super::test_function::emit_repeated_calls(out, fixture, &statements);
+    }
+
     // When the function returns a raw C type that is NOT an opaque struct pointer, emit a
     // plain variable declaration.
     //   • "char*" — JSON-returning helpers (batch_scrape historic config); use char* type
@@ -569,6 +589,18 @@ pub(super) fn render_bytes_test_function(
     };
 
     let call_fn = format!("{prefix}_default_client_{function_name}");
+    super::test_function::emit_repeated_calls(
+        out,
+        fixture,
+        &[
+            "uint8_t* _ptr = NULL;".to_string(),
+            "uintptr_t _len = 0;".to_string(),
+            "uintptr_t _cap = 0;".to_string(),
+            format!("int32_t _repeated = {call_fn}(client{extra_args}, &_ptr, &_len, &_cap);"),
+            "assert(_repeated == 0 && \"expected call to succeed\");".to_string(),
+            format!("{prefix}_free_bytes(_ptr, _len, _cap);"),
+        ],
+    );
     let _ = writeln!(
         out,
         "    int32_t status = {call_fn}(client{extra_args}, &out_ptr, &out_len, &out_cap);"

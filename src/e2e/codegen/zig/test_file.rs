@@ -2,6 +2,7 @@ use super::args::build_args_and_setup;
 use super::assertion_runtime::{append_assertions, has_unavailable_fields};
 use super::assertions::{assertion_emits_code, render_assertion, render_json_assertion};
 use super::http::render_http_test_case;
+use super::repeat_follow_up::{append_follow_ups, append_release_helper, released_call};
 use super::stubs::test_backend_out_err_var_name;
 use super::visitor::{emit_visitor_test_body, resolve_zig_visitor_call_symbols};
 use super::*;
@@ -171,27 +172,31 @@ pub(super) fn render_test_file(
     let _ = writeln!(out, "// E2e tests for category: {category}");
     let _ = writeln!(out);
 
+    let render_call = |out: &mut String, fixture: &Fixture, wrap_as_test: bool| {
+        render_test_fn(
+            out,
+            fixture,
+            e2e_config,
+            function_name,
+            result_var,
+            args,
+            module_name,
+            ffi_prefix,
+            config,
+            type_defs,
+            errors,
+            wrap_as_test,
+            false,
+            ir,
+            enums,
+        );
+    };
     for fixture in fixtures {
         if fixture.http.is_some() {
             render_http_test_case(&mut out, fixture);
         } else {
-            render_test_fn(
-                &mut out,
-                fixture,
-                e2e_config,
-                function_name,
-                result_var,
-                args,
-                module_name,
-                ffi_prefix,
-                config,
-                type_defs,
-                errors,
-                true,
-                false,
-                ir,
-                enums,
-            );
+            render_call(&mut out, fixture, true);
+            append_follow_ups(&mut out, fixture, |out, step| render_call(out, step, false));
         }
         let _ = writeln!(out);
     }
@@ -207,6 +212,7 @@ pub(super) fn render_test_file(
         out.push('\n');
         out.push_str(&rendered);
     }
+    append_release_helper(&mut out);
 
     out
 }
@@ -516,6 +522,7 @@ fn render_test_fn(
             expects_error,
             field_resolver,
             wrap_as_test,
+            if for_docs { 0 } else { fixture.repeated_calls() },
         );
         if wrap_as_test {
             let _ = writeln!(out, "}}");
@@ -617,6 +624,24 @@ fn render_test_fn(
     } else {
         module_name.to_string()
     };
+
+    // The earlier calls of a `repeat`, each given the same arguments; only the last is asserted
+    // on. A repeated call cannot stream or expect an error, which validation refuses. ~keep
+    if !for_docs && !expects_error && fixture.repeated_calls() > 0 {
+        let call = format!("{call_prefix}.{function_name}({args_str})");
+        let returns_bytes = call_result_is_bytes && client_factory.is_some();
+        for _ in 0..fixture.repeated_calls() {
+            if result_is_json_struct || returns_bytes || call_returns_error_union {
+                let _ = writeln!(out, "    {}", released_call(&call, true));
+            } else if let Some(out_err_var) = register_out_err_var.as_deref() {
+                let _ = writeln!(out, "    {{");
+                emit_test_backend_register_call(out, &call_prefix, &function_name, &args_str, out_err_var);
+                let _ = writeln!(out, "    }}");
+            } else {
+                let _ = writeln!(out, "    {}", released_call(&call, false));
+            }
+        }
+    }
 
     if expects_error {
         // Error-path test: the call must fail. `if (expr) |_| {...} else |_| {...}`
