@@ -211,18 +211,28 @@ pub fn validate_fixtures_semantic_with_configured_languages(
             &fixture.tags,
             &fixture.input,
         );
-        for language in languages {
-            if let Some(missing) =
-                assertion_recipes::missing_recipe_for_language(fixture, call_config, language, e2e_config)
-            {
-                errors.push(ValidationError {
-                    file: fixture.source.clone(),
-                    message: format!(
-                        "fixture '{}' assertion '{}' requires assertion recipe '{}' for language '{}'",
-                        fixture.id, missing.field, missing.recipe, language
-                    ),
-                    severity: Severity::Error,
-                });
+        for made in std::iter::once(fixture.clone()).chain(fixture.follow_up_fixtures()) {
+            // Each follow-up call enables recipes through its own call configuration.
+            let made_config = e2e_config.resolve_call_for_fixture(
+                made.call.as_deref(),
+                &made.id,
+                &made.resolved_category(),
+                &made.tags,
+                &made.input,
+            );
+            for language in languages {
+                if let Some(missing) =
+                    assertion_recipes::missing_recipe_for_language(&made, made_config, language, e2e_config)
+                {
+                    errors.push(ValidationError {
+                        file: fixture.source.clone(),
+                        message: format!(
+                            "fixture '{}' assertion '{}' requires assertion recipe '{}' for language '{}'",
+                            fixture.id, missing.field, missing.recipe, language
+                        ),
+                        severity: Severity::Error,
+                    });
+                }
             }
         }
         for arg in fixture.resolved_args(call_config) {
@@ -1159,6 +1169,28 @@ mod tests {
             errors.iter().any(|e| {
                 e.severity == Severity::Error && e.message.contains("requires assertion recipe 'embeddings'")
             }),
+            "expected missing embeddings recipe error, got: {errors:?}"
+        );
+    }
+
+    #[test]
+    fn domain_assertion_without_recipe_on_a_follow_up_call_is_error() {
+        let mut fixture = make_fixture("test_embeddings", "test.json", None, None);
+        fixture.follow_up = vec![
+            serde_json::from_value(serde_json::json!({
+                "call": "extract",
+                "assertions": [{"type": "is_true", "field": "embeddings_valid"}]
+            }))
+            .expect("follow_up step parses"),
+        ];
+        let config = make_e2e_config(vec![("extract", CallConfig::default())]);
+
+        let errors = validate_fixtures_semantic(&[fixture], &config, &["rust".to_string()]);
+
+        assert!(
+            errors
+                .iter()
+                .any(|e| e.message.contains("requires assertion recipe 'embeddings'")),
             "expected missing embeddings recipe error, got: {errors:?}"
         );
     }

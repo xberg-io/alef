@@ -205,7 +205,8 @@ fn deserialize_fixture_value(mut value: serde_json::Value) -> Result<Fixture> {
             .tags
             .push(format!("{}{test_timeout_ms}", Fixture::TEST_TIMEOUT_TAG_PREFIX));
     }
-    for assertion in &mut fixture.assertions {
+    let step_assertions = fixture.follow_up.iter_mut().flat_map(|step| &mut step.assertions);
+    for assertion in fixture.assertions.iter_mut().chain(step_assertions) {
         crate::e2e::codegen::mock_assertions::normalize_body_assertion(assertion)
             .map_err(|reason| anyhow::anyhow!("fixture '{}': {reason}", fixture.id))?;
     }
@@ -279,6 +280,23 @@ fn expand_http_fixture_templates(http: &mut HttpFixture) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_follow_up_body_assertion_is_normalized_like_the_main_one() {
+        let value = serde_json::json!({
+            "id": "later_body",
+            "description": "A later call reads the request body",
+            "follow_up": [{"call": "extract", "assertions": [{
+                "type": "equals",
+                "field": "mock.requests[\"POST /api/chat\"].body.options.num_ctx",
+                "value": 8192
+            }]}]
+        });
+
+        let fixture = deserialize_fixture_value(value).expect("fixture parses");
+
+        assert_eq!(fixture.follow_up[0].assertions[0].value, Some(serde_json::json!(1)));
+    }
 
     #[test]
     fn top_level_config_stays_out_of_fixture_input() {
