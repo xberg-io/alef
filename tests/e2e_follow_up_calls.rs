@@ -15,10 +15,16 @@ const FIXTURE: &str = r#"{"id":"drives_backend","description":"the registered ba
   ]}"#;
 
 fn generate(language: &str) -> Vec<alef::core::backend::GeneratedFile> {
+    let (files, error) = generate_fixture(language, FIXTURE);
+    assert!(error.is_none(), "{language}: {error:?}");
+    files
+}
+
+fn generate_fixture(language: &str, fixture: &str) -> (Vec<alef::core::backend::GeneratedFile>, Option<anyhow::Error>) {
     let directory = tempfile::tempdir().expect("tempdir");
     let fixtures = directory.path().join("fixtures/contract");
     std::fs::create_dir_all(&fixtures).expect("fixtures directory");
-    std::fs::write(fixtures.join("drive.json"), FIXTURE).expect("fixture");
+    std::fs::write(fixtures.join("drive.json"), fixture).expect("fixture");
     let call = |name: &str, function: &str, argument: &str, extra: &str| {
         format!(
             r#"
@@ -68,8 +74,7 @@ function = "extract"
     let e2e = config.crates[0].e2e.clone().expect("e2e config");
     let (files, error) = alef::e2e::generate_e2e(&resolved, &e2e, Some(&[language.to_string()]), &[], &[], &[], &[])
         .expect("generation succeeds");
-    assert!(error.is_none(), "{language}: {error:?}");
-    files
+    (files, error)
 }
 
 const STUBS: &[(&str, &str)] = &[
@@ -170,15 +175,29 @@ public class Probe {{
     );
 }
 
+/// These targets have no in-process backend stub, so a sequence that registers one is left out
+/// rather than rendered without it.
 #[test]
-fn a_target_without_support_leaves_the_fixture_out() {
-    for language in ["python", "node", "go", "rust"] {
-        let rendered = generate(language)
-            .iter()
-            .filter(|file| file.content.to_lowercase().replace('_', "").contains("drivesbackend"))
-            .count();
-        assert_eq!(rendered, 0, "{language}");
+fn a_target_without_a_backend_stub_leaves_a_registering_sequence_out() {
+    let fixture: alef::e2e::fixture::Fixture = serde_json::from_str(
+        r#"{"id":"drives","description":"d","args":[{"name":"backend","field":"input","type":"test_backend"}],
+            "follow_up":[{"call":"extract"}]}"#,
+    )
+    .expect("fixture");
+    let config: alef::e2e::config::E2eConfig = toml::from_str(
+        r#"
+[call]
+function = "register_backend"
+[calls.extract]
+function = "extract"
+"#,
+    )
+    .expect("config");
+    for language in ["brew", "c", "gleam", "kotlin"] {
+        let decision = alef::e2e::codegen::fixture_inclusion(&fixture, language, &config);
+        assert!(!decision.is_included(), "{language}");
     }
+    assert!(alef::e2e::codegen::fixture_inclusion(&fixture, "java", &config).is_included());
 }
 
 #[test]
@@ -192,4 +211,16 @@ fn a_follow_up_naming_an_unknown_call_is_refused() {
             .any(|error| error.message.contains("references unknown call 'nope'")),
         "{errors:?}"
     );
+}
+
+/// A follow-up call's assertions pass the same gate as the main call's: generation reports an
+/// unsupported type instead of leaving it to a renderer.
+#[test]
+fn an_unsupported_assertion_type_in_a_follow_up_is_reported() {
+    let (_, error) = generate_fixture(
+        "go",
+        &FIXTURE.replacen(r#""type":"equals""#, r#""type":"no_such_type""#, 1),
+    );
+    let error = error.expect("generation reports the assertion type");
+    assert!(format!("{error:#}").contains("no_such_type"), "{error:#}");
 }

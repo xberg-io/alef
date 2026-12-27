@@ -72,6 +72,9 @@ impl Fixture {
             }
         }
         fixture.mock_response = None;
+        // A snippet shows one call.
+        fixture.follow_up.clear();
+        fixture.repeat = None;
         if let Some(input) = fixture.input.as_object_mut() {
             input.remove("mock_responses");
         }

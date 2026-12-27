@@ -367,6 +367,37 @@ pub(super) fn render_test_method(
             None
         };
 
+    // Rendered first, so the teardown they defer is known. A step has no `follow_up` of its own.
+    let follow_up_helpers = if fixture.follow_up.is_empty() {
+        Vec::new()
+    } else {
+        crate::e2e::codegen::follow_up::render_steps(fixture, |step, position| {
+            let mut rendered = String::new();
+            render_test_method(
+                &mut rendered,
+                step,
+                class_name,
+                _function_name,
+                _result_var,
+                _args,
+                options_type,
+                result_is_simple,
+                e2e_config,
+                nested_types,
+                nested_types_optional,
+                adapters,
+                config,
+                type_defs,
+                enums,
+                functions,
+                errors,
+            );
+            let declaration = format!("    @Test\n    void test{method_name}(");
+            let helper = format!("    private void {}(", follow_up_method_name(&method_name, position));
+            rendered.replacen(&declaration, &helper, 1)
+        })
+    };
+
     let mut teardown_block = String::new();
     let (mut setup_lines, args_str) = build_args_and_setup(
         &filtered_args,
@@ -568,6 +599,14 @@ pub(super) fn render_test_method(
     let unrenderable_error_assertions =
         crate::e2e::codegen::error_path_assertions::render_with_errors(fixture, "        // ", "java", &reachable);
 
+    // A follow-up step leaves its teardown to the test, since a later step may call through it.
+    if crate::e2e::codegen::follow_up::in_step() {
+        let mut lines = vec![std::mem::take(&mut teardown_block)];
+        lines.retain(|line| !line.is_empty());
+        crate::e2e::codegen::follow_up::defer_step_teardown(&mut lines);
+    } else if !fixture.follow_up.is_empty() {
+        teardown_block.extend(crate::e2e::codegen::follow_up::take_deferred_teardown());
+    }
     let rendered = crate::e2e::template_env::render(
         "java/test_method.jinja",
         crate::alef_context! {
@@ -596,33 +635,9 @@ pub(super) fn render_test_method(
     );
     out.push_str(&rendered);
 
-    // Each follow-up call renders as a test of its own, then becomes a private method the test
+    // Each follow-up call rendered as a test of its own, turned into a private method the test
     // above calls, so its locals cannot collide with the main call's. ~keep
-    for (index, step) in fixture.follow_up_fixtures().enumerate() {
-        let mut rendered = String::new();
-        render_test_method(
-            &mut rendered,
-            &step,
-            class_name,
-            _function_name,
-            _result_var,
-            _args,
-            options_type,
-            result_is_simple,
-            e2e_config,
-            nested_types,
-            nested_types_optional,
-            adapters,
-            config,
-            type_defs,
-            enums,
-            functions,
-            errors,
-        );
-        let declaration = format!("    @Test\n    void test{method_name}(");
-        let helper = format!("    private void {}(", follow_up_method_name(&method_name, index + 1));
-        out.push_str(&rendered.replacen(&declaration, &helper, 1));
-    }
+    out.extend(follow_up_helpers);
 }
 
 #[cfg(test)]

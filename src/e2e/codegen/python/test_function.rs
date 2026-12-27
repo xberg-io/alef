@@ -54,7 +54,7 @@ pub(super) struct RenderTestFunctionContext<'a> {
 
 /// Render a pytest test function for a non-HTTP fixture.
 pub(super) fn render_test_function(out: &mut String, fixture: &Fixture, context: RenderTestFunctionContext<'_>) {
-    render_call_function(out, fixture, context, None);
+    render_call_function(out, fixture, context, None, &mut String::new());
 }
 
 /// Render one call as a function: the pytest test itself or, with `step`, the nested function that
@@ -64,6 +64,7 @@ fn render_call_function(
     fixture: &Fixture,
     context: RenderTestFunctionContext<'_>,
     step: Option<usize>,
+    deferred_teardown: &mut String,
 ) -> bool {
     let RenderTestFunctionContext {
         e2e_config,
@@ -89,7 +90,7 @@ fn render_call_function(
     for (index, follow_up) in fixture.follow_up_fixtures().enumerate() {
         let number = index + 1;
         let mut function = String::new();
-        let is_async = render_call_function(&mut function, &follow_up, context, Some(number));
+        let is_async = render_call_function(&mut function, &follow_up, context, Some(number), deferred_teardown);
         follow_up_is_async |= is_async;
         follow_ups.push('\n');
         for line in function.trim().lines() {
@@ -495,6 +496,9 @@ fn render_call_function(
         };
         let rendered = crate::e2e::template_env::render("python/test_function.jinja", ctx);
         out.push_str(&rendered);
+        if step.is_some() {
+            deferred_teardown.push_str(&teardown_block);
+        }
         return function_is_async;
     }
 
@@ -544,6 +548,13 @@ fn render_call_function(
     // Append trait-bridge teardown after assertions. This restores shared
     // global state (e.g. plugin registries) between pytest
     // tests in the same process. See `emit_test_backend` for the rationale.
+    // A follow-up step leaves its teardown to the test, since a later step may call through it.
+    let mut teardown_block = teardown_block;
+    if step.is_some() {
+        deferred_teardown.push_str(&std::mem::take(&mut teardown_block));
+    } else {
+        teardown_block.push_str(&std::mem::take(deferred_teardown));
+    }
     if !teardown_block.is_empty() {
         if !result_assertions.ends_with('\n') {
             result_assertions.push('\n');

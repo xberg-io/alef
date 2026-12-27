@@ -109,14 +109,6 @@ fn every_supporting_target_calls_twice_with_the_same_arguments() {
 }
 
 #[test]
-fn a_target_without_support_leaves_the_fixture_out() {
-    for language in ["rust", "kotlin", "r", "elixir", "dart"] {
-        let (tests, _) = generate(language, r#""repeat": 2,"#);
-        assert_eq!(calls(&tests), Vec::<&str>::new(), "{language}:\n{tests}");
-    }
-}
-
-#[test]
 fn repeat_is_refused_with_an_error_assertion() {
     let fixture: alef::e2e::fixture::Fixture =
         serde_json::from_str(r#"{"id":"bad","description":"d","repeat":2,"assertions":[{"type":"error"}]}"#)

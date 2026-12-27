@@ -77,7 +77,8 @@ pub(crate) fn ensure_capture_declared(
             if !super::fixture_inclusion(fixture, language, e2e_config).is_included() {
                 continue;
             }
-            for assertion in &fixture.assertions {
+            let steps = fixture.follow_up.iter().flat_map(|step| &step.assertions);
+            for assertion in fixture.assertions.iter().chain(steps) {
                 let Some(field) = assertion.field.as_deref() else {
                     continue;
                 };

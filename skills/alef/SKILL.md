@@ -258,14 +258,16 @@ templates/docs/skills/
 ## E2E fixtures
 
 `"repeat": 2` makes the generated test call the function twice with the same input and config objects, and applies
-the assertions to the second result; use it to catch a binding that consumes a handle. It is rendered for Node, WASM,
-Swift, Python, Java, C#, Go, Ruby and PHP, and the other targets leave such a fixture out. It cannot be combined with
-an `error` assertion, a streaming call or an `http` fixture.
+the assertions to the second result; use it to catch a binding that consumes a handle. It cannot be combined with an
+`error` assertion, a streaming call or an `http` fixture.
 
 `follow_up` lists calls made after the main one, each naming a `[e2e.calls.<name>]` entry with its own `input`,
 `config` and `assertions`; for example register a `test_backend` stub, call through it, unregister it and call again.
-Only Java renders it; the other targets leave such a fixture out. A `test_backend` stub is still unregistered when the
-test ends, so unregistering a name that is already gone must succeed.
+A `test_backend` stub is still unregistered when the test ends, so unregistering a name that is already gone must
+succeed. A call that the target skips, or an HTTP fixture, leaves the fixture out.
+
+Every target that runs fixtures renders both keys (`homebrew` and `php_ext` run none). C, Brew, Gleam and Kotlin (JVM)
+have no in-process test backend stub and leave out a sequence that registers one.
 
 ## Snippets
 

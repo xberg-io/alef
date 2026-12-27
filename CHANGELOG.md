@@ -7,6 +7,28 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- **Breaking** (C FFI trait bridges and their C#, Go, Java and Zig hosts): a trait method with an `Option<primitive>`
+  or `Duration` parameter compiles (#1277). An optional one crosses the vtable as nullable JSON text (`const char *`,
+  a `Duration` as milliseconds) and a required `Duration` as `uint64_t` milliseconds. Host implementations receive
+  the optional types (`*uint32`, `Integer`, `uint?`), so update implementations that name the old ones.
+- A backend registered by a Java or Python `follow_up` step stays registered until the test ends.
+- A documentation snippet no longer renders a fixture's `repeat` or `follow_up` calls.
+
+### Added
+
+- **`"repeat"` (#1263) and `follow_up` (#1264) render for every e2e target that runs fixtures:** Rust, C, C#, Dart,
+  Elixir, Gleam, Go, Java, Kotlin, Kotlin Android, Node, PHP, Python, R, Ruby, Swift, WASM, Zig and Brew. `homebrew`
+  and `php_ext` render no fixture calls. C, Brew, Gleam and Kotlin (JVM) have no in-process test backend stub, so they
+  leave out such a sequence when it registers one.
+
+### Changed
+
+- **Breaking** (e2e): a `follow_up` call that the target skips or has no function for now leaves the whole fixture out,
+  and so does `follow_up` on an HTTP fixture. Java included.
+- A `follow_up` call of a mock-server fixture stays on the mock server.
+
 ## [1.3.1] - 2026-12-27
 
 1.3.0 was tagged but never published: its Windows CLI build failed. 1.3.1 is the first published release with

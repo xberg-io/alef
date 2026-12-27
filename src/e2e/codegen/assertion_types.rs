@@ -112,7 +112,8 @@ pub fn ensure_supported_assertion_types(
             if !super::fixture_inclusion(fixture, language, e2e_config).is_included() {
                 continue;
             }
-            for assertion in &fixture.assertions {
+            let steps = fixture.follow_up.iter().flat_map(|step| &step.assertions);
+            for assertion in fixture.assertions.iter().chain(steps) {
                 let assertion_type = assertion.assertion_type.as_str();
                 if supported.contains(&assertion_type) {
                     continue;

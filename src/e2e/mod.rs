@@ -140,6 +140,28 @@ pub fn generate_e2e(
     )
 }
 
+/// Whether `language`'s binding reaches a Rust trait through the C vtable, where an optional scalar
+/// parameter is an optional type on the host side.
+pub(crate) fn crosses_c_vtable(language: &str) -> bool {
+    matches!(language, "c" | "csharp" | "go" | "java" | "kotlin" | "zig")
+}
+
+/// The types `language`'s test stubs and snippets implement: they must see what the binding sees.
+pub(crate) fn host_type_defs<'a>(
+    language: &str,
+    type_defs: &'a [crate::core::ir::TypeDef],
+) -> Cow<'a, [crate::core::ir::TypeDef]> {
+    use crate::codegen::generators::trait_bridge::optional_scalar_trait_type;
+    let changes = |typ| matches!(optional_scalar_trait_type(typ), Cow::Owned(_));
+    if !crosses_c_vtable(language) || !type_defs.iter().any(changes) {
+        return Cow::Borrowed(type_defs);
+    }
+    type_defs
+        .iter()
+        .map(|typ| optional_scalar_trait_type(typ).into_owned())
+        .collect()
+}
+
 /// [`generate_e2e`] with the caller's own [`DiagnosticLog`], so several renders of one
 /// configuration report each validator finding once between them instead of once apiece.
 ///
@@ -611,15 +633,7 @@ fn run_generators(
         let excluded_type_names: Vec<String> = excluded_type_paths
             .map(|paths| paths.keys().cloned().collect())
             .unwrap_or_default();
-        // Test stubs implement the interfaces these hosts get from the C vtable, so they must see
-        // the same parameter types as the binding.
-        let type_defs: Cow<'_, [crate::core::ir::TypeDef]> = match generator.language_name() {
-            "c" | "csharp" | "go" | "java" | "kotlin" | "zig" => type_defs
-                .iter()
-                .map(|typ| crate::codegen::generators::trait_bridge::optional_scalar_trait_type(typ).into_owned())
-                .collect(),
-            _ => Cow::Borrowed(type_defs),
-        };
+        let type_defs = host_type_defs(generator.language_name(), type_defs);
         let type_defs = &*type_defs;
         match generator.generate_gated_with_excluded_types(
             groups,

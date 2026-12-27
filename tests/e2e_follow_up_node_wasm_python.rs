@@ -441,3 +441,30 @@ fn a_follow_up_call_that_skips_a_language_leaves_the_fixture_out() {
         assert!(!rendered, "{language}");
     }
 }
+
+/// A backend a step registers stays registered for the later steps: its teardown runs at the end of
+/// the test, not when the step's own function returns.
+#[test]
+fn a_step_does_not_unregister_the_backend_it_registered() {
+    let fixture = r#"{"id":"drives_backend","description":"registers in a step","call":"extract",
+      "input":{"path":"a.txt"},
+      "follow_up":[
+        {"call":"register_ocr_backend","input":{"backend":{}}},
+        {"call":"extract","input":{"path":"b.txt"},"assertions":[{"type":"equals","value":"stub text"}]}]}"#;
+    for (language, second_step, teardown) in [
+        ("java", "testDrivesBackendThen2();", "unregisterOcrBackend("),
+        ("python", "follow_up_2()", "unregister_ocr_backend("),
+    ] {
+        let files = generate(language, fixture, "");
+        let test = files
+            .iter()
+            .find(|file| file.content.to_lowercase().replace('_', "").contains("drivesbackend"))
+            .unwrap_or_else(|| panic!("{language}: {:?}", files.iter().map(|f| &f.path).collect::<Vec<_>>()));
+        let at = |needle: &str| {
+            test.content
+                .rfind(needle)
+                .unwrap_or_else(|| panic!("{needle}: {}", test.content))
+        };
+        assert!(at(teardown) > at(second_step), "{language}: {}", test.content);
+    }
+}

@@ -8,6 +8,7 @@ use crate::e2e::codegen::{E2eCodegen, all_generators};
 use crate::e2e::fixture::{Fixture, FixtureDocs, SideEffectClass};
 use anyhow::{Context, Result, bail};
 use serde::{Deserialize, Serialize};
+use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Component, Path, PathBuf};
 
@@ -277,6 +278,31 @@ pub fn generate_snippets(
     .collect())
 }
 
+fn new_session<'a>(context: &SnippetRenderContext<'a>) -> crate::e2e::codegen::SnippetRenderSession<'a> {
+    crate::e2e::codegen::SnippetRenderSession::new(context.type_defs, context.enums, context.functions, context.errors)
+        .with_excluded_type_names(context.excluded_type_names)
+}
+
+/// `context` over the host's `type_defs`, when they differ from its own.
+fn host_view<'a>(
+    context: &SnippetRenderContext<'a>,
+    type_defs: &'a Cow<'a, [TypeDef]>,
+) -> Option<SnippetRenderContext<'a>> {
+    match type_defs {
+        Cow::Owned(type_defs) => Some(SnippetRenderContext { type_defs, ..*context }),
+        Cow::Borrowed(_) => None,
+    }
+}
+
+fn render_view<'a>(
+    inputs: Option<&'a SnippetRenderContext<'a>>,
+    session: Option<&'a crate::e2e::codegen::SnippetRenderSession<'a>>,
+) -> Option<render_body::RenderContext<'a>> {
+    inputs
+        .zip(session)
+        .map(|(inputs, session)| render_body::RenderContext { inputs, session })
+}
+
 fn generate_snippet_report_with_views(
     fixtures: &[Fixture],
     languages: &[String],
@@ -306,29 +332,25 @@ fn generate_snippet_report_with_views(
     )
     .map_err(|error| anyhow::anyhow!("invalid `[crates.e2e.snippets].acknowledged_warnings`: {error}"))?;
     let generators = snippet_generators(languages)?;
-    let session = crate::e2e::codegen::SnippetRenderSession::new(
-        context.type_defs,
-        context.enums,
-        context.functions,
-        context.errors,
-    )
-    .with_excluded_type_names(context.excluded_type_names);
+    // Hosts behind the C vtable implement a trait as their binding declares it. Where that differs
+    // from the extracted types they render from a second view; otherwise every language shares one.
+    let vtable_types = crate::e2e::host_type_defs("c", context.type_defs);
+    let vtable_context = host_view(context, &vtable_types);
+    let projected_vtable_types = projected.map(|context| crate::e2e::host_type_defs("c", context.type_defs));
+    let projected_vtable_context = projected
+        .zip(projected_vtable_types.as_ref())
+        .and_then(|(context, types)| host_view(context, types));
+    let session = new_session(context);
+    let vtable_session = vtable_context.as_ref().map(new_session);
+    let projected_session = projected.map(new_session);
+    let projected_vtable_session = projected_vtable_context.as_ref().map(new_session);
     let render_context = render_body::RenderContext {
         inputs: context,
         session: &session,
     };
-    let projected_session = projected.map(|context| {
-        crate::e2e::codegen::SnippetRenderSession::new(
-            context.type_defs,
-            context.enums,
-            context.functions,
-            context.errors,
-        )
-        .with_excluded_type_names(context.excluded_type_names)
-    });
-    let projected_render = projected
-        .zip(projected_session.as_ref())
-        .map(|(inputs, session)| render_body::RenderContext { inputs, session });
+    let vtable_render = render_view(vtable_context.as_ref(), vtable_session.as_ref());
+    let projected_render = render_view(projected, projected_session.as_ref());
+    let projected_vtable_render = render_view(projected_vtable_context.as_ref(), projected_vtable_session.as_ref());
     let mut generated = BTreeMap::<PathBuf, GeneratedSnippet>::new();
     let mut guard_rejections = Vec::<SnippetGuardRejection>::new();
     let mut placeholder_sample_urls = render_body::PlaceholderSampleUrlLedger::default();
@@ -347,10 +369,16 @@ fn generate_snippet_report_with_views(
         // for it -- the answer is per fixture, not per fixture/language. ~keep
         let sample_url = url_policy.for_fixture(fixture)?;
         for (language, generator) in &generators {
+            let vtable = crate::e2e::crosses_c_vtable(generator.language_name());
+            let own_view = vtable_render.as_ref().filter(|_| vtable).unwrap_or(&render_context);
+            let projected_view = projected_vtable_render
+                .as_ref()
+                .filter(|_| vtable)
+                .or(projected_render.as_ref());
             let render_context = if super::fixture_api::uses_projected_fixture_api(generator.language_name()) {
-                projected_render.as_ref().unwrap_or(&render_context)
+                projected_view.unwrap_or(own_view)
             } else {
-                &render_context
+                own_view
             };
             let context = render_context.inputs;
             // A function this language's `exclude_functions` (or the crate-wide
