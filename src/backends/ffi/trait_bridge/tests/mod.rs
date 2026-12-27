@@ -104,4 +104,5 @@ fn sample_bridge_cfg(trait_name: &str) -> TraitBridgeConfig {
 }
 
 mod basic;
+mod param_marshalling;
 mod regressions;

@@ -263,7 +263,26 @@ impl FfiBridgeGenerator {
             };
             let arg = if effective_optional {
                 match inner_ty {
-                    TypeRef::Primitive(_) => p.name.clone(),
+                    TypeRef::Primitive(PrimitiveType::Bool) => format!("{}.map_or(-1, i32::from)", p.name),
+                    TypeRef::Primitive(prim) => {
+                        let sentinel = match prim {
+                            PrimitiveType::U8 => "u8::MAX",
+                            PrimitiveType::U16 => "u16::MAX",
+                            PrimitiveType::U32 => "u32::MAX",
+                            PrimitiveType::U64 => "u64::MAX",
+                            PrimitiveType::I8 => "i8::MAX",
+                            PrimitiveType::I16 => "i16::MAX",
+                            PrimitiveType::I32 => "i32::MAX",
+                            PrimitiveType::I64 => "i64::MAX",
+                            PrimitiveType::F32 => "f32::NAN",
+                            PrimitiveType::F64 => "f64::NAN",
+                            PrimitiveType::Usize => "usize::MAX",
+                            PrimitiveType::Isize => "isize::MAX",
+                            PrimitiveType::Bool => unreachable!("handled above"),
+                        };
+                        format!("{}.unwrap_or({sentinel})", p.name)
+                    }
+                    TypeRef::Duration => format!("{}.map_or(u64::MAX, |d| d.as_millis() as u64)", p.name),
                     _ => format!("{}_ptr", p.name),
                 }
             } else {
@@ -277,6 +296,7 @@ impl FfiBridgeGenerator {
                     | TypeRef::Map(_, _) => format!("{}_ptr", p.name),
                     TypeRef::Primitive(PrimitiveType::Bool) => format!("{} as i32", p.name),
                     TypeRef::Bytes => format!("{}.as_ptr()", p.name),
+                    TypeRef::Duration => format!("{}.as_millis() as u64", p.name),
                     _ => p.name.clone(),
                 }
             };

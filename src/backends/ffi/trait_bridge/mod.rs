@@ -120,6 +120,7 @@ impl FfiBridgeGenerator {
             TypeRef::Named(_) | TypeRef::Vec(_) | TypeRef::Map(_, _) => "*const std::ffi::c_char".to_string(),
             TypeRef::Optional(inner) => match inner.as_ref() {
                 TypeRef::Primitive(p) => prim_to_c(p).to_string(),
+                TypeRef::Duration => "u64".to_string(),
                 _ => "*const std::ffi::c_char".to_string(),
             },
             TypeRef::Unit => "()".to_string(),
