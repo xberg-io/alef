@@ -726,6 +726,10 @@ pub struct TestConfig {
     pub e2e_precondition: Option<String>,
     /// Command to run tests with coverage for this language.
     pub coverage: Option<StringOrVec>,
+    /// Command(s) running the e2e suite instrumented against the binding package, used by
+    /// `alef test --e2e --coverage`. Writes `target/coverage/<language>.lcov`, or for Go
+    /// `target/coverage/go-*.coverprofile`. Go has a built-in default.
+    pub e2e_coverage: Option<StringOrVec>,
 }
 
 /// Per-language output path templates for multi-crate workspaces.

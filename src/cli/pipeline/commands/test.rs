@@ -43,6 +43,30 @@ fn check_e2e_precondition(lang: Language, lang_test: &TestConfig) -> bool {
     check_precondition(lang, lang_test.e2e_precondition.as_deref())
 }
 
+/// The e2e phase's commands: instrumented ones under `coverage`, when the language has any.
+fn e2e_commands(
+    config: &ResolvedCrateConfig,
+    lang: Language,
+    lang_test: &TestConfig,
+    plain: &StringOrVec,
+    coverage: bool,
+) -> Vec<String> {
+    let plain = || plain.commands().into_iter().map(str::to_string).collect();
+    if !coverage {
+        return plain();
+    }
+    let configured = lang_test
+        .e2e_coverage
+        .as_ref()
+        .map(|list| list.commands().into_iter().map(str::to_string).collect());
+    configured
+        .or_else(|| super::coverage::default_e2e_coverage(config, lang))
+        .unwrap_or_else(|| {
+            warn!("[{lang}] no e2e coverage command; running e2e without coverage");
+            plain()
+        })
+}
+
 pub fn test(config: &ResolvedCrateConfig, languages: &[Language], e2e: bool, coverage: bool) -> anyhow::Result<()> {
     let pdfium_dir = compute_pdfium_dir();
     let mut env_vars: Vec<(&str, String)> = Vec::new();
@@ -192,8 +216,8 @@ pub fn test(config: &ResolvedCrateConfig, languages: &[Language], e2e: bool, cov
                 && let Some(e2e_cmd_list) = &lang_test.e2e
                 && check_e2e_precondition(*lang, &lang_test)
             {
-                for cmd in e2e_cmd_list.commands() {
-                    if let Err(e) = run_command_streamed_with_envs(cmd, Some(&label), &env_vars, &e2e_env) {
+                for cmd in e2e_commands(config, *lang, &lang_test, e2e_cmd_list, coverage) {
+                    if let Err(e) = run_command_streamed_with_envs(&cmd, Some(&label), &env_vars, &e2e_env) {
                         return (*lang, Err(e));
                     }
                 }

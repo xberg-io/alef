@@ -45,6 +45,7 @@ fn command_name(command: &Commands) -> &'static str {
         Commands::Fmt { .. } => "fmt",
         Commands::Lint { .. } => "lint",
         Commands::Test { .. } => "test",
+        Commands::Coverage { .. } => "coverage",
         Commands::Setup { .. } => "setup",
         Commands::Clean { .. } => "clean",
         Commands::Update { .. } => "update",

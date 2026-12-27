@@ -1,5 +1,6 @@
 mod build;
 mod clean;
+mod coverage;
 mod lint;
 mod setup;
 mod test;
@@ -11,6 +12,7 @@ pub(crate) use build::canonical_frb_generated;
 pub(crate) use build::run_post_build_for_generation;
 pub use build::{StagingProfile, build, run_post_build};
 pub use clean::clean;
+pub use coverage::{collect as collect_coverage, enforce_minimum, markdown as coverage_markdown};
 pub use lint::{fmt, fmt_post_generate, lint};
 pub use setup::setup;
 pub use test::test;
