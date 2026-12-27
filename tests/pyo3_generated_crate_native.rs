@@ -199,18 +199,48 @@ pub fn validate(width: u32) -> Result<(), BuildError> {
     Detector::from_width(width).map(|_| ())
 }
 
-/// Shares its short name with `std::io::Error`, which must not be converted as this one.
+/// Shares its short name with the foreign errors below, which must not be converted as this one.
 #[derive(Debug, thiserror::Error)]
 pub enum Error {
-    #[error("unused")]
-    Unused,
+    #[error("broken")]
+    Broken,
 }
 
 pub struct Disk;
 
+pub mod foreign {
+    use std::io::Error;
+
+    pub struct Port;
+
+    impl Port {
+        pub fn bare() -> Result<u32, Error> {
+            Err(Error::other("bare"))
+        }
+    }
+}
+
+use std::fmt;
+
+pub fn render() -> Result<u32, fmt::Error> {
+    Err(fmt::Error)
+}
+
 impl Disk {
     pub fn read() -> Result<u32, std::io::Error> {
         Err(std::io::Error::other("unreadable"))
+    }
+    pub fn format(&self) -> Result<u32, fmt::Error> {
+        Err(fmt::Error)
+    }
+    pub async fn flush() -> Result<u32, fmt::Error> {
+        Err(fmt::Error)
+    }
+    pub fn own() -> Result<u32, Error> {
+        Err(Error::Broken)
+    }
+    pub fn open() -> Disk {
+        Disk
     }
 }
 "#;
@@ -249,12 +279,37 @@ for name, call in calls.items():
     except Exception as error:
         raised[name] = type(error).__name__
 assert raised == dict.fromkeys(calls, "InvalidWidthError"), raised
+
+
+async def flush():
+    await native.Disk.flush()
+
+
+foreign = {
+    "unreadable": native.Disk.read,
+    "bare": native.Port.bare,
+    "an error occurred when formatting an argument": native.render,
+}
+for message, call in foreign.items():
+    try:
+        call()
+    except RuntimeError as error:
+        assert str(error) == message, error
+    else:
+        raise AssertionError(f"{message!r} was not raised")
+for call in (native.Disk.open().format, lambda: asyncio.run(flush())):
+    try:
+        call()
+    except RuntimeError:
+        pass
+    else:
+        raise AssertionError("a foreign error was not raised")
 try:
-    native.Disk.read()
-except RuntimeError as error:
-    assert str(error) == "unreadable", error
+    native.Disk.own()
+except native.BrokenError:
+    pass
 else:
-    raise AssertionError("Disk.read did not raise")
+    raise AssertionError("the crate's own Error was not typed")
 print("probe: passed", flush=True)
 "#;
 

@@ -1,3 +1,4 @@
+use crate::codegen::error_gen::PYO3_ERROR_DISPATCH;
 use crate::codegen::generators::{AsyncPattern, RustBindingConfig};
 
 /// Resolve the `.map_err(...)` conversion for a free function's core `Result::Err`.
@@ -14,13 +15,12 @@ pub(crate) fn resolve_err_conv(cfg: &RustBindingConfig<'_>, error_type: Option<&
     if cfg.async_pattern == AsyncPattern::Pyo3FutureIntoPy
         && let Some(converters) = cfg.error_converters
         && let Some(error_type) = error_type
-        // A foreign error that shares its short name with an extracted one is not that type. ~keep
-        && !["std::", "core::", "io::", "anyhow::", "serde_json::"].iter().any(|root| error_type.starts_with(root))
     {
         let short_name = error_type.rsplit("::").next().unwrap_or(error_type);
         let candidate = format!("{}_to_py_err", crate::codegen::naming::pascal_to_snake(short_name));
         if converters.iter().any(|c| c == &candidate) {
-            return format!(".map_err({candidate})");
+            // A foreign error can share that name, so the generated dispatch lets rustc pick. ~keep
+            return format!(".map_err(|e| {PYO3_ERROR_DISPATCH}(e).alef_py_err())");
         }
     }
     match cfg.async_pattern {

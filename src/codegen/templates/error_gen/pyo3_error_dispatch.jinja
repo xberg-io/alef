@@ -1,0 +1,34 @@
+#[allow(dead_code)]
+struct {{ wrapper }}<E>(E);
+
+trait AlefToPyErr {
+    fn alef_convert(self) -> pyo3::PyErr;
+}
+{% for item in impls %}
+impl AlefToPyErr for {{ item.rust_path }} {
+    fn alef_convert(self) -> pyo3::PyErr {
+        {{ item.converter }}(self)
+    }
+}
+{% endfor %}
+#[allow(dead_code)]
+trait AlefTypedError {
+    fn alef_py_err(self) -> pyo3::PyErr;
+}
+
+impl<E: AlefToPyErr> AlefTypedError for {{ wrapper }}<E> {
+    fn alef_py_err(self) -> pyo3::PyErr {
+        self.0.alef_convert()
+    }
+}
+
+#[allow(dead_code)]
+trait AlefOtherError {
+    fn alef_py_err(&self) -> pyo3::PyErr;
+}
+
+impl<E: std::fmt::Display> AlefOtherError for {{ wrapper }}<E> {
+    fn alef_py_err(&self) -> pyo3::PyErr {
+        pyo3::exceptions::PyRuntimeError::new_err(self.0.to_string())
+    }
+}

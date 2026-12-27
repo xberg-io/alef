@@ -14,7 +14,10 @@ fn async_python_functions_raise_declared_exception_variants() {
             cfg.has_serde = has_serde;
             cfg.error_converters = Some(&converters);
             let output = gen_function(&func, &RustMapper, &cfg, &AdapterBodies::default(), &AHashSet::new());
-            assert!(output.contains(".map_err(my_error_to_py_err)"), "{output}");
+            assert!(
+                output.contains(".map_err(|e| AlefCoreError(e).alef_py_err())"),
+                "{output}"
+            );
             assert!(!output.contains("PyRuntimeError"), "{output}");
         }
     }
@@ -71,7 +74,10 @@ fn async_python_instance_and_static_methods_preserve_declared_errors() {
                 &AHashSet::new(),
             );
             for output in [instance, static_method] {
-                assert!(output.contains(".map_err(my_error_to_py_err)"), "{output}");
+                assert!(
+                    output.contains(".map_err(|e| AlefCoreError(e).alef_py_err())"),
+                    "{output}"
+                );
                 assert!(!output.contains("PyRuntimeError"), "{output}");
             }
         }
@@ -98,5 +104,8 @@ fn async_python_serde_parameters_preserve_declared_errors_after_conversion() {
         output.contains("config_core: my_crate::Config"),
         "conversion branch: {output}"
     );
-    assert!(output.contains(".map_err(my_error_to_py_err)"), "{output}");
+    assert!(
+        output.contains(".map_err(|e| AlefCoreError(e).alef_py_err())"),
+        "{output}"
+    );
 }

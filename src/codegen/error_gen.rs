@@ -48,7 +48,7 @@ pub use native::{
     gen_php_error_converter_with_errors, gen_php_error_methods_impl, magnus_converter_fn_name,
     magnus_error_methods_registrations, php_converter_fn_name,
 };
-pub(crate) use pyo3::gen_pyo3_error_converter_with_host_source;
+pub(crate) use pyo3::{PYO3_ERROR_DISPATCH, gen_pyo3_error_converter_with_host_source, gen_pyo3_error_dispatch};
 pub use pyo3::{
     converter_fn_name, gen_pyo3_error_converter, gen_pyo3_error_methods_impl, gen_pyo3_error_registration,
     gen_pyo3_error_types, gen_pyo3_error_types_with_parent, gen_pyo3_shared_exception_setup, pyo3_class_attributes,

@@ -322,6 +322,10 @@ static TEMPLATES: &[(&str, &str)] = &[
         include_str!("templates/error_gen/pyo3_error_types.jinja"),
     ),
     (
+        "error_gen/pyo3_error_dispatch.jinja",
+        include_str!("templates/error_gen/pyo3_error_dispatch.jinja"),
+    ),
+    (
         "error_gen/pyo3_error_converter.jinja",
         include_str!("templates/error_gen/pyo3_error_converter.jinja"),
     ),

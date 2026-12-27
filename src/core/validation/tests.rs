@@ -1070,3 +1070,27 @@ fn borrowed_struct_argument_to_an_opaque_return_is_accepted_for_python_alone() {
     let api = borrowing_constructor_api(profile, borrowing);
     assert!(rejects_borrowing_constructor(&api, Some(&[Language::Python])));
 }
+
+#[test]
+fn borrowed_static_struct_argument_to_an_opaque_return_is_rejected() {
+    let source = "pub struct Profile { pub width: u32 }\n\
+         pub struct Detector { width: u32 }\n\
+         impl Detector {\n\
+             pub fn plain(profile: &Profile) -> Self { Self { width: profile.width } }\n\
+             pub fn kept(profile: &'static Profile) -> Self { Self { width: profile.width } }\n\
+             pub fn optional(profile: Option<&'static Profile>) -> Self { Self { width: 0 } }\n\
+         }\n";
+    let directory = tempfile::tempdir().expect("fixture directory");
+    let path = directory.path().join("lib.rs");
+    std::fs::write(&path, source).expect("fixture source");
+    let api = crate::extract::extractor::extract(&[&path], "sample_lib", "0.1.0", None).expect("extraction");
+
+    let report = validate_api_surface_for_resolved_languages(&api, &AHashSet::new(), Some(&[Language::Python]));
+    let mut rejected: Vec<_> = report
+        .errors()
+        .filter(|diagnostic| diagnostic.code == ValidationCode::BackendStubPath)
+        .filter_map(|diagnostic| diagnostic.item_path.as_deref())
+        .collect();
+    rejected.sort_unstable();
+    assert_eq!(rejected, ["method Detector.kept", "method Detector.optional"]);
+}

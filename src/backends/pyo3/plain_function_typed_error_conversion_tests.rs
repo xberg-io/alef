@@ -136,8 +136,8 @@ fn plain_free_function_routes_through_the_typed_error_converter() {
     let fn_body = &lib_rs[fn_start..fn_end];
 
     assert!(
-        fn_body.contains(".map_err(parsing_error_to_py_err)"),
-        "{TYPED_FUNCTION_NAME} must convert its error through the typed converter:\n{fn_body}"
+        fn_body.contains(".map_err(|e| AlefCoreError(e).alef_py_err())"),
+        "{TYPED_FUNCTION_NAME} must convert its error through the typed dispatch:\n{fn_body}"
     );
     assert!(
         !fn_body.contains("PyRuntimeError"),

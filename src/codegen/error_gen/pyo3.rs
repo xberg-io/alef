@@ -58,6 +58,33 @@ fn pyo3_converter_rust_path(error: &ErrorDef, core_import: &str) -> String {
     }
 }
 
+/// Wrapper a generated `.map_err` closure puts around a core error to convert it.
+pub(crate) const PYO3_ERROR_DISPATCH: &str = "AlefCoreError";
+
+/// Conversion dispatch on the error's Rust type: an extracted error goes through its converter,
+/// any other `Display` type, whatever its name, becomes `RuntimeError`.
+///
+/// Method resolution tries the by-value `AlefTypedError::alef_py_err` before the by-reference
+/// fallback, and skips it when the error type has no `AlefToPyErr` impl. ~keep
+pub(crate) fn gen_pyo3_error_dispatch(errors: &[ErrorDef], core_import: &str) -> Option<String> {
+    if errors.is_empty() {
+        return None;
+    }
+    let impls: Vec<_> = errors
+        .iter()
+        .map(|error| {
+            crate::alef_context! {
+                rust_path => pyo3_converter_rust_path(error, core_import),
+                converter => format!("{}_to_py_err", to_snake_case(&error.name)),
+            }
+        })
+        .collect();
+    Some(crate::codegen::template_env::render(
+        "error_gen/pyo3_error_dispatch.jinja",
+        crate::alef_context! { wrapper => PYO3_ERROR_DISPATCH, impls => impls },
+    ))
+}
+
 pub(crate) fn gen_pyo3_error_converter_with_host_source(
     error: &ErrorDef,
     core_import: &str,

@@ -283,6 +283,9 @@ pub(super) fn add_error_converters(
             crate::alef_context! { has_registry_wrappers => has_registry_wrappers },
         ));
     }
+    if let Some(dispatch) = crate::codegen::error_gen::gen_pyo3_error_dispatch(errors, core_import) {
+        builder.add_item(&dispatch);
+    }
     for error in errors {
         builder.add_item(&crate::codegen::error_gen::gen_pyo3_error_converter_with_host_source(
             error,

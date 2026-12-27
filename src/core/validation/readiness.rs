@@ -336,7 +336,12 @@ fn fallback_body_would_require_opaque_return(
 
 fn is_borrowable_struct(param: &crate::core::ir::ParamDef, structs: &AHashSet<String>) -> bool {
     // A `&mut` argument would lose its mutations with the owned local. ~keep
-    !param.is_mut && matches!(&param.ty, TypeRef::Named(name) if structs.contains(name))
+    // A `&'static` argument cannot borrow the call's owned local either. ~keep
+    let is_static = param
+        .original_type
+        .as_deref()
+        .is_some_and(|source| source.contains("'static"));
+    !is_static && !param.is_mut && matches!(&param.ty, TypeRef::Named(name) if structs.contains(name))
 }
 
 /// The opaque types, and what a signature returning one may borrow from: structs the binding can

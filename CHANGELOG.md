@@ -11,12 +11,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Python: a free function, associated function or `&self` method of an opaque type that returns an opaque type takes
   `&Struct` arguments (#1290). `alef generate` still rejects this when another language is configured, the returned
-  type has a lifetime parameter, or the argument is `&mut` or follows an optional one.
+  type has a lifetime parameter, or the argument is `&mut`, `&'static` or follows an optional one.
 
 ### Fixed
 
 - **Breaking** (Python): methods and associated functions returning `Result` raise the typed exception a free
   function raises, not `RuntimeError` (#1291). `except RuntimeError` no longer catches it.
+- A Python function or method returning another crate's error with the same name as one of the source crate's errors
+  compiles and raises `RuntimeError`.
 - A Python record holding a data enum without `Serialize` and `Deserialize` compiles (#1289). Serializing or
   deserializing that enum through the binding raises an error that names it.
 - `alef verify` without `poly` no longer reports a Markdown page as drifted when it differs from the render, since the
