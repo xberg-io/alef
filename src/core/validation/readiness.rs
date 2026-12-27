@@ -1,6 +1,8 @@
 use super::{ValidationCode, ValidationDiagnostic};
 use crate::core::config::Language;
-use crate::core::ir::{ApiSurface, FunctionDef, HandlerContractDef, MethodDef, ReceiverKind, ServiceDef, TypeRef};
+use crate::core::ir::{
+    ApiSurface, EnumDef, FunctionDef, HandlerContractDef, MethodDef, ReceiverKind, ServiceDef, TypeRef,
+};
 use ahash::AHashSet;
 
 pub(super) fn backend_readiness_diagnostics(
@@ -285,8 +287,8 @@ fn collect_method_diagnostics(
     let non_delegatable_ref_mut = matches!(method.receiver, Some(ReceiverKind::RefMut))
         && method.trait_source.is_none()
         && !receiver_type_is_opaque;
-    // Associated functions, and `&self` methods of an opaque type, bind each borrowed struct to an
-    // owned local. Other receivers have no delegating body. ~keep
+    // Associated functions, and `&self` methods of an opaque type, bind each borrowed struct or enum
+    // to an owned local. Other receivers have no delegating body. ~keep
     let delegating_receiver = match method.receiver {
         None => true,
         Some(ReceiverKind::Ref) => receiver_type_is_opaque && method.trait_source.is_none(),
@@ -330,26 +332,43 @@ fn fallback_body_would_require_opaque_return(
                 let promoted = crate::codegen::shared::is_promoted_optional(params, index);
                 param.sanitized
                     || (is_named_ref_param(param, opaque_names)
-                        && (promoted || !borrowable.is_some_and(|structs| is_borrowable_struct(param, structs))))
+                        && (promoted || !borrowable.is_some_and(|names| is_borrowable_dto(param, names))))
             }))
 }
 
-fn is_borrowable_struct(param: &crate::core::ir::ParamDef, structs: &AHashSet<String>) -> bool {
+fn is_borrowable_dto(param: &crate::core::ir::ParamDef, dtos: &AHashSet<String>) -> bool {
     // A `&mut` argument would lose its mutations with the owned local. ~keep
     // A `&'static` argument cannot borrow the call's owned local either. ~keep
     let is_static = param
         .original_type
         .as_deref()
         .is_some_and(|source| source.contains("'static"));
-    !is_static && !param.is_mut && matches!(&param.ty, TypeRef::Named(name) if structs.contains(name))
+    !is_static && !param.is_mut && matches!(&param.ty, TypeRef::Named(name) if dtos.contains(name))
 }
 
-/// The opaque types, and what a signature returning one may borrow from: structs the binding can
-/// convert to an owned core value, provided the returned value cannot keep the borrow.
+/// Whether the binding can turn its Python value of `enum_def` into the core value without loss.
+fn is_borrowable_enum(enum_def: &EnumDef) -> bool {
+    if enum_def.binding_excluded || enum_def.variants.is_empty() {
+        return false;
+    }
+    if crate::codegen::generators::enum_has_data_variants(enum_def) {
+        // The wrapper of a core enum without `Clone` shares it, so no owned copy exists. ~keep
+        enum_def.is_clone
+    } else {
+        // A variant whose payload was stripped would be rebuilt from a default. ~keep
+        !enum_def
+            .variants
+            .iter()
+            .any(|variant| variant.originally_had_data_fields)
+    }
+}
+
+/// The opaque types, and what a signature returning one may borrow from: structs and enums the
+/// binding can convert to an owned core value, provided the returned value cannot keep the borrow.
 struct OpaqueTypes<'a> {
     names: AHashSet<&'a str>,
     /// Empty unless every resolved language is Python, the one backend this is built and run for.
-    borrowable_structs: AHashSet<String>,
+    borrowable_dtos: AHashSet<String>,
     /// Types with a lifetime parameter, which may hold on to an argument.
     borrowing_types: AHashSet<&'a str>,
 }
@@ -358,13 +377,19 @@ impl<'a> OpaqueTypes<'a> {
     fn new(api: &'a ApiSurface, resolved_languages: Option<&[Language]>) -> Self {
         let python_only = resolved_languages
             .is_some_and(|languages| !languages.is_empty() && languages.iter().all(|l| *l == Language::Python));
-        let borrowable_structs = if python_only {
+        let borrowable_dtos = if python_only {
             let convertible = crate::codegen::conversions::convertible_types(api);
-            api.types
+            let structs = api
+                .types
                 .iter()
                 .filter(|typ| !typ.is_opaque && !typ.is_trait && convertible.contains(&typ.name))
-                .map(|typ| typ.name.clone())
-                .collect()
+                .map(|typ| typ.name.clone());
+            let enums = api
+                .enums
+                .iter()
+                .filter(|e| is_borrowable_enum(e))
+                .map(|e| e.name.clone());
+            structs.chain(enums).collect()
         } else {
             AHashSet::new()
         };
@@ -376,13 +401,13 @@ impl<'a> OpaqueTypes<'a> {
             .collect();
         Self {
             names: opaque_type_names(api),
-            borrowable_structs,
+            borrowable_dtos,
             borrowing_types,
         }
     }
 
     fn borrowable(&self, delegates: bool, return_type: &TypeRef) -> Option<&AHashSet<String>> {
-        (delegates && !returns_opaque(return_type, &self.borrowing_types)).then_some(&self.borrowable_structs)
+        (delegates && !returns_opaque(return_type, &self.borrowing_types)).then_some(&self.borrowable_dtos)
     }
 }
 

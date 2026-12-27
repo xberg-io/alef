@@ -1094,3 +1094,43 @@ fn borrowed_static_struct_argument_to_an_opaque_return_is_rejected() {
     rejected.sort_unstable();
     assert_eq!(rejected, ["method Detector.kept", "method Detector.optional"]);
 }
+
+#[test]
+fn borrowed_enum_argument_to_an_opaque_return_needs_a_lossless_owned_value() {
+    let source = "#[derive(Clone)] pub struct Options { pub width: u32 }\n\
+         #[derive(Clone)] pub enum Data { One(Options), Two(Options) }\n\
+         pub enum Unit { Low, High }\n\
+         pub enum Shared { One(Options), Two(Options) }\n\
+         pub struct Detector { width: u32 }\n\
+         impl Detector {\n\
+             pub fn data(value: &Data) -> Self { Self { width: 0 } }\n\
+             pub fn unit(value: &Unit) -> Self { Self { width: 0 } }\n\
+             pub fn shared(value: &Shared) -> Self { Self { width: 0 } }\n\
+             pub fn mutated(value: &mut Data) -> Self { Self { width: 0 } }\n\
+             pub fn kept(value: &'static Data) -> Self { Self { width: 0 } }\n\
+         }\n";
+    let directory = tempfile::tempdir().expect("fixture directory");
+    let path = directory.path().join("lib.rs");
+    std::fs::write(&path, source).expect("fixture source");
+    let api = crate::extract::extractor::extract(&[&path], "sample_lib", "0.1.0", None).expect("extraction");
+
+    let rejected = |languages: &[Language]| {
+        let report = validate_api_surface_for_resolved_languages(&api, &AHashSet::new(), Some(languages));
+        let mut items: Vec<String> = report
+            .errors()
+            .filter(|diagnostic| diagnostic.code == ValidationCode::BackendStubPath)
+            .filter_map(|diagnostic| diagnostic.item_path.clone())
+            .collect();
+        items.sort_unstable();
+        items
+    };
+    assert_eq!(
+        rejected(&[Language::Python]),
+        [
+            "method Detector.kept",
+            "method Detector.mutated",
+            "method Detector.shared"
+        ]
+    );
+    assert_eq!(rejected(&[Language::Python, Language::Node]).len(), 5);
+}

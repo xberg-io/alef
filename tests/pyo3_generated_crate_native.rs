@@ -1,6 +1,6 @@
 //! Generated Python bindings that build and behave: data enums without serde (#1289) and typed
 //! exceptions from methods (#1291), borrowed struct
-//! arguments on signatures returning opaque types (#1290).
+//! arguments on signatures returning opaque types (#1290, #1293).
 
 #[path = "support/python_native.rs"]
 mod python_native;
@@ -401,5 +401,133 @@ fn borrowed_struct_arguments_build_opaque_values() {
         BORROWED_ARGUMENT_CORE,
         "send_sync_types=['Detector']\n",
         BORROWED_ARGUMENT_PROBE,
+    );
+}
+
+const BORROWED_ENUM_CORE: &str = r#"
+#[derive(Clone, serde::Serialize, serde::Deserialize)]
+pub struct Options {
+    pub width: u32,
+}
+
+#[derive(Clone, serde::Serialize, serde::Deserialize)]
+pub enum Profile {
+    One(Options),
+    Two(Options),
+}
+
+#[derive(Clone)]
+pub enum Shape {
+    Narrow { width: u32 },
+    Wide { width: u32 },
+}
+
+#[derive(Clone, Copy)]
+pub enum Mode {
+    Fast,
+    Slow,
+}
+
+pub enum Level {
+    Low,
+    High,
+}
+
+pub struct Detector {
+    width: u32,
+}
+
+impl Detector {
+    pub fn from_profile(profile: &Profile) -> Self {
+        match profile {
+            Profile::One(o) | Profile::Two(o) => Self { width: o.width },
+        }
+    }
+    pub fn from_shape(shape: &Shape) -> Self {
+        match shape {
+            Shape::Narrow { width } | Shape::Wide { width } => Self { width: *width },
+        }
+    }
+    pub fn from_mode(mode: &Mode) -> Self {
+        Self {
+            width: match mode {
+                Mode::Fast => 1,
+                Mode::Slow => 2,
+            },
+        }
+    }
+    pub fn from_level(level: &Level) -> Self {
+        Self {
+            width: match level {
+                Level::Low => 7,
+                Level::High => 8,
+            },
+        }
+    }
+    pub fn try_from_profile(profile: &Profile) -> Result<Self, BuildError> {
+        Ok(Self::from_profile(profile))
+    }
+    pub async fn connect(profile: &Profile, mode: &Mode) -> Self {
+        Self {
+            width: Self::from_profile(profile).width + Self::from_mode(mode).width,
+        }
+    }
+    pub fn from_either(fallback: &Profile, preferred: Option<&Profile>) -> Self {
+        Self::from_profile(preferred.unwrap_or(fallback))
+    }
+    pub fn resized(&self, profile: &Profile, mode: &Mode) -> Detector {
+        Self {
+            width: self.width + Self::from_profile(profile).width + Self::from_mode(mode).width,
+        }
+    }
+    pub fn width(&self) -> u32 {
+        self.width
+    }
+}
+
+#[derive(Debug, thiserror::Error)]
+pub enum BuildError {
+    #[error("invalid width")]
+    InvalidWidth,
+}
+
+pub fn detect(profile: &Profile, mode: &Mode) -> Detector {
+    Detector::from_profile(profile).resized(profile, mode)
+}
+"#;
+
+const BORROWED_ENUM_PROBE: &str = r#"
+import asyncio
+
+one = native.Profile({"One": {"width": 3}})
+two = native.Profile({"Two": {"width": 5}})
+assert native.Detector.from_profile(one).width() == 3
+assert native.Detector.from_profile(two).width() == 5
+assert native.Detector.from_shape(native.Shape.wide(width=9)).width() == 9
+assert native.Detector.from_mode(native.Mode.SLOW).width() == 2
+assert native.Detector.from_level(native.Level.HIGH).width() == 8
+assert native.Detector.try_from_profile(one).width() == 3
+
+
+async def connect():
+    return await native.Detector.connect(one, native.Mode.FAST)
+
+
+assert asyncio.run(connect()).width() == 4
+assert native.Detector.from_either(one).width() == 3
+assert native.Detector.from_either(one, two).width() == 5
+assert native.Detector.from_profile(one).resized(two, native.Mode.SLOW).width() == 10
+assert native.detect(one, native.Mode.FAST).width() == 7
+assert native.Detector.from_profile(one).width() == 3, "the caller keeps its argument"
+print("probe: passed", flush=True)
+"#;
+
+#[test]
+#[ignore = "requires Python and cached PyO3 dependencies"]
+fn borrowed_enum_arguments_build_opaque_values() {
+    run_probe(
+        BORROWED_ENUM_CORE,
+        "send_sync_types=['Detector']\n",
+        BORROWED_ENUM_PROBE,
     );
 }
