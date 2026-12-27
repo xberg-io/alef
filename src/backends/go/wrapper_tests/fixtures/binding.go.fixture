@@ -1,0 +1,114 @@
+package demo
+
+/*
+#cgo CFLAGS: -I${SRCDIR}
+#include "lib.h"
+*/
+import "C"
+
+import (
+	"encoding/json"
+	"errors"
+	"fmt"
+)
+
+func lastError() error {
+	return errors.New("the native layer rejected the value")
+}
+
+type Color string
+
+const (
+	ColorRed  Color = "red"
+	ColorBlue Color = "blue"
+)
+
+type Point struct {
+	Label  string          `json:"label"`
+	Weight *uint32         `json:"weight,omitempty"`
+	Colors []Color         `json:"colors"`
+	Shape  Shape           `json:"shape,omitempty"`
+	Extra  json.RawMessage `json:"extra,omitempty"`
+}
+
+func (p *Point) UnmarshalJSON(data []byte) error {
+	type plain Point
+	var raw struct {
+		plain
+		Shape json.RawMessage `json:"shape,omitempty"`
+	}
+	if err := json.Unmarshal(data, &raw); err != nil {
+		return err
+	}
+	*p = Point(raw.plain)
+	if len(raw.Shape) > 0 {
+		shape, err := UnmarshalShape(raw.Shape)
+		if err != nil {
+			return err
+		}
+		p.Shape = shape
+	}
+	return nil
+}
+
+type Shape interface {
+	isShape()
+}
+
+type ShapeDot struct{}
+
+func (ShapeDot) isShape() {}
+
+func (ShapeDot) MarshalJSON() ([]byte, error) { return []byte(`{"type":"dot"}`), nil }
+
+type ShapeCircle struct {
+	Radius float64 `json:"radius"`
+}
+
+func (ShapeCircle) isShape() {}
+
+func (v ShapeCircle) MarshalJSON() ([]byte, error) {
+	return []byte(fmt.Sprintf(`{"type":"circle","radius":%v}`, v.Radius)), nil
+}
+
+func UnmarshalShape(data []byte) (Shape, error) {
+	var raw struct {
+		Type   string  `json:"type"`
+		Radius float64 `json:"radius"`
+	}
+	if err := json.Unmarshal(data, &raw); err != nil {
+		return nil, err
+	}
+	switch raw.Type {
+	case "dot":
+		return ShapeDot{}, nil
+	case "circle":
+		return ShapeCircle{Radius: raw.Radius}, nil
+	}
+	return nil, fmt.Errorf("unknown shape %q", raw.Type)
+}
+
+type Session struct {
+	ptr C.demoHandle
+}
+
+func (h *Session) Free() {
+	if h != nil && h.ptr != 0 {
+		h.ptr = 0
+	}
+}
+
+func (h *Session) Ping() error {
+	if h.ptr == 0 {
+		return errors.New("freed")
+	}
+	return nil
+}
+
+func SessionNew() *Session {
+	return &Session{ptr: 1}
+}
+
+type Opaque struct {
+	note string
+}

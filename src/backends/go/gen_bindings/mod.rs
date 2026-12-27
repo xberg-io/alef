@@ -10,7 +10,8 @@ mod result_presence;
 mod service_api;
 pub(super) mod types;
 
-use binding_file::{find_options_bridge_function, format_go_code, gen_go_file, strip_trailing_whitespace};
+pub(super) use binding_file::format_go_code;
+use binding_file::{find_options_bridge_function, gen_go_file, strip_trailing_whitespace};
 
 pub(crate) use functions::adapter_flattened_field;
 
@@ -86,6 +87,7 @@ impl Backend for GoBackend {
     }
 
     fn generate_bindings(&self, api: &ApiSurface, config: &ResolvedCrateConfig) -> anyhow::Result<Vec<GeneratedFile>> {
+        let ffi_api = api;
         let api = &*crate::codegen::generators::trait_bridge::optional_scalar_trait_params(api);
         // Order the IR once, before anything reads it: every emission loop below concatenates
         // api.types/enums/functions/errors into a single generated file in Vec order. ~keep
@@ -440,6 +442,20 @@ impl Backend for GoBackend {
             content: embed_ffi_content,
             generated_header: true,
         });
+
+        if let Some(go) = config.go.as_ref().filter(|go| go.wrapper_tests) {
+            let exports = crate::backends::ffi::gen_bindings::exported_symbols(ffi_api, config)?;
+            let inputs = crate::backends::go::wrapper_tests::Inputs {
+                api,
+                exports: &exports,
+                package: &pkg_name,
+                ffi_prefix: &ffi_prefix,
+                ffi_header: &ffi_header,
+                output_dir: &output_dir,
+                skips: &go.wrapper_test_skips,
+            };
+            files.extend(crate::backends::go::wrapper_tests::generate(&inputs, &files)?);
+        }
 
         Ok(files)
     }

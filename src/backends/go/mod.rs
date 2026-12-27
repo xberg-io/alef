@@ -9,6 +9,7 @@ pub mod gen_visitor;
 pub(crate) mod template_env;
 pub mod trait_bridge;
 pub mod type_map;
+mod wrapper_tests;
 
 pub use gen_bindings::GoBackend;
 pub(crate) use gen_bindings::adapter_flattened_field;

@@ -1,0 +1,161 @@
+//go:build alef_wrapper_tests
+
+package alefpkg
+
+import (
+	"context"
+	"encoding/json"
+	"reflect"
+	"testing"
+)
+
+// Every configured skip is reported, so a green run never hides what it did not check.
+func TestAlefSkippedByConfiguration(t *testing.T) {
+	for name, reason := range alefSkips {
+		t.Run(name, func(t *testing.T) { t.Skip(reason) })
+	}
+	for name, reason := range alefNotCovered {
+		t.Run(name, func(t *testing.T) { t.Skip(reason) })
+	}
+}
+
+func TestAlefStructCodec(t *testing.T) {
+	for _, structType := range alefStructs {
+		t.Run(structType.Name(), func(t *testing.T) {
+			if reason, ok := alefSkips[structType.Name()]; ok {
+				t.Skip(reason)
+			}
+			want := reflect.New(structType)
+			alefFill(want.Elem(), structType.Name(), 0, 0)
+			data, err := json.Marshal(want.Interface())
+			if err != nil {
+				t.Fatalf("marshal: %v", err)
+			}
+			got := reflect.New(structType)
+			if err := json.Unmarshal(data, got.Interface()); err != nil {
+				t.Fatalf("unmarshal %s: %v", data, err)
+			}
+			if diff := alefDiff(want.Elem(), got.Elem(), structType.Name()); diff != "" {
+				t.Fatalf("round trip through %s: %s", data, diff)
+			}
+			if err := json.Unmarshal([]byte("[[]]"), reflect.New(structType).Interface()); err == nil {
+				t.Fatal("unmarshal accepted a nested array as a struct")
+			}
+		})
+	}
+}
+
+func TestAlefVariantCodec(t *testing.T) {
+	for interfaceType, variants := range alefVariants {
+		decode, hasDecoder := alefDecoders[interfaceType]
+		for _, variant := range variants {
+			variantType := reflect.TypeOf(variant)
+			name := variantType.String()
+			t.Run(name, func(t *testing.T) {
+				if !hasDecoder {
+					t.Skip("the binding has no decoder for " + interfaceType.Name())
+				}
+				want := reflect.New(variantType).Elem()
+				alefFill(want, interfaceType.Name(), 0, 0)
+				data, err := json.Marshal(want.Interface())
+				if err != nil {
+					t.Fatalf("marshal: %v", err)
+				}
+				got, err := decode(data)
+				if err != nil {
+					t.Fatalf("decode %s: %v", data, err)
+				}
+				if diff := alefDiff(alefConcrete(want), alefConcrete(reflect.ValueOf(got)), name); diff != "" {
+					t.Fatalf("round trip through %s: %s", data, diff)
+				}
+			})
+		}
+		if hasDecoder {
+			t.Run(interfaceType.Name()+"/malformed", func(t *testing.T) {
+				if value, err := decode([]byte("[[]]")); err == nil {
+					t.Fatalf("decode accepted a nested array as %#v", value)
+				}
+			})
+		}
+	}
+}
+
+func TestAlefEnumConstants(t *testing.T) {
+	for enumType, values := range alefEnumValues {
+		t.Run(enumType.Name(), func(t *testing.T) {
+			seen := map[any]bool{}
+			for _, value := range values {
+				if seen[value] {
+					t.Fatalf("two constants share the wire value %#v", value)
+				}
+				seen[value] = true
+				data, err := json.Marshal(value)
+				if err != nil {
+					t.Fatalf("marshal %#v: %v", value, err)
+				}
+				if want, _ := json.Marshal(reflect.ValueOf(value).String()); string(data) != string(want) {
+					t.Fatalf("marshal %#v: got %s, want %s", value, data, want)
+				}
+				got := reflect.New(enumType)
+				if err := json.Unmarshal(data, got.Interface()); err != nil {
+					t.Fatalf("unmarshal %s: %v", data, err)
+				}
+				if got.Elem().Interface() != value {
+					t.Fatalf("unmarshal %s: got %#v, want %#v", data, got.Elem().Interface(), value)
+				}
+			}
+		})
+	}
+}
+
+// Freeing is idempotent, and a method on a freed handle fails instead of reaching freed memory.
+func TestAlefHandles(t *testing.T) {
+	for _, handleType := range alefHandles {
+		t.Run(handleType.Name(), func(t *testing.T) {
+			var missing = reflect.Zero(reflect.PointerTo(handleType))
+			missing.MethodByName("Free").Call(nil)
+			freed := reflect.New(handleType)
+			freed.MethodByName("Free").Call(nil)
+			freed.MethodByName("Free").Call(nil)
+			alefAssertUseAfterFree(t, freed)
+		})
+	}
+	for name, construct := range alefConstructors {
+		t.Run(name, func(t *testing.T) {
+			handle := reflect.ValueOf(construct).Call(nil)[0]
+			if handle.IsNil() || handle.Elem().FieldByName("ptr").IsZero() {
+				t.Fatal("constructor returned no handle")
+			}
+			handle.MethodByName("Free").Call(nil)
+			if !handle.Elem().FieldByName("ptr").IsZero() {
+				t.Fatal("Free left the handle set")
+			}
+			handle.MethodByName("Free").Call(nil)
+		})
+	}
+}
+
+func alefAssertUseAfterFree(t *testing.T, handle reflect.Value) {
+	t.Helper()
+	errorType := reflect.TypeFor[error]()
+	contextType := reflect.TypeFor[context.Context]()
+	for i := 0; i < handle.NumMethod(); i++ {
+		method := handle.Method(i)
+		signature := method.Type()
+		if signature.NumOut() == 0 || signature.Out(signature.NumOut()-1) != errorType || signature.IsVariadic() {
+			continue
+		}
+		arguments := make([]reflect.Value, signature.NumIn())
+		for j := range arguments {
+			if signature.In(j) == contextType {
+				arguments[j] = reflect.ValueOf(context.Background())
+			} else {
+				arguments[j] = reflect.Zero(signature.In(j))
+			}
+		}
+		results := method.Call(arguments)
+		if results[len(results)-1].IsNil() {
+			t.Errorf("%s on a freed handle returned no error", handle.Type().Method(i).Name)
+		}
+	}
+}

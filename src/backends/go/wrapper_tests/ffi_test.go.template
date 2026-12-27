@@ -1,0 +1,61 @@
+//go:build alef_wrapper_tests
+
+package alefpkg
+
+import (
+	"encoding/json"
+	"errors"
+	"reflect"
+	"testing"
+)
+
+// Each value crosses into Rust and back, so a field the native type drops or renames fails here.
+func TestAlefNativeRoundTrip(t *testing.T) {
+	for _, probe := range alefProbes {
+		name := probe.wireType.Name()
+		t.Run(name, func(t *testing.T) {
+			if reason, ok := alefSkips[name]; ok {
+				t.Skip(reason)
+			}
+			for index, want := range alefProbeValues(probe.wireType) {
+				data, err := json.Marshal(want.Interface())
+				if err != nil {
+					t.Fatalf("value %d: marshal: %v", index, err)
+				}
+				output, err := alefNativeRoundTrip(probe.kind, string(data))
+				if err != nil {
+					t.Fatalf("value %d: native round trip of %s: %v", index, data, err)
+				}
+				got, err := alefDecode([]byte(output), probe.wireType)
+				if err != nil {
+					t.Fatalf("value %d: decode %s: %v", index, output, err)
+				}
+				if diff := alefDiff(want, got, name); diff != "" {
+					t.Fatalf("value %d: sent %s, received %s: %s", index, data, output, diff)
+				}
+			}
+			if output, err := alefNativeRoundTrip(probe.kind, "{"); err == nil || errors.Is(err, errAlefSilent) {
+				t.Fatalf("malformed JSON: got output %q and error %v, want a reported error", output, err)
+			}
+		})
+	}
+}
+
+// alefProbeValues is every constant of an enum, every variant of a sealed interface, or one filled struct.
+func alefProbeValues(wireType reflect.Type) []reflect.Value {
+	var values []reflect.Value
+	for _, value := range alefEnumValues[wireType] {
+		values = append(values, reflect.ValueOf(value))
+	}
+	for _, variant := range alefVariants[wireType] {
+		value := reflect.New(reflect.TypeOf(variant)).Elem()
+		alefFill(value, wireType.Name(), 0, 0)
+		values = append(values, value)
+	}
+	if values == nil {
+		value := reflect.New(wireType).Elem()
+		alefFill(value, wireType.Name(), 0, 0)
+		values = append(values, value)
+	}
+	return values
+}

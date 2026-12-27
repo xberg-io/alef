@@ -1,0 +1,122 @@
+package demo
+
+/*
+#include <stdint.h>
+#include <stdlib.h>
+*/
+import "C"
+
+import (
+	"encoding/json"
+	"fmt"
+	"runtime/cgo"
+	"slices"
+	"unsafe"
+)
+
+type Scorer interface {
+	Name() string
+	Version() string
+	Initialize() error
+	Shutdown() error
+	// score
+	Score(text string, point *Point) (uint, error)
+}
+
+type ScorerLimitProvider interface {
+	Limit() int32
+}
+
+var scorers []string
+
+func RegisterScorer(impl Scorer) error {
+	scorers = append(scorers, impl.Name())
+	return nil
+}
+
+func UnregisterScorer(name string) error {
+	scorers = slices.DeleteFunc(scorers, func(n string) bool { return n == name })
+	return nil
+}
+
+func ClearScorers() error {
+	scorers = nil
+	return nil
+}
+
+func ListScorers() ([]string, error) {
+	return scorers, nil
+}
+
+func scorer(userData unsafe.Pointer, outError **C.char) (Scorer, bool) {
+	impl, ok := cgo.Handle(uintptr(userData)).Value().(Scorer)
+	if !ok && outError != nil {
+		*outError = C.CString("invalid handle")
+	}
+	return impl, ok
+}
+
+//export goScorerName
+func goScorerName(userData unsafe.Pointer, outResult **C.char, outError **C.char) C.int32_t {
+	impl, ok := scorer(userData, outError)
+	if !ok {
+		return 1
+	}
+	*outResult = C.CString(impl.Name())
+	return 0
+}
+
+//export goScorerScore
+func goScorerScore(
+	userData unsafe.Pointer,
+	text *C.char,
+	point *C.char,
+	outPoint **C.char,
+	outResult **C.char,
+	outError **C.char,
+) (ret C.int32_t) {
+	defer func() {
+		if r := recover(); r != nil {
+			*outError = C.CString(fmt.Sprint(r))
+			ret = 1
+		}
+	}()
+	impl, ok := scorer(userData, outError)
+	if !ok {
+		return 1
+	}
+	var goPoint Point
+	if err := json.Unmarshal([]byte(C.GoString(point)), &goPoint); err != nil {
+		*outError = C.CString(err.Error())
+		return 1
+	}
+	score, err := impl.Score(C.GoString(text), &goPoint)
+	if err != nil {
+		*outError = C.CString(err.Error())
+		return 1
+	}
+	updated, _ := json.Marshal(goPoint)
+	*outPoint = C.CString(string(updated))
+	encoded, _ := json.Marshal(score)
+	*outResult = C.CString(string(encoded))
+	return 0
+}
+
+//export goScorerLimit
+func goScorerLimit(userData unsafe.Pointer, outError **C.char) (ret C.int32_t) {
+	defer func() {
+		if r := recover(); r != nil {
+			ret = 0
+		}
+	}()
+	impl, ok := cgo.Handle(uintptr(userData)).Value().(ScorerLimitProvider)
+	if !ok {
+		return 0
+	}
+	return C.int32_t(impl.Limit())
+}
+
+//export goScorerFreeString
+func goScorerFreeString(ptr *C.char) {
+	C.free(unsafe.Pointer(ptr))
+}
