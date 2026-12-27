@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.3.1] - 2026-12-27
+
+1.3.0 was tagged but never published: its Windows CLI build failed. 1.3.1 is the first published release with
+everything listed under 1.3.0.
+
+### Fixed
+
+- The CLI builds on Windows again (an unused `link` parameter in the SONAME alias step was an error there).
+
 ## [1.3.0] - 2026-12-26
 
 ### Changed (BREAKING)
