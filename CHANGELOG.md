@@ -9,12 +9,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- `alef test --e2e --coverage` runs the e2e suite instrumented against the binding package, and `alef coverage
+  [--min N]` reports it as a Markdown table from `target/coverage` (#1297). Go has a built-in instrumented command;
+  other languages set `[crates.test.<lang>] e2e_coverage` to write `target/coverage/<lang>.lcov`.
+- Go: `[crates.go] wrapper_tests = true` generates tests for the binding's own wrappers behind the
+  `alef_wrapper_tests` build tag: field round trips (also through the native library), enum constants, handle
+  lifecycle, and plugin trait-bridge callbacks and registration. `wrapper_test_skips` names what to leave out, with
+  the reason (#1297). Wrapper functions that need real inputs are left to e2e fixtures.
 - Python: a free function, associated function or `&self` method of an opaque type that returns an opaque type takes
   `&Struct` arguments (#1290). `alef generate` still rejects this when another language is configured, the returned
   type has a lifetime parameter, or the argument is `&mut`, `&'static` or follows an optional one.
 
 ### Fixed
 
+- Go: `Free` on a nil opaque-handle pointer does nothing instead of panicking.
 - **Breaking** (Python): methods and associated functions returning `Result` raise the typed exception a free
   function raises, not `RuntimeError` (#1291). `except RuntimeError` no longer catches it.
 - A Python function or method returning another crate's error with the same name as one of the source crate's errors
