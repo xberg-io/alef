@@ -370,6 +370,10 @@ jobs:
       - name: Absent optional arguments from Go and Zig
         if: runner.os != 'Windows'
         run: mise run test:run -- --test absent_argument_native -- --ignored --test-threads=1 --nocapture
+      - name: Trait bridge values cross the C ABI into Java, C#, Go and Zig
+        if: runner.os != 'Windows'
+        timeout-minutes: 30
+        run: mise run test:run -- --test ffi_trait_optional_params_native -- --ignored --test-threads=1 --nocapture
       - name: Typed enum and config arguments in C and Zig snippets
         if: runner.os != 'Windows'
         run: mise run test:run -- --test snippet_typed_args_native -- --ignored --nocapture
