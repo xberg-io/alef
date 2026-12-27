@@ -93,7 +93,10 @@ impl Fixture {
 
 /// Select the best-matching call for a fixture based on input field availability.
 ///
-/// When the initially resolved call config has required args whose fields are
+/// A call the fixture or `follow_up` step names is always honored: its input may
+/// omit a required argument on purpose.
+///
+/// When the initially resolved call config of an unnamed fixture has required args whose fields are
 /// missing from fixture input, search the named calls for one whose args better
 /// match the available input fields. This allows generic call selection even when
 /// select_when conditions are too specific (e.g., category-restricted).
@@ -104,6 +107,10 @@ pub(crate) fn select_best_matching_call<'a>(
     e2e_config: &'a E2eConfig,
     fixture: &Fixture,
 ) -> &'a crate::e2e::config::CallConfig {
+    if fixture.call.is_some() {
+        return initial_call;
+    }
+
     // Check if initial call's required args can be satisfied from fixture input
     let initial_satisfied = initial_call.args.iter().all(|arg| {
         if arg.optional {
@@ -187,6 +194,31 @@ mod tests {
             config: Some(serde_json::json!({"output_format": "markdown"})),
             ..Fixture::default()
         }
+    }
+
+    #[test]
+    fn a_named_call_is_never_swapped_for_one_its_input_satisfies() {
+        let e2e_config: E2eConfig = toml::from_str(
+            "[call]\nfunction = 'render'\n[calls.render]\nfunction = 'render'\nargs = [{ name = 'template', field = 'input.template', type = 'string' }]\n\
+             [calls.ping]\nfunction = 'ping'\nargs = []\n",
+        )
+        .expect("calls");
+        let render = &e2e_config.calls["render"];
+        let mut fixture = Fixture {
+            call: Some("render".into()),
+            input: serde_json::json!({}),
+            ..Fixture::default()
+        };
+
+        assert_eq!(
+            select_best_matching_call(render, &e2e_config, &fixture).function,
+            "render"
+        );
+        fixture.call = None;
+        assert_eq!(
+            select_best_matching_call(render, &e2e_config, &fixture).function,
+            "ping"
+        );
     }
 
     #[test]

@@ -9,6 +9,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **Breaking** (e2e): PHP and C# tests, and PHP, C# and Go snippets, call the function a fixture or `follow_up` step
+  names, even when its input omits a required argument (#1285). Only an unnamed fixture is re-routed.
 - **Breaking** (C FFI trait bridges and their C#, Go, Java and Zig hosts): a trait method returning `Option<T>` or
   `Duration` compiles, and one returning a `Result` of a primitive yields the host's value instead of 0 (#1284). An
   optional or fallible scalar now comes back through `out_result` as JSON text (a `Duration` as milliseconds). Go hosts
