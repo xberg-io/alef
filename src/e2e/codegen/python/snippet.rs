@@ -35,6 +35,7 @@ pub(super) fn render_snippet_body(
     let stream_item_binding =
         crate::e2e::codegen::presentation::stream_item_binding(&call_fixture, e2e_config, "python");
     call_fixture.assertions.clear();
+    call_fixture.follow_up.clear();
     call_fixture.mock_response = None;
     // With `mock_response` cleared, `test_function`'s `client_factory` path falls through
     // to its "declared env var" branch whenever `fixture.env.api_key_var` is set — which

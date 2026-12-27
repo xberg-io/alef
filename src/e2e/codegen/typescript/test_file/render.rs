@@ -219,35 +219,45 @@ pub fn render_test_file(
             if lang != "wasm" || fixture.is_http_test() {
                 return true;
             }
-            let call = e2e_config.resolve_call_for_fixture(
-                fixture.call.as_deref(),
-                &fixture.id,
-                &fixture.resolved_category(),
-                &fixture.tags,
-                &fixture.input,
-            );
-            let call = crate::e2e::codegen::select_best_matching_call(call, e2e_config, fixture);
-            if !wasm_call_roots_are_exported(fixture, call, options_type, &wasm_excluded_classes, wasm_type_prefix) {
-                return false;
-            }
-            if client_factory.is_some() || functions.is_empty() {
-                return true;
-            }
-            let Some(function) = call.effective_function("wasm") else {
-                return false;
-            };
-            matches!(
-                crate::backends::wasm::wasm_callability_with_excluded_types(
-                    function,
-                    functions,
-                    config,
-                    &wasm_surface.as_ref().expect("WASM surface exists").exclude_types,
-                ),
-                crate::backends::wasm::WasmCallability::Callable
-            )
+            crate::e2e::codegen::with_follow_up_steps(fixture).all(|fixture| {
+                let fixture = &fixture;
+                let call = e2e_config.resolve_call_for_fixture(
+                    fixture.call.as_deref(),
+                    &fixture.id,
+                    &fixture.resolved_category(),
+                    &fixture.tags,
+                    &fixture.input,
+                );
+                let call = crate::e2e::codegen::select_best_matching_call(call, e2e_config, fixture);
+                if !wasm_call_roots_are_exported(fixture, call, options_type, &wasm_excluded_classes, wasm_type_prefix)
+                {
+                    return false;
+                }
+                if client_factory.is_some() || functions.is_empty() {
+                    return true;
+                }
+                let Some(function) = call.effective_function("wasm") else {
+                    return false;
+                };
+                matches!(
+                    crate::backends::wasm::wasm_callability_with_excluded_types(
+                        function,
+                        functions,
+                        config,
+                        &wasm_surface.as_ref().expect("WASM surface exists").exclude_types,
+                    ),
+                    crate::backends::wasm::WasmCallability::Callable
+                )
+            })
         })
         .collect();
-    let fixtures = renderable_fixtures.as_slice();
+    // A follow-up call needs the same imports and setup as a fixture of its own.
+    let calls: Vec<Fixture> = renderable_fixtures
+        .iter()
+        .flat_map(|f| crate::e2e::codegen::with_follow_up_steps(f))
+        .collect();
+    let calls: Vec<&Fixture> = calls.iter().collect();
+    let fixtures = calls.as_slice();
     // `lang` is used for wasm visitor arg placement and override routing
     let (needs_cache_isolation, has_configure) = detect_cache_isolation_needs(fixtures, e2e_config);
 
@@ -293,7 +303,7 @@ pub fn render_test_file(
 
     let mut referenced_enums = std::collections::BTreeSet::new();
     let mut fixtures_body = String::new();
-    for (index, fixture) in fixtures.iter().enumerate() {
+    for (index, fixture) in renderable_fixtures.iter().enumerate() {
         if fixture.is_http_test() {
             render_http_test_case(&mut fixtures_body, fixture);
         } else {
@@ -316,7 +326,7 @@ pub fn render_test_file(
                 errors,
             );
         }
-        if index + 1 < fixtures.len() {
+        if index + 1 < renderable_fixtures.len() {
             fixtures_body.push('\n');
         }
     }
@@ -569,9 +579,15 @@ pub fn render_test_file(
         // Collect unregister function names for trait bridge cleanup (Node.js only).
         if lang == "node" {
             for fixture in fixtures.iter().filter(|f| !f.is_http_test()) {
-                // For trait-bridge fixtures, args are defined at fixture level, not call level.
-                // Check fixture.args directly (not call_config.args, which may be empty for trait-bridge calls).
-                for arg in &fixture.args {
+                // Trait-bridge args are declared on the fixture or on its call.
+                let call = e2e_config.resolve_call_for_fixture(
+                    fixture.call.as_deref(),
+                    &fixture.id,
+                    &fixture.resolved_category(),
+                    &fixture.tags,
+                    &fixture.input,
+                );
+                for arg in fixture.resolved_args(call) {
                     if arg.arg_type == "test_backend"
                         && let Some(trait_name) = arg.trait_name.as_ref()
                     {

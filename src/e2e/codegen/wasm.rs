@@ -125,13 +125,14 @@ impl E2eCodegen for WasmCodegen {
                         // alef fixtures use: top-level `input.language` (function-call
                         // shape) or nested `input.config.language` (config-object shape
                         // used by smoke fixtures and anything taking a typed config DTO).
-                        let fix_lang = fixture
-                            .resolve_field("input.language")
-                            .as_str()
-                            .or_else(|| fixture.resolve_field("input.config.language").as_str());
-                        if let Some(fix_lang) = fix_lang
-                            && !wasm_langs.iter().any(|l| l == fix_lang)
-                        {
+                        let outside = super::with_follow_up_steps(fixture).any(|call| {
+                            let fix_lang = call
+                                .resolve_field("input.language")
+                                .as_str()
+                                .or_else(|| call.resolve_field("input.config.language").as_str());
+                            fix_lang.is_some_and(|fix_lang| !wasm_langs.iter().any(|l| l == fix_lang))
+                        });
+                        if outside {
                             base_include = false;
                         }
                     }
@@ -180,18 +181,22 @@ impl E2eCodegen for WasmCodegen {
             })
             .collect();
 
-        let any_fixtures = active_per_group.iter().flat_map(|g| g.iter());
+        let calls: Vec<Fixture> = active_per_group
+            .iter()
+            .flatten()
+            .flat_map(super::with_follow_up_steps)
+            .collect();
         // The wasm globalSetup spawns the mock server. It must run for any fixture
         // that interpolates `${process.env.MOCK_SERVER_URL}` into a base URL —
         // i.e. anything with `mock_response` or `http`, not just raw
         // `is_http_test`. The comment block below this line states the same
         // intent; the previous condition (`f.is_http_test()`) only detected
         // the `http: { ... }` shape and missed direct mock-response fixtures.
-        let has_http_fixtures = any_fixtures.clone().any(|f| f.needs_mock_server());
+        let has_http_fixtures = calls.iter().any(Fixture::needs_mock_server);
         let file_input_scan = super::file_inputs::FileInputScan::new(type_defs, enums);
         // File-backed arguments are read off disk by generated code at runtime, including byte
         // fields nested in typed request objects; add setup.ts so relative paths resolve.
-        let has_file_fixtures = active_per_group.iter().flatten().any(|f| {
+        let has_file_fixtures = calls.iter().any(|f| {
             let cc = e2e_config.resolve_call_for_fixture(
                 f.call.as_deref(),
                 &f.id,

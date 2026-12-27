@@ -27,6 +27,16 @@ pub(in crate::e2e::codegen::typescript::test_file) fn escape_js_regex_literal(s:
     out
 }
 
+/// What the enclosing `it(..)` has to know about one rendered call.
+#[derive(Default)]
+pub(in crate::e2e::codegen::typescript::test_file) struct RenderedCall {
+    /// The rendered code awaits, so its function must be `async`.
+    is_async: bool,
+    /// `(body, reason)` of the `it.skip` for a follow-up call that could assert nothing.
+    refusal: Option<(String, String)>,
+}
+
+/// Render `fixture` as an `it(..)` case, with its follow-up calls inside.
 #[allow(clippy::too_many_arguments)]
 pub(in crate::e2e::codegen::typescript::test_file) fn render_test_case(
     out: &mut String,
@@ -46,6 +56,78 @@ pub(in crate::e2e::codegen::typescript::test_file) fn render_test_case(
     referenced_enums: &mut std::collections::BTreeSet<String>,
     errors: &[crate::core::ir::ErrorDef],
 ) {
+    render_call(
+        out,
+        fixture,
+        client_factory,
+        options_type,
+        e2e_config,
+        lang,
+        nested_types,
+        enum_fields,
+        result_enum_fields,
+        type_defs,
+        enums,
+        functions,
+        wasm_type_prefix,
+        config,
+        referenced_enums,
+        errors,
+        false,
+    );
+}
+
+/// Render `fixture` as an `it(..)` case or, with `is_step`, as the block one follow-up call
+/// occupies inside another case.
+#[allow(clippy::too_many_arguments)]
+fn render_call(
+    out: &mut String,
+    fixture: &Fixture,
+    client_factory: Option<&str>,
+    options_type: Option<&str>,
+    e2e_config: &E2eConfig,
+    lang: &str,
+    nested_types: &std::collections::HashMap<String, String>,
+    enum_fields: &std::collections::HashMap<String, String>,
+    result_enum_fields: &std::collections::HashMap<String, String>,
+    type_defs: &[TypeDef],
+    enums: &[EnumDef],
+    functions: &[crate::core::ir::FunctionDef],
+    wasm_type_prefix: &str,
+    config: &crate::core::config::ResolvedCrateConfig,
+    referenced_enums: &mut std::collections::BTreeSet<String>,
+    errors: &[crate::core::ir::ErrorDef],
+    is_step: bool,
+) -> RenderedCall {
+    // Each step is rendered first: the case is `async` if any of its calls is, and is skipped if
+    // any of them has nothing it can assert.
+    let mut follow_up_blocks = Vec::new();
+    let mut steps = RenderedCall::default();
+    for step in fixture.follow_up_fixtures() {
+        let mut block = String::new();
+        let rendered = render_call(
+            &mut block,
+            &step,
+            client_factory,
+            options_type,
+            e2e_config,
+            lang,
+            nested_types,
+            enum_fields,
+            result_enum_fields,
+            type_defs,
+            enums,
+            functions,
+            wasm_type_prefix,
+            config,
+            referenced_enums,
+            errors,
+            true,
+        );
+        steps.is_async |= rendered.is_async;
+        steps.refusal = steps.refusal.or(rendered.refusal);
+        follow_up_blocks.push(block.trim_end().to_string());
+    }
     let mut call_config = e2e_config.resolve_call_for_fixture(
         fixture.call.as_deref(),
         &fixture.id,
@@ -197,7 +279,8 @@ pub(in crate::e2e::codegen::typescript::test_file) fn render_test_case(
     // carries `await` — a hard TS/JS syntax error that aborts the whole formatting phase (and with
     // it every other language's formatting), not merely a bad test.
     let void_not_error = call_config.returns_void && fixture.assertions.iter().any(|a| a.assertion_type == "not_error");
-    let test_is_async = call_is_async || has_bytes_file_reads(fixture, args) || has_trait_bridge || void_not_error;
+    let call_needs_async = call_is_async || has_bytes_file_reads(fixture, args) || has_trait_bridge || void_not_error;
+    let test_is_async = call_needs_async || steps.is_async;
     // `await_kw` may still force `await` for trait bridge calls: `await` on a non-Promise value
     // is a legal no-op in JS/TS, so this cannot introduce a compile or runtime error even when
     // the underlying call is synchronous. `call_is_async` itself must NOT be forced this way: the
@@ -594,7 +677,20 @@ pub(in crate::e2e::codegen::typescript::test_file) fn render_test_case(
         fixture.repeated_calls(),
     ));
 
+    let mut refusal_reason = refusal_reason;
+    if refusal_body.is_empty()
+        && let Some((body, reason)) = steps.refusal
+    {
+        (refusal_body, refusal_reason) = (body, reason);
+    }
+    let rendered_call = RenderedCall {
+        is_async: call_needs_async || expects_error,
+        refusal: (is_step && !refusal_body.is_empty()).then(|| (refusal_body.clone(), refusal_reason.clone())),
+    };
+
     let ctx = crate::alef_context! {
+        is_step => is_step,
+        follow_up_blocks => follow_up_blocks,
         test_name => test_name,
         description => description,
         async_kw => async_kw,
@@ -625,6 +721,7 @@ pub(in crate::e2e::codegen::typescript::test_file) fn render_test_case(
     };
     let rendered = crate::e2e::template_env::render("typescript/test_function.jinja", ctx);
     out.push_str(&rendered);
+    rendered_call
 }
 
 /// When a fixture declares at least one assertion but the rendered body has no

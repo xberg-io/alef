@@ -93,7 +93,12 @@ impl E2eCodegen for TypeScriptCodegen {
         // server-pattern e2e is not generic, so alef does not generate it.
 
         let file_input_scan = super::file_inputs::FileInputScan::new(type_defs, enums);
-        let has_file_fixtures = groups.iter().flat_map(|g| g.fixtures.iter()).any(|f| {
+        let calls: Vec<Fixture> = groups
+            .iter()
+            .flat_map(|g| g.fixtures.iter())
+            .flat_map(super::with_follow_up_steps)
+            .collect();
+        let has_file_fixtures = calls.iter().any(|f| {
             let cc = e2e_config.resolve_call_for_fixture(
                 f.call.as_deref(),
                 &f.id,
@@ -214,10 +219,7 @@ impl E2eCodegen for TypeScriptCodegen {
         // mock_response/mock_responses (function-call tests that build their
         // own URLs against MOCK_SERVER_URL), or because a client_factory is
         // wired to point at the mock server's `/fixtures/<id>` prefix.
-        let any_needs_mock_server = groups
-            .iter()
-            .flat_map(|g| g.fixtures.iter())
-            .any(|f| f.needs_mock_server());
+        let any_needs_mock_server = calls.iter().any(Fixture::needs_mock_server);
         let needs_global_setup = client_factory.is_some() || has_http_fixtures || any_needs_mock_server;
 
         files.push(GeneratedFile {
@@ -331,7 +333,7 @@ fn is_node_fixture_runnable(fixture: &Fixture, e2e_config: &E2eConfig) -> bool {
         return http.expected_response.status_code != 101;
     }
 
-    !fixture.assertions.is_empty()
+    super::declares_assertions(fixture)
 }
 
 /// Emit a TypeScript/Node/WASM test backend stub for a trait-bridge fixture.

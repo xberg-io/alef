@@ -7,7 +7,10 @@
 
 use std::cell::{Cell, RefCell};
 
+use crate::e2e::config::E2eConfig;
 use crate::e2e::fixture::Fixture;
+
+use super::{FOLLOW_UP_LANGUAGES, InclusionDecision, fixture_inclusion};
 
 thread_local! {
     static IN_STEP: Cell<bool> = const { Cell::new(false) };
@@ -77,4 +80,44 @@ pub(crate) fn settle_teardown(teardown: &mut Vec<String>, fixture: &Fixture, cal
             teardown.push(line);
         }
     }
+}
+
+/// Why `fixture`'s `follow_up` calls keep it out of `language`'s suite.
+pub(super) fn exclusion(fixture: &Fixture, language: &str, e2e_config: &E2eConfig) -> Option<&'static str> {
+    if fixture.follow_up.is_empty() {
+        return None;
+    }
+    if !FOLLOW_UP_LANGUAGES.contains(&language) {
+        return Some("`follow_up` is not rendered for this language");
+    }
+    if fixture.is_http_test() || fixture.assertions.iter().any(|a| a.assertion_type == "error") {
+        return Some("`follow_up` cannot follow an HTTP test or a call that asserts an `error`");
+    }
+    // A step the language cannot call would leave the chain half rendered.
+    fixture.follow_up_fixtures().find_map(|step| {
+        let call = e2e_config.resolve_call_for_fixture(
+            step.call.as_deref(),
+            &step.id,
+            &step.resolved_category(),
+            &step.tags,
+            &step.input,
+        );
+        if call.effective_function(language).is_none() {
+            return Some("`follow_up` step has no callable function");
+        }
+        match fixture_inclusion(&step, language, e2e_config) {
+            InclusionDecision::Include => None,
+            InclusionDecision::Exclude(reason) => Some(reason),
+        }
+    })
+}
+
+/// `fixture` and its follow-up calls: what per-file analysis (imports, setup files) has to read.
+pub(crate) fn with_follow_up_steps(fixture: &Fixture) -> impl Iterator<Item = Fixture> + '_ {
+    std::iter::once(fixture.clone()).chain(fixture.follow_up_fixtures())
+}
+
+/// Whether the main call or any follow-up call asserts something.
+pub(crate) fn declares_assertions(fixture: &Fixture) -> bool {
+    !fixture.assertions.is_empty() || fixture.follow_up.iter().any(|step| !step.assertions.is_empty())
 }

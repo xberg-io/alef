@@ -54,6 +54,17 @@ pub(super) struct RenderTestFunctionContext<'a> {
 
 /// Render a pytest test function for a non-HTTP fixture.
 pub(super) fn render_test_function(out: &mut String, fixture: &Fixture, context: RenderTestFunctionContext<'_>) {
+    render_call_function(out, fixture, context, None);
+}
+
+/// Render one call as a function: the pytest test itself or, with `step`, the nested function that
+/// runs one follow-up call in a scope of its own. Returns whether that function is `async`.
+fn render_call_function(
+    out: &mut String,
+    fixture: &Fixture,
+    context: RenderTestFunctionContext<'_>,
+    step: Option<usize>,
+) -> bool {
     let RenderTestFunctionContext {
         e2e_config,
         config,
@@ -72,7 +83,30 @@ pub(super) fn render_test_function(out: &mut String, fixture: &Fixture, context:
         options_wrapped_types,
     } = context;
 
-    let fn_name = sanitize_ident(&fixture.id);
+    // Each step is rendered first: the test is `async` if any of its calls is.
+    let mut follow_ups = String::new();
+    let mut follow_up_is_async = false;
+    for (index, follow_up) in fixture.follow_up_fixtures().enumerate() {
+        let number = index + 1;
+        let mut function = String::new();
+        let is_async = render_call_function(&mut function, &follow_up, context, Some(number));
+        follow_up_is_async |= is_async;
+        follow_ups.push('\n');
+        for line in function.trim().lines() {
+            if !line.is_empty() {
+                follow_ups.push_str("    ");
+                follow_ups.push_str(line);
+            }
+            follow_ups.push('\n');
+        }
+        let await_kw = if is_async { "await " } else { "" };
+        let _ = writeln!(follow_ups, "\n    {await_kw}follow_up_{number}()");
+    }
+
+    let fn_name = step.map_or_else(
+        || format!("test_{}", sanitize_ident(&fixture.id)),
+        |number| format!("follow_up_{number}"),
+    );
     let description = &fixture.description;
     let mut call_config = e2e_config.resolve_call_for_fixture(
         fixture.call.as_deref(),
@@ -212,7 +246,7 @@ pub(super) fn render_test_function(out: &mut String, fixture: &Fixture, context:
         format!("{description}.")
     };
 
-    let skip_decorator = if is_skipped(fixture, "python") {
+    let skip_decorator = if step.is_none() && is_skipped(fixture, "python") {
         let reason = fixture
             .skip
             .as_ref()
@@ -245,12 +279,13 @@ pub(super) fn render_test_function(out: &mut String, fixture: &Fixture, context:
     let is_async = is_streaming
         || is_streaming_error_call
         || python_override.and_then(|o| o.r#async).unwrap_or(call_config.r#async);
-    let async_decorator = if is_async {
+    let function_is_async = is_async || follow_up_is_async;
+    let async_decorator = if function_is_async && step.is_none() {
         "@pytest.mark.asyncio\n".to_string()
     } else {
         String::new()
     };
-    let async_kw = if is_async { "async " } else { "" };
+    let async_kw = if function_is_async { "async " } else { "" };
 
     let arg_setup_context = args::ArgSetupContext {
         call_config,
@@ -460,7 +495,7 @@ pub(super) fn render_test_function(out: &mut String, fixture: &Fixture, context:
         };
         let rendered = crate::e2e::template_env::render("python/test_function.jinja", ctx);
         out.push_str(&rendered);
-        return;
+        return function_is_async;
     }
 
     // Build result and assertions
@@ -499,6 +534,13 @@ pub(super) fn render_test_function(out: &mut String, fixture: &Fixture, context:
         emit_python_visitor_context_assertions(&mut result_assertions);
     }
 
+    if !follow_ups.is_empty() {
+        if !result_assertions.ends_with('\n') {
+            result_assertions.push('\n');
+        }
+        result_assertions.push_str(&follow_ups);
+    }
+
     // Append trait-bridge teardown after assertions. This restores shared
     // global state (e.g. plugin registries) between pytest
     // tests in the same process. See `emit_test_backend` for the rationale.
@@ -524,6 +566,7 @@ pub(super) fn render_test_function(out: &mut String, fixture: &Fixture, context:
     };
     let rendered = crate::e2e::template_env::render("python/test_function.jinja", ctx);
     out.push_str(&rendered);
+    function_is_async
 }
 
 #[cfg(test)]

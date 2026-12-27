@@ -236,6 +236,9 @@ pub struct FollowUpCall {
 
 impl Fixture {
     /// Each follow-up call as a fixture of its own, so it renders like any other call.
+    ///
+    /// ~keep A step of a mock-server fixture stays on the mock server, so its client is not built
+    /// against the real API. The main call's stream chunks and documentation inputs stay behind.
     pub(crate) fn follow_up_fixtures(&self) -> impl Iterator<Item = Fixture> + '_ {
         self.follow_up.iter().map(|step| Fixture {
             call: Some(step.call.clone()),
@@ -247,7 +250,11 @@ impl Fixture {
             follow_up: Vec::new(),
             repeat: None,
             visitor: None,
-            mock_response: None,
+            docs: None,
+            mock_response: self.mock_response.clone().map(|mut mock| {
+                mock.stream_chunks = None;
+                mock
+            }),
             ..self.clone()
         })
     }

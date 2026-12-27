@@ -276,7 +276,7 @@ fn is_python_fixture_runnable(fixture: &Fixture, e2e_config: &E2eConfig) -> bool
         return http.expected_response.status_code != 101;
     }
 
-    !fixture.assertions.is_empty()
+    super::declares_assertions(fixture)
 }
 
 // ---------------------------------------------------------------------------

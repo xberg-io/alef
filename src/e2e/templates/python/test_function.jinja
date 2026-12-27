@@ -4,7 +4,7 @@
    - skip_decorator: skip decorator line (or empty string)
    - async_decorator: @pytest.mark.asyncio (or empty string)
    - async_kw: "async " (or empty string)
-   - fn_name: function name without test_ prefix
+   - fn_name: function name
    - docstring: function docstring with period
    - visitor_class: visitor class definition (or empty string)
    - arg_bindings: string containing all argument binding lines
@@ -19,7 +19,7 @@
 {% if async_decorator %}
 {{ async_decorator }}
 {% endif %}
-{{ async_kw }}def test_{{ fn_name }}() -> None:
+{{ async_kw }}def {{ fn_name }}() -> None:
     """{{ docstring }}"""
 {% if visitor_class %}
 {{ visitor_class }}

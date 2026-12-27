@@ -51,6 +51,7 @@ pub(crate) mod field_skip;
 mod file_inputs;
 pub(crate) mod fixture_refusal;
 pub(crate) mod follow_up;
+pub(crate) use follow_up::{declares_assertions, with_follow_up_steps};
 #[cfg(test)]
 mod free_function_call_tests;
 #[cfg(test)]
@@ -174,7 +175,9 @@ const REPEAT_LANGUAGES: &[&str] = &[
 ];
 
 /// The generators that render a fixture's `follow_up` calls.
-const FOLLOW_UP_LANGUAGES: &[&str] = &["csharp", "go", "java", "php", "ruby", "swift"];
+const FOLLOW_UP_LANGUAGES: &[&str] = &[
+    "csharp", "go", "java", "node", "php", "python", "ruby", "swift", "typescript", "wasm",
+];
 
 pub fn fixture_inclusion(fixture: &Fixture, language: &str, e2e_config: &E2eConfig) -> InclusionDecision {
     if !e2e_config.exclude_categories.is_empty() && e2e_config.exclude_categories.contains(&fixture.resolved_category())
@@ -198,15 +201,8 @@ pub fn fixture_inclusion(fixture: &Fixture, language: &str, e2e_config: &E2eConf
     if fixture.repeated_calls() > 0 && !REPEAT_LANGUAGES.contains(&language) {
         return InclusionDecision::Exclude("`repeat` is not rendered for this language");
     }
-    if !fixture.follow_up.is_empty() && !FOLLOW_UP_LANGUAGES.contains(&language) {
-        return InclusionDecision::Exclude("`follow_up` is not rendered for this language");
-    }
-    // A step the language cannot call would leave the chain half rendered.
-    for step in fixture.follow_up_fixtures() {
-        let decision = fixture_inclusion(&step, language, e2e_config);
-        if !decision.is_included() {
-            return decision;
-        }
+    if let Some(reason) = follow_up::exclusion(fixture, language, e2e_config) {
+        return InclusionDecision::Exclude(reason);
     }
     let call_config = e2e_config.resolve_call_for_fixture(
         fixture.call.as_deref(),

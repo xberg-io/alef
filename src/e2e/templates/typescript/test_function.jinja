@@ -42,17 +42,23 @@
        expectation. Carries the markers so the refusal is not a silent skip.
    - bridge_cleanup: optional string for async trait bridge dispose() calls
    - unrenderable_error_assertions: skip markers for error-path assertions this backend cannot render
+   - is_step: bool — a follow-up call, rendered as a block of its own inside another case
+   - follow_up_blocks: the rendered follow-up calls, run before any bridge cleanup
 #}
 {% if skip_reason %}
 	it.skip("{{ test_name }}: {{ description }}", () => {
 		// {{ skip_reason }}
 	});
-{% elif refusal_body %}
+{% elif refusal_body and not is_step %}
 	it.skip("{{ test_name }}: {{ description }} ({{ refusal_reason }})", () => {
 {{ refusal_body }}
 	});
 {% elif expects_error %}
+{% if is_step %}
+	{
+{% else %}
 	it("{{ test_name }}: {{ description }}", async () => {
+{% endif %}
 {% if client_setup %}
 		{{ client_setup }}
 {% endif %}
@@ -100,9 +106,17 @@
 {% if coverage_warning %}
 {{ coverage_warning }}
 {% endif %}
+{% if is_step %}
+	}
+{% else %}
 	}, {{ timeout_ms }});
+{% endif %}
+{% else %}
+{% if is_step %}
+	{
 {% else %}
 	it("{{ test_name }}: {{ description }}", {{ async_kw }}() => {
+{% endif %}
 {% if client_setup %}
 		{{ client_setup }}
 {% endif %}
@@ -124,11 +138,18 @@
 		{{ collect_snippet }}
 {% endif %}
 {{ assertions_body }}
+{% for block in follow_up_blocks %}
+{{ block }}
+{% endfor %}
 {% if bridge_cleanup %}
 		{{ bridge_cleanup }}
 {% endif %}
 {% if coverage_warning %}
 {{ coverage_warning }}
 {% endif %}
+{% if is_step %}
+	}
+{% else %}
 	}, {{ timeout_ms }});
+{% endif %}
 {% endif %}

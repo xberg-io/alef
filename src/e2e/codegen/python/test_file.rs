@@ -70,6 +70,15 @@ pub(super) fn render_test_file(
     errors: &[crate::core::ir::ErrorDef],
     force_bind_result: bool,
 ) -> String {
+    // A follow-up call needs the same imports as a fixture of its own.
+    let rendered_fixtures = fixtures;
+    let calls: Vec<Fixture> = fixtures
+        .iter()
+        .flat_map(|f| crate::e2e::codegen::with_follow_up_steps(f))
+        .collect();
+    let calls: Vec<&Fixture> = calls.iter().collect();
+    let fixtures = calls.as_slice();
+
     let module = resolve_module(e2e_config);
     let function_name = resolve_function_name(e2e_config);
     let options_type = resolve_options_type(e2e_config);
@@ -424,7 +433,7 @@ pub(super) fn render_test_file(
 
     // Render all fixtures
     let mut fixtures_body = String::new();
-    for fixture in fixtures {
+    for fixture in rendered_fixtures {
         if fixture.is_http_test() {
             render_http_test_function(&mut fixtures_body, fixture);
         } else {

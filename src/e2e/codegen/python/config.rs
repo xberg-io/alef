@@ -329,7 +329,12 @@ pub(super) fn render_conftest(
 ) -> String {
     let module = resolve_module(e2e_config);
 
-    let has_mock_server_fixtures = groups.iter().flat_map(|g| g.fixtures.iter()).any(|f| {
+    let calls: Vec<_> = groups
+        .iter()
+        .flat_map(|g| g.fixtures.iter())
+        .flat_map(crate::e2e::codegen::with_follow_up_steps)
+        .collect();
+    let has_mock_server_fixtures = calls.iter().any(|f| {
         if f.needs_mock_server() {
             return true;
         }
@@ -343,7 +348,7 @@ pub(super) fn render_conftest(
     });
 
     let file_input_scan = crate::e2e::codegen::file_inputs::FileInputScan::new(type_defs, enums);
-    let has_file_fixtures = groups.iter().flat_map(|g| g.fixtures.iter()).any(|f| {
+    let has_file_fixtures = calls.iter().any(|f| {
         let cc =
             e2e_config.resolve_call_for_fixture(f.call.as_deref(), &f.id, &f.resolved_category(), &f.tags, &f.input);
         file_input_scan.fixture_uses_test_documents(f, cc)
