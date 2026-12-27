@@ -1,6 +1,7 @@
+use crate::codegen::generators::methods::has_field_constructor;
 use crate::codegen::shared::binding_fields;
 use crate::codegen::type_mapper::{TypeMapper, map_binding_type};
-use crate::core::config::TraitBridgeConfig;
+use crate::core::config::{ResolvedCrateConfig, TraitBridgeConfig};
 use crate::core::ir::{ApiSurface, FieldDef, TypeDef, TypeRef};
 use std::collections::HashMap;
 
@@ -76,6 +77,42 @@ pub(in crate::backends::pyo3) fn should_option_for_nested_default(
             .enums
             .iter()
             .any(|e| e.name == *type_name && crate::codegen::generators::enum_has_data_variants(e))
+}
+
+/// Whether a struct with its own static `new` also gets the field constructor. api.py builds
+/// the native value of a public dataclass, and of a streaming request, from its fields. The
+/// `#[new]` slot is free: PyO3 registers the crate's `new` as an ordinary static method. ~keep
+pub(in crate::backends::pyo3) fn has_field_constructor_beside_new(
+    typ: &TypeDef,
+    api: &ApiSurface,
+    config: &ResolvedCrateConfig,
+) -> bool {
+    if typ.is_opaque || typ.fields.is_empty() || has_field_constructor(typ) {
+        return false;
+    }
+    let is_streaming_request = config.adapters.iter().any(|adapter| {
+        adapter
+            .request_type
+            .as_deref()
+            .is_some_and(|path| path.rsplit("::").next() == Some(typ.name.as_str()))
+    });
+    if typ.has_default || is_streaming_request {
+        return true;
+    }
+    let reexported = config.python.as_ref().map(|python| python.reexported_types.as_slice());
+    super::options_dataclass_type_names(api, reexported.unwrap_or_default()).contains(&typ.name)
+}
+
+/// Move the constructor of `constructor_block`, an impl block holding nothing else, into
+/// `impl_block` under a Rust name that leaves `new` to the crate's own static method.
+pub(super) fn add_beside_static_new(impl_block: &str, constructor_block: &str) -> String {
+    let body = constructor_block
+        .split_once('{')
+        .and_then(|(_, rest)| rest.rsplit_once('}'))
+        .map_or("", |(body, _)| body)
+        .trim_matches('\n')
+        .replacen("pub fn new(", "pub fn alef_new_from_fields(", 1);
+    super::opaque_helpers::inject_into_impl_block(impl_block, &format!("{body}\n"))
 }
 
 /// Replace the constructor in an impl block with one that honors serde_rename.
@@ -375,6 +412,41 @@ mod tests {
             &[],
             &ApiSurface::default(),
         )
+    }
+
+    #[test]
+    fn a_streaming_request_with_its_own_new_keeps_the_field_constructor() {
+        let request = TypeDef {
+            name: "ChatRequest".to_string(),
+            fields: vec![FieldDef {
+                name: "model".to_string(),
+                ty: TypeRef::String,
+                ..Default::default()
+            }],
+            methods: vec![crate::core::ir::MethodDef {
+                name: "new".to_string(),
+                is_static: true,
+                ..Default::default()
+            }],
+            ..Default::default()
+        };
+        let mut config = ResolvedCrateConfig::default();
+        assert!(!has_field_constructor_beside_new(
+            &request,
+            &ApiSurface::default(),
+            &config
+        ));
+
+        let adapter = "name='chat_stream'\npattern='streaming'\ncore_path='chat_stream'\n\
+             request_type='sample_core::ChatRequest'";
+        config
+            .adapters
+            .push(toml::from_str(adapter).expect("streaming adapter"));
+        assert!(has_field_constructor_beside_new(
+            &request,
+            &ApiSurface::default(),
+            &config
+        ));
     }
 
     #[test]

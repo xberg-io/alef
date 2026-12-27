@@ -3,6 +3,7 @@ use super::{
     constructor_rust_type_to_python, is_python_builtin_name, property_decorator, property_stub, pyi_docstring,
     python_safe_name, qualify_parameter_type, qualify_shadowed_builtin_types, substitute_capsule_type,
 };
+use crate::backends::pyo3::gen_bindings::constructors::has_field_constructor_beside_new;
 use crate::backends::pyo3::type_map::python_type;
 use crate::codegen::generators::methods::has_field_constructor;
 use crate::codegen::shared::binding_fields;
@@ -209,7 +210,7 @@ pub(super) fn gen_type_stub(
         lines.push(property_stub(decorator, &stub_field_name, &field_type, doc));
     }
 
-    if has_field_constructor(typ) {
+    if has_field_constructor(typ) || has_field_constructor_beside_new(typ, api, config) {
         lines.push(gen_type_init_stub(typ, api, config, options_field_bridges));
     } else {
         lines.push(NOT_CONSTRUCTIBLE_INIT.to_string());

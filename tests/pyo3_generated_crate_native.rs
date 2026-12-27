@@ -746,3 +746,129 @@ fn stubs_reject_exactly_what_the_native_module_rejects() {
     fixture.build_and_run(&format!("{consumer}{STUB_SHAPES_PROBE}"));
     assert_type_checker_rejects_marked_lines(&fixture);
 }
+
+/// `Size` has a `Default` and `Tile` a required field; both have their own `new`, whose parameters
+/// take the fields in another order.
+const OWN_NEW_CORE: &str = r#"
+#[derive(Clone, Default)]
+pub struct Size {
+    pub width: u32,
+    pub height: u32,
+}
+
+impl Size {
+    pub fn new(height: u32, width: u32) -> Size {
+        Size { width, height }
+    }
+}
+
+#[derive(Clone)]
+pub struct Tile {
+    pub size: Size,
+    pub count: u32,
+}
+
+impl Tile {
+    pub fn new(count: u32, size: Size) -> Tile {
+        Tile { size, count }
+    }
+}
+
+pub fn area(size: Size) -> u32 {
+    size.width * size.height
+}
+
+pub fn cover(tile: Tile) -> u32 {
+    area(tile.size) * tile.count
+}
+
+/// Neither an opaque handle nor a fieldless struct can be constructed from Python.
+#[derive(Clone, Default)]
+pub struct Engine {
+    state: u32,
+}
+
+impl Engine {
+    pub fn start() -> Engine {
+        Engine { state: 7 }
+    }
+}
+
+#[derive(Clone, Default)]
+pub struct Marker {}
+
+pub fn state(engine: &Engine) -> u32 {
+    engine.state
+}
+
+pub fn marker() -> Marker {
+    Marker {}
+}
+
+pub fn accept(_marker: &Marker) -> bool {
+    true
+}
+"#;
+
+const OWN_NEW_PROBE: &str = r#"
+import inspect
+import sys
+
+sys.path.insert(0, PACKAGE_ROOT)
+sys.modules["sample._sample"] = native
+
+from sample import api, options
+
+assert api.area(options.Size(width=2, height=3)) == 6
+assert api.area() == 0
+assert api.cover(options.Tile(size=options.Size(width=2, height=3), count=4)) == 24
+assert native.area(native.Size.new(3, 2)) == 6, "the crate's own constructor stays"
+assert native.cover(native.Tile.new(4, native.Size.new(3, 2))) == 24
+assert api.state(native.Engine.start()) == 7
+assert api.accept(api.marker()) is True
+for call in (api.state, api.accept):
+    parameter = next(iter(inspect.signature(call).parameters.values()))
+    assert parameter.default is inspect.Parameter.empty, (call, parameter)
+print("probe: passed", flush=True)
+"#;
+
+#[test]
+#[ignore = "requires Python, pyrefly and cached PyO3 dependencies"]
+fn the_public_package_constructs_only_what_the_native_module_can() {
+    let fixture = Fixture::new(OWN_NEW_CORE, "[crates.python.stubs]\noutput='sample'\n");
+    let root = fixture.directory.path().join("public");
+    let package = root.join("sample");
+    std::fs::create_dir_all(&package).expect("package directory");
+    let stubs = Pyo3Backend
+        .generate_type_stubs(&fixture.api, &fixture.config)
+        .expect("stubs");
+    std::fs::write(package.join("_sample.pyi"), &stubs[0].content).expect("stub");
+    let public = Pyo3Backend
+        .generate_public_api(&fixture.api, &fixture.config)
+        .expect("public package");
+    for file in public {
+        let name = file.path.file_name().expect("file name");
+        std::fs::write(package.join(name), file.content).expect("public module");
+    }
+    std::fs::write(package.join("__init__.py"), "").expect("package marker");
+
+    let root_literal = format!("PACKAGE_ROOT = {:?}\n", root.to_str().expect("utf-8 path"));
+    fixture.build_and_run(&format!("{root_literal}{OWN_NEW_PROBE}"));
+
+    std::fs::write(
+        root.join("pyrefly.toml"),
+        "project-includes=['sample/api.py','sample/options.py']\nsearch-path=['.']\n",
+    )
+    .expect("pyrefly configuration");
+    let output = std::process::Command::new("pyrefly")
+        .args(["check", "--output-format=min-text"])
+        .current_dir(&root)
+        .output()
+        .expect("pyrefly on PATH");
+    assert!(
+        output.status.success(),
+        "{}\n{}",
+        String::from_utf8_lossy(&output.stdout),
+        String::from_utf8_lossy(&output.stderr)
+    );
+}

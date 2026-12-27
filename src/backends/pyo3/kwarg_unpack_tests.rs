@@ -308,6 +308,11 @@ fn should_not_emit_optional_kwarg_helper_when_nested_converter_owns_the_call_sit
         name: "Theme".to_string(),
         rust_path: "test_lib::Theme".to_string(),
         has_default: true,
+        fields: vec![FieldDef {
+            name: "accent".to_string(),
+            ty: TypeRef::String,
+            ..Default::default()
+        }],
         ..Default::default()
     };
     let api = surface(vec![function_default_field("theme", "Theme")], Vec::new(), vec![theme]);

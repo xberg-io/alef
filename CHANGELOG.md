@@ -17,10 +17,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Python: the public package constructs a public dataclass whose struct has its own `new(..) -> TypeName`. The
+  native class gets the field constructor beside that `new`, so `area(Size(..))` no longer raises `TypeError`.
+- **Breaking** (Python): a function taking a `Default` opaque type or fieldless struct requires the argument. The
+  public package defaulted it to `None` and then called a constructor the native class does not have.
 - **Breaking** (Python): the stubs no longer let a type checker construct a class the native module cannot (#1294),
-  such as an opaque type built only by a factory, a struct with its own `new`, or a data enum without
-  `Serialize` and `Deserialize`. Its `__init__` takes a `Never` argument, so the call that raised `TypeError` at run
-  time is now a type error. A registration variant type declares the `__init__` it does have.
+  such as an opaque type built only by a factory, a struct with its own `new` and no public dataclass, or a data
+  enum without `Serialize` and `Deserialize`. Its `__init__` takes a `Never` argument, so the call that raised
+  `TypeError` at run time is now a type error. A registration variant type declares the `__init__` it does have.
 - **Breaking** (Python): the stubs declare the attributes the native module only lets you read as `@property` (#1295):
   struct fields, a data enum's tag and variant getters, and the fields of an `{Error}Info` class. Assigning one
   raised `AttributeError` at run time and is now a type error.
