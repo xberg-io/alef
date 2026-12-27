@@ -402,7 +402,7 @@ pub(super) fn render_test_case(
     };
 
     // Prefix the client variable to the args when client_factory is set.
-    let effective_args = if client_factory.is_some() {
+    let mut effective_args = if client_factory.is_some() {
         if final_args_with_extras.is_empty() {
             "client".to_string()
         } else {
@@ -411,6 +411,15 @@ pub(super) fn render_test_case(
     } else {
         final_args_with_extras
     };
+    if fixture.repeated_calls() > 0 {
+        let (declarations, arguments) = crate::e2e::codegen::repeat::hoist_arguments(
+            &effective_args,
+            |n| format!("repeated_arg_{n}"),
+            |name, value| format!("{name} = {value}"),
+        );
+        setup_lines.extend(declarations);
+        effective_args = arguments;
+    }
 
     // Real-API smoke fixtures (no mock_response, no http) must be env-gated on the
     // configured `env.api_key_var` so absent keys yield a deterministic skip rather
@@ -728,6 +737,14 @@ pub(super) fn render_test_case(
     } else {
         format!("{module_path}.{function_name}({effective_args})")
     };
+
+    for _ in 0..fixture.repeated_calls() {
+        if returns_result {
+            let _ = writeln!(out, "      {{:ok, _}} = {call_invocation}");
+        } else {
+            let _ = writeln!(out, "      _ = {call_invocation}");
+        }
+    }
 
     if returns_result {
         let _ = writeln!(out, "      {{:ok, {actual_result_var}}} = {call_invocation}");

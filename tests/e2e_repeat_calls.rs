@@ -3,7 +3,22 @@
 
 use alef::core::config::NewAlefConfig;
 
-const SUPPORTED: &[&str] = &["node", "wasm", "swift", "python", "java", "csharp", "go", "ruby", "php"];
+const SUPPORTED: &[&str] = &[
+    "node",
+    "wasm",
+    "swift",
+    "python",
+    "java",
+    "csharp",
+    "go",
+    "ruby",
+    "php",
+    "kotlin",
+    "kotlin_android",
+    "r",
+    "elixir",
+    "dart",
+];
 
 fn generate(language: &str, repeat: &str) -> (String, Option<anyhow::Error>) {
     let directory = tempfile::tempdir().expect("tempdir");
@@ -62,7 +77,10 @@ options_type = "ExtractionConfig"
         .expect("generation succeeds");
     let tests = files
         .iter()
-        .filter(|file| file.content.to_lowercase().replace('_', "").contains("reusesconfig"))
+        .filter(|file| {
+            let lower = file.content.to_lowercase();
+            lower.replace('_', "").contains("reusesconfig") || lower.contains("config is reused")
+        })
         .map(|file| file.content.as_str())
         .collect();
     (tests, error)
@@ -91,7 +109,30 @@ fn every_supporting_target_calls_twice_with_the_same_arguments() {
         assert_eq!(calls(&once).len(), 1, "{language}:\n{once}");
         let calls = calls(&twice);
         assert_eq!(calls.len(), 2, "{language}:\n{twice}");
-        let arguments = |line: &str| line[line.find('(').expect("call")..].trim_end_matches(';').to_string();
+        let arguments = |line: &str| {
+            let lower = line.to_lowercase();
+            let call_start = ["extract(", "extractasync("]
+                .iter()
+                .filter_map(|needle| lower.find(needle))
+                .min()
+                .expect("call");
+            let after_call = &line[call_start..];
+            let open = after_call.find('(').expect("call");
+            let mut depth = 0_i32;
+            for (idx, ch) in after_call[open..].char_indices() {
+                match ch {
+                    '(' => depth += 1,
+                    ')' => {
+                        depth -= 1;
+                        if depth == 0 {
+                            return after_call[open..=open + idx].to_string();
+                        }
+                    }
+                    _ => {}
+                }
+            }
+            after_call[open..].trim_end_matches(';').to_string()
+        };
         assert_eq!(arguments(calls[0]), arguments(calls[1]), "{language}:\n{twice}");
         // The object is built once and both calls name it.
         let constructions = twice
@@ -110,10 +151,9 @@ fn every_supporting_target_calls_twice_with_the_same_arguments() {
 
 #[test]
 fn a_target_without_support_leaves_the_fixture_out() {
-    for language in ["rust", "kotlin", "r", "elixir", "dart"] {
-        let (tests, _) = generate(language, r#""repeat": 2,"#);
-        assert_eq!(calls(&tests), Vec::<&str>::new(), "{language}:\n{tests}");
-    }
+    let language = "rust";
+    let (tests, _) = generate(language, r#""repeat": 2,"#);
+    assert_eq!(calls(&tests), Vec::<&str>::new(), "{language}:\n{tests}");
 }
 
 #[test]

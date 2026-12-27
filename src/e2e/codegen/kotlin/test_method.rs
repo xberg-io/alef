@@ -395,6 +395,16 @@ pub(super) fn render_test_method(
         args_str = request_name;
     }
 
+    if fixture.repeated_calls() > 0 {
+        let (declarations, arguments) = crate::e2e::codegen::repeat::hoist_arguments(
+            &args_str,
+            |n| format!("repeatedArg{n}"),
+            |name, value| format!("val {name} = {value}"),
+        );
+        setup_lines.extend(declarations);
+        args_str = arguments;
+    }
+
     // When client_factory is set, emit client-object instantiation + instance method call.
     // The factory name is a function on the Kotlin facade object
     // that constructs the coroutine-friendly Kotlin client wrapper from the
@@ -472,6 +482,9 @@ pub(super) fn render_test_method(
             let _ = writeln!(out, "        {line}");
         }
         let _ = writeln!(out, "        val client = {client_call}");
+        for _ in 0..fixture.repeated_calls() {
+            let _ = writeln!(out, "        {call_receiver}.{function_name}({args_str})");
+        }
         let _ = writeln!(
             out,
             "        val {result_var} = {call_receiver}.{function_name}({args_str})"
@@ -535,6 +548,9 @@ pub(super) fn render_test_method(
 
     for line in &setup_lines {
         let _ = writeln!(out, "        {line}");
+    }
+    for _ in 0..fixture.repeated_calls() {
+        let _ = writeln!(out, "        {call_receiver}.{function_name}({args_str})");
     }
 
     let _ = writeln!(

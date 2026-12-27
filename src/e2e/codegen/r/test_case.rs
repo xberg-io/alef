@@ -177,7 +177,7 @@ pub(super) fn render_test_case(
         args_with_extra
     };
 
-    let final_args = if let Some(setup) = client_options::render(fixture, e2e_config, call_config) {
+    let mut final_args = if let Some(setup) = client_options::render(fixture, e2e_config, call_config) {
         setup_lines.push(setup);
         if final_args.is_empty() {
             "client".to_string()
@@ -187,6 +187,15 @@ pub(super) fn render_test_case(
     } else {
         final_args
     };
+    if fixture.repeated_calls() > 0 {
+        let (declarations, arguments) = crate::e2e::codegen::repeat::hoist_arguments(
+            &final_args,
+            |n| format!("repeated_arg_{n}"),
+            |name, value| format!("{name} <- {value}"),
+        );
+        setup_lines.extend(declarations);
+        final_args = arguments;
+    }
 
     if expects_error {
         let _ = writeln!(out, "test_that(\"{test_name}: {description}\", {{");
@@ -202,6 +211,9 @@ pub(super) fn render_test_case(
     let _ = writeln!(out, "test_that(\"{test_name}: {description}\", {{");
     for line in &setup_lines {
         let _ = writeln!(out, "  {line}");
+    }
+    for _ in 0..fixture.repeated_calls() {
+        let _ = writeln!(out, "  {function_name}({final_args})");
     }
     // The extendr extraction wrappers return JSON strings carrying the
     // serialized core result; parse into an R list so tests can use `$`

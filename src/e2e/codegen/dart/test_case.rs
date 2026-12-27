@@ -474,7 +474,16 @@ pub(super) fn render_test_case(out: &mut String, fixture: &Fixture, context: Dar
     // test body and await the call so the test framework waits for the future.
     let _ = writeln!(out, "  test('{description}', () async {{");
 
-    let args_str = args.join(", ");
+    let mut args_str = args.join(", ");
+    if fixture.repeated_calls() > 0 {
+        let (declarations, arguments) = crate::e2e::codegen::repeat::hoist_arguments(
+            &args_str,
+            |n| format!("repeatedArg{n}"),
+            |name, value| format!("final {name} = {value};"),
+        );
+        setup_lines.extend(declarations);
+        args_str = arguments;
+    }
     let receiver_class = call_overrides
         .and_then(|o| o.class.as_ref())
         .cloned()
@@ -655,6 +664,9 @@ fn emit_call_and_assertions(out: &mut String, ctx: &CallEmissionContext<'_>) {
             for line in extra.lines() {
                 let _ = writeln!(out, "    {line}");
             }
+        }
+        for _ in 0..fixture.repeated_calls() {
+            let _ = writeln!(out, "    await {receiver}.{function_name}({args_str});");
         }
         // A `Future<void>`-returning call cannot be bound to a variable — `final result =
         // await voidCall();` is a Dart compile error ("This expression has a type of

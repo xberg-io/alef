@@ -161,11 +161,16 @@ pub fn call_skip_reason(fixture: &Fixture, language: &str, e2e_config: &E2eConfi
 /// The generators that render a fixture's `repeat`.
 const REPEAT_LANGUAGES: &[&str] = &[
     "csharp",
+    "dart",
+    "elixir",
     "go",
     "java",
+    "kotlin",
+    "kotlin_android",
     "node",
     "php",
     "python",
+    "r",
     "ruby",
     "swift",
     "typescript",

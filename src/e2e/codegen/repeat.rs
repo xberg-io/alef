@@ -64,7 +64,7 @@ fn split_label(argument: &str) -> (&str, &str) {
         .find(|c: char| !(c.is_alphanumeric() || c == '_'))
         .unwrap_or(argument.len());
     let rest = &argument[word..];
-    let separator = [": ", "="]
+    let separator = [": ", " = ", "="]
         .into_iter()
         .find(|separator| rest.starts_with(separator) && !rest.starts_with("=="));
     match separator {
@@ -112,5 +112,12 @@ mod tests {
         let (declarations, arguments) = hoist("path: \"x\", config: make(1, 2), new Map<String, Object>()");
         assert_eq!(declarations, ["a2 = make(1, 2)", "a3 = new Map<String, Object>()"]);
         assert_eq!(arguments, "path: \"x\", config: a2, a3");
+    }
+
+    #[test]
+    fn spaced_equals_labels_stay_at_the_call() {
+        let (declarations, arguments) = hoist("path = \"a.txt\", config = make(1, 2)");
+        assert_eq!(declarations, ["a2 = make(1, 2)"]);
+        assert_eq!(arguments, "path = \"a.txt\", config = a2");
     }
 }
