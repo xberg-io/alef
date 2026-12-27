@@ -81,6 +81,8 @@ fn run_probe(core_source: &str, python: &str, probe: &str) {
         .current_dir(&binding)
         .env("CARGO_TARGET_DIR", directory.path().join("target"))
         .env("RUSTC_WRAPPER", "")
+        // The fixture manifest names every dependency any scenario needs, and CI denies warnings. ~keep
+        .env("CARGO_BUILD_WARNINGS", "warn")
         .output()
         .expect("cargo");
     let diagnostics = format!(
