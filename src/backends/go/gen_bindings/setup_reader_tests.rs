@@ -58,6 +58,7 @@ fn generated_setup_reader_returns_flags_only() {
     );
 }
 
+#[cfg(target_os = "linux")]
 #[test]
 fn generated_linux_setup_checks_the_native_runtime_name() {
     let mut config = make_config();
@@ -101,7 +102,7 @@ fn run_setup_test(name: &str, fixture: &str, config: &ResolvedCrateConfig) {
         .unwrap();
     let stdout = String::from_utf8_lossy(&output.stdout);
     assert!(
-        output.status.success() && stdout.contains(&format!("=== RUN   {name}")),
+        output.status.success() && stdout.contains(&format!("--- PASS: {name}")),
         "generated cmd/setup fixture {name} failed:\n{stdout}\n{}",
         String::from_utf8_lossy(&output.stderr)
     );

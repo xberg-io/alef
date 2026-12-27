@@ -4,6 +4,7 @@ import (
 	"archive/tar"
 	"bytes"
 	"compress/gzip"
+	"debug/elf"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -18,7 +19,11 @@ func TestLinuxSetupRequiresMatchingRuntimeName(t *testing.T) {
 	}
 	cc, err := exec.LookPath("cc")
 	if err != nil {
-		t.Skip("a native C compiler is required to make the ELF fixture")
+		t.Fatal("a native C compiler is required to make the ELF fixture")
+	}
+	sectionless := &elf.File{Progs: []*elf.Prog{{ProgHeader: elf.ProgHeader{Type: elf.PT_DYNAMIC}}}}
+	if _, err := readNativeSonames(sectionless); err == nil {
+		t.Fatal("an ELF dynamic segment without section metadata was accepted")
 	}
 	dir := t.TempDir()
 	lib := selectedLibFilename("dynamic")

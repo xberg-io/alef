@@ -239,7 +239,7 @@ func verifyNativeLibrary(dir, link string) error {
 		return fmt.Errorf("open native ELF library %s: %w", path, err)
 	}
 	defer object.Close()
-	names, err := object.DynString(elf.DT_SONAME)
+	names, err := readNativeSonames(object)
 	if err != nil {
 		return fmt.Errorf("read SONAME from %s: %w", path, err)
 	}
@@ -277,6 +277,18 @@ func verifyNativeLibrary(dir, link string) error {
 		return fmt.Errorf("runtime library %s does not match %s", alias, path)
 	}
 	return nil
+}
+
+// DynString uses section headers, so it cannot inspect a sectionless dynamic segment.
+func readNativeSonames(object *elf.File) ([]string, error) {
+	if object.SectionByType(elf.SHT_DYNAMIC) == nil {
+		for _, segment := range object.Progs {
+			if segment.Type == elf.PT_DYNAMIC {
+				return nil, fmt.Errorf("ELF dynamic segment has no readable section")
+			}
+		}
+	}
+	return object.DynString(elf.DT_SONAME)
 }
 
 func hashFile(path string) ([]byte, error) {
