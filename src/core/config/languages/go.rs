@@ -73,4 +73,16 @@ pub struct GoConfig {
     /// Defaults to empty (no functional-options emitted).
     #[serde(default)]
     pub functional_options: Vec<String>,
+    /// Generate Go tests for the binding's own wrappers: field round trips (also through the
+    /// native library), enum conversions, opaque-handle lifecycle and trait-bridge callbacks.
+    ///
+    /// The generated files carry the `alef_wrapper_tests` build tag, so they cost consumers nothing.
+    /// Run them with `go test -tags alef_wrapper_tests ./...`. Defaults to `false`.
+    #[serde(default)]
+    pub wrapper_tests: bool,
+    /// Types or fields the wrapper tests must not check, keyed `Type` or `Type.Field` with the
+    /// reason as the value. Every entry is reported as a skipped test, and an entry naming no
+    /// generated type or field fails generation.
+    #[serde(default)]
+    pub wrapper_test_skips: BTreeMap<String, String>,
 }

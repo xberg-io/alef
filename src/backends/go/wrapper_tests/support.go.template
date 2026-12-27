@@ -1,0 +1,235 @@
+//go:build alef_wrapper_tests
+
+package alefpkg
+
+import (
+	"bytes"
+	"encoding/json"
+	"fmt"
+	"reflect"
+	"strings"
+	"unsafe"
+)
+
+// alefMaxDepth bounds recursive types: beyond it optional values stay nil and containers stay empty.
+const alefMaxDepth = 6
+
+var alefRawMessage = reflect.TypeOf(json.RawMessage(nil))
+
+// alefSample returns a T with every exported wire field set to a distinguishable value.
+func alefSample[T any]() T {
+	var value T
+	alefFill(reflect.ValueOf(&value).Elem(), "value", 0, 0)
+	return value
+}
+
+// alefSeeded is alefSample with different scalar values, to tell a mutated value from the input.
+func alefSeeded[T any]() T {
+	var value T
+	alefFill(reflect.ValueOf(&value).Elem(), "value", 0, 1)
+	return value
+}
+
+func alefFill(v reflect.Value, name string, depth, seed int) {
+	if values, ok := alefEnumValues[v.Type()]; ok {
+		v.Set(reflect.ValueOf(values[seed%len(values)]))
+		return
+	}
+	if alefTaggedStructs[v.Type()] {
+		return
+	}
+	if v.Kind() == reflect.Slice && v.Type().Name() != "" && v.Type().ConvertibleTo(alefRawMessage) {
+		v.SetBytes([]byte(fmt.Sprintf(`{"alef":%d}`, seed+1)))
+		return
+	}
+	switch v.Kind() {
+	case reflect.Bool:
+		v.SetBool(true)
+	case reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32, reflect.Int64:
+		v.SetInt(int64(7 + seed))
+	case reflect.Uint, reflect.Uint8, reflect.Uint16, reflect.Uint32, reflect.Uint64, reflect.Uintptr:
+		v.SetUint(uint64(7 + seed))
+	case reflect.Float32, reflect.Float64:
+		v.SetFloat(0.5 + float64(seed)*0.25)
+	case reflect.String:
+		v.SetString(fmt.Sprintf("alef-%s-%d", name, seed))
+	case reflect.Pointer:
+		if depth < alefMaxDepth && !alefTaggedStructs[v.Type().Elem()] {
+			v.Set(reflect.New(v.Type().Elem()))
+			alefFill(v.Elem(), name, depth+1, seed)
+		}
+	case reflect.Slice:
+		length := 1
+		if depth >= alefMaxDepth || alefTaggedStructs[v.Type().Elem()] {
+			length = 0
+		}
+		v.Set(reflect.MakeSlice(v.Type(), length, length))
+		for i := 0; i < length; i++ {
+			alefFill(v.Index(i), name, depth+1, seed)
+		}
+	case reflect.Array:
+		for i := 0; i < v.Len(); i++ {
+			alefFill(v.Index(i), name, depth+1, seed)
+		}
+	case reflect.Map:
+		v.Set(reflect.MakeMap(v.Type()))
+		if depth < alefMaxDepth && !alefTaggedStructs[v.Type().Elem()] {
+			key := reflect.New(v.Type().Key()).Elem()
+			alefFill(key, name+"-key", depth+1, seed)
+			element := reflect.New(v.Type().Elem()).Elem()
+			alefFill(element, name, depth+1, seed)
+			v.SetMapIndex(key, element)
+		}
+	case reflect.Struct:
+		for i := 0; i < v.NumField(); i++ {
+			field := v.Type().Field(i)
+			if !field.IsExported() || alefOffWire(v.Type(), field) {
+				continue
+			}
+			alefFill(v.Field(i), field.Name, depth+1, seed)
+		}
+	case reflect.Interface:
+		if variants, ok := alefVariants[v.Type()]; ok {
+			variant := reflect.New(reflect.TypeOf(variants[0])).Elem()
+			alefFill(variant, name, depth+1, seed)
+			v.Set(variant)
+		} else if v.NumMethod() == 0 {
+			v.Set(reflect.ValueOf(fmt.Sprintf("alef-%s-%d", name, seed)))
+		}
+	}
+}
+
+// alefOffWire reports whether a field is absent from the wire, by its tag or a configured skip.
+func alefOffWire(owner reflect.Type, field reflect.StructField) bool {
+	if field.Tag.Get("json") == "-" {
+		return true
+	}
+	_, skipped := alefSkips[owner.Name()+"."+field.Name]
+	return skipped
+}
+
+// alefDiff returns the first difference between two wire values, or "" when they carry the same data.
+// A nil container and an empty one are the same value on the wire.
+func alefDiff(want, got reflect.Value, path string) string {
+	if !want.IsValid() || !got.IsValid() {
+		if want.IsValid() == got.IsValid() {
+			return ""
+		}
+		return path + ": one side is missing"
+	}
+	if want.Kind() == reflect.Interface || got.Kind() == reflect.Interface {
+		return alefDiff(alefConcrete(want), alefConcrete(got), path)
+	}
+	if want.Type() != got.Type() {
+		return fmt.Sprintf("%s: type %s became %s", path, want.Type(), got.Type())
+	}
+	if want.Type() == alefRawMessage {
+		return alefDiffJSON(want.Bytes(), got.Bytes(), path)
+	}
+	switch want.Kind() {
+	case reflect.Pointer:
+		if want.IsNil() || got.IsNil() {
+			if want.IsNil() == got.IsNil() {
+				return ""
+			}
+			return fmt.Sprintf("%s: nil pointer on one side (want nil: %t)", path, want.IsNil())
+		}
+		return alefDiff(want.Elem(), got.Elem(), path)
+	case reflect.Slice, reflect.Array:
+		if want.Len() != got.Len() {
+			return fmt.Sprintf("%s: length %d became %d", path, want.Len(), got.Len())
+		}
+		for i := 0; i < want.Len(); i++ {
+			if diff := alefDiff(want.Index(i), got.Index(i), fmt.Sprintf("%s[%d]", path, i)); diff != "" {
+				return diff
+			}
+		}
+		return ""
+	case reflect.Map:
+		if want.Len() != got.Len() {
+			return fmt.Sprintf("%s: %d entries became %d", path, want.Len(), got.Len())
+		}
+		for _, key := range want.MapKeys() {
+			if diff := alefDiff(want.MapIndex(key), got.MapIndex(key), fmt.Sprintf("%s[%v]", path, key)); diff != "" {
+				return diff
+			}
+		}
+		return ""
+	case reflect.Struct:
+		for i := 0; i < want.NumField(); i++ {
+			field := want.Type().Field(i)
+			if !field.IsExported() || alefOffWire(want.Type(), field) {
+				continue
+			}
+			if diff := alefDiff(want.Field(i), got.Field(i), path+"."+field.Name); diff != "" {
+				return diff
+			}
+		}
+		return ""
+	default:
+		if want.Interface() != got.Interface() {
+			return fmt.Sprintf("%s: %#v became %#v", path, want.Interface(), got.Interface())
+		}
+		return ""
+	}
+}
+
+func alefConcrete(v reflect.Value) reflect.Value {
+	for v.IsValid() && (v.Kind() == reflect.Interface || v.Kind() == reflect.Pointer) {
+		v = v.Elem()
+	}
+	return v
+}
+
+func alefDiffJSON(want, got []byte, path string) string {
+	var wantValue, gotValue any
+	if err := json.Unmarshal(want, &wantValue); err != nil {
+		if bytes.Equal(want, got) {
+			return ""
+		}
+		return path + ": " + err.Error()
+	}
+	if err := json.Unmarshal(got, &gotValue); err != nil {
+		return path + ": " + err.Error()
+	}
+	if !reflect.DeepEqual(wantValue, gotValue) {
+		return fmt.Sprintf("%s: JSON %s became %s", path, want, got)
+	}
+	return ""
+}
+
+// alefDecode decodes data as the type t, going through the generated decoder for sealed interfaces.
+func alefDecode(data []byte, t reflect.Type) (reflect.Value, error) {
+	if decode, ok := alefDecoders[t]; ok {
+		value, err := decode(data)
+		if err != nil {
+			return reflect.Value{}, err
+		}
+		return reflect.ValueOf(value), nil
+	}
+	target := reflect.New(t)
+	if err := json.Unmarshal(data, target.Interface()); err != nil {
+		return reflect.Value{}, err
+	}
+	return target.Elem(), nil
+}
+
+// alefEncode renders a value the way the bridge and the wrappers pass it to C.
+func alefEncode(v reflect.Value) ([]byte, error) {
+	if v.Type() == reflect.TypeOf("") {
+		return []byte(v.String()), nil
+	}
+	if v.Type() == alefRawMessage {
+		return v.Bytes(), nil
+	}
+	return json.Marshal(v.Interface())
+}
+
+// alefCString copies a NUL-terminated C string without cgo, which test files may not import.
+func alefCString(pointer unsafe.Pointer) string {
+	var builder strings.Builder
+	for p := pointer; *(*byte)(p) != 0; p = unsafe.Add(p, 1) {
+		builder.WriteByte(*(*byte)(p))
+	}
+	return builder.String()
+}

@@ -5,7 +5,7 @@ type {{ go_name }} struct {
 
 // Free releases the resources held by this handle.
 func (h *{{ go_name }}) Free() {
-	if h.ptr != 0 {
+	if h != nil && h.ptr != 0 {
 		C.{{ ffi_prefix }}_{{ type_snake }}_free(h.ptr)
 		h.ptr = 0
 	}

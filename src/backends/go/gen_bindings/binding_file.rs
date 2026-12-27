@@ -45,7 +45,7 @@ fn body_uses_qualified_name(body: &str, qualified_name: &str) -> bool {
 }
 
 /// Run `gofmt -s` on generated Go code. Falls back to the original if gofmt is unavailable.
-pub(super) fn format_go_code(code: &str) -> String {
+pub(in crate::backends::go) fn format_go_code(code: &str) -> String {
     use std::io::Write;
     use std::process::{Command, Stdio};
     let child = Command::new("gofmt")
