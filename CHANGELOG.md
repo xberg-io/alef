@@ -17,6 +17,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- The generated Homebrew `Brewfile` passes the generated Ruby lint configuration (#1302).
 - Python: the public package constructs a public dataclass whose struct has its own `new(..) -> TypeName`. The
   native class gets the field constructor beside that `new`, so `area(Size(..))` no longer raises `TypeError`.
 - **Breaking** (Python): a function taking a `Default` opaque type or fieldless struct requires the argument. The

@@ -22,6 +22,12 @@ fn optional_ffi_suite_uses_per_test_temporary_directory() {
 }
 
 #[test]
+fn brewfile_declares_frozen_string_literals() {
+    let brewfile = render_brewfile("org/tap", "tool", None);
+    assert_eq!(brewfile.lines().nth(1), Some("# frozen_string_literal: true"), "{brewfile}");
+}
+
+#[test]
 fn brewfile_and_readme_preserve_opt_in_ffi() {
     assert!(!render_brewfile("org/tap", "tool", None).contains("libtool"));
     assert!(render_brewfile("org/tap", "tool", Some("libtool")).contains("org/tap/libtool"));
