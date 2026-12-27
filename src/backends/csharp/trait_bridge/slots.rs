@@ -50,29 +50,6 @@ pub(super) fn csharp_unmanaged_type(ty: &TypeRef) -> String {
     }
 }
 
-/// Mirror `ffi::trait_bridge::c_return_convention`'s out_result slot.
-pub(super) fn csharp_slot_out_result(ty: &TypeRef) -> bool {
-    matches!(
-        ty,
-        TypeRef::String
-            | TypeRef::Char
-            | TypeRef::Path
-            | TypeRef::Json
-            | TypeRef::Named(_)
-            | TypeRef::Vec(_)
-            | TypeRef::Map(_, _)
-    )
-}
-
-/// Mirror `ffi::trait_bridge::c_return_convention`'s out_error slot.
-pub(super) fn csharp_slot_out_error(ty: &TypeRef, has_error: bool) -> bool {
-    has_error
-        || matches!(
-            ty,
-            TypeRef::Named(_) | TypeRef::Vec(_) | TypeRef::Map(_, _) | TypeRef::String | TypeRef::Json
-        )
-}
-
 /// The native return type of an infallible method whose value travels as the callback's return.
 /// `None` for returns that use `outResult` or have no value channel.
 pub(super) fn csharp_direct_return_type(ty: &TypeRef, has_error: bool) -> Option<&'static str> {
@@ -83,10 +60,6 @@ pub(super) fn csharp_direct_return_type(ty: &TypeRef, has_error: bool) -> Option
         TypeRef::Unit => Some("int"),
         TypeRef::Primitive(p) => Some(csharp_direct_primitive_type(p)),
         TypeRef::Duration => Some("ulong"),
-        TypeRef::Optional(inner) => match inner.as_ref() {
-            TypeRef::Primitive(p) => Some(csharp_direct_primitive_type(p)),
-            _ => None,
-        },
         _ => None,
     }
 }

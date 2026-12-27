@@ -14,6 +14,7 @@
 //! All complex parameter and return marshalling goes through Jackson JSON, matching
 //! how the FFI vtable receives values from native callers.
 
+use crate::backends::ffi::trait_bridge::returns_through_out_result;
 use crate::core::ir::{MethodDef, PrimitiveType, TypeDef, TypeRef};
 use ahash::AHashSet;
 use heck::{ToPascalCase, ToSnakeCase};
@@ -27,8 +28,8 @@ use crate::backends::java::type_map::java_type;
 
 mod slots;
 use slots::{
-    direct_return_for, format_unmarshal_param, infallible_slot_has_out_error, infallible_slot_has_out_result,
-    java_param_name, java_type_visible, native_reply_slot, writeback_with_slot,
+    direct_return_for, format_unmarshal_param, java_param_name, java_type_visible, native_reply_slot,
+    writeback_with_slot,
 };
 
 /// The two generated Java files for one trait bridge.
@@ -554,28 +555,8 @@ fn gen_bridge_file(
         let has_error = method.error_type.is_some();
         let reply_slot = native_reply_slot(method);
 
-        let (has_out_result, has_out_error) = if has_error {
-            (
-                matches!(
-                    method.return_type,
-                    TypeRef::String
-                        | TypeRef::Char
-                        | TypeRef::Path
-                        | TypeRef::Json
-                        | TypeRef::Named(_)
-                        | TypeRef::Vec(_)
-                        | TypeRef::Map(_, _)
-                ),
-                true,
-            )
-        } else if direct.is_some() {
-            (false, false)
-        } else {
-            (
-                infallible_slot_has_out_result(&method.return_type),
-                infallible_slot_has_out_error(&method.return_type),
-            )
-        };
+        let has_out_result = returns_through_out_result(&method.return_type, has_error);
+        let has_out_error = has_error || has_out_result;
 
         for param in &method.params {
             let class_literal = match &param.ty {
@@ -660,28 +641,8 @@ fn gen_bridge_file(
             let direct = direct_return(method);
             let has_error = method.error_type.is_some();
             let writeback = writeback_with_slot(method, opaque_types);
-            let (has_out_result, has_out_error) = if has_error {
-                (
-                    matches!(
-                        method.return_type,
-                        TypeRef::String
-                            | TypeRef::Char
-                            | TypeRef::Path
-                            | TypeRef::Json
-                            | TypeRef::Named(_)
-                            | TypeRef::Vec(_)
-                            | TypeRef::Map(_, _)
-                    ),
-                    true,
-                )
-            } else if direct.is_some() {
-                (false, false)
-            } else {
-                (
-                    infallible_slot_has_out_result(&method.return_type),
-                    infallible_slot_has_out_error(&method.return_type),
-                )
-            };
+            let has_out_result = returns_through_out_result(&method.return_type, has_error);
+            let has_out_error = has_error || has_out_result;
             for param in &method.params {
                 let local = java_param_name(&param.name);
                 match &param.ty {
@@ -926,10 +887,6 @@ enum DirectWrap {
     Plain,
     /// `return <call> ? 1L : 0L;`
     BoolToLong,
-    /// `return <call>.orElse(<default>);`
-    OptionalOrDefault,
-    /// `return <call>.orElse(false) ? 1L : 0L;`
-    OptionalBoolToLong,
 }
 
 impl DirectReturn {
@@ -937,8 +894,6 @@ impl DirectReturn {
         match self.wrap {
             DirectWrap::Plain => format!("return {call};"),
             DirectWrap::BoolToLong => format!("return {call} ? 1L : 0L;"),
-            DirectWrap::OptionalOrDefault => format!("return {call}.orElse({});", self.default_literal),
-            DirectWrap::OptionalBoolToLong => format!("return {call}.orElse(false) ? 1L : 0L;"),
         }
     }
 }

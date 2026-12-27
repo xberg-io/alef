@@ -128,60 +128,45 @@ impl FfiBridgeGenerator {
     ///
     /// Returns:
     /// - A list of additional out-parameters to append to the function signature.
-    /// - The C return type (`i32` for fallible, or the direct primitive for infallible simple types).
+    /// - The C return type (`i32` status, or the value itself for [`returns_through_out_result`] exceptions).
     pub(crate) fn c_return_convention(ty: &TypeRef, has_error: bool) -> (Vec<String>, String) {
-        let needs_out_error = matches!(
-            ty,
-            TypeRef::Named(_) | TypeRef::Vec(_) | TypeRef::Map(_, _) | TypeRef::String | TypeRef::Json
-        ) || has_error;
+        let has_out_result = returns_through_out_result(ty, has_error);
+        let mut out_params = Vec::new();
+        if has_out_result {
+            out_params.push("out_result: *mut *mut std::ffi::c_char".to_string());
+        }
+        if has_out_result || has_error {
+            out_params.push("out_error: *mut *mut std::ffi::c_char".to_string());
+        }
 
-        let out_params = match ty {
-            TypeRef::Unit => {
-                if has_error {
-                    vec!["out_error: *mut *mut std::ffi::c_char".to_string()]
-                } else {
-                    vec![]
-                }
-            }
-            TypeRef::String | TypeRef::Char | TypeRef::Path | TypeRef::Json => {
-                let mut v = vec!["out_result: *mut *mut std::ffi::c_char".to_string()];
-                if needs_out_error {
-                    v.push("out_error: *mut *mut std::ffi::c_char".to_string());
-                }
-                v
-            }
-            TypeRef::Named(_) | TypeRef::Vec(_) | TypeRef::Map(_, _) => {
-                let mut v = vec!["out_result: *mut *mut std::ffi::c_char".to_string()];
-                if needs_out_error {
-                    v.push("out_error: *mut *mut std::ffi::c_char".to_string());
-                }
-                v
-            }
-            _ => {
-                if has_error {
-                    vec!["out_error: *mut *mut std::ffi::c_char".to_string()]
-                } else {
-                    vec![]
-                }
-            }
-        };
-
-        let ret = if has_error || needs_out_error {
-            "i32".to_string()
-        } else {
-            match ty {
-                TypeRef::Primitive(p) => prim_to_c(p).to_string(),
-                TypeRef::Unit => "()".to_string(),
-                TypeRef::Duration => "u64".to_string(),
-                TypeRef::Optional(inner) => match inner.as_ref() {
-                    TypeRef::Primitive(p) => prim_to_c(p).to_string(),
-                    _ => "i32".to_string(),
-                },
-                _ => "i32".to_string(),
-            }
+        let ret = match ty {
+            TypeRef::Primitive(p) if out_params.is_empty() => prim_to_c(p).to_string(),
+            TypeRef::Duration if out_params.is_empty() => "u64".to_string(),
+            TypeRef::Unit if out_params.is_empty() => "()".to_string(),
+            _ => "i32".to_string(),
         };
 
         (out_params, ret)
+    }
+}
+
+/// Whether a vtable slot hands its value back through `out_result`, as a C string, rather than as
+/// the callback's return. An infallible scalar is returned directly. A fallible one cannot be: the
+/// return is the status code. An `Option` has no absent scalar, so it crosses as nullable JSON.
+///
+/// Every host of the C ABI asks this, so their callbacks cannot drift from the vtable. ~keep
+pub(crate) fn returns_through_out_result(ty: &TypeRef, has_error: bool) -> bool {
+    match ty {
+        TypeRef::String
+        | TypeRef::Char
+        | TypeRef::Path
+        | TypeRef::Json
+        | TypeRef::Named(_)
+        | TypeRef::Vec(_)
+        | TypeRef::Map(_, _)
+        | TypeRef::Optional(_) => true,
+        TypeRef::Primitive(_) | TypeRef::Duration => has_error,
+        TypeRef::Unit | TypeRef::Bytes => false,
     }
 }
 

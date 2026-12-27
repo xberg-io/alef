@@ -69,50 +69,17 @@ pub(super) fn java_type_visible_boxed(
     }
 }
 
-/// Whether an infallible slot for this return type carries an `out_result`
-/// pointer. Mirrors `ffi::trait_bridge::c_return_convention`'s out-param arms:
-/// String/Char/Path/Json/Named/Vec/Map get `out_result`; Optional<non-primitive>
-/// and Bytes fall into the catch-all arm with NO out params (a bare i32 return
-/// with no value channel — such methods cannot marshal a value at all).
-pub(super) fn infallible_slot_has_out_result(ty: &TypeRef) -> bool {
-    matches!(
-        ty,
-        TypeRef::String
-            | TypeRef::Char
-            | TypeRef::Path
-            | TypeRef::Json
-            | TypeRef::Named(_)
-            | TypeRef::Vec(_)
-            | TypeRef::Map(_, _)
-    )
-}
-
-/// Whether an infallible slot for this return type carries an `out_error`
-/// pointer. Mirrors `c_return_convention`'s `needs_out_error`: only
-/// Named/Vec/Map/String/Json — notably NOT Char/Path, whose infallible slots
-/// have `out_result` but no `out_error`.
-pub(super) fn infallible_slot_has_out_error(ty: &TypeRef) -> bool {
-    matches!(
-        ty,
-        TypeRef::Named(_) | TypeRef::Vec(_) | TypeRef::Map(_, _) | TypeRef::String | TypeRef::Json
-    )
-}
-
 /// Direct-value return shape for a type, or `None` when the method uses the
 /// JSON out-param convention (String/Named/Vec/Map/Json returns).
 pub(super) fn direct_return_for(ty: &TypeRef) -> Option<DirectReturn> {
-    fn for_prim(p: &PrimitiveType, optional: bool) -> DirectReturn {
+    fn for_prim(p: &PrimitiveType) -> DirectReturn {
         match p {
             PrimitiveType::Bool => DirectReturn {
                 descriptor: "ValueLayout.JAVA_LONG",
                 method_type_class: "long.class",
                 java_sig: "long",
                 default_literal: "0L",
-                wrap: if optional {
-                    DirectWrap::OptionalBoolToLong
-                } else {
-                    DirectWrap::BoolToLong
-                },
+                wrap: DirectWrap::BoolToLong,
                 returns_void: false,
             },
             PrimitiveType::F32 => DirectReturn {
@@ -120,11 +87,7 @@ pub(super) fn direct_return_for(ty: &TypeRef) -> Option<DirectReturn> {
                 method_type_class: "float.class",
                 java_sig: "float",
                 default_literal: "0.0f",
-                wrap: if optional {
-                    DirectWrap::OptionalOrDefault
-                } else {
-                    DirectWrap::Plain
-                },
+                wrap: DirectWrap::Plain,
                 returns_void: false,
             },
             PrimitiveType::F64 => DirectReturn {
@@ -132,11 +95,7 @@ pub(super) fn direct_return_for(ty: &TypeRef) -> Option<DirectReturn> {
                 method_type_class: "double.class",
                 java_sig: "double",
                 default_literal: "0.0d",
-                wrap: if optional {
-                    DirectWrap::OptionalOrDefault
-                } else {
-                    DirectWrap::Plain
-                },
+                wrap: DirectWrap::Plain,
                 returns_void: false,
             },
             _ => DirectReturn {
@@ -144,11 +103,7 @@ pub(super) fn direct_return_for(ty: &TypeRef) -> Option<DirectReturn> {
                 method_type_class: "long.class",
                 java_sig: "long",
                 default_literal: "0L",
-                wrap: if optional {
-                    DirectWrap::OptionalOrDefault
-                } else {
-                    DirectWrap::Plain
-                },
+                wrap: DirectWrap::Plain,
                 returns_void: false,
             },
         }
@@ -163,7 +118,7 @@ pub(super) fn direct_return_for(ty: &TypeRef) -> Option<DirectReturn> {
             wrap: DirectWrap::Plain,
             returns_void: true,
         }),
-        TypeRef::Primitive(p) => Some(for_prim(p, false)),
+        TypeRef::Primitive(p) => Some(for_prim(p)),
         TypeRef::Duration => Some(DirectReturn {
             descriptor: "ValueLayout.JAVA_LONG",
             method_type_class: "long.class",
@@ -172,10 +127,6 @@ pub(super) fn direct_return_for(ty: &TypeRef) -> Option<DirectReturn> {
             wrap: DirectWrap::Plain,
             returns_void: false,
         }),
-        TypeRef::Optional(inner) => match inner.as_ref() {
-            TypeRef::Primitive(p) => Some(for_prim(p, true)),
-            _ => None,
-        },
         _ => None,
     }
 }

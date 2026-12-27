@@ -1,0 +1,42 @@
+package PACKAGE
+
+import (
+	"fmt"
+	"testing"
+)
+
+type scorer struct{}
+
+func (scorer) Name() string      { return "host" }
+func (scorer) Version() string   { return "1" }
+func (scorer) Initialize() error { return nil }
+func (scorer) Shutdown() error   { return nil }
+
+func some[T any](present bool, value T) *T {
+	if !present {
+		return nil
+	}
+	return &value
+}
+
+func (scorer) MaybeCount(present bool) *uint32           { return some(present, uint32(5)) }
+func (scorer) MaybeOffset(present bool) (*int64, error)  { return some(present, int64(-7)), nil }
+func (scorer) MaybeLabel(present bool) *string           { return some(present, "tag") }
+func (scorer) MaybeDelay(present bool) *uint64           { return some(present, uint64(20)) }
+func (scorer) Delay() uint64                             { return 1500 }
+func (scorer) CheckedDelay() (uint64, error)             { return 1600, nil }
+func (scorer) Small() uint8                              { return 7 }
+func (scorer) Ratio() float64                            { return 2.5 }
+func (scorer) CheckedCount() (uint32, error)             { return 9, nil }
+func (scorer) CheckedFlag() (bool, error)                { return true, nil }
+
+func TestProbe(t *testing.T) {
+	if err := RegisterScorer(scorer{}); err != nil {
+		t.Fatal(err)
+	}
+	output, err := RunScorer()
+	if err != nil {
+		t.Fatal(err)
+	}
+	fmt.Println(output)
+}

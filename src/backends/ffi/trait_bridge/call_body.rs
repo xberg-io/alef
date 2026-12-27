@@ -301,16 +301,7 @@ impl FfiBridgeGenerator {
             }
         }
 
-        let needs_result_out = matches!(
-            &method.return_type,
-            TypeRef::String
-                | TypeRef::Char
-                | TypeRef::Path
-                | TypeRef::Json
-                | TypeRef::Named(_)
-                | TypeRef::Vec(_)
-                | TypeRef::Map(_, _)
-        );
+        let needs_result_out = super::returns_through_out_result(&method.return_type, has_error);
         if needs_result_out {
             out.push_str("let mut _out_result: *mut std::ffi::c_char = std::ptr::null_mut();\n");
             call_args.push("&mut _out_result".to_string());
@@ -440,11 +431,38 @@ impl FfiBridgeGenerator {
                         ));
                     }
                 }
-                TypeRef::Primitive(PrimitiveType::Bool) => {
-                    out.push_str(
-                        "Ok(_rc != 0)
-",
+                TypeRef::Optional(_) | TypeRef::Primitive(_) | TypeRef::Duration => {
+                    let optional = matches!(method.return_type, TypeRef::Optional(_));
+                    out.push_str("if _out_result.is_null() {\n");
+                    if optional {
+                        out.push_str("    return Ok(None);\n");
+                    } else {
+                        let null_result_msg = crate::backends::ffi::template_env::render(
+                            "ffi_vtable_null_out_result_msg.jinja",
+                            crate::alef_context! { name => name },
+                        );
+                        out.push_str(&make_err(null_result_msg));
+                    }
+                    out.push_str("}\n");
+                    out.push_str(&take_out_result("self.vtable"));
+                    let (wire_ty, convert) = scalar_wire_type(&method.return_type, &spec.type_paths);
+                    let bare_name = names_an_optional_type(&method.return_type);
+                    let map_err = if inside_closure {
+                        "Box::from(e.to_string()) as Box<dyn std::error::Error + Send + Sync>".to_string()
+                    } else {
+                        spec.make_error("e.to_string()")
+                    };
+                    let decoded = crate::backends::ffi::template_env::render(
+                        "ffi_sync_serde_from_str_err.jinja",
+                        crate::alef_context! {
+                            ret_ty => &wire_ty,
+                            bare_name => bare_name,
+                            err_constructor => &map_err,
+                        },
                     );
+                    out.push_str(decoded.trim_end());
+                    out.push_str(convert);
+                    out.push('\n');
                 }
                 other => {
                     let ret_ty = format_type_ref(other, &spec.type_paths);
@@ -515,7 +533,7 @@ impl FfiBridgeGenerator {
 ",
                     );
                 }
-                TypeRef::Primitive(_) | TypeRef::Duration => {
+                TypeRef::Primitive(_) => {
                     // (no preceding `let _rc = ...;`) to avoid clippy::let_and_return.
                     out.push_str(&crate::backends::ffi::template_env::render(
                         "ffi_unsafe_fp_tail.jinja",
@@ -524,7 +542,39 @@ impl FfiBridgeGenerator {
                         },
                     ));
                 }
-                _ => {}
+                TypeRef::Duration => {
+                    out.push_str("std::time::Duration::from_millis(");
+                    let call = crate::backends::ffi::template_env::render(
+                        "ffi_unsafe_fp_tail.jinja",
+                        crate::alef_context! { args => &args_str },
+                    );
+                    out.push_str(call.trim_end());
+                    out.push_str(")\n");
+                }
+                TypeRef::Optional(_) => {
+                    out.push_str("if _out_result.is_null() {\n    return None;\n}\n");
+                    out.push_str(&take_out_result("self.vtable"));
+                    let (wire_ty, convert) = scalar_wire_type(&method.return_type, &spec.type_paths);
+                    // The default template has already unwrapped the `Result`, leaving the `Option`. ~keep
+                    let convert = if convert.is_empty() {
+                        ""
+                    } else {
+                        ".map(std::time::Duration::from_millis)"
+                    };
+                    let decoded = crate::backends::ffi::template_env::render(
+                        "ffi_serde_from_str_default.jinja",
+                        crate::alef_context! {
+                            wrapper => spec.wrapper_name(),
+                            method_name => name,
+                            ret_ty => &wire_ty,
+                            bare_name => names_an_optional_type(&method.return_type),
+                        },
+                    );
+                    out.push_str(decoded.trim_end());
+                    out.push_str(convert);
+                    out.push('\n');
+                }
+                TypeRef::Bytes => {}
             }
         }
 
@@ -574,6 +624,36 @@ impl FfiBridgeGenerator {
         out.push_str("        }\n    }\n}\n");
         out
     }
+}
+
+/// Copy the callee's `out_result` string and hand it back to the host's destructor.
+fn take_out_result(vtable_expr: &str) -> String {
+    format!(
+        "// SAFETY: out_result was written by the callee as a valid NUL-terminated string.\n\
+         let json = unsafe {{ std::ffi::CStr::from_ptr(_out_result) }}.to_string_lossy().into_owned();\n\
+         if let Some(free_fn) = {vtable_expr}.free_string {{\n    \
+             // SAFETY: free_fn is the vtable-provided destructor for callback strings.\n    \
+             unsafe {{ free_fn(_out_result) }};\n\
+         }}\n"
+    )
+}
+
+/// The type the JSON of a scalar or optional return is parsed as, and the conversion from it to the
+/// declared type. A `Duration` crosses as milliseconds, not as serde's `{secs, nanos}`.
+fn scalar_wire_type(ty: &TypeRef, type_paths: &std::collections::HashMap<String, String>) -> (String, &'static str) {
+    match ty {
+        TypeRef::Duration => ("u64".to_string(), ".map(std::time::Duration::from_millis)"),
+        TypeRef::Optional(inner) if matches!(**inner, TypeRef::Duration) => (
+            "Option<u64>".to_string(),
+            ".map(|millis| millis.map(std::time::Duration::from_millis))",
+        ),
+        _ => (format_type_ref(ty, type_paths), ""),
+    }
+}
+
+/// Whether a host may spell this optional return as an enum's bare variant name.
+fn names_an_optional_type(ty: &TypeRef) -> bool {
+    matches!(ty, TypeRef::Optional(inner) if matches!(**inner, TypeRef::Named(_)))
 }
 
 #[cfg(test)]

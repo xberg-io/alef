@@ -1,5 +1,5 @@
-//! Trait-bridge methods with `Option<primitive>` and `Duration` parameters compile, and the host
-//! receives each value, or its absence (#1277).
+//! Trait-bridge methods with `Option<primitive>` and `Duration` parameters and returns compile, and
+//! each value, or its absence, crosses the C ABI (#1277 and the return side).
 
 #[path = "support/ffi_cancel.rs"]
 mod ffi_cancel;
@@ -20,6 +20,11 @@ const JAVA_PROBE: &str = include_str!("fixtures/ffi_trait_optional/Probe.java");
 const CSHARP_PROBE: &str = include_str!("fixtures/ffi_trait_optional/Probe.cs");
 const ZIG_PROBE: &str = include_str!("fixtures/ffi_trait_optional/main.zig");
 const GO_PROBE: &str = include_str!("fixtures/ffi_trait_optional/probe_test.go.txt");
+const RETURNS_CORE: &str = include_str!("fixtures/ffi_trait_returns/core.rs.txt");
+const RETURNS_JAVA_PROBE: &str = include_str!("fixtures/ffi_trait_returns/Probe.java");
+const RETURNS_CSHARP_PROBE: &str = include_str!("fixtures/ffi_trait_returns/Probe.cs");
+const RETURNS_ZIG_PROBE: &str = include_str!("fixtures/ffi_trait_returns/main.zig");
+const RETURNS_GO_PROBE: &str = include_str!("fixtures/ffi_trait_returns/probe_test.go.txt");
 const CONFIG: &str = r#"
 [[crates.trait_bridges]]
 trait_name = "Scorer"
@@ -73,8 +78,39 @@ const CSPROJ: &str = r#"<Project Sdk="Microsoft.NET.Sdk">
 /// The values each host must print: every argument present, then every optional one absent.
 const EXPECTED: &str = "false 0 -7 2.5 1500 20|null null null null 0 null";
 
-fn native(root: &Path) -> (ApiSurface, ResolvedCrateConfig, PathBuf) {
-    let (mut api, mut config) = ffi_cancel::prepare_with(root, CORE, CONFIG);
+/// What Rust reads back: every optional return present, then absent, then the direct scalars.
+const RETURNS_EXPECTED: &str = "Some(5) Some(-7) Some(\"tag\") Some(20)|None None None None|1500 1600 7 2.5 9 true";
+
+/// A core crate, the probes of its hosts and what each of them must print.
+struct Case {
+    core: &'static str,
+    java: &'static str,
+    csharp: &'static str,
+    zig: &'static str,
+    go: &'static str,
+    expected: &'static str,
+}
+
+const PARAMS: Case = Case {
+    core: CORE,
+    java: JAVA_PROBE,
+    csharp: CSHARP_PROBE,
+    zig: ZIG_PROBE,
+    go: GO_PROBE,
+    expected: EXPECTED,
+};
+
+const RETURNS: Case = Case {
+    core: RETURNS_CORE,
+    java: RETURNS_JAVA_PROBE,
+    csharp: RETURNS_CSHARP_PROBE,
+    zig: RETURNS_ZIG_PROBE,
+    go: RETURNS_GO_PROBE,
+    expected: RETURNS_EXPECTED,
+};
+
+fn native(root: &Path, core: &str) -> (ApiSurface, ResolvedCrateConfig, PathBuf) {
+    let (mut api, mut config) = ffi_cancel::prepare_with(root, core, CONFIG);
     config.error_type = Some("ScoreError".to_string());
     api.types
         .retain(|typ| !["Lock", "Registry"].contains(&typ.name.as_str()));
@@ -91,12 +127,10 @@ fn native(root: &Path) -> (ApiSurface, ResolvedCrateConfig, PathBuf) {
     (api, config, library)
 }
 
-#[test]
-#[ignore = "requires Cargo FFI dependencies, a JDK 25 and Maven"]
-fn native_java_host_receives_optional_scalars_and_durations() {
+fn run_java_host(case: &Case) {
     let directory = tempfile::tempdir().expect("native fixture");
     let root = directory.path();
-    let (api, config, library) = native(root);
+    let (api, config, library) = native(root, case.core);
     let project = root.join("probe");
     let mut files = JavaBackend.generate_bindings(&api, &config).expect("bindings");
     files.extend(JavaBackend.generate_public_api(&api, &config).expect("facade"));
@@ -104,7 +138,7 @@ fn native_java_host_receives_optional_scalars_and_durations() {
         let name = file.path.file_name().expect("Java file name");
         write(&project.join("src/sample").join(name), &file.content);
     }
-    write(&project.join("src/Probe.java"), JAVA_PROBE);
+    write(&project.join("src/Probe.java"), case.java);
     write(&project.join("pom.xml"), POM);
     run(alef::core::tool_command("mvn")
         .args(["--batch-mode", "--quiet", "compile", "dependency:build-classpath"])
@@ -121,15 +155,32 @@ fn native_java_host_receives_optional_scalars_and_durations() {
         .arg("-cp")
         .arg(classpath)
         .arg("Probe"));
-    assert_eq!(output.trim_end(), EXPECTED);
+    assert_eq!(output.trim_end(), case.expected);
 }
 
 #[test]
-#[ignore = "requires Cargo FFI dependencies and the .NET SDK"]
-fn native_csharp_host_receives_optional_scalars_and_durations() {
+fn the_ffi_crate_compiles_with_returned_scalars_and_optionals() {
+    let directory = tempfile::tempdir().expect("native fixture");
+    let (_, _, library) = native(directory.path(), RETURNS.core);
+    assert!(library.is_file());
+}
+
+#[test]
+#[ignore = "requires Cargo FFI dependencies, a JDK 25 and Maven"]
+fn native_java_host_receives_optional_scalars_and_durations() {
+    run_java_host(&PARAMS);
+}
+
+#[test]
+#[ignore = "requires Cargo FFI dependencies, a JDK 25 and Maven"]
+fn native_java_host_returns_scalars_and_optionals() {
+    run_java_host(&RETURNS);
+}
+
+fn run_csharp_host(case: &Case) {
     let directory = tempfile::tempdir().expect("native fixture");
     let root = directory.path();
-    let (api, config, library) = native(root);
+    let (api, config, library) = native(root, case.core);
     let project = root.join("probe");
     for file in CsharpBackend.generate_bindings(&api, &config).expect("bindings") {
         if file.path.extension().is_some_and(|extension| extension == "cs") {
@@ -139,21 +190,31 @@ fn native_csharp_host_receives_optional_scalars_and_durations() {
             );
         }
     }
-    write(&project.join("Probe.cs"), CSHARP_PROBE);
+    write(&project.join("Probe.cs"), case.csharp);
     write(&project.join("Probe.csproj"), CSPROJ);
     let output = run(alef::core::tool_command("dotnet")
         .arg("run")
         .env("SAMPLE_FFI_LIBRARY", &library)
         .current_dir(&project));
-    assert_eq!(output.trim_end(), EXPECTED);
+    assert_eq!(output.trim_end(), case.expected);
 }
 
 #[test]
-#[ignore = "requires Cargo FFI dependencies and Go"]
-fn native_go_host_receives_optional_scalars_and_durations() {
+#[ignore = "requires Cargo FFI dependencies and the .NET SDK"]
+fn native_csharp_host_receives_optional_scalars_and_durations() {
+    run_csharp_host(&PARAMS);
+}
+
+#[test]
+#[ignore = "requires Cargo FFI dependencies and the .NET SDK"]
+fn native_csharp_host_returns_scalars_and_optionals() {
+    run_csharp_host(&RETURNS);
+}
+
+fn run_go_host(case: &Case) {
     let directory = tempfile::tempdir().expect("native fixture");
     let root = directory.path();
-    let (api, config, library) = native(root);
+    let (api, config, library) = native(root, case.core);
     let mut package = None;
     for file in GoBackend.generate_bindings(&api, &config).expect("bindings") {
         let path = root.join(&file.path);
@@ -174,7 +235,7 @@ fn native_go_host_receives_optional_scalars_and_durations() {
         .lines()
         .find_map(|line| line.strip_prefix("package "))
         .expect("package clause");
-    write(&package.join("probe_test.go"), &GO_PROBE.replace("PACKAGE", name));
+    write(&package.join("probe_test.go"), &case.go.replace("PACKAGE", name));
     if !package.ancestors().any(|dir| dir.join("go.mod").exists()) {
         write(&package.join("go.mod"), "module example.invalid/sample\n\ngo 1.24\n");
     }
@@ -184,19 +245,29 @@ fn native_go_host_receives_optional_scalars_and_durations() {
         .current_dir(&package)
         .env("GOWORK", "off")
         .env("CGO_LDFLAGS", format!("-L{d} -Wl,-rpath,{d}", d = directory.display())));
-    assert!(output.contains(EXPECTED), "{output}");
+    assert!(output.contains(case.expected), "{output}");
 }
 
 #[test]
-#[ignore = "requires Cargo FFI dependencies and Zig"]
-fn native_zig_host_receives_optional_scalars_and_durations() {
+#[ignore = "requires Cargo FFI dependencies and Go"]
+fn native_go_host_receives_optional_scalars_and_durations() {
+    run_go_host(&PARAMS);
+}
+
+#[test]
+#[ignore = "requires Cargo FFI dependencies and Go"]
+fn native_go_host_returns_scalars_and_optionals() {
+    run_go_host(&RETURNS);
+}
+
+fn run_zig_host(case: &Case) {
     let directory = tempfile::tempdir().expect("native fixture");
     let root = directory.path();
-    let (api, config, library) = native(root);
+    let (api, config, library) = native(root, case.core);
     for file in ZigBackend.generate_bindings(&api, &config).expect("bindings") {
         write(&root.join(&file.path), &file.content);
     }
-    write(&root.join("main.zig"), ZIG_PROBE);
+    write(&root.join("main.zig"), case.zig);
     // Written straight to a file: `translate-c` spun for minutes on a captured pipe.
     let translated = std::fs::File::create(root.join("c.zig")).expect("c.zig");
     let status = alef::core::tool_command("zig")
@@ -222,5 +293,17 @@ fn native_zig_host_receives_optional_scalars_and_durations() {
         .current_dir(root));
     let output = Command::new(root.join("probe")).output().expect("runs");
     assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
-    assert_eq!(String::from_utf8_lossy(&output.stderr).trim_end(), EXPECTED);
+    assert_eq!(String::from_utf8_lossy(&output.stderr).trim_end(), case.expected);
+}
+
+#[test]
+#[ignore = "requires Cargo FFI dependencies and Zig"]
+fn native_zig_host_receives_optional_scalars_and_durations() {
+    run_zig_host(&PARAMS);
+}
+
+#[test]
+#[ignore = "requires Cargo FFI dependencies and Zig"]
+fn native_zig_host_returns_scalars_and_optionals() {
+    run_zig_host(&RETURNS);
 }

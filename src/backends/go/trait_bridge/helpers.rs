@@ -39,58 +39,27 @@ pub(super) fn c_trampoline_signature(_export_name: &str, method: &MethodDef, wri
         }
     }
 
-    let is_simple_primitive = matches!(
-        &method.return_type,
-        TypeRef::Primitive(crate::core::ir::PrimitiveType::Bool)
-            | TypeRef::Primitive(crate::core::ir::PrimitiveType::I32)
-            | TypeRef::Primitive(crate::core::ir::PrimitiveType::U32)
-            | TypeRef::Primitive(crate::core::ir::PrimitiveType::I64)
-            | TypeRef::Primitive(crate::core::ir::PrimitiveType::U64)
-            | TypeRef::Primitive(crate::core::ir::PrimitiveType::Usize)
-            | TypeRef::Primitive(crate::core::ir::PrimitiveType::Isize)
-    );
-
-    if is_simple_primitive {
-        params.push("char** out_error".to_string());
-    } else if !matches!(method.return_type, TypeRef::Unit) {
+    if direct_c_type(method).is_none() && !matches!(method.return_type, TypeRef::Unit) {
         params.push("char** out_result".to_string());
-        params.push("char** out_error".to_string());
-    } else {
-        params.push("char** out_error".to_string());
     }
+    params.push("char** out_error".to_string());
 
     params.join(", ")
 }
 
+/// The C type of a value the vtable slot returns directly: an infallible scalar. `None` for the
+/// slots that return a status code.
+pub(super) fn direct_c_type(method: &MethodDef) -> Option<String> {
+    let has_error = method.error_type.is_some();
+    let scalar = matches!(method.return_type, TypeRef::Primitive(_) | TypeRef::Duration);
+    (scalar && !crate::backends::ffi::trait_bridge::returns_through_out_result(&method.return_type, has_error))
+        .then(|| rust_to_plain_c_type(&method.return_type))
+}
+
 /// Determine the C return type for a callback function.
-/// Simple primitives return their value directly. Complex types return int32_t (status code).
 #[allow(dead_code)]
 pub(super) fn c_callback_return_type(method: &MethodDef) -> String {
-    let is_simple_primitive = matches!(
-        &method.return_type,
-        TypeRef::Primitive(crate::core::ir::PrimitiveType::Bool)
-            | TypeRef::Primitive(crate::core::ir::PrimitiveType::I32)
-            | TypeRef::Primitive(crate::core::ir::PrimitiveType::U32)
-            | TypeRef::Primitive(crate::core::ir::PrimitiveType::I64)
-            | TypeRef::Primitive(crate::core::ir::PrimitiveType::U64)
-            | TypeRef::Primitive(crate::core::ir::PrimitiveType::Usize)
-            | TypeRef::Primitive(crate::core::ir::PrimitiveType::Isize)
-    );
-
-    if is_simple_primitive {
-        match &method.return_type {
-            TypeRef::Primitive(crate::core::ir::PrimitiveType::Bool) => "int32_t".to_string(),
-            TypeRef::Primitive(crate::core::ir::PrimitiveType::I32) => "int32_t".to_string(),
-            TypeRef::Primitive(crate::core::ir::PrimitiveType::U32) => "uint32_t".to_string(),
-            TypeRef::Primitive(crate::core::ir::PrimitiveType::I64) => "int64_t".to_string(),
-            TypeRef::Primitive(crate::core::ir::PrimitiveType::U64) => "uint64_t".to_string(),
-            TypeRef::Primitive(crate::core::ir::PrimitiveType::Usize) => "size_t".to_string(),
-            TypeRef::Primitive(crate::core::ir::PrimitiveType::Isize) => "intptr_t".to_string(),
-            _ => "int32_t".to_string(),
-        }
-    } else {
-        "int32_t".to_string()
-    }
+    direct_c_type(method).unwrap_or_else(|| "int32_t".to_string())
 }
 
 /// Convert a Rust TypeRef to a plain C type string (for CGo preamble extern declarations).

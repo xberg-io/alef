@@ -7,6 +7,7 @@
 //! 4. Static registration helpers: `RegisterTextBackend(ITextBackend impl)`, `UnregisterTextBackend(string name)`
 
 use crate::backends::csharp::type_map::csharp_type;
+use crate::backends::ffi::trait_bridge::returns_through_out_result;
 use crate::codegen::generators::trait_bridge::is_delegate_forwardable_defaulted_method;
 use crate::codegen::naming::{csharp_type_name, to_csharp_name};
 use crate::core::config::{BridgeBinding, TraitBridgeConfig};
@@ -449,10 +450,10 @@ fn gen_single_trait_bridge(
             let delegate_return_type = direct_return.unwrap_or("int");
             let mut all_params = vec!["IntPtr userData".to_string()];
             all_params.extend(parts);
-            if csharp_slot_out_result(&method.return_type) {
+            if returns_through_out_result(&method.return_type, has_error) {
                 all_params.push("out IntPtr outResult".to_string());
             }
-            if csharp_slot_out_error(&method.return_type, has_error) {
+            if has_error || returns_through_out_result(&method.return_type, has_error) {
                 all_params.push("out IntPtr outError".to_string());
             }
             let delegate_decl = format!(
@@ -663,8 +664,8 @@ fn gen_single_trait_bridge(
         let writeback = writeback_param_name(method, opaque_types);
         let direct_return = csharp_direct_return_type(&method.return_type, has_error);
         let direct = direct_return.is_some();
-        let slot_out_result = csharp_slot_out_result(&method.return_type);
-        let slot_out_error = csharp_slot_out_error(&method.return_type, has_error);
+        let slot_out_result = returns_through_out_result(&method.return_type, has_error);
+        let slot_out_error = has_error || slot_out_result;
 
         let mut sig_parts: Vec<String> = Vec::new();
         for p in &method.params {
@@ -811,11 +812,6 @@ fn gen_single_trait_bridge(
             ));
             if matches!(&method.return_type, TypeRef::Primitive(PrimitiveType::Bool)) {
                 callbacks.push_str("            return methodResult ? 1 : 0;\n");
-            } else if matches!(&method.return_type, TypeRef::Optional(inner) if matches!(inner.as_ref(), TypeRef::Primitive(PrimitiveType::Bool)))
-            {
-                callbacks.push_str("            return methodResult.GetValueOrDefault() ? 1 : 0;\n");
-            } else if matches!(&method.return_type, TypeRef::Optional(_)) {
-                callbacks.push_str("            return methodResult.GetValueOrDefault();\n");
             } else {
                 callbacks.push_str("            return methodResult;\n");
             }
@@ -997,10 +993,7 @@ mod registration_surface;
 mod slots;
 pub use registration_surface::registration_surface;
 pub(crate) use slots::csharp_type_visible_pub;
-use slots::{
-    csharp_direct_return_type, csharp_slot_out_error, csharp_slot_out_result, csharp_type_visible,
-    csharp_unmanaged_type,
-};
+use slots::{csharp_direct_return_type, csharp_type_visible, csharp_unmanaged_type};
 
 #[cfg(test)]
 mod tests;

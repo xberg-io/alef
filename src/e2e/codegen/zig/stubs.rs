@@ -232,14 +232,17 @@ fn emit_test_backend_inner(
         // (#1114). Resolved through the same `writeback_param` helper the binding uses. ~keep
         let writeback =
             crate::codegen::generators::trait_bridge::writeback_param(method, &std::collections::HashSet::new());
+        // An optional return crosses as nullable JSON text; the stub reports it absent. ~keep
+        let optional_return = writeback.is_none() && matches!(method.return_type, TypeRef::Optional(_));
         let ret_ty = match writeback {
             Some(wb) => zig_type_for_stub(&wb.ty, excluded_types),
+            None if optional_return => "[*c]const u8".to_string(),
             None => zig_type_for_stub(&method.return_type, excluded_types),
         };
 
         // For infallible methods with complex return types, use JSON-encoded defaults.
         // These methods are wrapped in out_result parameters at the FFI boundary.
-        let default_val = if writeback.is_some() {
+        let default_val = if writeback.is_some() || optional_return {
             "null".to_string()
         } else if method_needs_json_default(method) {
             zig_json_default_for_type(&method.return_type)

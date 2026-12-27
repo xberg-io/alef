@@ -223,10 +223,6 @@ static TEMPLATES: &[(&str, &str)] = &[
         include_str!("templates/thunk_discard_bytes_len.jinja"),
     ),
     (
-        "thunk_result_assign.jinja",
-        include_str!("templates/thunk_result_assign.jinja"),
-    ),
-    (
         "thunk_if_fallible.jinja",
         include_str!("templates/thunk_if_fallible.jinja"),
     ),

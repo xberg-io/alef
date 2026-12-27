@@ -68,19 +68,9 @@ fn c_prefixed_type_name(prefix: &str, suffix: &str) -> String {
     format!("{}{suffix}", prefix.to_upper_camel_case())
 }
 
-/// Check if a method returns a type that requires out_result wrapping at the FFI boundary.
-///
-/// Methods that return strings, bytes, or complex types are wrapped with `out_result`
-/// and return `i32` status code, even if they're infallible in Rust. This is because
-/// the C FFI layer cannot return complex types directly.
+/// Whether the vtable slot hands the value back through `out_result`.
 fn method_needs_out_result(method: &MethodDef) -> bool {
-    if method.error_type.is_some() && !matches!(method.return_type, TypeRef::Unit) {
-        return true;
-    }
-    if method.error_type.is_none() && !matches!(method.return_type, TypeRef::Unit | TypeRef::Primitive(_)) {
-        return true;
-    }
-    false
+    crate::backends::ffi::trait_bridge::returns_through_out_result(&method.return_type, method.error_type.is_some())
 }
 
 /// Zig return type for a vtable slot.
@@ -265,27 +255,17 @@ pub fn emit_make_vtable(
             ));
             let mut success_path_diverges = false;
             if has_result_out {
-                match &method.return_type {
-                    TypeRef::Primitive(_) | TypeRef::Unit => {
-                        out.push_str(&crate::backends::zig::template_env::render(
-                            "thunk_result_assign.jinja",
-                            crate::alef_context! {
-                                ok_binding => &ok_binding,
-                            },
-                        ));
-                    }
-                    _ => {
-                        out.push_str(&crate::backends::zig::template_env::render(
-                            "thunk_if_fallible.jinja",
-                            crate::alef_context! {
-                                ok_binding => &ok_binding,
-                                is_string_like => true,
-                                has_out_error => true,
-                            },
-                        ));
-                        success_path_diverges = true;
-                    }
-                }
+                // The host returns a scalar as itself and anything else as JSON text. ~keep
+                let is_string_like = !matches!(method.return_type, TypeRef::Primitive(_) | TypeRef::Duration);
+                out.push_str(&crate::backends::zig::template_env::render(
+                    "thunk_if_fallible.jinja",
+                    crate::alef_context! {
+                        ok_binding => &ok_binding,
+                        is_string_like => is_string_like,
+                        has_out_error => true,
+                    },
+                ));
+                success_path_diverges = true;
             } else if let Some(writeback_name) = writeback_name {
                 out.push_str(&crate::backends::zig::template_env::render(
                     "thunk_writeback_result.jinja",

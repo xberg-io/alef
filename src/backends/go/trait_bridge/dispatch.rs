@@ -1,4 +1,4 @@
-use super::helpers::{capitalize, gen_param_conversion, rust_to_c_type, trampoline_assertion_type};
+use super::helpers::{capitalize, direct_c_type, gen_param_conversion, rust_to_c_type, trampoline_assertion_type};
 use crate::core::ir::{MethodDef, TypeRef};
 use heck::ToPascalCase;
 
@@ -54,40 +54,14 @@ pub(super) fn gen_trampoline(
         }
     }
 
-    let is_simple_primitive = matches!(
-        &method.return_type,
-        TypeRef::Primitive(crate::core::ir::PrimitiveType::Bool)
-            | TypeRef::Primitive(crate::core::ir::PrimitiveType::I32)
-            | TypeRef::Primitive(crate::core::ir::PrimitiveType::U32)
-            | TypeRef::Primitive(crate::core::ir::PrimitiveType::I64)
-            | TypeRef::Primitive(crate::core::ir::PrimitiveType::U64)
-            | TypeRef::Primitive(crate::core::ir::PrimitiveType::Usize)
-            | TypeRef::Primitive(crate::core::ir::PrimitiveType::Isize)
-    );
-
-    if is_simple_primitive {
-        params.push("outError **C.char".to_string());
-    } else if !matches!(method.return_type, TypeRef::Unit) {
+    let direct_type = direct_c_type(method);
+    let is_direct = direct_type.is_some();
+    if !is_direct && !matches!(method.return_type, TypeRef::Unit) {
         params.push("outResult **C.char".to_string());
-        params.push("outError **C.char".to_string());
-    } else {
-        params.push("outError **C.char".to_string());
     }
+    params.push("outError **C.char".to_string());
 
-    let go_return_type = if is_simple_primitive {
-        match &method.return_type {
-            TypeRef::Primitive(crate::core::ir::PrimitiveType::Bool) => "int32_t",
-            TypeRef::Primitive(crate::core::ir::PrimitiveType::I32) => "int32_t",
-            TypeRef::Primitive(crate::core::ir::PrimitiveType::U32) => "uint32_t",
-            TypeRef::Primitive(crate::core::ir::PrimitiveType::I64) => "int64_t",
-            TypeRef::Primitive(crate::core::ir::PrimitiveType::U64) => "uint64_t",
-            TypeRef::Primitive(crate::core::ir::PrimitiveType::Usize) => "uintptr_t",
-            TypeRef::Primitive(crate::core::ir::PrimitiveType::Isize) => "intptr_t",
-            _ => "int32_t",
-        }
-    } else {
-        "int32_t"
-    };
+    let go_return_type = direct_type.as_deref().unwrap_or("int32_t");
 
     out.push_str(&crate::backends::go::template_env::render(
         "trampoline_signature.jinja",
@@ -173,7 +147,7 @@ pub(super) fn gen_trampoline(
         out.push_str("\t}\n");
 
         if !matches!(&method.return_type, TypeRef::Unit) {
-            gen_result_conversion(out, &method.return_type, is_simple_primitive);
+            gen_result_conversion(out, &method.return_type, direct_type.as_deref());
         }
     } else if writeback.is_some() && matches!(method.return_type, TypeRef::Unit) {
         // Infallible unit-returning write-back method: call it as a statement; there is no result
@@ -194,7 +168,7 @@ pub(super) fn gen_trampoline(
         out.push('\n');
 
         if !matches!(&method.return_type, TypeRef::Unit) {
-            gen_result_conversion(out, &method.return_type, is_simple_primitive);
+            gen_result_conversion(out, &method.return_type, direct_type.as_deref());
         }
     }
 
@@ -207,7 +181,7 @@ pub(super) fn gen_trampoline(
         out.push_str("\t}\n");
     }
 
-    if !is_simple_primitive {
+    if !is_direct {
         out.push_str("\treturn 0  // success\n");
     }
     out.push_str("}\n");
@@ -223,8 +197,8 @@ pub(super) fn gen_trampoline(
 /// while Json/Named/Vec/Map returns are parsed as JSON payloads. Keep those contracts
 /// separate so string-like returns are not accidentally JSON-quoted and raw JSON payloads
 /// are not double-encoded.
-fn gen_result_conversion(out: &mut String, return_type: &TypeRef, is_simple_primitive: bool) {
-    if is_simple_primitive {
+fn gen_result_conversion(out: &mut String, return_type: &TypeRef, direct_type: Option<&str>) {
+    if let Some(direct_type) = direct_type {
         match return_type {
             TypeRef::Primitive(crate::core::ir::PrimitiveType::Bool) => {
                 out.push_str("\tif callbackResult {\n");
@@ -232,28 +206,7 @@ fn gen_result_conversion(out: &mut String, return_type: &TypeRef, is_simple_prim
                 out.push_str("\t}\n");
                 out.push_str("\treturn 0\n");
             }
-            TypeRef::Primitive(p) => {
-                use crate::core::ir::PrimitiveType::*;
-                let c_type = match p {
-                    Bool => "int32_t",
-                    U8 => "uint8_t",
-                    U16 => "uint16_t",
-                    U32 => "uint32_t",
-                    U64 => "uint64_t",
-                    I8 => "int8_t",
-                    I16 => "int16_t",
-                    I32 => "int32_t",
-                    I64 => "int64_t",
-                    F32 => "float",
-                    F64 => "double",
-                    Usize => "uintptr_t",
-                    Isize => "intptr_t",
-                };
-                out.push_str(&format!("\treturn C.{}(callbackResult)\n", c_type));
-            }
-            _ => {
-                out.push_str("\treturn 0  // error: unexpected type for simple primitive path\n");
-            }
+            _ => out.push_str(&format!("\treturn C.{direct_type}(callbackResult)\n")),
         }
     } else {
         match return_type {
