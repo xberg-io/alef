@@ -677,12 +677,9 @@ pub(super) fn render_test_function_with_facts(
         streaming_item_type,
     };
 
-    // `out` accumulates every fixture's rendered function in this file (see the
-    // caller in `test_file.rs`), so the strict-availability scan below must only
-    // look at the text this fixture's own assertion loop appends — scanning the
-    // whole buffer would misattribute an earlier fixture's skip comment to this
-    // fixture's id.
-    let assertions_start = out.len();
+    // Each fixture needs its own assertion buffer. Indexed-access preconditions deduplicate
+    // within this buffer, and availability checks must not see earlier fixtures.
+    let mut assertions_out = String::new();
     for assertion in &fixture.assertions {
         if let Some(f) = &assertion.field
             && !f.is_empty()
@@ -720,7 +717,7 @@ pub(super) fn render_test_function_with_facts(
                 if field_resolver.is_valid_for_result(f) {
                     let is_struct_value = !guard.contains('[') && !guard.contains('(') && !guard.contains("map");
                     if is_struct_value {
-                        render_assertion(out, &assertion_context, assertion);
+                        render_assertion(&mut assertions_out, &assertion_context, assertion);
                         continue;
                     }
                     let mut nil_buf = String::new();
@@ -737,37 +734,33 @@ pub(super) fn render_test_function_with_facts(
                     let sibling_covers_ancestor = guard_ancestor_prefix
                         .as_deref()
                         .is_some_and(|p| presence_checked_fields.contains(p));
-                    let _ = writeln!(out, "\tif {guard} != nil {{");
+                    let _ = writeln!(&mut assertions_out, "\tif {guard} != nil {{");
                     for line in nil_buf.lines() {
-                        let _ = writeln!(out, "\t{line}");
+                        let _ = writeln!(&mut assertions_out, "\t{line}");
                     }
                     if sibling_covers_ancestor || nil_buf.trim().is_empty() {
-                        let _ = writeln!(out, "\t}}");
+                        let _ = writeln!(&mut assertions_out, "\t}}");
                     } else {
-                        let _ = writeln!(out, "\t}} else {{");
-                        let _ = writeln!(out, "\t\tt.Errorf(\"expected %s to be present, got nil\", `{guard}`)");
-                        let _ = writeln!(out, "\t}}");
+                        let _ = writeln!(&mut assertions_out, "\t}} else {{");
+                        let _ = writeln!(
+                            &mut assertions_out,
+                            "\t\tt.Errorf(\"expected %s to be present, got nil\", `{guard}`)"
+                        );
+                        let _ = writeln!(&mut assertions_out, "\t}}");
                     }
                 } else {
-                    render_assertion(out, &assertion_context, assertion);
+                    render_assertion(&mut assertions_out, &assertion_context, assertion);
                 }
                 continue;
             }
         }
-        render_assertion(out, &assertion_context, assertion);
+        render_assertion(&mut assertions_out, &assertion_context, assertion);
     }
-    crate::e2e::codegen::fail_on_unavailable_field_markers(
-        &out[assertions_start..],
-        "go",
-        &fixture.id,
-        &fixture.assertions,
-    );
-    crate::e2e::codegen::fail_on_unsupported_assertion_type_markers(&out[assertions_start..], "go", &fixture.id);
-    out.push_str(&crate::e2e::codegen::inert_example::coverage_warning(
-        &out[assertions_start..],
-        "go",
-        &fixture.id,
-    ));
+    crate::e2e::codegen::fail_on_unavailable_field_markers(&assertions_out, "go", &fixture.id, &fixture.assertions);
+    crate::e2e::codegen::fail_on_unsupported_assertion_type_markers(&assertions_out, "go", &fixture.id);
+    let warning = crate::e2e::codegen::inert_example::coverage_warning(&assertions_out, "go", &fixture.id);
+    assertions_out.push_str(&warning);
+    out.push_str(&assertions_out);
 
     emit_closing(out, fixture, base_function_name, import_alias);
     let _ = writeln!(out, "}}");

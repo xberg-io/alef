@@ -16,6 +16,49 @@ use crate::e2e::fixture::{Assertion, Fixture};
 
 use super::test_function::{GoTestFunctionContext, render_test_function};
 
+#[test]
+fn indexed_result_guard_is_scoped_to_each_generated_test() {
+    let e2e_config = E2eConfig {
+        call: CallConfig {
+            function: "embed_texts".to_string(),
+            module: "github.com/example/mylib".to_string(),
+            result_var: "result".to_string(),
+            returns_result: true,
+            result_is_array: true,
+            ..CallConfig::default()
+        },
+        ..E2eConfig::default()
+    };
+    let assertion = Assertion {
+        assertion_type: "count_equals".to_string(),
+        field: Some("[0]".to_string()),
+        value: Some(serde_json::json!(384)),
+        ..Default::default()
+    };
+    let config = crate::core::config::ResolvedCrateConfig::default();
+    let mut out = String::new();
+    for id in ["first", "second"] {
+        let fixture = base_fixture(id, vec![assertion.clone(), assertion.clone()]);
+        render_test_function(
+            &mut out,
+            &fixture,
+            GoTestFunctionContext {
+                import_alias: "pkg",
+                e2e_config: &e2e_config,
+                adapters: &[],
+                data_enum_names: &std::collections::HashSet::new(),
+                config: &config,
+                type_defs: &[],
+                enums: &[],
+                errors: &[],
+                functions: &[],
+            },
+        );
+    }
+    assert_eq!(out.matches("if len(result) == 0 {").count(), 2, "{out}");
+    assert_eq!(out.matches("len(result[0])").count(), 4, "{out}");
+}
+
 fn base_fixture(id: &str, assertions: Vec<Assertion>) -> Fixture {
     Fixture {
         follow_up: Vec::new(),
