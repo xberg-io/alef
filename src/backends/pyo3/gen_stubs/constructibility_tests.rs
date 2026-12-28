@@ -86,7 +86,7 @@ fn a_class_without_a_native_constructor_takes_no_call() {
         assert!(body.contains(NOT_CONSTRUCTIBLE_INIT), "{name}:\n{stub}");
         assert_eq!(body.matches("def __init__(").count(), 1, "{name}:\n{stub}");
     }
-    assert!(stub.contains("from typing import Never\n"), "{stub}");
+    assert!(stub.contains("from typing import Any, Never\n"), "{stub}");
 }
 
 #[test]
