@@ -52,6 +52,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Python: a static method with the same name as a field is exported as `from_<name>`, so the field stays readable and
   the stub declares each name once (#1317).
 - e2e (Go): an indexed assertion keeps its bounds guard when an earlier test in the file emitted the same one.
+- e2e (Elixir): a documented field presentation unwraps a tagged `{:ok, value}` result and reports the error.
 
 ## [1.4.0] - 2026-12-28
 
