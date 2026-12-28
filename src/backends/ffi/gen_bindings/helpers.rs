@@ -875,9 +875,9 @@ mod tests {
             )
             .expect("valid build.rs paths")
         };
-        let versioned = build(Some(1));
+        let versioned = build(Some(7));
         assert!(
-            versioned.contains("cargo:rustc-link-arg-cdylib=-Wl,-soname,libdemo_ffi.so.1\""),
+            versioned.contains("cargo:rustc-link-arg-cdylib=-Wl,-soname,libdemo_ffi.so.7\""),
             "{versioned}"
         );
         assert!(
@@ -885,9 +885,21 @@ mod tests {
             "{versioned}"
         );
         assert!(versioned.contains("fn link_versioned_name()"), "{versioned}");
+        for expected in [
+            r#"profile_dir.join("libdemo_ffi.so.7")"#,
+            r#"symlink("libdemo_ffi.so", &link)"#,
+            r#"std::env::var_os("CARGO_BUILD_BUILD_DIR")"#,
+            r#"std::env::var_os("CARGO_TARGET_DIR")"#,
+            r#"std::env::var_os("CARGO_BUILD_TARGET_DIR")"#,
+            ".strip_prefix(&build_root)",
+            "resolve(target_dir)?.join(suffix)",
+        ] {
+            assert!(versioned.contains(expected), "missing {expected}: {versioned}");
+        }
         let unversioned = build(None);
         assert!(!unversioned.contains("soname"), "{unversioned}");
         assert!(!unversioned.contains("link_versioned_name"), "{unversioned}");
+        assert!(!unversioned.contains("CARGO_BUILD_BUILD_DIR"), "{unversioned}");
     }
 
     #[test]
