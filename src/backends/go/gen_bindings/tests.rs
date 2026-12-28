@@ -302,6 +302,12 @@ fn test_generate_bindings_emits_cmd_setup_and_native_setup_sentinel() {
         setup.content
     );
     assert!(
+        setup
+            .content
+            .contains("filepath.Join(base, crateName, \"go\", moduleVersion, platform)"),
+        "setup without an expected ABI must keep the legacy cache namespace"
+    );
+    assert!(
         setup.content.contains(r#"versionIdent      = "1_0_0_rc_38""#),
         "cmd/setup must embed the version-matched sentinel identifier:\n{}",
         setup.content
@@ -368,6 +374,20 @@ fn test_generate_bindings_emits_cmd_setup_and_native_setup_sentinel() {
             .contains(r#"const RequireNativeSetup_1_0_0_rc_38 = "1.0.0-rc.38""#),
         "native_setup.go must declare the version-skew sentinel:\n{}",
         native_setup.content
+    );
+
+    let mut versioned = make_config();
+    versioned.ffi.as_mut().unwrap().abi_version = Some(42);
+    let versioned_files = GoBackend.generate_bindings(&api, &versioned).unwrap();
+    let versioned_setup = versioned_files
+        .iter()
+        .find(|f| f.path.to_string_lossy().ends_with("cmd/setup/main.go"))
+        .expect("ABI-versioned cmd/setup/main.go must be generated");
+    assert!(
+        versioned_setup
+            .content
+            .contains(r#"filepath.Join(base, crateName, "go", moduleVersion, "abi-42", platform)"#),
+        "setup must include the configured ABI in its cache namespace"
     );
 }
 

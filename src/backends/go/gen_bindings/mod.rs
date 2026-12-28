@@ -363,6 +363,7 @@ impl Backend for GoBackend {
             crate::alef_context! {
                 ffi_lib_name => &ffi_lib_name,
                 versioned_library => config.ffi_abi_version().is_some(),
+                abi_version => config.ffi_abi_version(),
                 crate_version => &crate_version,
                 repo_url => &repo_url,
                 asset_prefix => &asset_prefix,

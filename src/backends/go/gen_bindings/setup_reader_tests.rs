@@ -58,6 +58,15 @@ fn generated_setup_reader_returns_flags_only() {
     );
 }
 
+#[test]
+fn generated_setup_requires_archive_basenames() {
+    run_setup_test(
+        "TestArchiveBasenameRequiresAFileName",
+        include_str!("setup_soname_test.go"),
+        &make_config(),
+    );
+}
+
 #[cfg(target_os = "linux")]
 #[test]
 fn generated_linux_setup_checks_the_native_runtime_name() {

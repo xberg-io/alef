@@ -17,6 +17,19 @@ func TestLinuxSetupRequiresMatchingRuntimeName(t *testing.T) {
 	if runtime.GOOS != "linux" {
 		t.Skip("Linux loader contract")
 	}
+	base, err := os.UserCacheDir()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, pair := range []struct{ link, leaf string }{
+		{"dynamic", "fixture"}, {"static", "fixture-static"},
+	} {
+		dir, err := nativeCacheDir("fixture", pair.link)
+		want := filepath.Join(base, crateName, "go", moduleVersion, "abi-42", pair.leaf)
+		if err != nil || dir != want {
+			t.Fatalf("%s cache: got %q, %v; want %q", pair.link, dir, err, want)
+		}
+	}
 	cc, err := exec.LookPath("cc")
 	if err != nil {
 		t.Fatal("a native C compiler is required to make the ELF fixture")
@@ -81,6 +94,9 @@ func nativeArchive(t *testing.T, lib string, contents []byte, soname string) []b
 	var output bytes.Buffer
 	gz := gzip.NewWriter(&output)
 	tw := tar.NewWriter(gz)
+	if err := tw.WriteHeader(&tar.Header{Name: "./", Mode: 0o755, Typeflag: tar.TypeDir}); err != nil {
+		t.Fatal(err)
+	}
 	if err := tw.WriteHeader(&tar.Header{Name: "release/lib/" + lib, Mode: 0o644, Size: int64(len(contents))}); err != nil {
 		t.Fatal(err)
 	}
@@ -101,4 +117,13 @@ func nativeArchive(t *testing.T, lib string, contents []byte, soname string) []b
 		t.Fatal(err)
 	}
 	return output.Bytes()
+}
+
+func TestArchiveBasenameRequiresAFileName(t *testing.T) {
+	if name, err := archiveBasename("release/lib/library.so"); err != nil || name != "library.so" {
+		t.Fatalf("nested file: got %q, %v", name, err)
+	}
+	if _, err := archiveBasename(""); err == nil {
+		t.Fatal("an unnamed archive entry was accepted")
+	}
 }
