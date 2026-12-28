@@ -18,6 +18,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `alef_wrapper_tests` build tag: field round trips (also through the native library), enum constants, handle
   lifecycle, and plugin trait-bridge callbacks and registration. `wrapper_test_skips` names what to leave out, with
   the reason (#1297). Wrapper functions that need real inputs are left to e2e fixtures.
+- Python: a data enum without Serde exposes its named variant fields through `<variant>_payload` getters when every
+  field is a primitive, `String`, `char`, or an `Option`/`Vec` of those (#1318).
 
 ### Changed
 

@@ -7,7 +7,9 @@ use crate::core::ir::{EnumDef, EnumVariant, TypeRef};
 use ahash::AHashSet;
 use std::collections::HashSet;
 
+mod field_getter;
 mod payload_names;
+pub(crate) use field_getter::has_field_dict_getter;
 pub(crate) use payload_names::{dict_getter_py_name, dict_getter_py_names};
 
 /// Returns true if any variant of the enum has data fields.
@@ -840,6 +842,9 @@ pub(crate) fn write_pyo3_variant_accessors(
         }
 
         if !enum_def.has_serde {
+            if has_field_dict_getter(variant) {
+                field_getter::write(out, enum_def, variant, core_path, is_host_enum, &fn_name);
+            }
             continue;
         }
 

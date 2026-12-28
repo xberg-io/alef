@@ -912,3 +912,51 @@ print("probe: passed", flush=True)
 fn a_non_exhaustive_variant_is_readable_but_has_no_factory() {
     run_probe(NON_EXHAUSTIVE_CORE, "", NON_EXHAUSTIVE_PROBE);
 }
+
+const PAYLOAD_CORE: &str = r#"
+#[derive(Clone)]
+pub enum Event {
+    Count { n: usize, fraction: Option<f64> },
+    Tags { r#type: String, values: Vec<String> },
+    Empty,
+}
+
+#[derive(Clone)]
+pub struct Report {
+    pub event: Option<Event>,
+}
+
+pub fn report() -> Report {
+    Report { event: Some(Event::Count { n: 7, fraction: Some(0.5) }) }
+}
+"#;
+
+const PAYLOAD_PROBE: &str = r#"
+event = native.report().event
+assert event.count_payload == {"n": 7, "fraction": 0.5}
+assert event.tags_payload is None
+assert native.Event.count(0, None).count_payload == {"n": 0, "fraction": None}
+made = native.Event.tags("a", ["b"])
+assert made.tags_payload == {"type": "a", "values": ["b"]}
+assert native.Report().event is None
+print("probe: passed", flush=True)
+"#;
+
+#[test]
+#[ignore = "requires Python and cached PyO3 dependencies"]
+fn named_variant_fields_are_readable_without_serde() {
+    run_probe(PAYLOAD_CORE, "", PAYLOAD_PROBE);
+}
+
+#[test]
+fn the_stub_declares_the_payload_getters_of_an_enum_without_serde() {
+    let fixture = Fixture::new(PAYLOAD_CORE, "[crates.python.stubs]\noutput='stubs/'\n");
+    let stubs = Pyo3Backend
+        .generate_type_stubs(&fixture.api, &fixture.config)
+        .expect("stubs");
+    let stub = stubs.iter().map(|file| file.content.as_str()).collect::<String>();
+
+    assert!(stub.contains("def count_payload(self) -> Any | None"), "{stub}");
+    assert!(stub.contains("def tags_payload(self) -> Any | None"), "{stub}");
+    assert!(stub.contains("def count(n: int"), "{stub}");
+}

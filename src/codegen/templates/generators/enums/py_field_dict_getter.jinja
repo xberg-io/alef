@@ -1,0 +1,19 @@
+    fn {{ fn_name }}<'py>(&self, py: Python<'py>) -> PyResult<Option<pyo3::Bound<'py, pyo3::types::PyDict>>> {
+        match &self.inner {
+{% if keep_arm %}
+{% if cfg %}
+            #[cfg({{ cfg }})]
+{% endif %}
+            {{ core_path }}::{{ variant }} { {% for field in fields %}{{ field.name }}: {{ field.binding }}, {% endfor %}.. } => {
+                let payload = pyo3::types::PyDict::new(py);
+{% for field in fields %}
+                payload.set_item("{{ field.key }}", {{ field.value }})?;
+{% endfor %}
+                Ok(Some(payload))
+            }
+{% endif %}
+{% if open %}
+            _ => Ok(None),
+{% endif %}
+        }
+    }

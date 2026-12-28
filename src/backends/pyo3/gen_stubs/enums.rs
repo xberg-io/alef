@@ -273,7 +273,7 @@ fn gen_data_enum_typeddicts(
 /// So, unlike `gen_data_enum_variant_constructor_stubs`'s `@staticmethod`s (which really can be
 /// absent under some cfg), this property is always present and needs no `is_host_enum` filter.
 fn gen_data_enum_variant_accessor_stubs(lines: &mut Vec<String>, enum_def: &EnumDef, tag: Option<&str>) {
-    use crate::codegen::generators::{dict_getter_py_name, variant_accessor};
+    use crate::codegen::generators::{dict_getter_py_name, has_field_dict_getter, variant_accessor};
 
     let mut properties: Vec<(String, String)> = Vec::new();
     if let Some(tag) = tag {
@@ -288,7 +288,7 @@ fn gen_data_enum_variant_accessor_stubs(lines: &mut Vec<String>, enum_def: &Enum
             properties.push((name, format!("{inner} | None")));
             continue;
         }
-        if !enum_def.has_serde {
+        if !enum_def.has_serde && !has_field_dict_getter(variant) {
             continue;
         }
         // The dict-shaped getter is real at runtime for every remaining variant, so a caller

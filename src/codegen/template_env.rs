@@ -446,6 +446,10 @@ static TEMPLATES: &[(&str, &str)] = &[
         include_str!("templates/generators/enums/variant_name_string_methods.jinja"),
     ),
     (
+        "generators/enums/py_field_dict_getter.jinja",
+        include_str!("templates/generators/enums/py_field_dict_getter.jinja"),
+    ),
+    (
         "generators/enums/enum_string_methods.jinja",
         include_str!("templates/generators/enums/enum_string_methods.jinja"),
     ),
