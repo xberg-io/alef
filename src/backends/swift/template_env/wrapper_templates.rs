@@ -134,10 +134,6 @@ pub(super) static TEMPLATES: &[(&str, &str)] = &[
         include_str!("../templates/default_field_excluded.jinja"),
     ),
     (
-        "default_field_inner_excluded.jinja",
-        include_str!("../templates/default_field_inner_excluded.jinja"),
-    ),
-    (
         "default_field_json_bridge.jinja",
         include_str!("../templates/default_field_json_bridge.jinja"),
     ),

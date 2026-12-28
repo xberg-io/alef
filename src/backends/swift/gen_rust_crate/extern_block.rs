@@ -12,8 +12,9 @@ use crate::backends::swift::gen_rust_crate::type_bridge::{
     is_vec_of_enum, method_bridge_param_type, needs_json_bridge,
 };
 use crate::backends::swift::gen_rust_crate::wrappers::is_unbridgeable_getter;
+use crate::codegen::conversions::helpers::{is_explicit_newtype, is_legacy_scalar_newtype};
 use crate::core::config::AdapterConfig;
-use crate::core::ir::{EnumDef, FieldDef, FunctionDef, TypeDef, TypeRef};
+use crate::core::ir::{CoreWrapper, EnumDef, FieldDef, FunctionDef, TypeDef, TypeRef};
 use crate::core::keywords::swift_ident;
 use heck::{ToLowerCamelCase, ToPascalCase, ToSnakeCase};
 use std::collections::{BTreeSet, HashMap, HashSet};
@@ -61,7 +62,7 @@ pub(crate) fn has_constructor_extern(
     {
         return false;
     }
-    if fields.iter().any(|field| !json_param_decodes(ty, field)) {
+    if fields.iter().any(|field| !json_param_decodes(field)) {
         return false;
     }
     let all_primitive_fields = fields.iter().all(|f| matches!(f.ty, TypeRef::Primitive(_)));
@@ -85,16 +86,48 @@ pub(crate) fn has_constructor_extern(
     !needs_default_construction || ty.has_default
 }
 
+/// Whether a constructor is declared and defined for `ty`, whose fields are one signature's.
+///
+/// The extern declaration and the wrapper `fn` both gate on this, so they cannot disagree.
+pub(crate) fn emits_constructor(
+    ty: &TypeDef,
+    exclude_fields: &HashSet<String>,
+    configured_features: &std::collections::HashSet<&str>,
+    enum_kinds: EnumKinds<'_, '_>,
+) -> bool {
+    let recorded_zero_arg = ty.fields.is_empty() && ty.has_default && ty.has_recorded_constructors();
+    recorded_zero_arg || has_constructor_extern(ty, exclude_fields, configured_features, enum_kinds, false)
+}
+
 /// Whether the wrapper can decode `field` when it crosses the constructor as a JSON string.
 ///
-/// `serde_json` needs the core field type to implement `Deserialize`. The type's own derive
-/// guarantees that for every field it reads; without it, only fields naming no user type qualify.
-fn json_param_decodes(ty: &TypeDef, field: &FieldDef) -> bool {
+/// The decode target is the core field's type, so the IR alone must show that it implements
+/// `Deserialize`. The owner's serde support proves nothing about it (codecs, skipped fields,
+/// hand-written impls, container conversions), so only standard types in standard containers
+/// qualify: no user or foreign type, and no `Arc`, `Cow` or `bytes::Bytes` wrapper.
+fn json_param_decodes(field: &FieldDef) -> bool {
     if !field_needs_json_bridge(&field.ty, field.optional) {
         return true;
     }
-    let derived = ty.has_serde && !field.serde_skip && field.serde_with.is_none();
-    derived || (!field.ty.contains_named() && !field.sanitized)
+    !field.sanitized
+        && matches!(field.core_wrapper, CoreWrapper::None)
+        && matches!(field.vec_inner_core_wrapper, CoreWrapper::None)
+        && is_std_decodable(&field.ty)
+        && field
+            .newtype_wrapper
+            .as_deref()
+            .is_none_or(|wrapper| is_explicit_newtype(wrapper) || is_legacy_scalar_newtype(wrapper, &field.ty))
+}
+
+fn is_std_decodable(ty: &TypeRef) -> bool {
+    match ty {
+        TypeRef::Primitive(_) | TypeRef::String | TypeRef::Char | TypeRef::Path | TypeRef::Json | TypeRef::Duration => {
+            true
+        }
+        TypeRef::Optional(inner) | TypeRef::Vec(inner) => is_std_decodable(inner),
+        TypeRef::Map(key, value) => is_std_decodable(key) && is_std_decodable(value),
+        TypeRef::Named(_) | TypeRef::Bytes | TypeRef::Unit => false,
+    }
 }
 
 pub(crate) fn has_lossless_constructor_extern(

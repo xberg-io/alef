@@ -11,7 +11,7 @@ use crate::backends::swift::gen_rust_crate::bridge_error::result_type;
 use crate::backends::swift::gen_rust_crate::default_construction::{
     EnumKinds, emit_default_construction_body, emit_direct_field_inits,
 };
-use crate::backends::swift::gen_rust_crate::extern_block::{constructor_fields, has_constructor_extern};
+use crate::backends::swift::gen_rust_crate::extern_block::{constructor_fields, emits_constructor};
 use crate::backends::swift::gen_rust_crate::type_bridge::{constructor_param_type, field_needs_json_bridge};
 use crate::codegen::generators::type_paths::resolve_type_path;
 use crate::core::ir::{TypeDef, TypeRef};
@@ -73,7 +73,6 @@ pub(crate) fn emit_type_wrapper(
                 enum_names,
                 unit_enum_names,
                 reconstructible_enum_names,
-                first_class_names.contains(ty.name.as_str()),
                 no_serde_names,
                 exclude_fields,
                 configured_features,
@@ -109,16 +108,12 @@ fn emit_constructor(
     enum_names: &HashSet<&str>,
     unit_enum_names: &HashSet<&str>,
     reconstructible_enum_names: &HashSet<&str>,
-    parent_first_class: bool,
     no_serde_names: &HashSet<&str>,
     exclude_fields: &HashSet<String>,
     configured_features: &HashSet<&str>,
 ) -> String {
     let enum_kinds = EnumKinds::with_reconstructible(enum_names, unit_enum_names, reconstructible_enum_names);
-    let recorded_zero_arg = ty.fields.is_empty() && ty.has_default && ty.has_recorded_constructors();
-    if !recorded_zero_arg
-        && !has_constructor_extern(ty, exclude_fields, configured_features, enum_kinds, parent_first_class)
-    {
+    if !emits_constructor(ty, exclude_fields, configured_features, enum_kinds) {
         return String::new();
     }
     let fields = constructor_fields(ty, exclude_fields, configured_features);
@@ -188,15 +183,7 @@ fn constructor_initialization(
     needs_default: bool,
 ) -> String {
     if needs_default && ty.has_default {
-        return emit_default_construction_body(
-            ty,
-            source_path,
-            type_paths,
-            enum_kinds,
-            no_serde_names,
-            exclude_fields,
-            configured_features,
-        );
+        return emit_default_construction_body(ty, source_path, enum_kinds, exclude_fields, configured_features);
     }
     let field_inits = emit_direct_field_inits(
         ty,

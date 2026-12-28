@@ -1,7 +1,7 @@
 use crate::backends::swift::gen_bindings::SwiftBackend;
 use crate::codegen::generators::type_paths::build_type_path_lookup;
 use crate::core::backend::Backend;
-use crate::core::ir::{ApiSurface, TypeDef};
+use crate::core::ir::{ApiSurface, CoreWrapper, FieldDef, TypeDef, TypeRef};
 use crate::test_support::cargo_artifacts::{add_dependency_search_paths, dependency_rlibs};
 use std::collections::HashSet;
 use std::path::Path;
@@ -99,20 +99,20 @@ fn a_map_field_keeps_recorded_and_canonical_initializers() {
     assert_eq!(initializer_count(&externs), 2, "{externs}");
 
     let canonical = crate::backends::swift::naming::constructor_history_symbol(1);
-    let source = [
-        "mod sample_core {",
-        SOURCE,
-        "}",
-        &wrappers(&api, &excluded),
-        &CONSUMER.replace("__CANONICAL__", &canonical),
-    ]
-    .join("\n");
-    let source_path = directory.path().join("probe.rs");
-    let binary = directory.path().join(if cfg!(windows) { "probe.exe" } else { "probe" });
+    let consumer = CONSUMER.replace("__CANONICAL__", &canonical);
+    compile_and_run(directory.path(), &[SOURCE, &wrappers(&api, &excluded), &consumer]);
+}
+
+/// Compiles `core` as the `sample_core` module beside the emitted wrappers and runs `main`.
+fn compile_and_run(directory: &Path, parts: &[&str; 3]) {
+    let [core, wrappers, main] = parts;
+    let source = ["mod sample_core {", core, "}", wrappers, main].join("\n");
+    let source_path = directory.join("probe.rs");
+    let binary = directory.join(if cfg!(windows) { "probe.exe" } else { "probe" });
     std::fs::write(&source_path, source).unwrap();
     let mut command = Command::new("rustc");
     add_dependency_search_paths(&mut command)
-        .current_dir(directory.path())
+        .current_dir(directory)
         .arg("--edition=2024");
     for name in ["serde", "serde_json"] {
         let library = dependency_rlibs(name)
@@ -165,4 +165,106 @@ fn json_bridged_constructor_parameters_are_not_passed_as_native_swift_values() {
         "{}",
         facade.content
     );
+}
+
+#[test]
+fn a_recorded_zero_argument_initializer_is_declared_beside_its_wrapper() {
+    let directory = tempfile::tempdir().unwrap();
+    let api = config_api(directory.path(), &[&[], &["name"]]);
+    let excluded = HashSet::new();
+
+    let externs = externs(&api.types[0], &excluded);
+    let wrappers = wrappers(&api, &excluded);
+
+    assert!(externs.contains("fn new() -> Config;"), "{externs}");
+    assert!(wrappers.contains("pub fn new() -> Config"), "{wrappers}");
+    assert_eq!(initializer_count(&externs), 3, "{externs}");
+    assert_eq!(wrappers.matches("-> Config {").count(), 3, "{wrappers}");
+}
+
+#[test]
+fn a_json_parameter_that_cannot_be_proven_to_decode_gets_no_initializer() {
+    let map = |value: TypeRef| TypeRef::Map(Box::new(TypeRef::String), Box::new(value));
+    let named = || TypeRef::Named("Foreign".to_string());
+    let field = |ty: TypeRef| FieldDef {
+        name: "extra".to_string(),
+        ty,
+        ..Default::default()
+    };
+    let cases = [
+        ("map of a user type", field(map(named()))),
+        (
+            "optional list of a user type",
+            FieldDef {
+                optional: true,
+                ..field(TypeRef::Vec(Box::new(named())))
+            },
+        ),
+        ("map of bytes", field(map(TypeRef::Bytes))),
+        (
+            "sanitized map",
+            FieldDef {
+                sanitized: true,
+                ..field(map(TypeRef::String))
+            },
+        ),
+        (
+            "Arc map",
+            FieldDef {
+                core_wrapper: CoreWrapper::Arc,
+                ..field(map(TypeRef::String))
+            },
+        ),
+        (
+            "map of Arc",
+            FieldDef {
+                vec_inner_core_wrapper: CoreWrapper::Arc,
+                ..field(map(TypeRef::String))
+            },
+        ),
+    ];
+    let directory = tempfile::tempdir().unwrap();
+    let api = config_api(directory.path(), &[&["name"]]);
+    for (case, extra) in cases {
+        let mut ty = api.types[0].clone();
+        ty.fields.retain(|field| field.name == "name");
+        ty.fields.push(extra);
+
+        let externs = externs(&ty, &HashSet::new());
+
+        assert_eq!(initializer_count(&externs), 1, "{case}: {externs}");
+        assert!(externs.contains("fn new(name: String) -> Config;"), "{case}: {externs}");
+    }
+}
+
+#[test]
+fn nested_newtype_parameters_are_decoded_before_they_are_wrapped() {
+    const NEWTYPES: &str = r#"
+use serde::{Deserialize, Serialize};
+
+#[derive(Clone, Copy, Debug, Default, Serialize, Deserialize)]
+pub struct Index(pub u32);
+
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+pub struct Table {
+    pub rows: Vec<Vec<Index>>,
+    pub parent: Option<Option<Index>>,
+}
+"#;
+    const CALL: &str = r##"
+fn main() {
+    let table = Table::new("[[1,2]]".to_string(), "3".to_string());
+    assert_eq!(table.0.rows[0][1].0, 2);
+    assert_eq!(table.0.parent.flatten().map(|index| index.0), Some(3));
+}
+"##;
+    let directory = tempfile::tempdir().unwrap();
+    let source = directory.path().join("lib.rs");
+    std::fs::write(&source, NEWTYPES).unwrap();
+    let mut api = crate::extract::extractor::extract(&[source.as_path()], "sample_core", "0.0.0", None).unwrap();
+    api.types.retain(|ty| ty.name == "Table");
+
+    let wrappers = wrappers(&api, &HashSet::new());
+
+    compile_and_run(directory.path(), &[NEWTYPES, &wrappers, CALL]);
 }

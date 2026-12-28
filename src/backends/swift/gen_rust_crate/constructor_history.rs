@@ -1,5 +1,5 @@
 use super::default_construction::EnumKinds;
-use super::extern_block::{constructor_fields, has_constructor_extern};
+use super::extern_block::{constructor_fields, emits_constructor};
 use super::type_bridge::constructor_param_type;
 use crate::backends::swift::naming::{constructor_history_symbol, swift_rust_shim_ident};
 use crate::core::ir::{FieldDef, TypeDef};
@@ -112,7 +112,7 @@ pub(super) fn emit_externs(
         // that blocks the canonical constructor must not remove the recorded ones.
         let mut sliced = owner.clone();
         sliced.fields = signature.fields.iter().map(|field| (*field).clone()).collect();
-        if !has_constructor_extern(&sliced, exclude_fields, configured_features, enum_kinds, false) {
+        if !emits_constructor(&sliced, exclude_fields, configured_features, enum_kinds) {
             continue;
         }
         let parameters = signature

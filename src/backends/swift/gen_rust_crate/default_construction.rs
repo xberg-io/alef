@@ -107,9 +107,7 @@ fn is_native_string(field: &FieldDef) -> bool {
 pub(crate) fn emit_default_construction_body(
     ty: &TypeDef,
     source_path: &str,
-    type_paths: &HashMap<String, String>,
     enum_kinds: EnumKinds<'_, '_>,
-    no_serde_names: &HashSet<&str>,
     exclude_fields: &HashSet<String>,
     configured_features: &std::collections::HashSet<&str>,
 ) -> String {
@@ -163,45 +161,29 @@ pub(crate) fn emit_default_construction_body(
             .as_deref()
             .filter(|wrapper| is_legacy_scalar_newtype(wrapper, &f.ty))
         {
-            let converted = if f.optional && matches!(&f.ty, TypeRef::Vec(_)) {
-                let inner = apply_field_newtype_to_core("value", &f.ty, false, wrapper);
+            let converted = if field_needs_json_bridge(&f.ty, f.optional) {
+                // Decode first: the param is a JSON string, and the newtype leaf can be nested.
                 let native_ty = swift_bridge_rust_type(&f.ty);
-                format!(
-                    "::serde_json::from_str::<Option<{native_ty}>>(&{param}).expect(\"valid JSON for {name}\")\
-                     .map(|value| {inner})"
-                )
+                let native_ty = if f.optional {
+                    format!("Option<{native_ty}>")
+                } else {
+                    native_ty
+                };
+                let decoded =
+                    format!("::serde_json::from_str::<{native_ty}>(&{param}).expect(\"valid JSON for {name}\")");
+                if f.optional {
+                    let inner = wrap_scalar_leaves("value", &f.ty, wrapper);
+                    format!("({decoded}).map(|value| {inner})")
+                } else {
+                    wrap_scalar_leaves(&decoded, &f.ty, wrapper)
+                }
             } else {
                 apply_field_newtype_to_core(&param, &f.ty, f.optional, wrapper)
             };
             out.push_str(&format!("        __target.{name} = {converted};\n"));
             continue;
         }
-        let excluded_inner: Option<&str> = if field_needs_json_bridge(&f.ty, f.optional) {
-            match &f.ty {
-                TypeRef::Optional(inner) | TypeRef::Vec(inner) => match inner.as_ref() {
-                    TypeRef::Named(n)
-                        if !type_paths.contains_key(n.as_str()) || no_serde_names.contains(n.as_str()) =>
-                    {
-                        Some(n.as_str())
-                    }
-                    _ => None,
-                },
-                TypeRef::Named(n) if !type_paths.contains_key(n.as_str()) || no_serde_names.contains(n.as_str()) => {
-                    Some(n.as_str())
-                }
-                _ => None,
-            }
-        } else {
-            None
-        };
-        if excluded_inner.is_some() {
-            out.push_str(&crate::backends::swift::template_env::render(
-                "default_field_inner_excluded.jinja",
-                crate::alef_context! {
-                    name => &name,
-                },
-            ));
-        } else if field_needs_json_bridge(&f.ty, f.optional) {
+        if field_needs_json_bridge(&f.ty, f.optional) {
             out.push_str(&crate::backends::swift::template_env::render(
                 "default_field_json_bridge_read.jinja",
                 crate::alef_context! {
@@ -431,6 +413,20 @@ pub(crate) fn emit_default_construction_body(
         crate::alef_context! { ty_name => &ty.name },
     ));
     out
+}
+
+/// Re-wrap every scalar leaf of a decoded value in its tuple newtype, through `Option` and `Vec`.
+fn wrap_scalar_leaves(expr: &str, ty: &TypeRef, wrapper: &str) -> String {
+    match ty {
+        TypeRef::Optional(inner) => {
+            format!("({expr}).map(|value| {})", wrap_scalar_leaves("value", inner, wrapper))
+        }
+        TypeRef::Vec(inner) => format!(
+            "({expr}).into_iter().map(|value| {}).collect()",
+            wrap_scalar_leaves("value", inner, wrapper)
+        ),
+        _ => apply_field_newtype_to_core(expr, ty, false, wrapper),
+    }
 }
 
 /// Build the field initializer list used in the direct struct literal construction path.
@@ -684,9 +680,7 @@ mod enum_option_tests {
         let output = emit_default_construction_body(
             &options_type(false),
             "sample::Options",
-            &HashMap::new(),
             EnumKinds::new(&names(), &names()),
-            &HashSet::new(),
             &HashSet::new(),
             &HashSet::new(),
         );
@@ -707,9 +701,7 @@ mod enum_option_tests {
         let output = emit_default_construction_body(
             &options_type(true),
             "sample::Options",
-            &HashMap::new(),
             EnumKinds::new(&names(), &names()),
-            &HashSet::new(),
             &HashSet::new(),
             &HashSet::new(),
         );
