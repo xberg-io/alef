@@ -118,6 +118,14 @@ pub fn test(config: &ResolvedCrateConfig, languages: &[Language], e2e: bool, cov
 
     let base_dir = std::env::current_dir()?;
 
+    // Before any command or precondition, so that no suite's report is removed after it is written and
+    // a skipped suite keeps none from an earlier run. ~keep
+    if coverage {
+        for &lang in languages {
+            super::coverage::remove_reports(config, &base_dir, lang)?;
+        }
+    }
+
     let langs_to_test: Vec<Language> = languages
         .iter()
         .copied()
@@ -216,9 +224,6 @@ pub fn test(config: &ResolvedCrateConfig, languages: &[Language], e2e: bool, cov
                 && let Some(e2e_cmd_list) = &lang_test.e2e
                 && check_e2e_precondition(*lang, &lang_test)
             {
-                if coverage && let Err(e) = super::coverage::remove_reports(config, &base_dir, *lang) {
-                    return (*lang, Err(e));
-                }
                 for cmd in e2e_commands(config, *lang, &lang_test, e2e_cmd_list, coverage) {
                     if let Err(e) = run_command_streamed_with_envs(&cmd, Some(&label), &env_vars, &e2e_env) {
                         return (*lang, Err(e));
