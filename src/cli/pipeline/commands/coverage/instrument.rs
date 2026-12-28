@@ -22,14 +22,14 @@ require 'coverage'
 Coverage.start(lines: true)
 
 at_exit do
-  root = "#{File.expand_path(ENV.fetch('ALEF_COVERAGE_SOURCE'))}/"
+  root = "#{File.realpath(ENV.fetch('ALEF_COVERAGE_SOURCE'))}/"
   report = Coverage.result.filter_map do |file, data|
     next unless file.start_with?(root)
 
     lines = data[:lines].each_with_index.filter_map { |hits, index| "DA:#{index + 1},#{hits}\n" if hits }
     "TN:\nSF:#{file}\n#{lines.join}end_of_record\n"
   end
-  File.write(ENV.fetch('ALEF_COVERAGE_REPORT'), report.join) unless report.empty?
+  File.binwrite(ENV.fetch('ALEF_COVERAGE_REPORT'), report.join) unless report.empty?
 end
 "##;
 
@@ -199,7 +199,10 @@ mod tests {
     use super::*;
 
     #[test]
-    fn the_ruby_report_matches_a_source_root_that_is_not_in_expanded_form() {
+    fn the_ruby_report_matches_a_source_root_that_is_not_the_real_path() {
+        let Some(ruby) = crate::test_support::toolchain::RUBY.open() else {
+            return;
+        };
         let dir = tempfile::tempdir().expect("tempdir");
         let root = plain_path(&dir.path().canonicalize().expect("canonicalize"));
         std::fs::create_dir(root.join("lib")).expect("create lib");
@@ -207,10 +210,14 @@ mod tests {
         write(&root.join("script.rb"), RUBY_SCRIPT_SOURCE).expect("write script");
         let report = root.join("ruby.lcov");
 
-        let status = std::process::Command::new("ruby")
+        #[cfg(unix)]
+        std::os::unix::fs::symlink(root.join("lib"), root.join("linked")).expect("link lib");
+        let source = root.join(if cfg!(unix) { "linked" } else { "lib/../lib" });
+
+        let status = std::process::Command::new(ruby)
             .args(["-r./script", "-e", "require './lib/sample'"])
             .current_dir(&root)
-            .env("ALEF_COVERAGE_SOURCE", root.join("lib/../lib"))
+            .env("ALEF_COVERAGE_SOURCE", source)
             .env("ALEF_COVERAGE_REPORT", &report)
             .status()
             .expect("run ruby");
