@@ -4,7 +4,7 @@
 version = 1
 ai_rulez_version = '5.20.0'
 scope = 'all'
-tree = 'sha256:919646a2d52d65c10e957026f077603706dfeb547f61f2498ec27b18e5cfb568'
+tree = 'sha256:2dd8a45e4e6c18484b7553b2ff5b6b3766f04f2237c402faea13d9093e5c6a27'
 
 [[include]]
 name = 'xberg-cicd'
@@ -52,7 +52,7 @@ digest = 'sha256:496bf60b5d58799ea58b717fa0fe70984ad4e2e6298053de2e767fbe5e4d9ad
 name = 'alef'
 source = 'skills/alef'
 commit = ''
-digest = 'sha256:640e08e7f4c8351866fb807363cc3e6c8766f0e81c18e0702825d4753e4c0d73'
+digest = 'sha256:54b4b4e31353328fed858ddd7f9798ff139e484eb0aef5ec1b9d6ddd1a5b212d'
 
 [[served]]
 name = 'basemind-tools'
