@@ -20,6 +20,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - e2e (Swift): a snippet of a `"repeat"` fixture binds only the final call.
 - Go: encoding an adjacently tagged enum struct fails for a zero value, an unknown tag or a payload variant without
   content, instead of writing JSON its own decoder rejects (#1305).
+- Go (Linux): `cmd/setup` reuses a cached or vendored dynamic library only when the file its SONAME names is present and
+  matches, stages a download before replacing the cache, rejects archive entries without a plain file name, and locks
+  the cache while it publishes. A library with `[crates.ffi] abi_version` is cached under `abi-<n>`, and a static
+  download apart from the dynamic one.
 
 ## [1.4.0] - 2026-12-28
 

@@ -6,6 +6,34 @@ use super::*;
 use crate::core::ir::ApiSurface;
 use crate::test_support::toolchain;
 
+#[test]
+fn generated_publication_locks_are_owned_and_keep_build_constraints() {
+    let api = ApiSurface {
+        crate_name: "test-lib".to_string(),
+        version: "1.0.0-rc.38".to_string(),
+        ..ApiSurface::default()
+    };
+    let files = GoBackend.generate_bindings(&api, &make_config()).unwrap();
+    for (name, constraint) in [
+        ("publication_lock_unix.go", "//go:build linux || darwin"),
+        ("publication_lock_windows.go", "//go:build windows"),
+        ("publication_lock_other.go", "//go:build !linux && !darwin && !windows"),
+    ] {
+        let file = files
+            .iter()
+            .find(|file| file.path.ends_with(format!("cmd/setup/{name}")))
+            .unwrap_or_else(|| panic!("missing generated publication lock {name}"));
+        assert!(file.generated_header, "{name} must be managed by alef");
+        let headered = crate::cli::pipeline::generate::ensure_generated_header(&file.path, &file.content);
+        let hash = crate::core::hash::compute_file_hash(&headered);
+        let stamped = crate::core::hash::inject_hash_line(&headered, &hash);
+        assert!(crate::core::hash::content_has_alef_marker(&stamped), "{name}");
+        assert!(stamped.contains(&format!("// alef:hash:{hash}")), "{name}");
+        assert!(stamped.contains(&format!("{constraint}\n\npackage main")), "{name}");
+        assert_eq!(crate::core::hash::strip_hash_line(&stamped), headered, "{name}");
+    }
+}
+
 const NATIVE_STATIC_LIBS_READER_TEST: &str = r#"package main
 
 import (
@@ -51,12 +79,61 @@ func TestReadNativeStaticLibsCleansTheNote(t *testing.T) {
 
 #[test]
 fn generated_setup_reader_returns_flags_only() {
+    run_setup_test(
+        "TestReadNativeStaticLibsCleansTheNote",
+        NATIVE_STATIC_LIBS_READER_TEST,
+        &make_config(),
+    );
+}
+
+#[test]
+fn generated_setup_requires_archive_basenames() {
+    run_setup_test(
+        "TestArchiveBasenameRequiresAFileName",
+        include_str!("setup_soname_test.go"),
+        &make_config(),
+    );
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn generated_linux_setup_checks_the_native_runtime_name() {
+    let mut config = make_config();
+    config.ffi.as_mut().unwrap().abi_version = Some(42);
+    run_setup_test(
+        "TestLinuxSetupRequiresMatchingRuntimeName",
+        include_str!("setup_soname_test.go"),
+        &config,
+    );
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn generated_linux_setup_serializes_publication_writers() {
+    run_setup_test(
+        "TestLinuxPublicationWritersSerialize",
+        include_str!("setup_soname_test.go"),
+        &make_config(),
+    );
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn generated_linux_setup_releases_publication_lock_on_process_exit() {
+    run_setup_test(
+        "TestLinuxPublicationLockReleasedOnProcessExit",
+        include_str!("setup_soname_test.go"),
+        &make_config(),
+    );
+}
+
+fn run_setup_test(name: &str, fixture: &str, config: &ResolvedCrateConfig) {
     let api = ApiSurface {
         crate_name: "test-lib".to_string(),
         version: "1.0.0-rc.38".to_string(),
         ..ApiSurface::default()
     };
-    let files = GoBackend.generate_bindings(&api, &make_config()).unwrap();
+    let files = GoBackend.generate_bindings(&api, config).unwrap();
     let setup = files
         .iter()
         .find(|f| f.path.to_string_lossy().ends_with("cmd/setup/main.go"))
@@ -68,22 +145,36 @@ fn generated_setup_reader_returns_flags_only() {
     let setup_path = temp.path().join("main.go");
     std::fs::write(&setup_path, &setup.content).unwrap();
     let reader_test_path = temp.path().join("main_test.go");
-    std::fs::write(&reader_test_path, NATIVE_STATIC_LIBS_READER_TEST).unwrap();
+    std::fs::write(&reader_test_path, fixture).unwrap();
+    let lock_name = if cfg!(any(target_os = "linux", target_os = "macos")) {
+        "publication_lock_unix.go"
+    } else if cfg!(target_os = "windows") {
+        "publication_lock_windows.go"
+    } else {
+        "publication_lock_other.go"
+    };
+    let lock = files
+        .iter()
+        .find(|f| f.path.to_string_lossy().ends_with(&format!("cmd/setup/{lock_name}")))
+        .expect("cmd/setup publication lock must be generated");
+    let lock_path = temp.path().join(lock_name);
+    std::fs::write(&lock_path, &lock.content).unwrap();
     let output = std::process::Command::new(go)
         .args([
             "test",
             "-run",
-            "TestReadNativeStaticLibsCleansTheNote",
+            name,
             "-v",
             setup_path.to_str().unwrap(),
+            lock_path.to_str().unwrap(),
             reader_test_path.to_str().unwrap(),
         ])
         .output()
         .unwrap();
     let stdout = String::from_utf8_lossy(&output.stdout);
     assert!(
-        output.status.success() && stdout.contains("--- PASS: TestReadNativeStaticLibsCleansTheNote"),
-        "generated cmd/setup must strip escape sequences from native-static-libs.txt:\n{stdout}\n{}",
+        output.status.success() && stdout.contains(&format!("--- PASS: {name}")),
+        "generated cmd/setup fixture {name} failed:\n{stdout}\n{}",
         String::from_utf8_lossy(&output.stderr)
     );
 }
