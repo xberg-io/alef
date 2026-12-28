@@ -42,38 +42,38 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 }
 
 {% if versioned_soname %}
-/// Stage the Linux SONAME alias when the caller provides Cargo's final artifact directory.
+/// A program linked against the built library looks for it under its SONAME at run time, so that
+/// name is linked next to it.
 ///
-/// A build script only sees Cargo's intermediate directory. Without an override, stage the
-/// alias beside the library reported by Cargo's compiler-artifact message after building.
+/// The profile directory is derived from `OUT_DIR`. Where Cargo builds in a separate directory
+/// (`build.build-dir`), set `ALEF_FFI_ARTIFACT_DIR` to the absolute directory holding the library.
 fn link_versioned_name() -> io::Result<()> {
     #[cfg(unix)]
     {
         println!("cargo:rerun-if-env-changed=ALEF_FFI_ARTIFACT_DIR");
-        println!("cargo:rerun-if-env-changed=CARGO_BUILD_BUILD_DIR");
-        let Some(profile_dir) = std::env::var_os("ALEF_FFI_ARTIFACT_DIR").map(PathBuf::from) else {
-            if std::env::var_os("CARGO_BUILD_BUILD_DIR").is_some() {
-                println!(
-                    "cargo:warning=set ALEF_FFI_ARTIFACT_DIR to the absolute final profile directory, or stage the \
-                     Linux SONAME alias beside the library reported by Cargo's compiler-artifact message after building"
-                );
+        let profile_dir = match std::env::var_os("ALEF_FFI_ARTIFACT_DIR").map(PathBuf::from) {
+            Some(dir) if dir.is_absolute() => {
+                std::fs::create_dir_all(&dir)?;
+                Some(dir)
             }
-            return Ok(());
+            Some(_) => {
+                println!("cargo:warning=ALEF_FFI_ARTIFACT_DIR must be an absolute path; SONAME alias was not staged");
+                None
+            }
+            None => PathBuf::from(std::env::var_os("OUT_DIR").unwrap_or_default())
+                .ancestors()
+                .find(|dir| dir.file_name().is_some_and(|name| name == "build"))
+                .and_then(Path::parent)
+                .map(Path::to_path_buf),
         };
-        if !profile_dir.is_absolute() {
-            println!("cargo:warning=ALEF_FFI_ARTIFACT_DIR must be an absolute path; Linux SONAME alias was not staged");
-            return Ok(());
-        }
-        std::fs::create_dir_all(&profile_dir)?;
-        let link = profile_dir.join("{{ versioned_soname }}");
-        match std::os::unix::fs::symlink("{{ lib_name }}.so", &link) {
-            Err(error) if error.kind() != io::ErrorKind::AlreadyExists => {
-                return Err(io::Error::new(
-                    error.kind(),
-                    format!("link {}: {error}", link.display()),
-                ));
+        if let Some(profile_dir) = profile_dir {
+            let link = profile_dir.join("{{ versioned_soname }}");
+            match std::os::unix::fs::symlink("{{ lib_name }}.so", &link) {
+                Err(error) if error.kind() != io::ErrorKind::AlreadyExists => {
+                    return Err(io::Error::new(error.kind(), format!("link {}: {error}", link.display())));
+                }
+                _ => {}
             }
-            _ => {}
         }
     }
     Ok(())

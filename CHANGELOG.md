@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- C FFI: `ALEF_FFI_ARTIFACT_DIR` names the directory where `build.rs` links the SONAME of an ABI-versioned library,
+  for builds whose Cargo build directory is not the target directory.
+
 ### Changed
 
 - Dependencies: jsonschema 0.68, flate2 1.2.0, thiserror 2.0.27.
