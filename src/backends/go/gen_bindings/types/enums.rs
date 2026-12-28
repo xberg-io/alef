@@ -401,15 +401,24 @@ fn gen_adjacent_tagged_enum_type(enum_def: &EnumDef) -> String {
                 enum_def.serde_rename_all.as_deref(),
             );
             let constructor = format!("New{go_enum_name}{}", go_variant_name(&variant.name));
-            let payload_type = variant.fields.first().map(|field| go_type(&field.ty).into_owned());
+            let payload_field = variant.fields.first();
+            let payload_type = payload_field.map(|field| go_type(&field.ty).into_owned());
+            let allows_null_payload = payload_field.is_some_and(|field| matches!(&field.ty, TypeRef::Optional(_)));
             crate::alef_context! {
                 wire_value,
                 constructor,
                 payload_type,
                 has_payload => payload_type.is_some(),
+                allows_null_payload,
             }
         })
         .collect();
+    let any_optional_payload = enum_def.variants.iter().any(|variant| {
+        variant
+            .fields
+            .first()
+            .is_some_and(|field| matches!(&field.ty, TypeRef::Optional(_)))
+    });
 
     crate::backends::go::template_env::render(
         "adjacent_tagged_enum.jinja",
@@ -420,6 +429,7 @@ fn gen_adjacent_tagged_enum_type(enum_def: &EnumDef) -> String {
             tag_field,
             content_field,
             homogeneous_payload_type,
+            any_optional_payload,
             variants,
         },
     )

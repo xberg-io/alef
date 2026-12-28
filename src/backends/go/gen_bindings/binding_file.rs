@@ -4,9 +4,10 @@ use super::functions::{
 };
 use super::methods::{StreamingWrapperCtx, gen_method_wrapper, gen_streaming_method_wrapper, split_bytes_inputs};
 use super::types::{
-    gen_adjacent_tagged_marshal_helper, gen_c_string_bytes_helper, gen_config_options, gen_duration_millis_helper,
-    gen_enum_type, gen_last_error_helper, gen_last_error_wrap_helper, gen_opaque_type, gen_opaque_type_free_only,
-    gen_ptr_helper, gen_struct_type, gen_unmarshal_bytes_helper, go_struct_field_names, primary_go_error,
+    gen_adjacent_tagged_marshal_helper_with_aliases, gen_c_string_bytes_helper, gen_config_options,
+    gen_duration_millis_helper, gen_enum_type, gen_last_error_helper, gen_last_error_wrap_helper, gen_opaque_type,
+    gen_opaque_type_free_only, gen_ptr_helper, gen_struct_type, gen_unmarshal_bytes_helper, go_struct_field_names,
+    primary_go_error,
 };
 use crate::codegen::naming::{field_uses_duration_map_wire, go_type_name, to_go_name};
 use crate::core::config::{AdapterPattern, ResolvedCrateConfig, TraitBridgeConfig};
@@ -216,6 +217,25 @@ fn go_capsule_return_config<'a>(
 fn go_capsule_import_alias(host_type: &str) -> Option<&str> {
     let bare = host_type.trim_start_matches(['*', '&', '[', ']', ' ']);
     bare.split_once('.').map(|(qualifier, _)| qualifier)
+}
+
+/// Select a Go package identifier and rendered import line for a helper standard-library import
+/// (`path`) that does not collide with any identifier in `reserved` (such as configured capsule
+/// import aliases). Preserves the unaliased import when `default_name` is available.
+fn select_helper_import_alias(default_name: &str, path: &str, reserved: &mut HashSet<String>) -> (String, String) {
+    if !reserved.contains(default_name) {
+        reserved.insert(default_name.to_string());
+        return (default_name.to_string(), format!("\"{path}\""));
+    }
+    let base = format!("alef{}", to_go_name(default_name));
+    let mut candidate = base.clone();
+    let mut suffix = 2usize;
+    while reserved.contains(&candidate) {
+        candidate = format!("{base}{suffix}");
+        suffix += 1;
+    }
+    reserved.insert(candidate.clone());
+    (candidate.clone(), format!("{candidate} \"{path}\""))
 }
 
 /// Generate the complete Go binding file wrapping the C FFI layer.
@@ -585,11 +605,51 @@ pub(super) fn gen_go_file(
         body.insert_str(context_helper_at, &format!("{}\n\n", gen_last_error_wrap_helper()));
     }
 
+    let capsule_emitted = go_capsule_types.values().any(|c| !c.package.is_empty())
+        && api
+            .functions
+            .iter()
+            .any(|f| go_capsule_return_config(f, &go_capsule_types).is_some());
+    let mut capsule_imports: Vec<(Option<&str>, &str)> = Vec::new();
+    if capsule_emitted {
+        for cfg in go_capsule_types.values().filter(|c| !c.package.is_empty()) {
+            let path = cfg.package.as_str();
+            if capsule_imports.iter().any(|(_, p)| *p == path) {
+                continue;
+            }
+            capsule_imports.push((go_capsule_import_alias(&cfg.host_type), path));
+        }
+    }
+
     let needs_adjacent_tagged_helper = body.contains("alefMarshalAdjacentTagged(");
+    let mut helper_import_lines: Vec<String> = Vec::new();
     if needs_adjacent_tagged_helper {
+        let mut reserved_import_names: HashSet<String> =
+            ["fmt", "json", "bytes", "runtime", "context", "unsafe", "errors"]
+                .into_iter()
+                .map(str::to_string)
+                .collect();
+        for (alias, path) in &capsule_imports {
+            if let Some(alias) = alias {
+                reserved_import_names.insert((*alias).to_string());
+            } else if let Some(segment) = path.rsplit('/').next() {
+                reserved_import_names.insert(segment.to_string());
+            }
+        }
+        let (encoding_alias, encoding_import) =
+            select_helper_import_alias("encoding", "encoding", &mut reserved_import_names);
+        let (reflect_alias, reflect_import) =
+            select_helper_import_alias("reflect", "reflect", &mut reserved_import_names);
+        let (sync_alias, sync_import) = select_helper_import_alias("sync", "sync", &mut reserved_import_names);
+        helper_import_lines.push(encoding_import);
+        helper_import_lines.push(reflect_import);
+        helper_import_lines.push(sync_import);
         body.insert_str(
             context_helper_at,
-            &format!("{}\n\n", gen_adjacent_tagged_marshal_helper()),
+            &format!(
+                "{}\n\n",
+                gen_adjacent_tagged_marshal_helper_with_aliases(&encoding_alias, &reflect_alias, &sync_alias)
+            ),
         );
     }
 
@@ -603,11 +663,6 @@ pub(super) fn gen_go_file(
     let needs_json = body_uses_qualified_name(&body, "json.");
 
     let mut imports = vec!["fmt"];
-    if needs_adjacent_tagged_helper {
-        imports.push("encoding");
-        imports.push("reflect");
-        imports.push("sync");
-    }
     if needs_json {
         imports.push("encoding/json");
     }
@@ -624,31 +679,18 @@ pub(super) fn gen_go_file(
     if body_uses_qualified_name(&body, "context.") {
         imports.push("context");
     }
-    if needs_json || has_opaque_types || body_uses_qualified_name(&body, "unsafe.") {
+    if needs_json || has_opaque_types || capsule_emitted || body_uses_qualified_name(&body, "unsafe.") {
         imports.push("unsafe");
     }
     if !api.errors.is_empty() {
         imports.push("errors");
     }
-    let capsule_emitted = go_capsule_types.values().any(|c| !c.package.is_empty())
-        && api
-            .functions
-            .iter()
-            .any(|f| go_capsule_return_config(f, &go_capsule_types).is_some());
-    let mut capsule_imports: Vec<(Option<&str>, &str)> = Vec::new();
-    if capsule_emitted {
-        if !imports.contains(&"unsafe") {
-            imports.push("unsafe");
-        }
-        for cfg in go_capsule_types.values().filter(|c| !c.package.is_empty()) {
-            let path = cfg.package.as_str();
-            if capsule_imports.iter().any(|(_, p)| *p == path) {
-                continue;
-            }
-            capsule_imports.push((go_capsule_import_alias(&cfg.host_type), path));
+    let mut import_lines: Vec<String> = imports.iter().map(|p| format!("\"{p}\"")).collect();
+    for line in helper_import_lines {
+        if !import_lines.contains(&line) {
+            import_lines.push(line);
         }
     }
-    let mut import_lines: Vec<String> = imports.iter().map(|p| format!("\"{p}\"")).collect();
     for (alias, path) in &capsule_imports {
         let line = match alias {
             Some(alias) => format!("{alias} \"{path}\""),
@@ -751,5 +793,264 @@ mod import_order_tests {
         let output = child.wait_with_output().expect("wait for gofmt");
         assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
         assert_eq!(String::from_utf8(output.stdout).expect("gofmt output is UTF-8"), code);
+    }
+
+    #[test]
+    fn select_helper_import_alias_avoids_collisions() {
+        use super::select_helper_import_alias;
+        use std::collections::HashSet;
+
+        let mut reserved: HashSet<String> = ["reflect", "alefReflect"].into_iter().map(str::to_string).collect();
+        let (enc_alias, enc_line) = select_helper_import_alias("encoding", "encoding", &mut reserved);
+        assert_eq!(enc_alias, "encoding");
+        assert_eq!(enc_line, "\"encoding\"");
+
+        let (ref_alias, ref_line) = select_helper_import_alias("reflect", "reflect", &mut reserved);
+        assert_eq!(ref_alias, "alefReflect2");
+        assert_eq!(ref_line, "alefReflect2 \"reflect\"");
+    }
+
+    #[test]
+    fn capsule_import_aliases_do_not_collide_with_adjacent_tagged_helper_imports() {
+        use crate::backends::go::GoBackend;
+        use crate::core::Backend;
+        use crate::core::config::NewAlefConfig;
+        use crate::core::ir::{ApiSurface, EnumDef, EnumVariant, FieldDef, FunctionDef, TypeDef, TypeRef};
+        use crate::test_support::toolchain;
+
+        let cfg: NewAlefConfig = toml::from_str(
+            r#"
+[workspace]
+languages = ["ffi", "go"]
+[[crates]]
+name = "test-lib"
+sources = ["src/lib.rs"]
+[crates.ffi]
+prefix = "test"
+[crates.go]
+module = "github.com/test/test-lib"
+[crates.go.capsule_types.ReflectLang]
+host_type = "*reflect.Language"
+package = "example.com/customreflect"
+construct_expr = "reflect.NewLanguage({ptr})"
+pointer_ownership = "borrowed_static"
+abi_compatible = true
+host_destructor = "none"
+[crates.go.capsule_types.EncodingCodec]
+host_type = "*encoding.Codec"
+package = "example.com/customencoding"
+construct_expr = "encoding.NewCodec({ptr})"
+pointer_ownership = "borrowed_static"
+abi_compatible = true
+host_destructor = "none"
+[crates.go.capsule_types.SyncPool]
+host_type = "*sync.Pool"
+package = "example.com/customsync"
+construct_expr = "sync.NewPool({ptr})"
+pointer_ownership = "borrowed_static"
+abi_compatible = true
+host_destructor = "none"
+"#,
+        )
+        .unwrap();
+        let config = cfg.resolve().unwrap().remove(0);
+
+        let api = ApiSurface {
+            crate_name: "test-lib".to_string(),
+            version: "0.1.0".to_string(),
+            types: vec![
+                TypeDef {
+                    name: "ReflectLang".to_string(),
+                    is_opaque: true,
+                    ..TypeDef::default()
+                },
+                TypeDef {
+                    name: "EncodingCodec".to_string(),
+                    is_opaque: true,
+                    ..TypeDef::default()
+                },
+                TypeDef {
+                    name: "SyncPool".to_string(),
+                    is_opaque: true,
+                    ..TypeDef::default()
+                },
+            ],
+            enums: vec![EnumDef {
+                name: "DiffLine".to_string(),
+                serde_tag: Some("kind".to_string()),
+                serde_content: Some("text".to_string()),
+                serde_rename_all: Some("snake_case".to_string()),
+                variants: vec![
+                    EnumVariant {
+                        name: "Added".to_string(),
+                        is_tuple: true,
+                        fields: vec![FieldDef {
+                            name: "_0".to_string(),
+                            ty: TypeRef::String,
+                            ..FieldDef::default()
+                        }],
+                        ..EnumVariant::default()
+                    },
+                    EnumVariant {
+                        name: "HunkBreak".to_string(),
+                        ..EnumVariant::default()
+                    },
+                ],
+                ..EnumDef::default()
+            }],
+            functions: vec![
+                FunctionDef {
+                    name: "get_lang".to_string(),
+                    return_type: TypeRef::Named("ReflectLang".to_string()),
+                    ..FunctionDef::default()
+                },
+                FunctionDef {
+                    name: "get_codec".to_string(),
+                    return_type: TypeRef::Named("EncodingCodec".to_string()),
+                    ..FunctionDef::default()
+                },
+                FunctionDef {
+                    name: "get_pool".to_string(),
+                    return_type: TypeRef::Named("SyncPool".to_string()),
+                    ..FunctionDef::default()
+                },
+            ],
+            ..Default::default()
+        };
+
+        let files = GoBackend.generate_bindings(&api, &config).unwrap();
+        let binding = files
+            .iter()
+            .find(|f| f.path.to_string_lossy().ends_with("binding.go"))
+            .expect("binding.go present");
+
+        // Capsule import aliases must be preserved verbatim.
+        assert!(
+            binding.content.contains("reflect \"example.com/customreflect\"")
+                && binding.content.contains("encoding \"example.com/customencoding\"")
+                && binding.content.contains("sync \"example.com/customsync\""),
+            "capsule import aliases must be preserved:\n{}",
+            binding.content
+        );
+        // Helper stdlib imports must use collision-free aliases.
+        assert!(
+            binding.content.contains("alefEncoding \"encoding\"")
+                && binding.content.contains("alefReflect \"reflect\"")
+                && binding.content.contains("alefSync \"sync\""),
+            "helper stdlib imports must be aliased away from capsule collisions:\n{}",
+            binding.content
+        );
+        // Helper code must reference the selected aliases, not the colliding capsule aliases.
+        assert!(
+            binding.content.contains("alefReflect.TypeOf")
+                && binding.content.contains("alefEncoding.TextMarshaler")
+                && binding.content.contains("alefSync.Map"),
+            "helper body must reference collision-free aliases:\n{}",
+            binding.content
+        );
+
+        let Some(go) = toolchain::GO.open() else {
+            return;
+        };
+
+        // Live Go compile + test verifying the aliased helper and capsule imports coexist.
+        let dir = tempfile::tempdir().expect("create Go capsule collision fixture");
+        std::fs::create_dir_all(dir.path().join("customreflect")).unwrap();
+        std::fs::create_dir_all(dir.path().join("customencoding")).unwrap();
+        std::fs::create_dir_all(dir.path().join("customsync")).unwrap();
+        std::fs::write(
+            dir.path().join("go.mod"),
+            "module example.com/collisiontest\n\ngo 1.24\n",
+        )
+        .unwrap();
+        std::fs::write(
+            dir.path().join("customreflect/reflect.go"),
+            "package reflect\ntype Language struct{}\nfunc NewLanguage() *Language { return &Language{} }\n",
+        )
+        .unwrap();
+        std::fs::write(
+            dir.path().join("customencoding/encoding.go"),
+            "package encoding\ntype Codec struct{}\nfunc NewCodec() *Codec { return &Codec{} }\n",
+        )
+        .unwrap();
+        std::fs::write(
+            dir.path().join("customsync/sync.go"),
+            "package sync\ntype Pool struct{}\nfunc NewPool() *Pool { return &Pool{} }\n",
+        )
+        .unwrap();
+
+        let helper = crate::backends::go::gen_bindings::types::gen_adjacent_tagged_marshal_helper_with_aliases(
+            "alefEncoding",
+            "alefReflect",
+            "alefSync",
+        );
+        let enum_code = crate::backends::go::gen_bindings::types::gen_enum_type(&api.enums[0], &[]);
+        std::fs::write(
+            dir.path().join("collision.go"),
+            format!(
+                r#"package collisiontest
+
+import (
+	alefEncoding "encoding"
+	"encoding/json"
+	encoding "example.com/collisiontest/customencoding"
+	reflect "example.com/collisiontest/customreflect"
+	sync "example.com/collisiontest/customsync"
+	"fmt"
+	alefReflect "reflect"
+	alefSync "sync"
+)
+
+func UseCapsules() (*reflect.Language, *encoding.Codec, *sync.Pool) {{
+	return reflect.NewLanguage(), encoding.NewCodec(), sync.NewPool()
+}}
+
+{helper}
+{enum_code}
+"#
+            ),
+        )
+        .unwrap();
+        std::fs::write(
+            dir.path().join("collision_test.go"),
+            r#"package collisiontest
+
+import (
+	"encoding/json"
+	"testing"
+)
+
+func TestAliasedHelperCompilesAndMarshalsAlongsideCapsuleImports(t *testing.T) {
+	lang, codec, pool := UseCapsules()
+	if lang == nil || codec == nil || pool == nil {
+		t.Fatal("expected capsule constructors to work")
+	}
+	encoded, err := json.Marshal(NewDiffLineAdded("ok"))
+	if err != nil {
+		t.Fatalf("marshal failed: %v", err)
+	}
+	if string(encoded) != `{"kind":"added","text":"ok"}` {
+		t.Fatalf("unexpected JSON: %s", encoded)
+	}
+}
+"#,
+        )
+        .unwrap();
+
+        let output = std::process::Command::new(go)
+            .args(["test", "-v", "-count=1", "./..."])
+            .current_dir(dir.path())
+            .env("GOPROXY", "off")
+            .env("GOSUMDB", "off")
+            .env("GOTOOLCHAIN", "local")
+            .env("GOWORK", "off")
+            .output()
+            .expect("run Go collision test");
+        assert!(
+            output.status.success(),
+            "Go collision test failed:\n{}\n{}",
+            String::from_utf8_lossy(&output.stdout),
+            String::from_utf8_lossy(&output.stderr)
+        );
     }
 }

@@ -19,9 +19,15 @@ func (value {{ go_enum_name }}) alefValidateAdjacentTagged() error {
 {% for variant in variants %}
 	case "{{ variant.wire_value }}":
 {% if variant.has_payload %}
+{% if variant.allows_null_payload %}
+		if value.{{ content_field }} == nil {
+			return fmt.Errorf("missing {{ content_name }} for {{ go_enum_name }} variant %q", value.{{ tag_field }})
+		}
+{% else %}
 		if alefIsNilAdjacentPayload(value.{{ content_field }}) {
 			return fmt.Errorf("missing {{ content_name }} for {{ go_enum_name }} variant %q", value.{{ tag_field }})
 		}
+{% endif %}
 {% endif %}
 {% endfor %}
 	default:
@@ -40,13 +46,30 @@ func (value *{{ go_enum_name }}) UnmarshalJSON(data []byte) error {
 	if err := json.Unmarshal(data, &decoded); err != nil {
 		return err
 	}
+{% if any_optional_payload %}
+	var rawFields map[string]json.RawMessage
+	if err := json.Unmarshal(data, &rawFields); err != nil {
+		return err
+	}
+	_, hasContent := rawFields["{{ content_name }}"]
+{% endif %}
 	switch decoded.{{ tag_field }} {
 {% for variant in variants %}
 	case "{{ variant.wire_value }}":
 {% if variant.has_payload %}
+{% if variant.allows_null_payload %}
+		if !hasContent {
+			return fmt.Errorf("missing {{ content_name }} for {{ go_enum_name }} variant %q", decoded.{{ tag_field }})
+		}
+		if decoded.{{ content_field }} == nil {
+			var nilPayload {{ variant.payload_type }}
+			decoded.{{ content_field }} = {% if homogeneous_payload_type %}&{% endif %}nilPayload
+		}
+{% else %}
 		if decoded.{{ content_field }} == nil {
 			return fmt.Errorf("missing {{ content_name }} for {{ go_enum_name }} variant %q", decoded.{{ tag_field }})
 		}
+{% endif %}
 {% endif %}
 {% endfor %}
 	default:

@@ -531,6 +531,126 @@ module = "github.com/test/test-lib"
     );
 }
 
+fn homogeneous_optional_text_enum() -> EnumDef {
+    EnumDef {
+        name: "MaybeText".to_string(),
+        serde_tag: Some("kind".to_string()),
+        serde_content: Some("data".to_string()),
+        serde_rename_all: Some("snake_case".to_string()),
+        variants: vec![
+            EnumVariant {
+                name: "Value".to_string(),
+                is_tuple: true,
+                fields: vec![tuple_field(TypeRef::Optional(Box::new(TypeRef::String)))],
+                ..EnumVariant::default()
+            },
+            EnumVariant {
+                name: "Empty".to_string(),
+                ..EnumVariant::default()
+            },
+        ],
+        ..EnumDef::default()
+    }
+}
+
+fn homogeneous_optional_diff_enum() -> EnumDef {
+    EnumDef {
+        name: "MaybeDiff".to_string(),
+        serde_tag: Some("kind".to_string()),
+        serde_content: Some("data".to_string()),
+        serde_rename_all: Some("snake_case".to_string()),
+        variants: vec![
+            EnumVariant {
+                name: "Value".to_string(),
+                is_tuple: true,
+                fields: vec![tuple_field(TypeRef::Optional(Box::new(TypeRef::Named(
+                    "DiffLine".to_string(),
+                ))))],
+                ..EnumVariant::default()
+            },
+            EnumVariant {
+                name: "Empty".to_string(),
+                ..EnumVariant::default()
+            },
+        ],
+        ..EnumDef::default()
+    }
+}
+
+fn heterogeneous_optional_event_enum() -> EnumDef {
+    EnumDef {
+        name: "HeteroOptEvent".to_string(),
+        serde_tag: Some("kind".to_string()),
+        serde_content: Some("data".to_string()),
+        serde_rename_all: Some("snake_case".to_string()),
+        variants: vec![
+            EnumVariant {
+                name: "MaybeText".to_string(),
+                is_tuple: true,
+                fields: vec![tuple_field(TypeRef::Optional(Box::new(TypeRef::String)))],
+                ..EnumVariant::default()
+            },
+            EnumVariant {
+                name: "MaybeDiff".to_string(),
+                is_tuple: true,
+                fields: vec![tuple_field(TypeRef::Optional(Box::new(TypeRef::Named(
+                    "DiffLine".to_string(),
+                ))))],
+                ..EnumVariant::default()
+            },
+            EnumVariant {
+                name: "Count".to_string(),
+                is_tuple: true,
+                fields: vec![tuple_field(TypeRef::Primitive(PrimitiveType::U32))],
+                ..EnumVariant::default()
+            },
+            EnumVariant {
+                name: "Done".to_string(),
+                ..EnumVariant::default()
+            },
+        ],
+        ..EnumDef::default()
+    }
+}
+
+#[test]
+fn adjacent_tagged_optional_payload_enums_distinguish_explicit_null_from_missing_content() {
+    let homogeneous = gen_enum_type(&homogeneous_optional_text_enum(), &[]);
+    assert!(
+        homogeneous.contains("Data **string `json:\"data,omitempty\"`"),
+        "homogeneous Option<String> should use **string:\n{homogeneous}"
+    );
+    let (h_marshal, h_unmarshal) = homogeneous
+        .split_once("func (value *MaybeText) UnmarshalJSON(")
+        .expect("both MarshalJSON and UnmarshalJSON emitted");
+    assert!(
+        h_marshal.contains("if value.Data == nil {") && !h_marshal.contains("alefIsNilAdjacentPayload(value.Data)"),
+        "homogeneous Option<T> validation must check outer pointer only so explicit null is accepted:\n{h_marshal}"
+    );
+    assert!(
+        h_unmarshal.contains("_, hasContent := rawFields[\"data\"]")
+            && h_unmarshal.contains("if !hasContent {")
+            && h_unmarshal.contains("var nilPayload *string"),
+        "homogeneous Option<T> UnmarshalJSON must accept explicit null and reject missing key:\n{h_unmarshal}"
+    );
+
+    let heterogeneous = gen_enum_type(&heterogeneous_optional_event_enum(), &[]);
+    let (het_marshal, het_unmarshal) = heterogeneous
+        .split_once("func (value *HeteroOptEvent) UnmarshalJSON(")
+        .expect("both MarshalJSON and UnmarshalJSON emitted");
+    assert!(
+        het_marshal.contains("case \"maybe_text\":\n\t\tif value.Data == nil {")
+            && het_marshal.contains("case \"count\":\n\t\tif alefIsNilAdjacentPayload(value.Data) {"),
+        "heterogeneous enum must allow typed nil for Option variants and reject typed nil for non-Option variants:\n{het_marshal}"
+    );
+    assert!(
+        het_unmarshal.contains("_, hasContent := rawFields[\"data\"]")
+            && het_unmarshal.contains("case \"maybe_text\":\n\t\tif !hasContent {")
+            && het_unmarshal.contains("case \"count\":\n\t\tif decoded.Data == nil {"),
+        "heterogeneous UnmarshalJSON must accept explicit null only for Option variants:\n{het_unmarshal}"
+    );
+}
+
 #[test]
 fn adjacent_tagged_enum_go_runtime_json_round_trip_and_rejection() {
     let Some(go) = toolchain::GO.open() else {
@@ -547,6 +667,9 @@ fn adjacent_tagged_enum_go_runtime_json_round_trip_and_rejection() {
     let marshal_tag = gen_enum_type(&colliding_tag_enum(), &[]);
     let marshal_content = gen_enum_type(&colliding_content_enum(), &[]);
     let unmarshal_collision = gen_enum_type(&colliding_unmarshal_enum(), &[]);
+    let maybe_text = gen_enum_type(&homogeneous_optional_text_enum(), &[]);
+    let maybe_diff = gen_enum_type(&homogeneous_optional_diff_enum(), &[]);
+    let hetero_opt = gen_enum_type(&heterogeneous_optional_event_enum(), &[]);
     let packet_ty = packet_struct_type();
     let packet_struct = gen_struct_type(
         &packet_ty,
@@ -562,7 +685,7 @@ fn adjacent_tagged_enum_go_runtime_json_round_trip_and_rejection() {
     );
 
     let generated = format!(
-        "package sample\n\nimport (\n\t\"encoding\"\n\t\"encoding/json\"\n\t\"fmt\"\n\t\"reflect\"\n\t\"sync\"\n)\n\n{helper}\n{diff_line}\n{stream_event}\n{tree}\n{dyn_tree}\n{collection_event}\n{map_payload}\n{marshal_tag}\n{marshal_content}\n{unmarshal_collision}\n{packet_struct}"
+        "package sample\n\nimport (\n\t\"encoding\"\n\t\"encoding/json\"\n\t\"fmt\"\n\t\"reflect\"\n\t\"sync\"\n)\n\n{helper}\n{diff_line}\n{stream_event}\n{tree}\n{dyn_tree}\n{collection_event}\n{map_payload}\n{marshal_tag}\n{marshal_content}\n{unmarshal_collision}\n{maybe_text}\n{maybe_diff}\n{hetero_opt}\n{packet_struct}"
     );
 
     let directory = tempfile::tempdir().expect("create Go runtime fixture");
@@ -998,6 +1121,373 @@ func TestDeepRecursiveTreeIsLinearNotQuadratic(t *testing.T) {
 }
 
 func ptr(s string) *string { return &s }
+
+// --- Round-2 edge-case tests ---
+
+// 2a: Embedded struct field resolution by JSON rules (not Go field names).
+func TestEmbeddedStructFieldResolutionFollowsJSONRules(t *testing.T) {
+	type EmbA struct {
+		X string `json:"a"`
+	}
+	type EmbB struct {
+		X string `json:"b"`
+	}
+	type DistinctJSONNames struct {
+		EmbA
+		EmbB
+		Value DiffLine `json:"value"`
+	}
+	distinct := DistinctJSONNames{
+		EmbA:  EmbA{X: "first"},
+		EmbB:  EmbB{X: "second"},
+		Value: NewDiffLineHunkBreak(),
+	}
+	encoded, err := json.Marshal(NewStreamEventTextMessage("placeholder"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = encoded
+	evt := StreamEvent{Kind: "textMessage", Data: distinct}
+	got, err := json.Marshal(evt)
+	if err != nil {
+		t.Fatalf("marshal distinct embedded JSON names failed: %v", err)
+	}
+	want := `{"kind":"textMessage","data":{"a":"first","b":"second","value":{"kind":"hunk_break"}}}`
+	if string(got) != want {
+		t.Fatalf("distinct embedded JSON names mismatch:\n got: %s\nwant: %s", got, want)
+	}
+
+	// Ambiguous same JSON name at equal depth must be omitted (matching encoding/json).
+	type AmbA struct {
+		X string `json:"x"`
+	}
+	type AmbB struct {
+		Y string `json:"x"`
+	}
+	type AmbiguousSameDepth struct {
+		AmbA
+		AmbB
+		Value DiffLine `json:"value"`
+	}
+	amb := AmbiguousSameDepth{
+		AmbA:  AmbA{X: "one"},
+		AmbB:  AmbB{Y: "two"},
+		Value: NewDiffLineHunkBreak(),
+	}
+	got, err = json.Marshal(StreamEvent{Kind: "textMessage", Data: amb})
+	if err != nil {
+		t.Fatalf("marshal ambiguous embedded fields failed: %v", err)
+	}
+	want = `{"kind":"textMessage","data":{"value":{"kind":"hunk_break"}}}`
+	if string(got) != want {
+		t.Fatalf("ambiguous embedded fields mismatch:\n got: %s\nwant: %s", got, want)
+	}
+
+	// Tagged field dominates untagged field with same JSON name at equal depth.
+	type UntaggedEmb struct {
+		X string
+	}
+	type TaggedEmb struct {
+		Y string `json:"X"`
+	}
+	type TaggedDominates struct {
+		UntaggedEmb
+		TaggedEmb
+		Value DiffLine `json:"value"`
+	}
+	dom := TaggedDominates{
+		UntaggedEmb: UntaggedEmb{X: "untagged"},
+		TaggedEmb:   TaggedEmb{Y: "tagged"},
+		Value:       NewDiffLineHunkBreak(),
+	}
+	got, err = json.Marshal(StreamEvent{Kind: "textMessage", Data: dom})
+	if err != nil {
+		t.Fatalf("marshal tagged-dominates failed: %v", err)
+	}
+	want = `{"kind":"textMessage","data":{"X":"tagged","value":{"kind":"hunk_break"}}}`
+	if string(got) != want {
+		t.Fatalf("tagged-dominates mismatch:\n got: %s\nwant: %s", got, want)
+	}
+}
+
+// 2b: Exported anonymous non-struct fields without explicit JSON names are retained.
+type EmbeddedLabel string
+type unexportedEmbeddedLabel string
+
+func TestExportedAnonymousNonStructFieldsRetained(t *testing.T) {
+	type Holder struct {
+		EmbeddedLabel
+		unexportedEmbeddedLabel
+		Value DiffLine `json:"value"`
+	}
+	h := Holder{
+		EmbeddedLabel:           "hello",
+		unexportedEmbeddedLabel: "secret",
+		Value:                   NewDiffLineHunkBreak(),
+	}
+	got, err := json.Marshal(StreamEvent{Kind: "textMessage", Data: h})
+	if err != nil {
+		t.Fatalf("marshal anonymous non-struct field failed: %v", err)
+	}
+	want := `{"kind":"textMessage","data":{"EmbeddedLabel":"hello","value":{"kind":"hunk_break"}}}`
+	if string(got) != want {
+		t.Fatalf("anonymous non-struct field mismatch:\n got: %s\nwant: %s", got, want)
+	}
+}
+
+// 2c: Descendants of nil embedded struct pointers stay absent; non-nil embedded pointers keep zero values.
+func TestNilEmbeddedStructPointerDescendantsStayAbsent(t *testing.T) {
+	type Embedded struct {
+		Count int  `json:"count"`
+		Flag  bool `json:"flag"`
+	}
+	type Holder struct {
+		*Embedded
+		Value DiffLine `json:"value"`
+	}
+
+	nilEmb := Holder{
+		Embedded: nil,
+		Value:    NewDiffLineHunkBreak(),
+	}
+	got, err := json.Marshal(StreamEvent{Kind: "textMessage", Data: nilEmb})
+	if err != nil {
+		t.Fatalf("marshal nil embedded pointer failed: %v", err)
+	}
+	want := `{"kind":"textMessage","data":{"value":{"kind":"hunk_break"}}}`
+	if string(got) != want {
+		t.Fatalf("nil embedded pointer should omit descendants:\n got: %s\nwant: %s", got, want)
+	}
+
+	nonNilZeroEmb := Holder{
+		Embedded: &Embedded{Count: 0, Flag: false},
+		Value:    NewDiffLineHunkBreak(),
+	}
+	got, err = json.Marshal(StreamEvent{Kind: "textMessage", Data: nonNilZeroEmb})
+	if err != nil {
+		t.Fatalf("marshal non-nil zero embedded pointer failed: %v", err)
+	}
+	want = `{"kind":"textMessage","data":{"count":0,"flag":false,"value":{"kind":"hunk_break"}}}`
+	if string(got) != want {
+		t.Fatalf("non-nil embedded pointer must preserve zero field values:\n got: %s\nwant: %s", got, want)
+	}
+}
+
+// 2d: Omission rules (omitempty, omitzero, IsZero) are evaluated before validation/rewriting.
+type customZeroChild struct {
+	Active bool
+	Enum   DiffLine `json:"enum"`
+}
+
+func (c customZeroChild) IsZero() bool { return !c.Active }
+
+func TestOmitZeroEvaluatedBeforeValidationAndRewriting(t *testing.T) {
+	type Child struct {
+		Child *DiffLine `json:"child"`
+	}
+	type Outer struct {
+		Data       Child           `json:"data,omitzero"`
+		ZeroEnum   DiffLine        `json:"zero_enum,omitzero"`
+		CustomZero customZeroChild `json:"custom_zero,omitzero"`
+	}
+
+	// All three fields are zero (or IsZero() == true), including zero-value DiffLine which would fail validation if not omitted first.
+	got, err := json.Marshal(StreamEvent{Kind: "textMessage", Data: Outer{}})
+	if err != nil {
+		t.Fatalf("marshal all-zero omitzero struct failed: %v", err)
+	}
+	want := `{"kind":"textMessage","data":{}}`
+	if string(got) != want {
+		t.Fatalf("omitzero struct mismatch:\n got: %s\nwant: %s", got, want)
+	}
+
+	// Non-zero control must still serialize.
+	validEnum := NewDiffLineHunkBreak()
+	nonZero := Outer{
+		Data:       Child{Child: &validEnum},
+		ZeroEnum:   NewDiffLineAdded("+ok"),
+		CustomZero: customZeroChild{Active: true, Enum: NewDiffLineHunkBreak()},
+	}
+	got, err = json.Marshal(StreamEvent{Kind: "textMessage", Data: nonZero})
+	if err != nil {
+		t.Fatalf("marshal non-zero omitzero struct failed: %v", err)
+	}
+	want = `{"kind":"textMessage","data":{"data":{"child":{"kind":"hunk_break"}},"zero_enum":{"kind":"added","text":"+ok"},"custom_zero":{"Active":true,"enum":{"kind":"hunk_break"}}}}`
+	if string(got) != want {
+		t.Fatalf("non-zero omitzero struct mismatch:\n got: %s\nwant: %s", got, want)
+	}
+
+	// Non-zero invalid enum must NOT be omitted and must still fail validation.
+	invalidNonZero := Outer{
+		ZeroEnum: DiffLine{Kind: "added"},
+	}
+	if data, err := json.Marshal(StreamEvent{Kind: "textMessage", Data: invalidNonZero}); err == nil {
+		t.Fatalf("expected non-zero invalid enum in omitzero field to fail marshal, got %s", data)
+	}
+}
+
+// 2e: Preserve addressability for slice and addressable array elements so pointer-receiver marshalers run.
+type ptrCodec struct {
+	Raw string
+}
+
+func (c *ptrCodec) MarshalJSON() ([]byte, error) {
+	return []byte(`"custom"`), nil
+}
+
+func TestAddressabilityPreservedForSliceAndArrayElements(t *testing.T) {
+	type Holder struct {
+		Custom ptrCodec `json:"custom"`
+		Value  DiffLine `json:"value"`
+	}
+
+	// Slice elements are addressable in Go: *ptrCodec.MarshalJSON must run.
+	slicePayload := []Holder{
+		{Custom: ptrCodec{Raw: "ignored"}, Value: NewDiffLineHunkBreak()},
+	}
+	got, err := json.Marshal(StreamEvent{Kind: "textMessage", Data: slicePayload})
+	if err != nil {
+		t.Fatalf("marshal slice of Holder failed: %v", err)
+	}
+	want := `{"kind":"textMessage","data":[{"custom":"custom","value":{"kind":"hunk_break"}}]}`
+	if string(got) != want {
+		t.Fatalf("slice element addressability lost:\n got: %s\nwant: %s", got, want)
+	}
+
+	// Addressable array elements (&[1]Holder): *ptrCodec.MarshalJSON must run.
+	arrPayload := [1]Holder{
+		{Custom: ptrCodec{Raw: "ignored"}, Value: NewDiffLineHunkBreak()},
+	}
+	got, err = json.Marshal(StreamEvent{Kind: "textMessage", Data: &arrPayload})
+	if err != nil {
+		t.Fatalf("marshal pointer to array of Holder failed: %v", err)
+	}
+	if string(got) != want {
+		t.Fatalf("addressable array element addressability lost:\n got: %s\nwant: %s", got, want)
+	}
+
+	// Non-addressable array elements ([1]Holder by value): matches encoding/json (pointer receiver does not run).
+	got, err = json.Marshal(StreamEvent{Kind: "textMessage", Data: arrPayload})
+	if err != nil {
+		t.Fatalf("marshal non-addressable array of Holder failed: %v", err)
+	}
+	wantNonAddr := `{"kind":"textMessage","data":[{"custom":{"Raw":"ignored"},"value":{"kind":"hunk_break"}}]}`
+	if string(got) != wantNonAddr {
+		t.Fatalf("non-addressable array element mismatch:\n got: %s\nwant: %s", got, wantNonAddr)
+	}
+}
+
+// 4a: Option<T> payloads in both homogeneous and heterogeneous adjacent-tagged enums.
+func TestAdjacentTaggedOptionPayloads(t *testing.T) {
+	// Homogeneous Option<String>: explicit null accepted & round-trips.
+	nullText := NewMaybeTextValue(nil)
+	encoded, err := json.Marshal(nullText)
+	if err != nil {
+		t.Fatalf("expected homogeneous Option<String> explicit null to marshal, got %v", err)
+	}
+	if string(encoded) != `{"kind":"value","data":null}` {
+		t.Fatalf("unexpected homogeneous explicit null JSON: %s", encoded)
+	}
+	var decodedText MaybeText
+	if err := json.Unmarshal(encoded, &decodedText); err != nil {
+		t.Fatalf("expected homogeneous Option<String> explicit null to unmarshal, got %v", err)
+	}
+	if decodedText.Kind != "value" || decodedText.Data == nil || *decodedText.Data != nil {
+		t.Fatalf("expected non-nil outer pointer with nil inner *string, got %+v", decodedText)
+	}
+	reencoded, err := json.Marshal(decodedText)
+	if err != nil || string(reencoded) != `{"kind":"value","data":null}` {
+		t.Fatalf("round-trip marshal of homogeneous explicit null failed: %s, %v", reencoded, err)
+	}
+
+	// Homogeneous Option<String>: non-null value round-trips.
+	someText := NewMaybeTextValue(ptr("hello"))
+	encoded, err = json.Marshal(someText)
+	if err != nil || string(encoded) != `{"kind":"value","data":"hello"}` {
+		t.Fatalf("homogeneous non-null marshal mismatch: %s, %v", encoded, err)
+	}
+	var decodedSome MaybeText
+	if err := json.Unmarshal(encoded, &decodedSome); err != nil {
+		t.Fatalf("unmarshal homogeneous non-null failed: %v", err)
+	}
+	if decodedSome.Data == nil || *decodedSome.Data == nil || **decodedSome.Data != "hello" {
+		t.Fatalf("homogeneous non-null round-trip mismatch: %+v", decodedSome)
+	}
+
+	// Homogeneous Option<String>: missing content and zero value still rejected.
+	if data, err := json.Marshal(MaybeText{Kind: "value"}); err == nil {
+		t.Fatalf("expected missing content on MaybeText to fail marshal, got %s", data)
+	}
+	if data, err := json.Marshal(MaybeText{}); err == nil {
+		t.Fatalf("expected zero-value MaybeText to fail marshal, got %s", data)
+	}
+	if err := json.Unmarshal([]byte(`{"kind":"value"}`), &decodedText); err == nil {
+		t.Fatalf("expected missing content JSON to fail unmarshal")
+	}
+
+	// Homogeneous Option<DiffLine>: explicit null succeeds, valid nested succeeds, invalid nested fails.
+	encoded, err = json.Marshal(NewMaybeDiffValue(nil))
+	if err != nil || string(encoded) != `{"kind":"value","data":null}` {
+		t.Fatalf("homogeneous Option<DiffLine> explicit null mismatch: %s, %v", encoded, err)
+	}
+	var decodedDiff MaybeDiff
+	if err := json.Unmarshal(encoded, &decodedDiff); err != nil {
+		t.Fatalf("unmarshal MaybeDiff null failed: %v", err)
+	}
+	if decodedDiff.Data == nil || *decodedDiff.Data != nil {
+		t.Fatalf("expected non-nil outer pointer for MaybeDiff null, got %+v", decodedDiff)
+	}
+	validDiff := NewDiffLineAdded("+x")
+	encoded, err = json.Marshal(NewMaybeDiffValue(&validDiff))
+	if err != nil || string(encoded) != `{"kind":"value","data":{"kind":"added","text":"+x"}}` {
+		t.Fatalf("homogeneous Option<DiffLine> non-null mismatch: %s, %v", encoded, err)
+	}
+	invalidDiff := DiffLine{}
+	if data, err := json.Marshal(NewMaybeDiffValue(&invalidDiff)); err == nil {
+		t.Fatalf("expected invalid nested DiffLine inside MaybeDiff to fail marshal, got %s", data)
+	}
+
+	// Heterogeneous Option<String> & Option<DiffLine> alongside non-optional Count(u32).
+	encoded, err = json.Marshal(NewHeteroOptEventMaybeText(nil))
+	if err != nil || string(encoded) != `{"kind":"maybe_text","data":null}` {
+		t.Fatalf("heterogeneous Option<String> explicit null mismatch: %s, %v", encoded, err)
+	}
+	var decodedHet HeteroOptEvent
+	if err := json.Unmarshal(encoded, &decodedHet); err != nil {
+		t.Fatalf("unmarshal heterogeneous Option<String> null failed: %v", err)
+	}
+	reencoded, err = json.Marshal(decodedHet)
+	if err != nil || string(reencoded) != `{"kind":"maybe_text","data":null}` {
+		t.Fatalf("round-trip marshal of heterogeneous Option<String> null failed: %s, %v", reencoded, err)
+	}
+
+	encoded, err = json.Marshal(NewHeteroOptEventMaybeText(ptr("world")))
+	if err != nil || string(encoded) != `{"kind":"maybe_text","data":"world"}` {
+		t.Fatalf("heterogeneous Option<String> non-null mismatch: %s, %v", encoded, err)
+	}
+
+	encoded, err = json.Marshal(NewHeteroOptEventMaybeDiff(nil))
+	if err != nil || string(encoded) != `{"kind":"maybe_diff","data":null}` {
+		t.Fatalf("heterogeneous Option<DiffLine> explicit null mismatch: %s, %v", encoded, err)
+	}
+	if data, err := json.Marshal(NewHeteroOptEventMaybeDiff(&invalidDiff)); err == nil {
+		t.Fatalf("expected invalid nested DiffLine inside HeteroOptEvent to fail marshal, got %s", data)
+	}
+
+	// Missing content on optional variant and typed nil on non-optional variant must both fail.
+	if data, err := json.Marshal(HeteroOptEvent{Kind: "maybe_text"}); err == nil {
+		t.Fatalf("expected missing content on HeteroOptEvent.maybe_text to fail marshal, got %s", data)
+	}
+	if data, err := json.Marshal(HeteroOptEvent{Kind: "count", Data: (*uint32)(nil)}); err == nil {
+		t.Fatalf("expected typed nil on non-optional HeteroOptEvent.count to fail marshal, got %s", data)
+	}
+	if err := json.Unmarshal([]byte(`{"kind":"maybe_text"}`), &decodedHet); err == nil {
+		t.Fatalf("expected missing content JSON on HeteroOptEvent.maybe_text to fail unmarshal")
+	}
+	if err := json.Unmarshal([]byte(`{"kind":"count","data":null}`), &decodedHet); err == nil {
+		t.Fatalf("expected null content JSON on non-optional HeteroOptEvent.count to fail unmarshal")
+	}
+}
 "#,
     )
     .expect("write Go runtime test");

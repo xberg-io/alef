@@ -185,16 +185,37 @@ pub(in crate::backends::go::gen_bindings) fn gen_ptr_helper() -> String {
     crate::backends::go::template_env::render("ptr_helper.jinja", minijinja::Value::default())
 }
 
+/// Test-only shorthand for [`gen_adjacent_tagged_marshal_helper_with_aliases`] using the
+/// default stdlib package identifiers (`encoding`, `reflect`, `sync`).
+#[cfg(test)]
+pub(in crate::backends::go::gen_bindings) fn gen_adjacent_tagged_marshal_helper() -> String {
+    gen_adjacent_tagged_marshal_helper_with_aliases("encoding", "reflect", "sync")
+}
+
 /// Generate the package-level reflection rewrite helper used by adjacent-tagged enum
-/// `MarshalJSON` methods.
+/// `MarshalJSON` methods, using explicit package identifiers for `encoding`, `reflect`, and
+/// `sync` so generated imports cannot collide with configured capsule import aliases.
 ///
 /// Emitted once per generated `binding.go` when at least one adjacent-tagged enum is present.
-/// Validates every nested adjacent-tagged enum (including typed-nil payloads), detects
-/// reference cycles across the full value graph, unwraps generated struct wire-value helpers
-/// (preserving `[]byte` integer-array encoding), and rewrites into cached methodless structs
-/// so a single `json.Marshal` pass encodes the entire graph in linear time.
-pub(in crate::backends::go::gen_bindings) fn gen_adjacent_tagged_marshal_helper() -> String {
-    crate::backends::go::template_env::render("adjacent_tagged_marshal_helper.jinja", minijinja::Value::default())
+/// Within a single helper pass, validates nested adjacent-tagged enums, detects reference cycles
+/// across values traversed by the pass, unwraps generated struct wire-value helpers (preserving
+/// `[]byte` integer-array encoding), and rewrites into cached methodless structs so `json.Marshal`
+/// encodes the rewritten portion in one linear pass. Nested custom `MarshalJSON` boundaries (such
+/// as flattened structs) are returned unchanged and fall outside the pass's cycle detection and
+/// linear-time guarantee.
+pub(in crate::backends::go::gen_bindings) fn gen_adjacent_tagged_marshal_helper_with_aliases(
+    encoding_pkg: &str,
+    reflect_pkg: &str,
+    sync_pkg: &str,
+) -> String {
+    crate::backends::go::template_env::render(
+        "adjacent_tagged_marshal_helper.jinja",
+        crate::alef_context! {
+            encoding_pkg,
+            reflect_pkg,
+            sync_pkg,
+        },
+    )
 }
 
 /// The error type `lastError()` constructs: the configured crate error type, else the first

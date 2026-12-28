@@ -150,7 +150,14 @@ pub(super) fn gen_trampoline(
         out.push_str("\t}\n");
 
         if !matches!(&method.return_type, TypeRef::Unit) {
-            gen_result_conversion(out, &method.return_type, direct_type.as_deref());
+            gen_result_conversion(
+                out,
+                trait_pascal,
+                &method_pascal,
+                &method.return_type,
+                direct_type.as_deref(),
+                true,
+            );
         }
     } else if writeback.is_some() && matches!(method.return_type, TypeRef::Unit) {
         // Infallible unit-returning write-back method: call it as a statement; there is no result
@@ -171,15 +178,37 @@ pub(super) fn gen_trampoline(
         out.push('\n');
 
         if !matches!(&method.return_type, TypeRef::Unit) {
-            gen_result_conversion(out, &method.return_type, direct_type.as_deref());
+            gen_result_conversion(
+                out,
+                trait_pascal,
+                &method_pascal,
+                &method.return_type,
+                direct_type.as_deref(),
+                false,
+            );
         }
     }
 
     if let Some(name) = writeback {
         let local = format!("go{}", capitalize(name));
         let out_name = format!("out{}", capitalize(name));
+        let has_out_error =
+            fallible || crate::backends::ffi::trait_bridge::returns_through_out_result(&method.return_type, fallible);
         out.push_str(&format!("\tif {out_name} != nil {{\n"));
-        out.push_str(&format!("\t\tjsonBytes, _ := json.Marshal({local})\n"));
+        out.push_str(&format!("\t\tjsonBytes, marshalErr := json.Marshal({local})\n"));
+        out.push_str("\t\tif marshalErr != nil {\n");
+        if !fallible {
+            out.push_str(&format!(
+                "\t\t\tfmt.Fprintln(os.Stderr, \"[{trait_pascal}Bridge] host '{method_pascal}' failed to marshal write-back '{name}':\", marshalErr)\n"
+            ));
+        }
+        if has_out_error {
+            out.push_str("\t\t\tif outError != nil {\n");
+            out.push_str("\t\t\t\t*outError = C.CString(marshalErr.Error())\n");
+            out.push_str("\t\t\t}\n");
+        }
+        out.push_str("\t\t\treturn 1\n");
+        out.push_str("\t\t}\n");
         out.push_str(&format!("\t\t*{out_name} = C.CString(string(jsonBytes))\n"));
         out.push_str("\t}\n");
     }
@@ -200,7 +229,14 @@ pub(super) fn gen_trampoline(
 /// while Json/Named/Vec/Map returns are parsed as JSON payloads. Keep those contracts
 /// separate so string-like returns are not accidentally JSON-quoted and raw JSON payloads
 /// are not double-encoded.
-fn gen_result_conversion(out: &mut String, return_type: &TypeRef, direct_type: Option<&str>) {
+fn gen_result_conversion(
+    out: &mut String,
+    trait_pascal: &str,
+    method_pascal: &str,
+    return_type: &TypeRef,
+    direct_type: Option<&str>,
+    fallible: bool,
+) {
     if let Some(direct_type) = direct_type {
         match return_type {
             TypeRef::Primitive(crate::core::ir::PrimitiveType::Bool) => {
@@ -233,7 +269,18 @@ fn gen_result_conversion(out: &mut String, return_type: &TypeRef, direct_type: O
                 out.push_str("\t*outResult = cResult\n");
             }
             _ => {
-                out.push_str("\tjsonBytes, _ := json.Marshal(callbackResult)\n");
+                out.push_str("\tjsonBytes, marshalErr := json.Marshal(callbackResult)\n");
+                out.push_str("\tif marshalErr != nil {\n");
+                if !fallible {
+                    out.push_str(&format!(
+                        "\t\tfmt.Fprintln(os.Stderr, \"[{trait_pascal}Bridge] host '{method_pascal}' failed to marshal result:\", marshalErr)\n"
+                    ));
+                }
+                out.push_str("\t\tif outError != nil {\n");
+                out.push_str("\t\t\t*outError = C.CString(marshalErr.Error())\n");
+                out.push_str("\t\t}\n");
+                out.push_str("\t\treturn 1\n");
+                out.push_str("\t}\n");
                 out.push_str("\tcResult := C.CString(string(jsonBytes))\n");
                 out.push_str("\t*outResult = cResult\n");
             }

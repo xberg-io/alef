@@ -788,13 +788,102 @@ fn writeback_trampoline_declares_out_param_and_marshals_document() {
     );
     assert!(
         out.contains("if outDocument != nil {")
-            && out.contains("jsonBytes, _ := json.Marshal(goDocument)")
+            && out.contains("jsonBytes, marshalErr := json.Marshal(goDocument)")
+            && out.contains("if marshalErr != nil {")
+            && out.contains("*outError = C.CString(marshalErr.Error())")
+            && out.contains("return 1")
             && out.contains("*outDocument = C.CString(string(jsonBytes))"),
-        "trampoline must marshal the mutated document into the reply slot;\nactual:\n{out}"
+        "trampoline must check json.Marshal error and surface it via outError before writing reply slot;\nactual:\n{out}"
+    );
+    assert!(
+        !out.contains("jsonBytes, _ := json.Marshal"),
+        "trampoline must never silently discard json.Marshal errors;\nactual:\n{out}"
     );
     assert!(
         out.contains("impl.Process(&goDocument)"),
         "the interface must receive the document by pointer so the host can mutate it;\nactual:\n{out}"
+    );
+}
+
+#[test]
+fn infallible_writeback_trampoline_surfaces_marshal_error_without_writing_empty_reply() {
+    let mut method = writeback_method(true);
+    method.error_type = None;
+    let mut out = String::new();
+    gen_trampoline(
+        &mut out,
+        "PostProcessor",
+        "PostProcessor",
+        &method,
+        Some("document"),
+        false,
+    );
+
+    assert!(
+        out.contains("jsonBytes, marshalErr := json.Marshal(goDocument)")
+            && out.contains("if marshalErr != nil {")
+            && out.contains("fmt.Fprintln(os.Stderr, \"[PostProcessorBridge] host 'Process' failed to marshal write-back 'document':\", marshalErr)")
+            && out.contains("return 1"),
+        "infallible write-back trampoline must log marshal error and return status 1:\n{out}"
+    );
+    // Infallible Unit-returning vtable calls do not pass out_error from Rust, so Go must not dereference outError.
+    assert!(
+        !out.contains("*outError ="),
+        "infallible Unit write-back must not dereference outError:\n{out}"
+    );
+    assert!(
+        !out.contains("jsonBytes, _ := json.Marshal"),
+        "trampoline must not discard json.Marshal errors:\n{out}"
+    );
+}
+
+#[test]
+fn json_result_trampolines_check_marshal_errors_for_fallible_and_infallible_methods() {
+    let fallible_method = crate::core::ir::MethodDef {
+        name: "compute".to_string(),
+        return_type: TypeRef::Named("ComputeResult".to_string()),
+        error_type: Some("Error".to_string()),
+        receiver: Some(ReceiverKind::Ref),
+        ..Default::default()
+    };
+    let mut fallible_out = String::new();
+    gen_trampoline(&mut fallible_out, "Worker", "Worker", &fallible_method, None, false);
+    assert!(
+        fallible_out.contains("jsonBytes, marshalErr := json.Marshal(callbackResult)")
+            && fallible_out.contains("if marshalErr != nil {")
+            && fallible_out.contains("if outError != nil {")
+            && fallible_out.contains("*outError = C.CString(marshalErr.Error())")
+            && fallible_out.contains("return 1"),
+        "fallible JSON result trampoline must propagate marshal error via outError and return 1:\n{fallible_out}"
+    );
+    assert!(
+        !fallible_out.contains("jsonBytes, _ := json.Marshal"),
+        "fallible JSON result trampoline must not discard json.Marshal error:\n{fallible_out}"
+    );
+
+    let infallible_method = crate::core::ir::MethodDef {
+        name: "compute".to_string(),
+        return_type: TypeRef::Named("ComputeResult".to_string()),
+        error_type: None,
+        receiver: Some(ReceiverKind::Ref),
+        ..Default::default()
+    };
+    let mut infallible_out = String::new();
+    gen_trampoline(&mut infallible_out, "Worker", "Worker", &infallible_method, None, false);
+    assert!(
+        infallible_out.contains("jsonBytes, marshalErr := json.Marshal(callbackResult)")
+            && infallible_out.contains("if marshalErr != nil {")
+            && infallible_out.contains(
+                "fmt.Fprintln(os.Stderr, \"[WorkerBridge] host 'Compute' failed to marshal result:\", marshalErr)"
+            )
+            && infallible_out.contains("if outError != nil {")
+            && infallible_out.contains("*outError = C.CString(marshalErr.Error())")
+            && infallible_out.contains("return 1"),
+        "infallible JSON result trampoline must log, set outError when non-nil, and return 1:\n{infallible_out}"
+    );
+    assert!(
+        !infallible_out.contains("jsonBytes, _ := json.Marshal"),
+        "infallible JSON result trampoline must not discard json.Marshal error:\n{infallible_out}"
     );
 }
 
