@@ -356,7 +356,15 @@ pub(in crate::backends::rustler::gen_bindings) fn gen_nif_function(
                         }
                     }
                     TypeRef::Duration => format!("std::time::Duration::from_millis({})", p.name),
-                    TypeRef::Vec(inner) if p.is_ref && matches!(inner.as_ref(), TypeRef::String | TypeRef::Char) => {
+                    TypeRef::Vec(inner)
+                        if p.is_ref
+                            && !p.optional
+                            && !p.vec_inner_is_ref
+                            && matches!(inner.as_ref(), TypeRef::String | TypeRef::Char) => {
+                        format!("&{}", p.name)
+                    }
+                    TypeRef::Vec(inner)
+                        if p.is_ref && matches!(inner.as_ref(), TypeRef::String | TypeRef::Char) => {
                         if p.optional {
                             deser_lines.push(render_named_deser_line("vec_str_refs_optional.rs.jinja", &p.name));
                         } else {
@@ -508,7 +516,15 @@ pub(in crate::backends::rustler::gen_bindings) fn gen_nif_function(
                         }
                     }
                     TypeRef::Duration => format!("std::time::Duration::from_millis({})", p.name),
-                    TypeRef::Vec(inner) if p.is_ref && matches!(inner.as_ref(), TypeRef::String | TypeRef::Char) => {
+                    TypeRef::Vec(inner)
+                        if p.is_ref
+                            && !p.optional
+                            && !p.vec_inner_is_ref
+                            && matches!(inner.as_ref(), TypeRef::String | TypeRef::Char) => {
+                        format!("&{}", p.name)
+                    }
+                    TypeRef::Vec(inner)
+                        if p.is_ref && matches!(inner.as_ref(), TypeRef::String | TypeRef::Char) => {
                         if p.optional {
                             deser_lines.push(render_named_deser_line("vec_str_refs_optional.rs.jinja", &p.name));
                         } else {
@@ -634,6 +650,56 @@ mod tests {
 
     fn plain_nif(func: &FunctionDef) -> String {
         render(func, &set(&[]), &set(&[]), &set(&[]))
+    }
+
+    #[test]
+    fn string_slice_arguments_preserve_core_element_ownership() {
+        for with_default_config in [false, true] {
+            for (inner_is_ref, expected) in [(false, "&texts"), (true, "&texts_refs")] {
+                let mut params = vec![ParamDef {
+                    name: "texts".to_string(),
+                    ty: TypeRef::Vec(Box::new(TypeRef::String)),
+                    is_ref: true,
+                    vec_inner_is_ref: inner_is_ref,
+                    ..ParamDef::default()
+                }];
+                let default_types = if with_default_config {
+                    params.push(required_named_ref_param("config", "Options"));
+                    set(&["Options"])
+                } else {
+                    set(&[])
+                };
+                let func = FunctionDef {
+                    name: "consume".to_string(),
+                    rust_path: "sample_crate::consume".to_string(),
+                    params,
+                    return_type: TypeRef::Primitive(PrimitiveType::F64),
+                    error_type: Some("Error".to_string()),
+                    ..FunctionDef::default()
+                };
+                let empty = set(&[]);
+                let body = gen_nif_function(
+                    &func,
+                    &RustlerMapper,
+                    &empty,
+                    &default_types,
+                    &empty,
+                    "sample_crate",
+                    &SchedulerConfig {
+                        cpu_bound: &empty,
+                        io_bound: &empty,
+                        normal: &empty,
+                    },
+                    &AHashMap::default(),
+                );
+                let arguments = if with_default_config { "," } else { ")" };
+                assert!(
+                    body.contains(&format!("sample_crate::consume({expected}{arguments}")),
+                    "{body}"
+                );
+                assert_eq!(body.contains("Vec<&str>"), inner_is_ref, "{body}");
+            }
+        }
     }
 
     /// Regression test for a shipped defect: a free function whose only non-delegatable params are
