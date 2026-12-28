@@ -1,4 +1,4 @@
-use super::args::{handle_type, opaque_argument};
+use super::args::{handle_type, opaque_argument, string_slice_argument};
 use super::default_deserialization::{render_fallible_deser_line, render_term_deser_line, vec_deser_lines};
 use super::shared::{hoist_opaque_argument_locks, render_async_body, render_preamble, resolve_core_type_path};
 use crate::backends::rustler::gen_bindings::types::gen_rustler_wrap_return;
@@ -173,6 +173,9 @@ pub(in crate::backends::rustler::gen_bindings) fn gen_nif_async_function(
                             bound_name
                         };
                     }
+                if let Some(argument) = string_slice_argument(p) {
+                    return argument;
+                }
                 match &p.ty {
                     TypeRef::Named(name) if opaque_types.contains(name.as_str()) => {
                         opaque_argument(p)
@@ -322,4 +325,52 @@ pub(in crate::backends::rustler::gen_bindings) fn gen_nif_async_function(
         },
     ));
     out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::core::ir::ParamDef;
+
+    #[test]
+    fn async_string_slice_arguments_match_the_core_element_ownership() {
+        let collect = "iter().map(String::as_str).collect::<Vec<_>>()";
+        for (optional, inner_is_ref, expected) in [
+            (false, true, format!("sample::run(&texts.{collect}, ")),
+            (true, false, "sample::run(texts.as_deref(), ".to_string()),
+        ] {
+            let texts = ParamDef {
+                name: "texts".to_string(),
+                ty: TypeRef::Vec(Box::new(TypeRef::String)),
+                is_ref: true,
+                optional,
+                vec_inner_is_ref: inner_is_ref,
+                ..ParamDef::default()
+            };
+            // A default-config parameter is what makes an async function with a slice delegate.
+            let config = ParamDef {
+                name: "config".to_string(),
+                ty: TypeRef::Named("Options".to_string()),
+                ..ParamDef::default()
+            };
+            let func = FunctionDef {
+                name: "run".to_string(),
+                rust_path: "sample::run".to_string(),
+                is_async: true,
+                params: vec![texts, config],
+                return_type: TypeRef::Unit,
+                ..FunctionDef::default()
+            };
+            let rendered = gen_nif_async_function(
+                &func,
+                &RustlerMapper,
+                &AHashSet::new(),
+                &AHashSet::from_iter(["Options".to_string()]),
+                &AHashSet::new(),
+                "sample",
+                &AHashMap::new(),
+            );
+            assert!(rendered.contains(&expected), "{rendered}");
+        }
+    }
 }

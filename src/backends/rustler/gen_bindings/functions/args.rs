@@ -16,6 +16,9 @@ pub(super) fn gen_rustler_method_call_args(
 }
 
 fn method_call_arg(p: &ParamDef, opaque_types: &AHashSet<String>, default_types: &AHashSet<String>) -> String {
+    if let Some(argument) = string_slice_argument(p) {
+        return argument;
+    }
     match &p.ty {
         TypeRef::Named(name) if opaque_types.contains(name.as_str()) => opaque_argument(p),
         TypeRef::Named(name) if default_types.contains(name.as_str()) => default_named_arg(p),
@@ -51,6 +54,23 @@ fn method_call_arg(p: &ParamDef, opaque_types: &AHashSet<String>, default_types:
         }
         _ => p.name.clone(),
     }
+}
+
+/// The argument for a core `&[String]` or `&[&str]` parameter received as an owned `Vec<String>`.
+/// `None` for any other parameter.
+pub(super) fn string_slice_argument(p: &ParamDef) -> Option<String> {
+    let TypeRef::Vec(inner) = &p.ty else { return None };
+    if !p.is_ref || p.is_mut || !matches!(inner.as_ref(), TypeRef::String | TypeRef::Char) {
+        return None;
+    }
+    let name = &p.name;
+    let refs = "iter().map(String::as_str).collect::<Vec<_>>()";
+    Some(match (p.optional, p.vec_inner_is_ref) {
+        (false, false) => format!("&{name}"),
+        (false, true) => format!("&{name}.{refs}"),
+        (true, false) => format!("{name}.as_deref()"),
+        (true, true) => format!("{name}.as_ref().map(|v| v.{refs}).as_deref()"),
+    })
 }
 
 /// The NIF parameter type of the opaque handle `p` of type `name`.
@@ -163,4 +183,34 @@ pub(super) fn core_bytes_argument(p: &ParamDef) -> String {
         format!("{}.as_slice().to_vec()", p.name)
     };
     core_bytes_from_owned(&owned, p.optional, p.is_ref)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn string_slice_method_arguments_match_the_core_element_ownership() {
+        for (optional, inner_is_ref, expected) in [
+            (false, false, "&texts"),
+            (false, true, "&texts.iter().map(String::as_str).collect::<Vec<_>>()"),
+            (true, false, "texts.as_deref()"),
+            (
+                true,
+                true,
+                "texts.as_ref().map(|v| v.iter().map(String::as_str).collect::<Vec<_>>()).as_deref()",
+            ),
+        ] {
+            let params = [ParamDef {
+                name: "texts".to_string(),
+                ty: TypeRef::Vec(Box::new(TypeRef::String)),
+                is_ref: true,
+                optional,
+                vec_inner_is_ref: inner_is_ref,
+                ..ParamDef::default()
+            }];
+            let rendered = gen_rustler_method_call_args(&params, &AHashSet::new(), &AHashSet::new());
+            assert_eq!(rendered, expected, "optional={optional} inner_is_ref={inner_is_ref}");
+        }
+    }
 }

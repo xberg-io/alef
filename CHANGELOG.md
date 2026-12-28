@@ -58,6 +58,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Go trait bridges: a `Vec` or map parameter of a sealed interface is decoded instead of failing every call.
 - Go: an adjacently tagged variant with an `Option` payload encodes `None` as `null` and decodes a `null` or
   missing payload.
+- Rustler: async functions and opaque methods convert a `&[&str]` parameter, and borrow an optional `&[String]` one,
+  instead of passing the owned `Vec` through.
 
 ## [1.4.0] - 2026-12-28
 
