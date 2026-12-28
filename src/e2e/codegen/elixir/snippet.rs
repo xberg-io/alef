@@ -111,7 +111,7 @@ pub(super) fn render_in_session(
         args = inject_visitor_into_options(&mut setup_lines, &args, &visitor_arg);
     }
     args = append_extra_args(args, recipe.extra_args);
-    let call_args = apply_client_factory(
+    let (call_args, has_client_factory) = apply_client_factory(
         &mut setup_lines,
         args,
         ClientFactoryContext {
@@ -128,12 +128,18 @@ pub(super) fn render_in_session(
         .iter()
         .any(|assertion| assertion.assertion_type == "error");
     let presentation = session.resolve(fixture, e2e_config, lang);
+    let returns_result = override_config
+        .and_then(|value| value.returns_result)
+        .unwrap_or(call.returns_result || has_client_factory);
+    let unwrap_presentation =
+        returns_result && !call.returns_void && !is_streaming && !expects_error && !presentation.is_empty();
     Ok(crate::e2e::template_env::render(
         "elixir/snippet_body.jinja",
         crate::alef_context! {
             setup_lines => setup_lines, call_expr => call_expr, result_var => call.effective_result_var(),
             returns_void => call.returns_void, is_streaming => is_streaming,
             expects_error => expects_error, presentation => presentation,
+            unwrap_presentation => unwrap_presentation,
         },
     ))
 }
@@ -158,7 +164,11 @@ struct ClientFactoryContext<'a> {
 /// comes from the environment and the base URL is left at the binding default unless the
 /// fixture's `docs.client` names one, matching `java/snippet_body.jinja` and
 /// `csharp/snippet_body.jinja`.
-fn apply_client_factory(setup_lines: &mut Vec<String>, args: String, context: ClientFactoryContext<'_>) -> String {
+fn apply_client_factory(
+    setup_lines: &mut Vec<String>,
+    args: String,
+    context: ClientFactoryContext<'_>,
+) -> (String, bool) {
     let ClientFactoryContext {
         fixture,
         e2e_config,
@@ -176,7 +186,7 @@ fn apply_client_factory(setup_lines: &mut Vec<String>, args: String, context: Cl
                 .and_then(|value| value.client_factory.as_deref())
         })
     else {
-        return args;
+        return (args, false);
     };
     if let Some((from_json_factory, json)) =
         crate::e2e::codegen::client_factory::client_config_call(fixture, e2e_config, call, "elixir")
@@ -185,11 +195,7 @@ fn apply_client_factory(setup_lines: &mut Vec<String>, args: String, context: Cl
             "{{:ok, client}} = {module}.{from_json_factory}(\"{}\")",
             crate::e2e::escape::escape_elixir(&json)
         ));
-        return if args.is_empty() {
-            "client".to_string()
-        } else {
-            format!("client, {args}")
-        };
+        return (with_client_arg(args), true);
     }
     let api_key_var = crate::e2e::fixture::FixtureEnv::api_key_var_or_default(fixture.env.as_ref());
     // `fetch_env!/1` is the Elixir spelling of "this credential is required": it raises
@@ -214,6 +220,10 @@ fn apply_client_factory(setup_lines: &mut Vec<String>, args: String, context: Cl
         format!("api_key, {}", options.join(", "))
     };
     setup_lines.push(format!("{{:ok, client}} = {module}.{factory}({factory_args})"));
+    (with_client_arg(args), true)
+}
+
+fn with_client_arg(args: String) -> String {
     if args.is_empty() {
         "client".to_string()
     } else {
@@ -311,8 +321,29 @@ mod tests {
         e2e.call.result_var = "result".into();
         e2e.result_fields = ["summary".to_string(), "items".to_string()].into_iter().collect();
 
+        e2e.call.returns_result = true;
         let body = render_snippet_body(&fixture, &e2e, &ResolvedCrateConfig::default(), &[], &[]).expect("snippet");
 
+        assert!(
+            body.contains("case Sample.process() do\n  {:ok, result} ->\n    IO.puts(result.summary)"),
+            "{body}"
+        );
+        assert!(body.contains("    Enum.each(result.items, fn item ->"), "{body}");
+        assert!(
+            body.contains("  {:error, reason} ->\n    IO.puts(:stderr, \"Error: #{inspect(reason)}\")\nend"),
+            "{body}"
+        );
+        assert!(!body.contains("result = Sample.process()"), "{body}");
+
+        e2e.call.overrides.insert(
+            "elixir".into(),
+            CallOverride {
+                returns_result: Some(false),
+                ..Default::default()
+            },
+        );
+        let body = render_snippet_body(&fixture, &e2e, &ResolvedCrateConfig::default(), &[], &[]).expect("snippet");
+        assert!(!body.contains("case Sample.process() do"), "{body}");
         assert!(body.contains("result = Sample.process()"), "{body}");
         assert!(body.contains("IO.puts(result.summary)"), "{body}");
         assert!(body.contains("Enum.each(result.items, fn item ->"), "{body}");
