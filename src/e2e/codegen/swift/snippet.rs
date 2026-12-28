@@ -111,18 +111,19 @@ pub(super) fn render_in_session(
         Some(base_url) => format!("\"{}\"", values::escape_swift(base_url)),
         None => "nil".to_string(),
     };
-    let mut body = method
-        .lines()
-        .skip(2)
-        .take(body_line_count)
-        .map(|line| line.strip_prefix("        ").unwrap_or(line))
-        .map(|line| {
-            // `render_test_method` binds either `let <result_var> =` or `_ =`, never a blank
-            // `let  =`: the name comes from `CallConfig::effective_result_var`, which has no
-            // empty case. The two repairs that used to rewrite `let  =` here were a second
-            // derivation of the same blank-name rule, and they disagreed with the emitter
-            // about which of `_ =` and `let =` a blank meant. ~keep
-            if !expects_error && !call.returns_void {
+    // The test renderer discards each repeated call before emitting the final
+    // call. Only the latter supplies the value shown by the snippet.
+    let body_lines = method.lines().skip(2).take(body_line_count);
+    let result_call_line = body_lines
+        .clone()
+        .enumerate()
+        .filter_map(|(index, line)| line.trim_start().starts_with("_ = ").then_some(index))
+        .last();
+    let mut body = body_lines
+        .enumerate()
+        .map(|(index, line)| (index, line.strip_prefix("        ").unwrap_or(line)))
+        .map(|(index, line)| {
+            if !expects_error && !call.returns_void && Some(index) == result_call_line {
                 line.replacen("_ =", &format!("let {result_var} ="), 1)
             } else {
                 line.to_string()
@@ -417,6 +418,36 @@ mod tests {
         assert!(rendered.contains(".countItems()"));
         assert!(rendered.contains("print(result)"));
         assert!(!rendered.contains("XCTest"));
+    }
+
+    #[test]
+    fn repeated_calls_discard_earlier_results_and_bind_the_last() {
+        let fixture: Fixture = serde_json::from_value(serde_json::json!({
+            "id": "repeat_extract",
+            "description": "Reuse the extraction arguments",
+            "repeat": 3,
+            "docs": {"topic": "contract", "presentation": {"operations": [
+                {"op": "show", "path": "content", "display": true}
+            ]}},
+            "assertions": [{"type": "contains", "field": "content", "value": "hello"}]
+        }))
+        .expect("fixture");
+        let mut e2e = E2eConfig::default();
+        e2e.call.function = "extract".into();
+        e2e.call.r#async = true;
+        e2e.result_fields.insert("content".into());
+        let config = ResolvedCrateConfig {
+            name: "sample".into(),
+            ..ResolvedCrateConfig::default()
+        };
+
+        let rendered = render(&fixture, &e2e, &config, &[], &[]).expect("snippet renders");
+        assert_eq!(rendered.matches("_ = try await ").count(), 2, "{rendered}");
+        assert_eq!(rendered.matches("let result = try await ").count(), 1, "{rendered}");
+        let last_discard = rendered.rfind("_ = try await ").expect("discarded call");
+        let result = rendered.find("let result = try await ").expect("final result");
+        assert!(last_discard < result, "{rendered}");
+        assert!(rendered.contains("print(result.content())"), "{rendered}");
     }
 
     #[test]
