@@ -21,6 +21,8 @@ type Scorer interface {
 	Shutdown() error
 	// score
 	Score(text string, point *Point) (uint, error)
+	// tune
+	Tune(point *Point)
 }
 
 type ScorerLimitProvider interface {
@@ -100,6 +102,26 @@ func goScorerScore(
 	encoded, _ := json.Marshal(score)
 	*outResult = C.CString(string(encoded))
 	return 0
+}
+
+//export goScorerTune
+func goScorerTune(userData C.uintptr_t, point *C.char, outPoint **C.char) {
+	defer func() {
+		if r := recover(); r != nil {
+			fmt.Println(r)
+		}
+	}()
+	impl, ok := cgo.Handle(userData).Value().(Scorer)
+	if !ok {
+		return
+	}
+	var goPoint Point
+	if err := json.Unmarshal([]byte(C.GoString(point)), &goPoint); err != nil {
+		return
+	}
+	impl.Tune(&goPoint)
+	updated, _ := json.Marshal(goPoint)
+	*outPoint = C.CString(string(updated))
 }
 
 //export goScorerLimit

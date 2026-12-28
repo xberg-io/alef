@@ -161,10 +161,12 @@ fn gen_bridge_trait_method(
         "func (b *{}) {}({}) {} {{\n",
         bridge_name, method_pascal, params_str, return_type
     ));
-    out.push_str(&format!(
-        "\treturn {}.{}({})\n",
-        impl_receiver, method_pascal, params_call
-    ));
+    let keyword = if method.error_type.is_none() && matches!(method.return_type, TypeRef::Unit) {
+        ""
+    } else {
+        "return "
+    };
+    out.push_str(&format!("\t{keyword}{impl_receiver}.{method_pascal}({params_call})\n"));
     out.push_str("}\n\n");
 }
 

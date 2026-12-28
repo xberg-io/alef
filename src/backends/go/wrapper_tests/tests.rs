@@ -135,6 +135,7 @@ fn generated_go_tests_run_and_catch_a_field_the_native_layer_drops() {
         "--- PASS: TestAlefHandles/SessionNew",
         "--- PASS: TestAlefBridgeCallbacks/Scorer/Score",
         "--- PASS: TestAlefBridgeCallbacks/Scorer/Limit",
+        "--- PASS: TestAlefBridgeCallbacks/Scorer/Tune",
         "--- PASS: TestAlefBridgeRegistration/Scorer",
         "--- SKIP: TestAlefSkippedByConfiguration/Opaque",
     ] {

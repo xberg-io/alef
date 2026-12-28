@@ -65,6 +65,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Rustler: async functions and opaque methods convert a `&[&str]` parameter, and borrow an optional `&[String]` one,
   instead of passing the owned `Vec` through.
 - Go (Linux): `cmd/setup` uses a cached library on a filesystem that cannot lock a directory (NFS) instead of failing.
+- Go trait bridges: the callback of an infallible scalar or unit trait method matches the C vtable slot. A scalar
+  returns its value and a unit method returns `void`, neither with an `out_error` parameter (#1322).
+- Go: the `New<Trait>Bridge` wrapper of an infallible unit trait method compiles; it returned the call's missing
+  value (#1322).
 
 ### Changed (BREAKING)
 

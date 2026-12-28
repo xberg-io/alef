@@ -153,6 +153,9 @@ pub struct Score {
 pub trait Scorer: Send + Sync {
     fn score(&self, text: String) -> Result<Score, String>;
     fn adjust(&self, score: &mut Score) -> Result<(), String>;
+    fn touch(&self, score: &mut Score);
+    fn reset(&self);
+    fn dimensions(&self) -> usize;
 }
 
 #[doc(hidden)]
@@ -209,6 +212,23 @@ func (nanScorer) Adjust(score *Score) error {
 	return nil
 }
 
+func (nanScorer) Touch(score *Score) { score.Value = math.NaN() }
+
+func (nanScorer) Reset() {}
+
+func (nanScorer) Dimensions() uint { return 384 }
+
+func probeInfallible() (dimensions int, written bool) {
+	handle := cgo.NewHandle(Scorer(nanScorer{}))
+	defer handle.Delete()
+	score := C.CString(`{"value":1}`)
+	defer C.free(unsafe.Pointer(score))
+	var out *C.char
+	goScorerTouch(C.uintptr_t(handle), score, &out)
+	goScorerReset(C.uintptr_t(handle))
+	return int(goScorerDimensions(C.uintptr_t(handle))), out != nil
+}
+
 type probeReply struct {
 	status  int
 	message string
@@ -257,6 +277,12 @@ func TestAnUnencodableReplyFailsTheCallback(t *testing.T) {
 		if reply.status != 1 || reply.written || !strings.Contains(reply.message, "NaN") {
 			t.Errorf("%s: %+v", name, reply)
 		}
+	}
+}
+
+func TestSlotsWithoutAnErrorReturnTheirValueAndSkipAnUnencodableWriteback(t *testing.T) {
+	if dimensions, written := probeInfallible(); dimensions != 384 || written {
+		t.Errorf("dimensions %d, written %v", dimensions, written)
 	}
 }
 "#;

@@ -2,4 +2,4 @@ func {{ name }}(
 {% for param in params %}
 	{{ param }},
 {% endfor %}
-) (ret C.{{ return_type | default("int32_t") }}) {
+){% if return_type != "void" %} (ret C.{{ return_type | default("int32_t") }}){% endif %} {
