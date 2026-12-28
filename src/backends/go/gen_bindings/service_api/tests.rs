@@ -236,6 +236,10 @@ static inline int allocator_control(
     handler_response_free_t response_free,
     void *context
 ) {
+    /* Go holds the context in an unsafe.Pointer, so the runtime rejects a small integer. */
+    if ((uintptr_t)context < 4096) {
+        return -2;
+    }
     char *response = callback(context, "{}");
     int valid = response != NULL && strcmp(response, "{}") == 0;
     response_free(response);
@@ -254,7 +258,7 @@ func allocatorControl() int {
     return int(C.allocator_control(
         C.get_service_handler_callback(),
         C.get_service_handler_response_free(),
-        unsafe.Pointer(id),
+        id,
     ))
 }
 "#;

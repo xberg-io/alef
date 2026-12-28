@@ -53,6 +53,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   the stub declares each name once (#1317).
 - e2e (Go): an indexed assertion keeps its bounds guard when an earlier test in the file emitted the same one.
 - e2e (Elixir): a documented field presentation unwraps a tagged `{:ok, value}` result and reports the error.
+- Go: a service handler context is a C allocation instead of a registry number passed as `unsafe.Pointer`, which the
+  runtime rejects when it scans a stack.
 
 ## [1.4.0] - 2026-12-28
 

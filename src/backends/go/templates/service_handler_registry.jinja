@@ -2,28 +2,28 @@
 // They receive JSON-serialized request and return JSON response.
 type HandlerFunc func([]byte) ([]byte, error)
 
-// handlerRegistry maps opaque context indices to Go handlers.
+// handlerRegistry maps opaque context pointers to Go handlers.
 var (
 	handlerRegistryMu sync.Mutex
 	handlerRegistry   = make(map[uintptr]HandlerFunc)
-	handlerNextID     uintptr = 1
 )
 
-// registerHandler stores a Go handler in the registry and returns its opaque context ID.
-func registerHandler(fn HandlerFunc) uintptr {
+// registerHandler stores a Go handler and returns its opaque context. The context is a C
+// allocation: an integer held in an unsafe.Pointer crashes the runtime when it scans a stack.
+func registerHandler(fn HandlerFunc) unsafe.Pointer {
+	id := C.malloc(1)
 	handlerRegistryMu.Lock()
 	defer handlerRegistryMu.Unlock()
-	id := handlerNextID
-	handlerNextID++
-	handlerRegistry[id] = fn
+	handlerRegistry[uintptr(id)] = fn
 	return id
 }
 
 // unregisterHandler removes a handler from the registry.
-func unregisterHandler(id uintptr) {
+func unregisterHandler(id unsafe.Pointer) {
 	handlerRegistryMu.Lock()
 	defer handlerRegistryMu.Unlock()
-	delete(handlerRegistry, id)
+	delete(handlerRegistry, uintptr(id))
+	C.free(id)
 }
 
 // invokeHandler looks up a handler by ID and invokes it with the request JSON.
