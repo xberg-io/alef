@@ -62,7 +62,13 @@ pub(crate) fn has_constructor_extern(
     {
         return false;
     }
-    if fields.iter().any(|field| !json_param_decodes(field)) {
+    // No owned argument can fill a `'static` borrow, and a JSON string decoded inside the
+    // constructor cannot lend to a type with a lifetime parameter.
+    if fields.iter().any(|field| {
+        matches!(field.core_wrapper, CoreWrapper::StaticStr)
+            || !json_param_decodes(field)
+            || ty.has_lifetime_params && field_needs_json_bridge(&field.ty, field.optional)
+    }) {
         return false;
     }
     let all_primitive_fields = fields.iter().all(|f| matches!(f.ty, TypeRef::Primitive(_)));

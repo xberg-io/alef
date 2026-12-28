@@ -46,8 +46,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Swift: a map field, an optional list or another field that crosses the bridge as JSON no longer removes the type's
   Rust-bridge initializers and `new_with_fields`; the constructor takes such a field as a JSON string and panics on
-  invalid JSON. A field whose decode cannot be shown to compile (one naming a user type, `bytes`, a sanitized type or
-  an `Arc`/`Cow` wrapper) still gets no initializer. Each recorded signature is declared on its own, and a signature that `exclude_fields` reduces to
+  invalid JSON. A field whose decode cannot be shown to compile (one naming a user type, `bytes`, a sanitized type, a
+  `'static` borrow, a type with a lifetime parameter or an `Arc`/`Cow` wrapper) still gets no initializer. Each recorded signature is declared on its own, and a signature that `exclude_fields` reduces to
   another one is declared once (#1323).
 - Rustler: an `Option<&[String]>` argument keeps `None`, and a `&[String]` or `Option<&[String]>` argument is borrowed
   as owned strings instead of `&str` slices, which did not compile.

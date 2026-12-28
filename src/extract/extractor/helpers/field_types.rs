@@ -179,6 +179,30 @@ fn outermost_ident(ty: &syn::Type) -> Option<String> {
     None
 }
 
+/// Whether `ty` holds a `&'static` borrow anywhere, containers included (before resolution).
+///
+/// Resolution drops the reference, so an owned value of the resolved type cannot fill such a field.
+pub(crate) fn holds_static_borrow(ty: &syn::Type) -> bool {
+    match ty {
+        syn::Type::Reference(reference) => {
+            reference.lifetime.as_ref().is_some_and(|l| l.ident == "static") || holds_static_borrow(&reference.elem)
+        }
+        syn::Type::Group(group) => holds_static_borrow(&group.elem),
+        syn::Type::Paren(paren) => holds_static_borrow(&paren.elem),
+        syn::Type::Array(array) => holds_static_borrow(&array.elem),
+        syn::Type::Slice(slice) => holds_static_borrow(&slice.elem),
+        syn::Type::Tuple(tuple) => tuple.elems.iter().any(holds_static_borrow),
+        syn::Type::Path(path) => path.path.segments.iter().any(|segment| match &segment.arguments {
+            syn::PathArguments::AngleBracketed(arguments) => arguments.args.iter().any(|argument| match argument {
+                syn::GenericArgument::Type(inner) => holds_static_borrow(inner),
+                _ => false,
+            }),
+            _ => false,
+        }),
+        _ => false,
+    }
+}
+
 /// Detect a `&'static str` field, or an `Option` of one (before resolution).
 ///
 /// The resolved type is a plain `String` either way, so this is the only place the IR learns that

@@ -297,8 +297,9 @@ pub enum CoreWrapper {
     /// `Box<str>` — binding uses String, core needs `.into()` (same shape as Cow
     /// but distinct so backends can keep wrapper-specific behavior addressable). ~keep
     Box,
-    /// `&'static str` on an error variant field — binding uses String, so a conversion back
-    /// to the core error needs a `'static` borrow of the text. ~keep
+    /// A `&'static` borrow (`&'static str` on an error variant field, or one anywhere in a
+    /// struct field's type) — binding uses the owned type, so a conversion back to the core
+    /// type needs a `'static` borrow. ~keep
     StaticStr,
 }
 

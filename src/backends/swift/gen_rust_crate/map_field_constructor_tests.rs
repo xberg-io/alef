@@ -268,3 +268,59 @@ fn main() {
 
     compile_and_run(directory.path(), &[NEWTYPES, &wrappers, CALL]);
 }
+
+fn extracted(source_text: &str) -> ApiSurface {
+    let directory = tempfile::tempdir().unwrap();
+    let source = directory.path().join("lib.rs");
+    std::fs::write(&source, source_text).unwrap();
+    crate::extract::extractor::extract(&[source.as_path()], "sample_core", "0.0.0", None).unwrap()
+}
+
+#[test]
+fn a_type_without_fields_declares_no_initializer_it_does_not_define() {
+    let mut api = extracted("#[derive(Clone, Default, serde::Serialize, serde::Deserialize)]\npub struct Config {}\n");
+    api.types[0].version.constructor_history = vec![vec![]];
+    assert!(api.types[0].fields.is_empty() && api.types[0].has_default);
+
+    let externs = externs(&api.types[0], &HashSet::new());
+
+    assert!(!externs.contains("fn new("), "{externs}");
+    assert!(!wrappers(&api, &HashSet::new()).contains("fn new("));
+}
+
+#[test]
+fn a_field_borrowing_static_text_gets_no_initializer() {
+    for borrowed in [
+        "std::collections::HashMap<&'static str, &'static str>",
+        "Option<Vec<&'static str>>",
+        "&'static [&'static str]",
+        "&'static str",
+    ] {
+        let mut api = extracted(&format!(
+            "#[derive(Clone, Default)]\npub struct Config {{\n    pub name: String,\n    pub extra: {borrowed},\n}}\n"
+        ));
+        api.types[0].version.constructor_history = vec![vec!["name".to_string()]];
+
+        let externs = externs(&api.types[0], &HashSet::new());
+
+        assert_eq!(initializer_count(&externs), 1, "{borrowed}: {externs}");
+        assert!(
+            externs.contains("fn new(name: String) -> Config;"),
+            "{borrowed}: {externs}"
+        );
+    }
+}
+
+#[test]
+fn a_json_parameter_of_a_type_with_lifetimes_gets_no_initializer() {
+    let mut api = extracted(
+        "#[derive(Clone, Default)]\npub struct Config<'a> {\n    pub name: String,\n    \
+         pub extra: std::collections::HashMap<&'a str, &'a str>,\n}\n",
+    );
+    assert!(api.types[0].has_lifetime_params);
+    api.types[0].version.constructor_history = vec![vec!["name".to_string()]];
+
+    let externs = externs(&api.types[0], &HashSet::new());
+
+    assert_eq!(initializer_count(&externs), 1, "{externs}");
+}

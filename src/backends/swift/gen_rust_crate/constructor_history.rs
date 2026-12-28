@@ -106,6 +106,10 @@ pub(super) fn emit_externs(
     enum_kinds: EnumKinds<'_, '_>,
 ) -> String {
     let mut output = String::new();
+    // The wrapper gets no `impl` block for a type without fields, so nothing may be declared.
+    if owner.fields.is_empty() {
+        return output;
+    }
     let fields = constructor_fields(owner, exclude_fields, configured_features);
     for signature in signatures(owner, &fields) {
         // Gate each signature on its own fields, exactly as the wrapper `fn` is gated: a field
