@@ -47,6 +47,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Extraction: `impl FromStr for T` after `use std::str::FromStr` no longer exports `from_str`, matching the qualified
   spelling; the generated wrapper called a trait method that was not in scope (#1315).
 - Python: a `#[non_exhaustive]` enum variant no longer gets a factory the binding crate cannot compile (#1316).
+- Python: a data enum without Serde no longer matches a unit variant with a struct pattern, which failed
+  `clippy::unneeded_struct_pattern` (#1319).
 
 ## [1.4.0] - 2026-12-28
 

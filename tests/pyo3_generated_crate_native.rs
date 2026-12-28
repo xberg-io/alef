@@ -949,6 +949,22 @@ fn named_variant_fields_are_readable_without_serde() {
 }
 
 #[test]
+fn a_unit_variant_is_matched_without_a_struct_pattern() {
+    let fixture = Fixture::new(PAYLOAD_CORE, "");
+    let files = Pyo3Backend
+        .generate_bindings(&fixture.api, &fixture.config)
+        .expect("bindings");
+    let source = &files
+        .iter()
+        .find(|file| file.path.ends_with("lib.rs"))
+        .expect("native source")
+        .content;
+
+    assert!(source.contains(r#"Event::Empty => "Empty""#), "{source}");
+    assert!(source.contains(r#"Event::Count { .. } => "Count""#), "{source}");
+}
+
+#[test]
 fn the_stub_declares_the_payload_getters_of_an_enum_without_serde() {
     let fixture = Fixture::new(PAYLOAD_CORE, "[crates.python.stubs]\noutput='stubs/'\n");
     let stubs = Pyo3Backend

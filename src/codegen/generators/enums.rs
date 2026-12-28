@@ -984,7 +984,13 @@ fn variant_name_string_methods(enum_def: &EnumDef, core_path: &str, is_host_enum
             arms.push_str(&format!("            #[cfg({cfg})]\n"));
         }
         let name = &variant.name;
-        arms.push_str(&format!("            {core_path}::{name} {{ .. }} => \"{name}\",\n"));
+        // `Unit { .. }` is `clippy::unneeded_struct_pattern`. ~keep
+        let rest = if variant.fields.is_empty() && !variant.originally_had_data_fields {
+            ""
+        } else {
+            " { .. }"
+        };
+        arms.push_str(&format!("            {core_path}::{name}{rest} => \"{name}\",\n"));
     }
     if open || enum_def.is_non_exhaustive {
         let name = &enum_def.name;
