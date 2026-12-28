@@ -100,6 +100,7 @@ fn callback_signatures_match_ffi_for_scalar_unit_and_json_results() {
                 assert_eq!(go_header.contains(go_slot), ffi_slots.contains(&ffi_slot), "{out}");
             }
             if expected_return == "void" {
+                assert!(out.lines().any(|line| line.trim() == "impl.Process()"), "{out}");
                 assert!(!out.contains("ret = 0") && !out.contains("return 0"), "{out}");
             } else {
                 assert!(out.contains(&format!("ret C.{expected_return}")), "{out}");
