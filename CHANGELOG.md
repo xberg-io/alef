@@ -56,6 +56,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Go: a service handler context is a C allocation instead of a registry number passed as `unsafe.Pointer`, which the
   runtime rejects when it scans a stack.
 - Go trait bridges: a `Vec` or map parameter of a sealed interface is decoded instead of failing every call.
+- Go: an adjacently tagged variant with an `Option` payload encodes `None` as `null` and decodes a `null` or
+  missing payload.
 
 ## [1.4.0] - 2026-12-28
 

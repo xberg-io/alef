@@ -28,7 +28,11 @@ func (value {{ go_enum_name }}) MarshalJSON() ([]byte, error) {
 	switch value.{{ tag_field }} {
 {% for variant in variants %}
 	case "{{ variant.wire_value }}":
-{% if variant.has_payload %}
+{% if variant.optional %}
+		if content == nil {
+			content = json.RawMessage("null")
+		}
+{% elif variant.has_payload %}
 		if content == nil || string(content) == "null" {
 			return nil, fmt.Errorf("missing {{ content_name }} for {{ go_enum_name }} variant %q", value.{{ tag_field }})
 		}
@@ -52,7 +56,7 @@ func (value *{{ go_enum_name }}) UnmarshalJSON(data []byte) error {
 	switch decoded.{{ tag_field }} {
 {% for variant in variants %}
 	case "{{ variant.wire_value }}":
-{% if variant.has_payload %}
+{% if variant.has_payload and not variant.optional %}
 		if decoded.{{ content_field }} == nil {
 			return fmt.Errorf("missing {{ content_name }} for {{ go_enum_name }} variant %q", decoded.{{ tag_field }})
 		}

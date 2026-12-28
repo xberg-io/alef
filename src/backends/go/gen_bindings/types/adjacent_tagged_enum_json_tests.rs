@@ -28,6 +28,24 @@ fn adjacent_enum(name: &str, variants: &[(&str, Option<TypeRef>)]) -> EnumDef {
     }
 }
 
+const OPTIONAL_RUNTIME_TEST: &str = r#"
+func TestAbsentOptionalPayloadRoundTrips(t *testing.T) {
+	for _, input := range []string{`{"kind":"note","data":null}`, `{"kind":"note"}`} {
+		var decoded Maybe
+		if err := json.Unmarshal([]byte(input), &decoded); err != nil {
+			t.Fatalf("decode %s: %v", input, err)
+		}
+		data, err := json.Marshal(decoded)
+		if err != nil || string(data) != `{"kind":"note","data":null}` {
+			t.Fatalf("encode %s: %s, %v", input, data, err)
+		}
+	}
+	if data, err := json.Marshal(NewMaybeNote("x")); err != nil || string(data) != `{"kind":"note","data":"x"}` {
+		t.Fatalf("present payload: %s, %v", data, err)
+	}
+}
+"#;
+
 const RUNTIME_TEST: &str = r#"package sample
 
 import (
@@ -87,17 +105,20 @@ fn adjacent_tagged_enum_encoding_fails_instead_of_writing_rejected_json() {
             ("Items", Some(TypeRef::Vec(Box::new(TypeRef::String)))),
         ],
     );
+    let mut maybe = adjacent_enum("Maybe", &[("Note", Some(TypeRef::String))]);
+    maybe.variants[0].fields[0].optional = true;
     let source = format!(
-        "package sample\n\nimport (\n\t\"encoding/json\"\n\t\"fmt\"\n)\n\n{}\n{}",
+        "package sample\n\nimport (\n\t\"encoding/json\"\n\t\"fmt\"\n)\n\n{}\n{}\n{}",
         gen_enum_type(&diff_line, &[]),
         gen_enum_type(&event, &[]),
+        gen_enum_type(&maybe, &[]),
     );
 
     let directory = tempfile::tempdir().expect("create Go runtime fixture");
     for (name, content) in [
         ("go.mod", "module example.com/adjacent\n\ngo 1.24\n"),
         ("enum.go", source.as_str()),
-        ("enum_test.go", RUNTIME_TEST),
+        ("enum_test.go", &format!("{RUNTIME_TEST}{OPTIONAL_RUNTIME_TEST}")),
     ] {
         std::fs::write(directory.path().join(name), content).expect("write Go fixture");
     }

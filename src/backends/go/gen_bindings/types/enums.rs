@@ -384,6 +384,10 @@ fn gen_adjacent_tagged_enum_type(enum_def: &EnumDef) -> String {
                 constructor,
                 payload_type,
                 has_payload => payload_type.is_some(),
+                optional => variant
+                    .fields
+                    .first()
+                    .is_some_and(|field| field.optional || matches!(field.ty, TypeRef::Optional(_))),
             }
         })
         .collect();
