@@ -89,3 +89,41 @@ fn a_local_trait_impl_still_contributes_its_methods() {
         report.methods.iter().map(|method| &method.name).collect::<Vec<_>>()
     );
 }
+
+#[test]
+fn imported_and_qualified_from_str_impls_give_the_same_surface() {
+    for (import, header) in [("use std::str::FromStr;", "FromStr"), ("", "std::str::FromStr")] {
+        let source = format!(
+            r#"
+                {import}
+
+                pub struct Item {{
+                    pub value: u32,
+                }}
+
+                impl {header} for Item {{
+                    type Err = String;
+                    fn from_str(value: &str) -> Result<Self, Self::Err> {{
+                        value.parse().map(|value| Self {{ value }}).map_err(|_| String::new())
+                    }}
+                }}
+
+                impl Item {{
+                    pub fn parse(value: &str) -> Result<Self, String> {{
+                        value.parse()
+                    }}
+                }}
+            "#
+        );
+
+        let surface = extract_from_source(&source);
+        let item = surface
+            .types
+            .iter()
+            .find(|item| item.name == "Item")
+            .expect("Item should be extracted");
+        let methods: Vec<&str> = item.methods.iter().map(|method| method.name.as_str()).collect();
+
+        assert_eq!(methods, ["parse"], "{header} must not export the trait method");
+    }
+}

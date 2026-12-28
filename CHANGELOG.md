@@ -42,6 +42,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Go: a trait-bridge parameter that cannot be decoded fails the call with the decode error instead of handing the
   plugin a partly filled value, and a sealed-interface parameter is decoded instead of arriving as `nil` (#1304). A
   method that returns its value directly has no error channel: it logs and returns the zero value.
+- Extraction: `impl FromStr for T` after `use std::str::FromStr` no longer exports `from_str`, matching the qualified
+  spelling; the generated wrapper called a trait method that was not in scope (#1315).
 
 ## [1.4.0] - 2026-12-28
 

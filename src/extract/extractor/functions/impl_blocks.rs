@@ -489,6 +489,7 @@ fn extract_trait_impl_methods(
         "TryInto",
         "Iterator",
         "IntoIterator",
+        "FromStr",
         "Send",
         "Sync",
         "Sized",
