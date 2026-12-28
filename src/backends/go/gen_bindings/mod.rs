@@ -400,7 +400,7 @@ impl Backend for GoBackend {
             files.push(GeneratedFile {
                 path: PathBuf::from(format!("{output_dir}cmd/setup/{name}")),
                 content: content.to_string(),
-                generated_header: false,
+                generated_header: true,
             });
         }
 

@@ -6,6 +6,34 @@ use super::*;
 use crate::core::ir::ApiSurface;
 use crate::test_support::toolchain;
 
+#[test]
+fn generated_publication_locks_are_owned_and_keep_build_constraints() {
+    let api = ApiSurface {
+        crate_name: "test-lib".to_string(),
+        version: "1.0.0-rc.38".to_string(),
+        ..ApiSurface::default()
+    };
+    let files = GoBackend.generate_bindings(&api, &make_config()).unwrap();
+    for (name, constraint) in [
+        ("publication_lock_unix.go", "//go:build linux || darwin"),
+        ("publication_lock_windows.go", "//go:build windows"),
+        ("publication_lock_other.go", "//go:build !linux && !darwin && !windows"),
+    ] {
+        let file = files
+            .iter()
+            .find(|file| file.path.ends_with(format!("cmd/setup/{name}")))
+            .unwrap_or_else(|| panic!("missing generated publication lock {name}"));
+        assert!(file.generated_header, "{name} must be managed by alef");
+        let headered = crate::cli::pipeline::generate::ensure_generated_header(&file.path, &file.content);
+        let hash = crate::core::hash::compute_file_hash(&headered);
+        let stamped = crate::core::hash::inject_hash_line(&headered, &hash);
+        assert!(crate::core::hash::content_has_alef_marker(&stamped), "{name}");
+        assert!(stamped.contains(&format!("// alef:hash:{hash}")), "{name}");
+        assert!(stamped.contains(&format!("{constraint}\n\npackage main")), "{name}");
+        assert_eq!(crate::core::hash::strip_hash_line(&stamped), headered, "{name}");
+    }
+}
+
 const NATIVE_STATIC_LIBS_READER_TEST: &str = r#"package main
 
 import (
