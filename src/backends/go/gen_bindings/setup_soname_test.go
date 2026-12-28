@@ -21,9 +21,13 @@ func TestLinuxSetupRequiresMatchingRuntimeName(t *testing.T) {
 	if err != nil {
 		t.Fatal("a native C compiler is required to make the ELF fixture")
 	}
-	sectionless := &elf.File{Progs: []*elf.Prog{{ProgHeader: elf.ProgHeader{Type: elf.PT_DYNAMIC}}}}
+	sectionless := &elf.File{Progs: []*elf.Prog{{ProgHeader: elf.ProgHeader{Type: elf.PT_DYNAMIC, Off: 16, Filesz: 32}}}}
 	if _, err := readNativeSonames(sectionless); err == nil {
 		t.Fatal("an ELF dynamic segment without section metadata was accepted")
+	}
+	sectionless.Sections = []*elf.Section{{SectionHeader: elf.SectionHeader{Type: elf.SHT_DYNAMIC, Offset: 16}}}
+	if _, err := readNativeSonames(sectionless); err == nil {
+		t.Fatal("an empty dynamic section for a nonempty ELF dynamic segment was accepted")
 	}
 	dir := t.TempDir()
 	lib := selectedLibFilename("dynamic")

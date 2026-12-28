@@ -279,13 +279,13 @@ func verifyNativeLibrary(dir, link string) error {
 	return nil
 }
 
-// DynString uses section headers, so it cannot inspect a sectionless dynamic segment.
+// DynString uses section headers; require that it sees the dynamic segment used by the loader.
 func readNativeSonames(object *elf.File) ([]string, error) {
-	if object.SectionByType(elf.SHT_DYNAMIC) == nil {
-		for _, segment := range object.Progs {
-			if segment.Type == elf.PT_DYNAMIC {
-				return nil, fmt.Errorf("ELF dynamic segment has no readable section")
-			}
+	section := object.SectionByType(elf.SHT_DYNAMIC)
+	for _, segment := range object.Progs {
+		if segment.Type == elf.PT_DYNAMIC &&
+			(section == nil || section.Size == 0 || section.Offset != segment.Off || section.Size != segment.Filesz) {
+			return nil, fmt.Errorf("ELF dynamic section does not match the dynamic segment")
 		}
 	}
 	return object.DynString(elf.DT_SONAME)
