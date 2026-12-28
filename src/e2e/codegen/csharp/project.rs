@@ -84,11 +84,18 @@ pub(super) fn render_csproj(
         _ => String::new(),
     };
 
+    // `alef test --e2e --coverage` collects with coverlet. A project that names the package itself
+    // keeps its own version.
+    let coverlet_version = (dep_mode == crate::e2e::config::DependencyMode::Local
+        && !extras_block.contains("\"coverlet.collector\""))
+    .then_some(tv::nuget::COVERLET_COLLECTOR);
+
     crate::e2e::template_env::render(
         "csharp/csproj.jinja",
         crate::alef_context! {
             pkg_ref => pkg_ref,
             extras_block => extras_block,
+            coverlet_version => coverlet_version,
             namespace => pkg_name,
             microsoft_net_test_sdk_version => tv::nuget::MICROSOFT_NET_TEST_SDK,
             xunit_version => tv::nuget::XUNIT,

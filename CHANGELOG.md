@@ -11,6 +11,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- `alef test --e2e --coverage` instruments the project's own `e2e` commands for Python (pytest-cov), Ruby (`Coverage`),
+  C# (coverlet) and Java (JaCoCo), so these need no `e2e_coverage` command. The report names repository paths. The
+  generated e2e projects depend on `pytest-cov` and `coverlet.collector`: run `alef e2e generate` once (#1297).
 - C FFI: `ALEF_FFI_ARTIFACT_DIR` names the directory where `build.rs` links the SONAME of an ABI-versioned library,
   for builds whose Cargo build directory is not the target directory.
 - `alef test --e2e --coverage` runs the e2e suite instrumented against the binding package, and `alef coverage

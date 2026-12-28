@@ -67,6 +67,7 @@ pub(super) fn render_pyproject(pkg_name: &str, pkg_path: &str, pkg_version: &str
                 format!("\"{pkg_name}\""),
                 format!("\"pytest{}\"", tv::pypi::PYTEST),
                 format!("\"pytest-asyncio{}\"", tv::pypi::PYTEST_ASYNCIO),
+                format!("\"pytest-cov{}\"", tv::pypi::PYTEST_COV),
                 format!("\"pytest-timeout{}\"", tv::pypi::PYTEST_TIMEOUT),
             ];
             (

@@ -2,6 +2,7 @@ mod post_build;
 
 use post_build::{post_build_suite, rewrites_rust_sources};
 
+use super::coverage::Instrumentation;
 use crate::cli::pipeline::helpers::{
     check_precondition, run_before, run_command_streamed_with_env, run_command_streamed_with_envs,
 };
@@ -43,28 +44,46 @@ fn check_e2e_precondition(lang: Language, lang_test: &TestConfig) -> bool {
     check_precondition(lang, lang_test.e2e_precondition.as_deref())
 }
 
-/// The e2e phase's commands: instrumented ones under `coverage`, when the language has any.
+/// The e2e phase's commands and the instrumentation around them: under `coverage` the project's
+/// configured instrumented commands, else alef's wrapper around the plain ones, else alef's own.
 fn e2e_commands(
     config: &ResolvedCrateConfig,
+    base_dir: &std::path::Path,
     lang: Language,
     lang_test: &TestConfig,
     plain: &StringOrVec,
     coverage: bool,
-) -> Vec<String> {
-    let plain = || plain.commands().into_iter().map(str::to_string).collect();
+) -> anyhow::Result<(Vec<String>, Instrumentation)> {
+    let commands = |list: &StringOrVec| list.commands().into_iter().map(str::to_string).collect::<Vec<_>>();
     if !coverage {
-        return plain();
+        return Ok((commands(plain), Instrumentation::default()));
     }
-    let configured = lang_test
-        .e2e_coverage
-        .as_ref()
-        .map(|list| list.commands().into_iter().map(str::to_string).collect());
-    configured
-        .or_else(|| super::coverage::default_e2e_coverage(config, lang))
-        .unwrap_or_else(|| {
-            warn!("[{lang}] no e2e coverage command; running e2e without coverage");
-            plain()
-        })
+    if let Some(configured) = &lang_test.e2e_coverage {
+        return Ok((commands(configured), Instrumentation::default()));
+    }
+    if let Some(instrumentation) = super::coverage::instrumentation(config, base_dir, lang)? {
+        return Ok((commands(plain), instrumentation));
+    }
+    if let Some(own) = super::coverage::default_e2e_coverage(config, lang) {
+        return Ok((own, Instrumentation::default()));
+    }
+    warn!("[{lang}] no e2e coverage command; running e2e without coverage");
+    Ok((commands(plain), Instrumentation::default()))
+}
+
+/// `base` with `added`, where a variable in both holds both values.
+fn merged_env<'a>(base: &[(&'a str, String)], added: &[(&'static str, String)]) -> Vec<(&'a str, String)> {
+    let mut env = base.to_vec();
+    for (name, value) in added {
+        match env.iter_mut().find(|(existing, _)| existing == name) {
+            Some((_, existing)) => {
+                existing.push(' ');
+                existing.push_str(value);
+            }
+            None => env.push((name, value.clone())),
+        }
+    }
+    env
 }
 
 pub fn test(config: &ResolvedCrateConfig, languages: &[Language], e2e: bool, coverage: bool) -> anyhow::Result<()> {
@@ -224,10 +243,23 @@ pub fn test(config: &ResolvedCrateConfig, languages: &[Language], e2e: bool, cov
                 && let Some(e2e_cmd_list) = &lang_test.e2e
                 && check_e2e_precondition(*lang, &lang_test)
             {
-                for cmd in e2e_commands(config, *lang, &lang_test, e2e_cmd_list, coverage) {
-                    if let Err(e) = run_command_streamed_with_envs(&cmd, Some(&label), &env_vars, &e2e_env) {
-                        return (*lang, Err(e));
+                let run = || -> anyhow::Result<()> {
+                    let (commands, around) =
+                        e2e_commands(config, &base_dir, *lang, &lang_test, e2e_cmd_list, coverage)?;
+                    let instrumented = merged_env(&e2e_env, &around.env);
+                    for (phase, env) in [
+                        (&around.before, &e2e_env),
+                        (&commands, &instrumented),
+                        (&around.after, &e2e_env),
+                    ] {
+                        for cmd in phase {
+                            run_command_streamed_with_envs(cmd, Some(&label), &env_vars, env)?;
+                        }
                     }
+                    Ok(())
+                };
+                if let Err(e) = run() {
+                    return (*lang, Err(e));
                 }
             }
             (*lang, Ok(()))
@@ -760,6 +792,31 @@ e2e = "true"
         let ran = std::fs::read_to_string(&marker).expect("read marker");
         std::fs::remove_dir_all(marker.parent().unwrap()).ok();
         assert_eq!(ran, "e2e\n");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn coverage_wraps_the_plain_e2e_command_unless_an_instrumented_one_is_configured() {
+        let workspace = tempfile::tempdir().expect("temporary workspace");
+        let plan = |extra: &str| {
+            let config = make_config_with_e2e(extra, "pytest");
+            let lang_test = config.test_config_for_language(Language::Python);
+            let plain = lang_test.e2e.clone().expect("e2e command");
+            e2e_commands(&config, workspace.path(), Language::Python, &lang_test, &plain, true).expect("plan")
+        };
+
+        let (commands, around) = plan("");
+        assert_eq!(commands, ["pytest"]);
+        assert_eq!(around.env[0].0, "PYTEST_ADDOPTS");
+        let (commands, around) = plan("e2e_coverage = \"own\"");
+        assert_eq!(commands, ["own"]);
+        assert!(around.env.is_empty());
+
+        let merged = merged_env(
+            &[("A", "1".to_string())],
+            &[("A", "2".to_string()), ("B", "3".to_string())],
+        );
+        assert_eq!(merged, [("A", "1 2".to_string()), ("B", "3".to_string())]);
     }
 
     #[test]

@@ -1,0 +1,104 @@
+//! Bring the reports the instrumented suites write into one shape: lcov with repository paths.
+
+use std::path::Path;
+
+use anyhow::Context as _;
+
+/// The value of `name="..."` in the attribute text of one XML tag.
+fn attribute<'a>(tag: &'a str, name: &str) -> Option<&'a str> {
+    let start = tag.find(&format!(" {name}=\""))? + name.len() + 3;
+    let length = tag[start..].find('"')?;
+    Some(&tag[start..start + length])
+}
+
+/// Turn a JaCoCo XML report into lcov, naming each source file with `source_path`, which receives
+/// the `<package path>/<file>` JaCoCo knows it by.
+pub(super) fn jacoco_to_lcov(report: &str, source_path: impl Fn(&str) -> String) -> anyhow::Result<String> {
+    let mut lcov = String::new();
+    let mut package = "";
+    let mut in_file = false;
+    for tag in report.split('<') {
+        if tag.starts_with("package ") {
+            package = attribute(tag, "name").context("JaCoCo `package` without a name")?;
+        } else if tag.starts_with("sourcefile ") {
+            let name = attribute(tag, "name").context("JaCoCo `sourcefile` without a name")?;
+            lcov.push_str(&format!("TN:\nSF:{}\n", source_path(&format!("{package}/{name}"))));
+            in_file = !tag.trim_end().ends_with("/>");
+            if !in_file {
+                lcov.push_str("end_of_record\n");
+            }
+        } else if tag.starts_with("/sourcefile>") {
+            lcov.push_str("end_of_record\n");
+            in_file = false;
+        } else if in_file && tag.starts_with("line ") {
+            let number = attribute(tag, "nr").context("JaCoCo `line` without a number")?;
+            let covered: u64 = attribute(tag, "ci")
+                .context("JaCoCo `line` without covered instructions")?
+                .parse()
+                .context("JaCoCo covered instructions")?;
+            lcov.push_str(&format!("DA:{number},{}\n", u64::from(covered > 0)));
+        }
+    }
+    Ok(lcov)
+}
+
+/// Rewrite the `SF:` paths of an lcov report to repository paths, keeping every other record.
+///
+/// A path under `base_dir` becomes relative, and an installed copy of the Python package becomes
+/// its source under `python_source`.
+pub(super) fn repository_paths(report: &str, base_dir: &Path, python_source: Option<(&str, &str)>) -> String {
+    let roots: Vec<String> = [Some(base_dir.to_path_buf()), base_dir.canonicalize().ok()]
+        .into_iter()
+        .flatten()
+        .map(|root| format!("{}/", root.display().to_string().replace('\\', "/")))
+        .collect();
+    let mut out = String::with_capacity(report.len());
+    for line in report.lines() {
+        match line.strip_prefix("SF:") {
+            Some(path) => {
+                let path = path.replace('\\', "/");
+                let installed = python_source.and_then(|(package, source_dir)| {
+                    let (_, rest) = path.split_once(&format!("site-packages/{package}/"))?;
+                    Some(format!("{source_dir}/{package}/{rest}"))
+                });
+                let relative = roots.iter().find_map(|root| path.strip_prefix(root.as_str()));
+                out.push_str("SF:");
+                out.push_str(installed.as_deref().or(relative).unwrap_or(&path));
+            }
+            None => out.push_str(line),
+        }
+        out.push('\n');
+    }
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn jacoco_lines_become_lcov_records_per_source_file() {
+        let report = "<report name=\"r\"><package name=\"com/example\">\
+            <class name=\"com/example/A\" sourcefilename=\"A.java\"><method name=\"m\" line=\"3\"/></class>\
+            <sourcefile name=\"A.java\"><line nr=\"3\" mi=\"0\" ci=\"4\"/><line nr=\"5\" mi=\"2\" ci=\"0\"/>\
+            <counter type=\"LINE\" missed=\"1\" covered=\"1\"/></sourcefile></package></report>";
+
+        let lcov = jacoco_to_lcov(report, |file| format!("src/{file}")).expect("converts");
+
+        assert_eq!(lcov, "TN:\nSF:src/com/example/A.java\nDA:3,1\nDA:5,0\nend_of_record\n");
+    }
+
+    #[test]
+    fn installed_and_absolute_paths_become_repository_paths_and_other_records_stay() {
+        let report = "SF:.venv/lib/python3.15/site-packages/sample/api.py\nBRDA:1,0,0,1\nend_of_record\n\
+                      SF:/work/repo/packages/csharp/A.cs\nSF:/elsewhere/b.cs\n";
+
+        let out = repository_paths(report, Path::new("/work/repo"), Some(("sample", "packages/python")));
+
+        assert_eq!(
+            out,
+            "SF:packages/python/sample/api.py\nBRDA:1,0,0,1\nend_of_record\n\
+             SF:packages/csharp/A.cs\nSF:/elsewhere/b.cs\n"
+        );
+    }
+}
