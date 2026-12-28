@@ -13,7 +13,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   for builds whose Cargo build directory is not the target directory.
 - `alef test --e2e --coverage` runs the e2e suite instrumented against the binding package, and `alef coverage
   [--min N]` reports it as a Markdown table from `target/coverage` (#1297). Go has a built-in instrumented command;
-  other languages set `[crates.test.<lang>] e2e_coverage` to write `target/coverage/<lang>.lcov`.
+  other languages set `[crates.test.<lang>] e2e_coverage` to write `target/coverage/<crate>/<lang>.lcov`. A run removes the
+  language's earlier reports first.
 - Go: `[crates.go] wrapper_tests = true` generates tests for the binding's own wrappers behind the
   `alef_wrapper_tests` build tag: field round trips (also through the native library), enum constants, handle
   lifecycle, and plugin trait-bridge callbacks and registration. `wrapper_test_skips` names what to leave out, with

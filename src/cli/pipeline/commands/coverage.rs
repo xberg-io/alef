@@ -1,7 +1,7 @@
 //! Binding coverage from the e2e suites: the instrumented commands, and one lcov report per language.
 //!
-//! Every suite writes into [`COVERAGE_DIR`]: `<language>.lcov`, or for Go `go-*.coverprofile`
-//! files, which are merged into `go.lcov` here so that no extra converter is needed.
+//! Every suite writes into its crate's directory under [`COVERAGE_DIR`]: `<language>.lcov`, or for Go
+//! `go-*.coverprofile` files, which are merged into `go.lcov` here so that no extra converter is needed.
 
 use std::collections::BTreeMap;
 use std::path::Path;
@@ -19,6 +19,32 @@ const TEST_SOURCE_PREFIX: &str = "alef_wrapper";
 /// Per-file hit counts by line.
 type Files = BTreeMap<String, BTreeMap<u32, u64>>;
 
+/// The directory holding the reports of one crate, so that crates of a workspace stay apart.
+fn coverage_dir(config: &ResolvedCrateConfig) -> String {
+    format!("{COVERAGE_DIR}/{}", config.name)
+}
+
+/// Remove the reports of `lang`, so that a suite writing none cannot pass on an earlier run's data.
+pub fn remove_reports(config: &ResolvedCrateConfig, base_dir: &Path, lang: Language) -> anyhow::Result<()> {
+    let dir = base_dir.join(coverage_dir(config));
+    let report = format!("{lang}.lcov");
+    let profile = format!("{lang}-");
+    let entries = match std::fs::read_dir(&dir) {
+        Ok(entries) => entries,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(()),
+        Err(error) => return Err(error).with_context(|| format!("failed to read {}", dir.display())),
+    };
+    for entry in entries {
+        let entry = entry.with_context(|| format!("failed to read {}", dir.display()))?;
+        let name = entry.file_name().to_string_lossy().into_owned();
+        if name == report || (name.starts_with(&profile) && name.ends_with(".coverprofile")) {
+            std::fs::remove_file(entry.path())
+                .with_context(|| format!("failed to remove {}", entry.path().display()))?;
+        }
+    }
+    Ok(())
+}
+
 fn go_package_dir(config: &ResolvedCrateConfig) -> String {
     let dir = resolve_output_dir(config.output_paths.get("go"), &config.name, "packages/go/");
     dir.trim_end_matches('/').to_string()
@@ -33,11 +59,14 @@ pub fn default_e2e_coverage(config: &ResolvedCrateConfig, lang: Language) -> Opt
     let quote = crate::core::config::shell::quote_word;
     let module = quote(&config.go_module());
     // `-coverprofile` is relative to the directory `go test` runs in.
+    let reports = coverage_dir(config);
     let run = |dir: &str, flags: &str, profile: &str| {
         let up = "../".repeat(dir.split('/').filter(|part| !part.is_empty() && *part != ".").count());
         format!(
-            "mkdir -p {COVERAGE_DIR} && cd {} && go test -count=1 {flags} -coverprofile={up}{COVERAGE_DIR}/{profile}",
-            quote(dir)
+            "mkdir -p {} && cd {} && go test -count=1 {flags} -coverprofile={}",
+            quote(&reports),
+            quote(dir),
+            quote(&format!("{up}{reports}/{profile}"))
         )
     };
     let mut commands = vec![run(
@@ -144,7 +173,8 @@ pub fn collect(
     base_dir: &Path,
     expected: &[Language],
 ) -> anyhow::Result<Vec<LanguageCoverage>> {
-    let dir = base_dir.join(COVERAGE_DIR);
+    let reports = coverage_dir(config);
+    let dir = base_dir.join(&reports);
     let mut names: Vec<String> = match std::fs::read_dir(&dir) {
         Ok(entries) => entries
             .map(|entry| Ok(entry?.file_name().to_string_lossy().into_owned()))
@@ -154,7 +184,7 @@ pub fn collect(
     };
     names.sort();
     let read = |name: &str| {
-        std::fs::read_to_string(dir.join(name)).with_context(|| format!("failed to read {COVERAGE_DIR}/{name}"))
+        std::fs::read_to_string(dir.join(name)).with_context(|| format!("failed to read {reports}/{name}"))
     };
 
     let mut go = Files::new();
@@ -261,7 +291,8 @@ function = "run"
             plain[0]
         );
         assert!(
-            plain[0].ends_with("-coverprofile=../../target/coverage/go-e2e.coverprofile"),
+            plain[0].ends_with("-coverprofile=../../target/coverage/lib/go-e2e.coverprofile")
+                || plain[0].ends_with("-coverprofile='../../target/coverage/lib/go-e2e.coverprofile'"),
             "{}",
             plain[0]
         );
@@ -275,7 +306,7 @@ function = "run"
     #[test]
     fn go_profiles_are_united_into_lcov_and_missing_languages_are_reported() {
         let workspace = tempfile::tempdir().expect("temporary workspace");
-        let dir = workspace.path().join(COVERAGE_DIR);
+        let dir = workspace.path().join(COVERAGE_DIR).join("lib");
         std::fs::create_dir_all(&dir).expect("coverage directory");
         let module = "example.com/lib/packages/go/v2";
         std::fs::write(
@@ -312,5 +343,27 @@ function = "run"
             "a language without data must not pass"
         );
         assert!(enforce_minimum(&[], 0.0).is_err());
+    }
+
+    #[test]
+    fn removing_a_language_s_reports_leaves_other_languages_and_crates_alone() {
+        let workspace = tempfile::tempdir().expect("temporary workspace");
+        let root = workspace.path().join(COVERAGE_DIR);
+        let files = [
+            "lib/go.lcov",
+            "lib/go-e2e.coverprofile",
+            "lib/python.lcov",
+            "other/go.lcov",
+        ];
+        for file in files {
+            let path = root.join(file);
+            std::fs::create_dir_all(path.parent().expect("parent")).expect("coverage directory");
+            std::fs::write(path, "TN:\n").expect("write report");
+        }
+
+        remove_reports(&config(""), workspace.path(), Language::Go).expect("remove");
+
+        assert_eq!(files.map(|file| root.join(file).exists()), [false, false, true, true]);
+        remove_reports(&config(""), &workspace.path().join("absent"), Language::Go).expect("nothing to remove");
     }
 }

@@ -81,7 +81,7 @@ fits, run the Alef command directly:
 - `alef e2e generate`, then `alef test --e2e` (which also runs each language's own suite), is the
   e2e loop.
 - `alef test --e2e --coverage`, then `alef coverage [--min N]`, measures the binding packages
-  through the e2e suites; CI appends the table to the step summary and uploads `target/coverage`.
+  through the e2e suites; CI appends the table to the step summary and uploads `target/coverage/<crate>`.
 - `alef build` builds the language bindings; `cargo build` builds the Rust core only.
 - `alef fmt` formats generated output.
 

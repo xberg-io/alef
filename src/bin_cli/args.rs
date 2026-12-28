@@ -210,8 +210,8 @@ pub(crate) enum Commands {
     },
     /// Report binding coverage from `target/coverage` as a Markdown table.
     ///
-    /// Run `alef test --e2e --coverage` first. Go profiles are merged into `target/coverage/go.lcov`;
-    /// every other suite writes `target/coverage/<language>.lcov` itself.
+    /// Run `alef test --e2e --coverage` first. Go profiles are merged into `target/coverage/<crate>/go.lcov`;
+    /// every other suite writes `target/coverage/<crate>/<language>.lcov` itself.
     Coverage {
         /// Fail when any language is below this line-coverage percentage, or has no data.
         #[arg(long)]

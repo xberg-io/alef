@@ -7868,7 +7868,7 @@
               "type": "null"
             }
           ],
-          "description": "Command(s) running the e2e suite instrumented against the binding package, used by\n`alef test --e2e --coverage`. Writes `target/coverage/<language>.lcov`, or for Go\n`target/coverage/go-*.coverprofile`. Go has a built-in default."
+          "description": "Command(s) running the e2e suite instrumented against the binding package, used by\n`alef test --e2e --coverage`. Writes `target/coverage/<crate>/<language>.lcov`, or for Go\n`target/coverage/<crate>/go-*.coverprofile`. Go has a built-in default."
         },
         "e2e_precondition": {
           "description": "Shell command that must exit 0 for the `e2e` phase to run; skip with warning on failure.\nScopes the e2e tooling check separately from `precondition`, which is written for\n`command`/`before` and is often unrelated to what `e2e` needs (e.g. a linter required by\n`command` but not by the e2e suite). When unset, `e2e` runs without a precondition gate\nrather than inheriting `precondition` -- see `check_e2e_precondition` in\n`cli::pipeline::commands::test` for the rationale.",
