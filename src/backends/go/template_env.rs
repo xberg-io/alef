@@ -812,6 +812,10 @@ static TEMPLATES: &[(&str, &str)] = &[
     ("var_bytes_decl.jinja", include_str!("templates/var_bytes_decl.jinja")),
     ("var_assign.jinja", include_str!("templates/var_assign.jinja")),
     (
+        "sum_container_decoder.jinja",
+        include_str!("templates/sum_container_decoder.jinja"),
+    ),
+    (
         "trampoline_json_param_decode.jinja",
         include_str!("templates/trampoline_json_param_decode.jinja"),
     ),

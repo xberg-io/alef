@@ -157,6 +157,36 @@ pub(super) fn rust_to_c_type(ty: &TypeRef) -> String {
     }
 }
 
+/// The Go `func([]byte) (T, error)` that decodes `ty` when it holds a sealed interface, which
+/// `json.Unmarshal` cannot fill. `None` when `ty` holds no such interface.
+fn sum_decoder(ty: &TypeRef, sum_types: &std::collections::HashSet<String>) -> Option<String> {
+    let (kind, inner, raw_type) = match ty {
+        TypeRef::Named(name) => {
+            return sum_types
+                .contains(name.as_str())
+                .then(|| format!("Unmarshal{}", crate::codegen::naming::go_type_name(name)));
+        }
+        TypeRef::Optional(inner) => ("optional", inner, String::new()),
+        TypeRef::Vec(inner) => ("vec", inner, "[]json.RawMessage".to_string()),
+        TypeRef::Map(key, value) => ("map", value, format!("map[{}]json.RawMessage", rust_to_go_type(key))),
+        _ => return None,
+    };
+    let inner = sum_decoder(inner, sum_types)?;
+    Some(
+        crate::backends::go::template_env::render(
+            "sum_container_decoder.jinja",
+            crate::alef_context! {
+                kind => kind,
+                inner => inner,
+                raw_type => raw_type,
+                type_name => rust_to_go_type(ty),
+            },
+        )
+        .trim_end()
+        .to_string(),
+    )
+}
+
 /// What a trampoline needs to report a parameter it cannot decode.
 pub(super) struct DecodeFailure<'a> {
     pub trait_pascal: &'a str,
@@ -195,19 +225,14 @@ pub(super) fn gen_param_conversion(out: &mut String, param: &crate::core::ir::Pa
         }
         TypeRef::Vec(_) | TypeRef::Named(_) | TypeRef::Map(_, _) | TypeRef::Optional(_) => {
             // JSON `null` never arrives: an absent value is a null pointer and stays `nil`.
-            let sum_type = match &param.ty {
-                TypeRef::Named(name) if failure.sum_types.contains(name.as_str()) => {
-                    Some(crate::codegen::naming::go_type_name(name))
-                }
-                _ => None,
-            };
+            let decoder = sum_decoder(&param.ty, failure.sum_types);
             out.push_str(&crate::backends::go::template_env::render(
                 "trampoline_json_param_decode.jinja",
                 crate::alef_context! {
                     var_name => &var_name,
                     type_name => rust_to_go_type(&param.ty),
                     param => param.name.as_str(),
-                    sum_type => sum_type,
+                    decoder => decoder,
                     direct => failure.direct,
                     trait_pascal => failure.trait_pascal,
                     method => failure.method,

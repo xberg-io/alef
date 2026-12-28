@@ -1,7 +1,7 @@
 	var {{ var_name }} {{ type_name }}
 	if {{ param }} != nil {
-{% if sum_type %}
-		alefValue, alefErr := Unmarshal{{ sum_type }}(cStringBytes({{ param }}))
+{% if decoder %}
+		alefValue, alefErr := {{ decoder }}(cStringBytes({{ param }}))
 		{{ var_name }} = alefValue
 {% else %}
 		alefErr := json.Unmarshal(cStringBytes({{ param }}), &{{ var_name }})

@@ -32,6 +32,8 @@ const BYTES_ZIG_PROBE: &str = include_str!("fixtures/ffi_trait_bytes/main.zig");
 const BYTES_GO_PROBE: &str = include_str!("fixtures/ffi_trait_bytes/probe_test.go.txt");
 const USER_DATA_CORE: &str = include_str!("fixtures/ffi_trait_user_data/core.rs.txt");
 const USER_DATA_GO_PROBE: &str = include_str!("fixtures/ffi_trait_user_data/probe_test.go.txt");
+const SUM_PARAMS_CORE: &str = include_str!("fixtures/ffi_trait_sum_params/core.rs.txt");
+const SUM_PARAMS_GO_PROBE: &str = include_str!("fixtures/ffi_trait_sum_params/probe_test.go.txt");
 const CONFIG: &str = r#"
 [[crates.trait_bridges]]
 trait_name = "Scorer"
@@ -303,6 +305,19 @@ fn native_go_host_returns_scalars_and_optionals() {
 #[ignore = "requires Cargo FFI dependencies and Go"]
 fn native_go_host_returns_byte_buffers() {
     run_go_host(&BYTES);
+}
+
+#[test]
+#[ignore = "requires Cargo FFI dependencies and Go"]
+fn native_go_host_decodes_containers_of_sealed_interfaces() {
+    run_go_host(&Case {
+        core: SUM_PARAMS_CORE,
+        java: "",
+        csharp: "",
+        zig: "",
+        go: SUM_PARAMS_GO_PROBE,
+        expected: "2 samplecore.ShapeCircle true samplecore.ShapeSquare",
+    });
 }
 
 #[test]

@@ -1,0 +1,28 @@
+package PACKAGE
+
+import (
+	"fmt"
+	"testing"
+)
+
+type scorer struct{}
+
+func (scorer) Name() string      { return "host" }
+func (scorer) Version() string   { return "1" }
+func (scorer) Initialize() error { return nil }
+func (scorer) Shutdown() error   { return nil }
+
+func (scorer) Score(many []Shape, first Shape, missing Shape, named map[string]Shape) (string, error) {
+	return fmt.Sprintf("%d %T %t %T", len(many), first, missing == nil, named["a"]), nil
+}
+
+func TestProbe(t *testing.T) {
+	if err := RegisterScorer(scorer{}); err != nil {
+		t.Fatal(err)
+	}
+	output, err := RunScorer()
+	if err != nil {
+		t.Fatal(err)
+	}
+	fmt.Println(output)
+}

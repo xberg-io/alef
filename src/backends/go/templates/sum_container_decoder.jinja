@@ -1,0 +1,23 @@
+func(alefData []byte) ({{ type_name }}, error) {
+{% if kind == "optional" %}
+	if string(alefData) == "null" {
+		return nil, nil
+	}
+	alefItem, alefErr := {{ inner }}(alefData)
+	return &alefItem, alefErr
+{% else %}
+	var alefRaw {{ raw_type }}
+	if err := json.Unmarshal(alefData, &alefRaw); err != nil || alefRaw == nil {
+		return nil, err
+	}
+	alefItems := make({{ type_name }}, len(alefRaw))
+	for alefKey, alefValue := range alefRaw {
+		alefItem, alefErr := {{ inner }}(alefValue)
+		if alefErr != nil {
+			return nil, alefErr
+		}
+		alefItems[alefKey] = alefItem
+	}
+	return alefItems, nil
+{% endif %}
+}
