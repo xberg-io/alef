@@ -65,7 +65,7 @@ pub(crate) fn has_constructor_extern(
     // No owned argument can fill a `'static` borrow, and a JSON string decoded inside the
     // constructor cannot lend to a type with a lifetime parameter.
     if fields.iter().any(|field| {
-        matches!(field.core_wrapper, CoreWrapper::StaticStr)
+        ty.serde_deserialization.static_borrow_fields.contains(&field.name)
             || !json_param_decodes(field)
             || ty.has_lifetime_params && field_needs_json_bridge(&field.ty, field.optional)
     }) {

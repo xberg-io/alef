@@ -297,9 +297,8 @@ pub enum CoreWrapper {
     /// `Box<str>` — binding uses String, core needs `.into()` (same shape as Cow
     /// but distinct so backends can keep wrapper-specific behavior addressable). ~keep
     Box,
-    /// A `&'static` borrow (`&'static str` on an error variant field, or one anywhere in a
-    /// struct field's type) — binding uses the owned type, so a conversion back to the core
-    /// type needs a `'static` borrow. ~keep
+    /// `&'static str` on an error variant field — binding uses String, so a conversion back
+    /// to the core error needs a `'static` borrow of the text. ~keep
     StaticStr,
 }
 
@@ -427,6 +426,10 @@ pub struct SerdeDeserializationPolicy {
     /// means an empty value. Any other predicate on a required field leaves that unknown.
     #[serde(default, skip_serializing_if = "std::collections::BTreeSet::is_empty")]
     pub skipped_when_empty: std::collections::BTreeSet<String>,
+    /// Fields whose type holds a `&'static` borrow, containers included. No decoded or owned
+    /// argument can fill one. Kept apart from [`CoreWrapper`], which every backend reads.
+    #[serde(default, skip_serializing_if = "std::collections::BTreeSet::is_empty")]
+    pub static_borrow_fields: std::collections::BTreeSet<String>,
 }
 
 impl SerdeDeserializationPolicy {
@@ -435,6 +438,7 @@ impl SerdeDeserializationPolicy {
             && self.unsupported_field_attributes.is_empty()
             && self.field_aliases.is_empty()
             && self.skipped_when_empty.is_empty()
+            && self.static_borrow_fields.is_empty()
     }
 }
 
@@ -491,6 +495,7 @@ mod deserialization_policy_tests {
                 unsupported_field_attributes: vec!["alias".to_string()],
                 field_aliases: Default::default(),
                 skipped_when_empty: Default::default(),
+                static_borrow_fields: Default::default(),
             },
             ..Default::default()
         };

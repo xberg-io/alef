@@ -1,4 +1,4 @@
-use crate::core::ir::{CoreWrapper, DefaultValue, FieldDef};
+use crate::core::ir::{DefaultValue, FieldDef};
 
 use crate::extract::type_resolver;
 
@@ -9,7 +9,7 @@ use super::attributes::{
 };
 use super::field_types::{
     core_field_type_is_modeled, detect_core_wrapper, detect_is_set, detect_vec_inner_core_wrapper,
-    extract_field_type_rust_path, holds_static_borrow, syn_type_is_boxed, unwrap_optional,
+    extract_field_type_rust_path, syn_type_is_boxed, unwrap_optional,
 };
 use super::rustdoc::extract_doc_comments;
 
@@ -37,10 +37,7 @@ pub(crate) fn extract_field(field: &syn::Field, crate_name: Option<&str>) -> (Fi
 
     let is_boxed = syn_type_is_boxed(&field.ty);
     let type_rust_path = extract_field_type_rust_path(&field.ty, crate_name);
-    let core_wrapper = match detect_core_wrapper(&field.ty) {
-        CoreWrapper::None if holds_static_borrow(&field.ty) => CoreWrapper::StaticStr,
-        wrapper => wrapper,
-    };
+    let core_wrapper = detect_core_wrapper(&field.ty);
     let vec_inner_core_wrapper = detect_vec_inner_core_wrapper(&field.ty);
     let is_set = detect_is_set(&field.ty);
 
