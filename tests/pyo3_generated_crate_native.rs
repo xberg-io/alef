@@ -879,6 +879,8 @@ const NON_EXHAUSTIVE_CORE: &str = r#"
 pub enum Event {
     #[non_exhaustive]
     Count { n: u32 },
+    #[non_exhaustive]
+    Idle,
 }
 
 #[derive(Clone)]

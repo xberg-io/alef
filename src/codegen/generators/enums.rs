@@ -944,7 +944,7 @@ fn write_pyo3_untagged_variant_accessor(
     };
     if keep_arm {
         let (pattern, payload) = if serialize_whole_value {
-            let pattern = if variant.fields.is_empty() {
+            let pattern = if is_bare_unit(variant) {
                 ""
             } else if variant.is_tuple {
                 "(..)"
@@ -971,6 +971,11 @@ fn write_pyo3_untagged_variant_accessor(
     out.push_str("    }\n");
 }
 
+/// Whether another crate matches the variant by its bare path.
+fn is_bare_unit(variant: &EnumVariant) -> bool {
+    variant.fields.is_empty() && !variant.originally_had_data_fields && !variant.is_non_exhaustive
+}
+
 /// `__str__`/`__repr__` for a data enum with no wire form: the name of the variant held.
 fn variant_name_string_methods(enum_def: &EnumDef, core_path: &str, is_host_enum: bool) -> String {
     let mut arms = String::new();
@@ -984,12 +989,9 @@ fn variant_name_string_methods(enum_def: &EnumDef, core_path: &str, is_host_enum
             arms.push_str(&format!("            #[cfg({cfg})]\n"));
         }
         let name = &variant.name;
-        // `Unit { .. }` is `clippy::unneeded_struct_pattern`. ~keep
-        let rest = if variant.fields.is_empty() && !variant.originally_had_data_fields {
-            ""
-        } else {
-            " { .. }"
-        };
+        // `Unit { .. }` is `clippy::unneeded_struct_pattern`, but it is the only way another crate
+        // may name a `#[non_exhaustive]` unit variant. ~keep
+        let rest = if is_bare_unit(variant) { "" } else { " { .. }" };
         arms.push_str(&format!("            {core_path}::{name}{rest} => \"{name}\",\n"));
     }
     if open || enum_def.is_non_exhaustive {
