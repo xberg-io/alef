@@ -45,7 +45,9 @@ pub(super) fn c_trampoline_signature(_export_name: &str, method: &MethodDef, wri
     } else if direct_c_type(method).is_none() && !matches!(method.return_type, TypeRef::Unit) {
         params.push("char** out_result".to_string());
     }
-    params.push("char** out_error".to_string());
+    if callback_has_error_out(method) {
+        params.push("char** out_error".to_string());
+    }
 
     params.join(", ")
 }
@@ -59,9 +61,18 @@ pub(super) fn direct_c_type(method: &MethodDef) -> Option<String> {
         .then(|| rust_to_plain_c_type(&method.return_type))
 }
 
+/// Match the FFI vtable's out-parameter convention, including infallible JSON results.
+pub(super) fn callback_has_error_out(method: &MethodDef) -> bool {
+    let has_error = method.error_type.is_some();
+    has_error || crate::backends::ffi::trait_bridge::returns_through_out_result(&method.return_type, has_error)
+}
+
 /// Determine the C return type for a callback function.
 #[allow(dead_code)]
 pub(super) fn c_callback_return_type(method: &MethodDef) -> String {
+    if matches!(method.return_type, TypeRef::Unit) && method.error_type.is_none() {
+        return "void".to_string();
+    }
     direct_c_type(method).unwrap_or_else(|| "int32_t".to_string())
 }
 
@@ -193,6 +204,7 @@ pub(super) struct DecodeFailure<'a> {
     pub method: &'a str,
     /// The slot returns its value directly, so it has no status code to fail with.
     pub direct: bool,
+    pub returns_void: bool,
     /// Enums Go renders as sealed interfaces, which `encoding/json` cannot fill.
     pub sum_types: &'a std::collections::HashSet<String>,
 }
@@ -234,6 +246,7 @@ pub(super) fn gen_param_conversion(out: &mut String, param: &crate::core::ir::Pa
                     param => param.name.as_str(),
                     decoder => decoder,
                     direct => failure.direct,
+                    returns_void => failure.returns_void,
                     trait_pascal => failure.trait_pascal,
                     method => failure.method,
                 },

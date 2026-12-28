@@ -7,6 +7,145 @@ use crate::core::ir::{ApiSurface, ReceiverKind, TypeDef, TypeRef};
 use std::collections::HashSet;
 
 #[test]
+fn callback_signatures_match_ffi_for_scalar_unit_and_json_results() {
+    use crate::core::ir::PrimitiveType;
+
+    let cases = [
+        (
+            TypeRef::Primitive(PrimitiveType::Usize),
+            None,
+            "uintptr_t user_data",
+            "size_t",
+            false,
+        ),
+        (TypeRef::Unit, None, "uintptr_t user_data", "void", false),
+        (
+            TypeRef::Primitive(PrimitiveType::Usize),
+            Some("Error"),
+            "uintptr_t user_data, char** out_result, char** out_error",
+            "int32_t",
+            true,
+        ),
+        (
+            TypeRef::Unit,
+            Some("Error"),
+            "uintptr_t user_data, char** out_error",
+            "int32_t",
+            true,
+        ),
+        (
+            TypeRef::String,
+            None,
+            "uintptr_t user_data, char** out_result, char** out_error",
+            "int32_t",
+            true,
+        ),
+        (
+            TypeRef::Json,
+            None,
+            "uintptr_t user_data, char** out_result, char** out_error",
+            "int32_t",
+            true,
+        ),
+        (
+            TypeRef::Bytes,
+            None,
+            "uintptr_t user_data, uint8_t** out_result, size_t* out_result_len, char** out_error",
+            "int32_t",
+            true,
+        ),
+    ];
+    for (return_type, error_type, expected_sig, expected_return, has_error_out) in cases {
+        for is_async in [false, true] {
+            let method = crate::core::ir::MethodDef {
+                name: "process".to_string(),
+                return_type: return_type.clone(),
+                error_type: error_type.map(str::to_string),
+                is_async,
+                ..Default::default()
+            };
+            assert_eq!(c_trampoline_signature("goBridgeProcess", &method, None), expected_sig);
+            assert_eq!(super::helpers::c_callback_return_type(&method), expected_return);
+            let (ffi_params, ffi_return) = crate::backends::ffi::trait_bridge::FfiBridgeGenerator::c_return_convention(
+                &method.return_type,
+                error_type.is_some(),
+            );
+            let ffi_slots: Vec<_> = ffi_params
+                .iter()
+                .map(|param| param.split(':').next().unwrap())
+                .collect();
+            let go_sig = c_trampoline_signature("goBridgeProcess", &method, None);
+            let go_slots: Vec<_> = go_sig
+                .split(", ")
+                .skip(1)
+                .map(|param| param.split_whitespace().last().unwrap())
+                .collect();
+            assert_eq!(go_slots, ffi_slots, "{go_sig}");
+            let ffi_return = match ffi_return.as_str() {
+                "()" => "void",
+                "usize" => "size_t",
+                "i32" => "int32_t",
+                other => panic!("unexpected FFI return type {other}"),
+            };
+            assert_eq!(expected_return, ffi_return);
+            let mut out = String::new();
+            gen_trampoline(&mut out, "Bridge", "Bridge", &method, None, false, &HashSet::new());
+            assert_eq!(out.contains("outError **C.char"), has_error_out, "{out}");
+            let go_header = out.split(") ").next().unwrap();
+            for (ffi_slot, go_slot) in [
+                ("out_result", "outResult "),
+                ("out_result_len", "outResultLen "),
+                ("out_error", "outError "),
+            ] {
+                assert_eq!(go_header.contains(go_slot), ffi_slots.contains(&ffi_slot), "{out}");
+            }
+            if expected_return == "void" {
+                assert!(!out.contains("ret = 0") && !out.contains("return 0"), "{out}");
+            } else {
+                assert!(out.contains(&format!("ret C.{expected_return}")), "{out}");
+            }
+        }
+    }
+}
+
+#[test]
+fn infallible_unit_callback_decode_failure_returns_without_a_value() {
+    let method = writeback_method(false);
+    let method = crate::core::ir::MethodDef {
+        error_type: None,
+        ..method
+    };
+    let mut out = String::new();
+    gen_trampoline(&mut out, "Bridge", "Bridge", &method, None, false, &HashSet::new());
+    assert!(out.contains("not called; returning default:"), "{out}");
+    assert!(!out.contains("outError") && !out.contains("return 0"), "{out}");
+}
+
+#[test]
+fn infallible_unit_writeback_preserves_the_reply_slot() {
+    let method = crate::core::ir::MethodDef {
+        error_type: None,
+        ..writeback_method(true)
+    };
+    let sig = c_trampoline_signature("goBridgeProcess", &method, Some("document"));
+    assert_eq!(sig, "uintptr_t user_data, char* document, char** out_document");
+    let mut out = String::new();
+    gen_trampoline(
+        &mut out,
+        "Bridge",
+        "Bridge",
+        &method,
+        Some("document"),
+        false,
+        &HashSet::new(),
+    );
+    assert!(out.contains("outDocument **C.char"), "{out}");
+    assert!(out.contains("impl.Process(&goDocument)"), "{out}");
+    assert!(out.contains("*outDocument = C.CString(string(jsonBytes))"), "{out}");
+    assert!(!out.contains("outError") && !out.contains("return 0"), "{out}");
+}
+
+#[test]
 fn test_register_function_name_format() {
     let ffi_prefix = "sample_crate";
     let trait_name = "OcrBackend";

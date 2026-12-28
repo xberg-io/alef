@@ -1,5 +1,6 @@
 use super::helpers::{
-    DecodeFailure, capitalize, direct_c_type, gen_param_conversion, rust_to_c_type, trampoline_assertion_type,
+    DecodeFailure, c_callback_return_type, callback_has_error_out, capitalize, direct_c_type, gen_param_conversion,
+    rust_to_c_type, trampoline_assertion_type,
 };
 use crate::core::ir::{MethodDef, TypeRef};
 use heck::ToPascalCase;
@@ -11,7 +12,7 @@ use heck::ToPascalCase;
 /// value (`ret`) so the deferred closure can substitute a result: fallible
 /// slots surface the panic through `outError` (status 1), infallible slots log
 /// to stderr and return the zero value.
-fn gen_panic_recovery(out: &mut String, trait_pascal: &str, method_pascal: &str, fallible: bool) {
+fn gen_panic_recovery(out: &mut String, trait_pascal: &str, method_pascal: &str, fallible: bool, returns_void: bool) {
     out.push_str("\tdefer func() {\n");
     out.push_str("\t\tif r := recover(); r != nil {\n");
     if fallible {
@@ -24,7 +25,9 @@ fn gen_panic_recovery(out: &mut String, trait_pascal: &str, method_pascal: &str,
         out.push_str(&format!(
             "\t\t\tfmt.Fprintln(os.Stderr, \"[{trait_pascal}Bridge] host '{method_pascal}' panicked; returning default:\", r)\n"
         ));
-        out.push_str("\t\t\tret = 0\n");
+        if !returns_void {
+            out.push_str("\t\t\tret = 0\n");
+        }
     }
     out.push_str("\t\t}\n");
     out.push_str("\t}()\n");
@@ -59,15 +62,18 @@ pub(super) fn gen_trampoline(
 
     let direct_type = direct_c_type(method);
     let is_direct = direct_type.is_some();
+    let has_error_out = callback_has_error_out(method);
+    let go_return_type = c_callback_return_type(method);
+    let returns_void = go_return_type == "void";
     if crate::backends::ffi::trait_bridge::returns_byte_buffer(&method.return_type) {
         params.push("outResult **C.uint8_t".to_string());
         params.push("outResultLen *C.size_t".to_string());
     } else if !is_direct && !matches!(method.return_type, TypeRef::Unit) {
         params.push("outResult **C.char".to_string());
     }
-    params.push("outError **C.char".to_string());
-
-    let go_return_type = direct_type.as_deref().unwrap_or("int32_t");
+    if has_error_out {
+        params.push("outError **C.char".to_string());
+    }
 
     out.push_str(&crate::backends::go::template_env::render(
         "trampoline_signature.jinja",
@@ -80,7 +86,7 @@ pub(super) fn gen_trampoline(
     out.push('\n');
 
     let fallible = method.error_type.is_some();
-    gen_panic_recovery(out, trait_pascal, &method_pascal, fallible);
+    gen_panic_recovery(out, trait_pascal, &method_pascal, fallible, returns_void);
 
     out.push_str("\thandle := cgo.Handle(userData)\n");
     let assertion_type = trampoline_assertion_type(trait_name, trait_pascal, method, forwardable_defaulted);
@@ -102,7 +108,7 @@ pub(super) fn gen_trampoline(
         out.push_str(&format!(
             "\t\tfmt.Fprintln(os.Stderr, \"[{trait_pascal}Bridge] host '{method_pascal}' called with an invalid handle; returning default\")\n"
         ));
-        out.push_str("\t\treturn 0\n");
+        out.push_str(if returns_void { "\t\treturn\n" } else { "\t\treturn 0\n" });
     }
     out.push_str("\t}\n");
     out.push('\n');
@@ -114,7 +120,8 @@ pub(super) fn gen_trampoline(
             &DecodeFailure {
                 trait_pascal,
                 method: &method_pascal,
-                direct: is_direct,
+                direct: !has_error_out,
+                returns_void,
                 sum_types,
             },
         );
@@ -164,9 +171,8 @@ pub(super) fn gen_trampoline(
         if !matches!(&method.return_type, TypeRef::Unit) {
             gen_result_conversion(out, &method.return_type, direct_type.as_deref());
         }
-    } else if writeback.is_some() && matches!(method.return_type, TypeRef::Unit) {
-        // Infallible unit-returning write-back method: call it as a statement; there is no result
-        // to bind, and the updated document comes from the local the host mutated.
+    } else if matches!(method.return_type, TypeRef::Unit) {
+        // Unit methods have no result to bind, including when a write-back is requested.
         out.push_str(&format!(
             "\t\timpl.{}({})\n",
             method.name.to_pascal_case(),
@@ -196,7 +202,7 @@ pub(super) fn gen_trampoline(
         out.push_str("\t}\n");
     }
 
-    if !is_direct {
+    if !is_direct && !returns_void {
         out.push_str("\treturn 0  // success\n");
     }
     out.push_str("}\n");
@@ -277,7 +283,7 @@ fn gen_lifecycle_trampolines(out: &mut String, trait_name: &str, trait_pascal: &
         },
     ));
     out.push('\n');
-    gen_panic_recovery(out, trait_pascal, "Name", true);
+    gen_panic_recovery(out, trait_pascal, "Name", true, false);
     out.push_str("\thandle := cgo.Handle(userData)\n");
     out.push_str(&crate::backends::go::template_env::render(
         "handle_type_assertion.jinja",
@@ -315,7 +321,7 @@ fn gen_lifecycle_trampolines(out: &mut String, trait_name: &str, trait_pascal: &
         },
     ));
     out.push('\n');
-    gen_panic_recovery(out, trait_pascal, "Version", true);
+    gen_panic_recovery(out, trait_pascal, "Version", true, false);
     out.push_str("\thandle := cgo.Handle(userData)\n");
     out.push_str(&crate::backends::go::template_env::render(
         "handle_type_assertion.jinja",
@@ -353,7 +359,7 @@ fn gen_lifecycle_trampolines(out: &mut String, trait_name: &str, trait_pascal: &
         },
     ));
     out.push('\n');
-    gen_panic_recovery(out, trait_pascal, "Initialize", true);
+    gen_panic_recovery(out, trait_pascal, "Initialize", true, false);
     out.push_str("\thandle := cgo.Handle(userData)\n");
     out.push_str(&crate::backends::go::template_env::render(
         "handle_type_assertion.jinja",
@@ -394,7 +400,7 @@ fn gen_lifecycle_trampolines(out: &mut String, trait_name: &str, trait_pascal: &
         },
     ));
     out.push('\n');
-    gen_panic_recovery(out, trait_pascal, "Shutdown", true);
+    gen_panic_recovery(out, trait_pascal, "Shutdown", true, false);
     out.push_str("\thandle := cgo.Handle(userData)\n");
     out.push_str(&crate::backends::go::template_env::render(
         "handle_type_assertion.jinja",
