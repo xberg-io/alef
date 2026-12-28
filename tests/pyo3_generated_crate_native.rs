@@ -976,3 +976,41 @@ fn the_stub_declares_the_payload_getters_of_an_enum_without_serde() {
     assert!(stub.contains("def tags_payload(self) -> Any | None"), "{stub}");
     assert!(stub.contains("def count(n: int"), "{stub}");
 }
+
+const FIELD_AND_FACTORY_CORE: &str = r#"
+#[derive(Clone)]
+pub struct Item {
+    pub code: Option<u32>,
+}
+
+impl Item {
+    pub fn code(n: u32) -> Self {
+        Self { code: Some(n) }
+    }
+}
+"#;
+
+const FIELD_AND_FACTORY_PROBE: &str = r#"
+assert native.Item(7).code == 7
+assert native.Item().code is None
+assert native.Item.from_code(9).code == 9
+print("probe: passed", flush=True)
+"#;
+
+#[test]
+#[ignore = "requires Python and cached PyO3 dependencies"]
+fn a_static_method_named_like_a_field_leaves_the_field_readable() {
+    run_probe(FIELD_AND_FACTORY_CORE, "", FIELD_AND_FACTORY_PROBE);
+}
+
+#[test]
+fn the_stub_declares_one_property_and_the_renamed_factory() {
+    let fixture = Fixture::new(FIELD_AND_FACTORY_CORE, "[crates.python.stubs]\noutput='stubs/'\n");
+    let stubs = Pyo3Backend
+        .generate_type_stubs(&fixture.api, &fixture.config)
+        .expect("stubs");
+    let stub = stubs.iter().map(|file| file.content.as_str()).collect::<String>();
+
+    assert!(stub.contains("def from_code(n: int) -> Item"), "{stub}");
+    assert!(!stub.contains("def code(n: int)"), "{stub}");
+}

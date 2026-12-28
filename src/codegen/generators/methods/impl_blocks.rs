@@ -94,15 +94,18 @@ pub fn gen_impl_block_with_renames(
         if !should_emit_method(typ, m, cfg, adapter_bodies, opaque_types) {
             continue;
         }
-        out.push_str(&gen_static_method(
-            m,
-            mapper,
-            cfg,
-            typ,
-            adapter_bodies,
-            opaque_types,
-            &empty_mutex_types,
-        ));
+        let block = gen_static_method(m, mapper, cfg, typ, adapter_bodies, opaque_types, &empty_mutex_types);
+        let renamed = (cfg.method_block_attr == Some("pymethods"))
+            .then(|| super::python_static_export_name(typ, &m.name, field_renames))
+            .flatten();
+        match renamed {
+            Some(name) => {
+                let keyword_attr = super::python_export_name_attr(&m.name, cfg);
+                out.push_str(&format!("    #[pyo3(name = \"{name}\")]\n"));
+                out.push_str(block.strip_prefix(&keyword_attr).unwrap_or(&block));
+            }
+            None => out.push_str(&block),
+        }
         out.push_str("\n\n");
     }
 

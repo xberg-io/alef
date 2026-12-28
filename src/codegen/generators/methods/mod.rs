@@ -23,3 +23,31 @@ fn python_export_name_attr(name: &str, cfg: &super::RustBindingConfig<'_>) -> St
     }
     format!("    #[pyo3(name = \"{exported}\")]\n")
 }
+
+/// The Python name of a static method whose own name is taken by a field's getter, else `None`.
+/// Both bind one class attribute and the method wins, so the factory moves to `from_<name>`. ~keep
+pub(crate) fn python_static_export_name(
+    typ: &crate::core::ir::TypeDef,
+    method_name: &str,
+    field_renames: Option<&std::collections::HashMap<String, String>>,
+) -> Option<String> {
+    use crate::core::keywords::python_ident;
+
+    let fields: Vec<String> = crate::codegen::shared::binding_fields(&typ.fields)
+        .filter(|field| !crate::codegen::private_accessors::is_private_accessor_field(typ, field))
+        .map(|field| {
+            field_renames
+                .and_then(|renames| renames.get(&field.name))
+                .cloned()
+                .unwrap_or_else(|| python_ident(&field.name))
+        })
+        .collect();
+    if !fields.contains(&python_ident(method_name)) {
+        return None;
+    }
+    let mut name = format!("from_{method_name}");
+    while fields.contains(&name) || typ.methods.iter().any(|method| python_ident(&method.name) == name) {
+        name.push('_');
+    }
+    Some(name)
+}

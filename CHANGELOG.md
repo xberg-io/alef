@@ -49,6 +49,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Python: a `#[non_exhaustive]` enum variant no longer gets a factory the binding crate cannot compile (#1316).
 - Python: a data enum without Serde no longer matches a unit variant with a struct pattern, which failed
   `clippy::unneeded_struct_pattern` (#1319).
+- Python: a static method with the same name as a field is exported as `from_<name>`, so the field stays readable and
+  the stub declares each name once (#1317).
 
 ## [1.4.0] - 2026-12-28
 
