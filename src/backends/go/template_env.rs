@@ -480,6 +480,10 @@ static TEMPLATES: &[(&str, &str)] = &[
         include_str!("templates/adjacent_tagged_enum.jinja"),
     ),
     (
+        "adjacent_tagged_marshal_helper.jinja",
+        include_str!("templates/adjacent_tagged_marshal_helper.jinja"),
+    ),
+    (
         "data_enum_interface.jinja",
         include_str!("templates/data_enum_interface.jinja"),
     ),

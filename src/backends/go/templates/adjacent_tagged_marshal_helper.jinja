@@ -1,0 +1,435 @@
+type alefAdjacentTaggedEnum interface {
+	alefValidateAdjacentTagged() error
+}
+
+type alefWireValueMarshaler interface {
+	alefMarshalWireValue() any
+}
+
+type alefCycleKey struct {
+	typ    reflect.Type
+	ptr    uintptr
+	length int
+}
+
+type alefStructFieldPlan struct {
+	srcIndex []int
+	dstIndex int
+	rewrite  bool
+}
+
+type alefStructPlan struct {
+	wireType reflect.Type
+	fields   []alefStructFieldPlan
+}
+
+var (
+	alefAnyType                = reflect.TypeOf((*any)(nil)).Elem()
+	alefAdjacentTaggedEnumType = reflect.TypeOf((*alefAdjacentTaggedEnum)(nil)).Elem()
+	alefWireValueMarshalerType = reflect.TypeOf((*alefWireValueMarshaler)(nil)).Elem()
+	alefJSONMarshalerType      = reflect.TypeOf((*json.Marshaler)(nil)).Elem()
+	alefTextMarshalerType      = reflect.TypeOf((*encoding.TextMarshaler)(nil)).Elem()
+	alefNeedsRewriteCache      sync.Map
+	alefStructPlanCache        sync.Map
+)
+
+func alefIsNilAdjacentPayload(v any) bool {
+	if v == nil {
+		return true
+	}
+	rv := reflect.ValueOf(v)
+	var seen map[uintptr]struct{}
+	for steps := 0; ; steps++ {
+		if !rv.IsValid() {
+			return true
+		}
+		switch rv.Kind() {
+		case reflect.Pointer:
+			if rv.IsNil() {
+				return true
+			}
+			if steps > 0 {
+				ptr := rv.Pointer()
+				if seen == nil {
+					seen = make(map[uintptr]struct{})
+				}
+				if _, ok := seen[ptr]; ok {
+					return false
+				}
+				seen[ptr] = struct{}{}
+			}
+			rv = rv.Elem()
+		case reflect.Interface:
+			if rv.IsNil() {
+				return true
+			}
+			rv = rv.Elem()
+		case reflect.Slice, reflect.Map, reflect.Func:
+			return rv.IsNil()
+		default:
+			return false
+		}
+	}
+}
+
+func alefNeedsRewrite(t reflect.Type) bool {
+	if t == nil {
+		return false
+	}
+	if cached, ok := alefNeedsRewriteCache.Load(t); ok {
+		return cached.(bool)
+	}
+	res := alefComputeNeedsRewrite(t, make(map[reflect.Type]bool))
+	alefNeedsRewriteCache.Store(t, res)
+	return res
+}
+
+func alefComputeNeedsRewrite(t reflect.Type, visiting map[reflect.Type]bool) bool {
+	if t == nil {
+		return false
+	}
+	if cached, ok := alefNeedsRewriteCache.Load(t); ok {
+		return cached.(bool)
+	}
+	if t.Implements(alefAdjacentTaggedEnumType) || t.Implements(alefWireValueMarshalerType) {
+		return true
+	}
+	if t.Implements(alefJSONMarshalerType) || t.Implements(alefTextMarshalerType) {
+		return false
+	}
+	if t.Kind() != reflect.Pointer {
+		pt := reflect.PointerTo(t)
+		if pt.Implements(alefJSONMarshalerType) || pt.Implements(alefTextMarshalerType) {
+			return false
+		}
+	}
+	if visiting[t] {
+		return false
+	}
+	visiting[t] = true
+	switch t.Kind() {
+	case reflect.Interface:
+		return true
+	case reflect.Pointer, reflect.Slice, reflect.Array:
+		return alefComputeNeedsRewrite(t.Elem(), visiting)
+	case reflect.Map:
+		return alefComputeNeedsRewrite(t.Elem(), visiting)
+	case reflect.Struct:
+		for i := 0; i < t.NumField(); i++ {
+			f := t.Field(i)
+			if !f.IsExported() && !f.Anonymous {
+				continue
+			}
+			if f.Tag.Get("json") == "-" {
+				continue
+			}
+			if alefComputeNeedsRewrite(f.Type, visiting) {
+				return true
+			}
+		}
+		return false
+	default:
+		return false
+	}
+}
+
+func alefRewrittenFieldType(ft reflect.Type) reflect.Type {
+	if !alefNeedsRewrite(ft) {
+		return ft
+	}
+	switch ft.Kind() {
+	case reflect.Slice:
+		return reflect.SliceOf(alefAnyType)
+	case reflect.Map:
+		return reflect.MapOf(ft.Key(), alefAnyType)
+	case reflect.Array:
+		return reflect.ArrayOf(ft.Len(), alefAnyType)
+	default:
+		return alefAnyType
+	}
+}
+
+func alefStructPlanFor(t reflect.Type) *alefStructPlan {
+	if cached, ok := alefStructPlanCache.Load(t); ok {
+		return cached.(*alefStructPlan)
+	}
+	var dstFields []reflect.StructField
+	var fieldPlans []alefStructFieldPlan
+	usedNames := make(map[string]bool)
+	alefCollectStructFields(t, nil, make(map[reflect.Type]bool), usedNames, &dstFields, &fieldPlans)
+	plan := &alefStructPlan{
+		wireType: reflect.StructOf(dstFields),
+		fields:   fieldPlans,
+	}
+	actual, _ := alefStructPlanCache.LoadOrStore(t, plan)
+	return actual.(*alefStructPlan)
+}
+
+func alefCollectStructFields(
+	t reflect.Type,
+	prefix []int,
+	seenEmbedded map[reflect.Type]bool,
+	usedNames map[string]bool,
+	dstFields *[]reflect.StructField,
+	fieldPlans *[]alefStructFieldPlan,
+) {
+	for i := 0; i < t.NumField(); i++ {
+		f := t.Field(i)
+		if f.Anonymous {
+			continue
+		}
+		if !f.IsExported() || f.Tag.Get("json") == "-" {
+			continue
+		}
+		if usedNames[f.Name] {
+			continue
+		}
+		usedNames[f.Name] = true
+		idx := append(append([]int(nil), prefix...), i)
+		rewrite := alefNeedsRewrite(f.Type)
+		ft := f.Type
+		if rewrite {
+			ft = alefRewrittenFieldType(f.Type)
+		}
+		dstIdx := len(*dstFields)
+		*dstFields = append(*dstFields, reflect.StructField{
+			Name: f.Name,
+			Type: ft,
+			Tag:  f.Tag,
+		})
+		*fieldPlans = append(*fieldPlans, alefStructFieldPlan{
+			srcIndex: idx,
+			dstIndex: dstIdx,
+			rewrite:  rewrite,
+		})
+	}
+	for i := 0; i < t.NumField(); i++ {
+		f := t.Field(i)
+		if !f.Anonymous {
+			continue
+		}
+		tag := f.Tag.Get("json")
+		if tag == "-" {
+			continue
+		}
+		hasExplicitName := tag != "" && tag[0] != ','
+		idx := append(append([]int(nil), prefix...), i)
+		if hasExplicitName {
+			if !f.IsExported() || usedNames[f.Name] {
+				continue
+			}
+			usedNames[f.Name] = true
+			rewrite := alefNeedsRewrite(f.Type)
+			ft := f.Type
+			if rewrite {
+				ft = alefRewrittenFieldType(f.Type)
+			}
+			dstIdx := len(*dstFields)
+			*dstFields = append(*dstFields, reflect.StructField{
+				Name: f.Name,
+				Type: ft,
+				Tag:  f.Tag,
+			})
+			*fieldPlans = append(*fieldPlans, alefStructFieldPlan{
+				srcIndex: idx,
+				dstIndex: dstIdx,
+				rewrite:  rewrite,
+			})
+			continue
+		}
+		embType := f.Type
+		if embType.Kind() == reflect.Pointer {
+			embType = embType.Elem()
+		}
+		if embType.Kind() == reflect.Struct && !seenEmbedded[embType] {
+			seenEmbedded[embType] = true
+			alefCollectStructFields(embType, idx, seenEmbedded, usedNames, dstFields, fieldPlans)
+		}
+	}
+}
+
+func alefFieldByIndex(v reflect.Value, index []int) (reflect.Value, bool) {
+	if len(index) == 1 {
+		return v.Field(index[0]), true
+	}
+	cur := v
+	for _, i := range index {
+		if cur.Kind() == reflect.Pointer {
+			if cur.IsNil() {
+				return reflect.Value{}, false
+			}
+			cur = cur.Elem()
+		}
+		cur = cur.Field(i)
+	}
+	return cur, true
+}
+
+func alefRewriteStruct(v reflect.Value, active map[alefCycleKey]struct{}) (reflect.Value, error) {
+	plan := alefStructPlanFor(v.Type())
+	out := reflect.New(plan.wireType).Elem()
+	for _, fp := range plan.fields {
+		fv, ok := alefFieldByIndex(v, fp.srcIndex)
+		if !ok {
+			continue
+		}
+		if !fp.rewrite {
+			out.Field(fp.dstIndex).Set(fv)
+			continue
+		}
+		rewritten, err := alefRewriteJSONValue(fv, active)
+		if err != nil {
+			return reflect.Value{}, err
+		}
+		if rewritten.IsValid() {
+			out.Field(fp.dstIndex).Set(rewritten)
+		}
+	}
+	return out, nil
+}
+
+func alefRewriteJSONValue(v reflect.Value, active map[alefCycleKey]struct{}) (reflect.Value, error) {
+	if !v.IsValid() {
+		return reflect.Value{}, nil
+	}
+	switch v.Kind() {
+	case reflect.Interface:
+		if v.IsNil() {
+			return reflect.Value{}, nil
+		}
+		return alefRewriteJSONValue(v.Elem(), active)
+	case reflect.Pointer:
+		if v.IsNil() {
+			if !alefNeedsRewrite(v.Type()) {
+				return v, nil
+			}
+			return reflect.Value{}, nil
+		}
+		if !alefNeedsRewrite(v.Type()) {
+			return v, nil
+		}
+		key := alefCycleKey{typ: v.Type(), ptr: v.Pointer()}
+		if _, seen := active[key]; seen {
+			return reflect.Value{}, fmt.Errorf("json: unsupported value: encountered a cycle via %s", v.Type())
+		}
+		active[key] = struct{}{}
+		elem, err := alefRewriteJSONValue(v.Elem(), active)
+		delete(active, key)
+		if err != nil {
+			return reflect.Value{}, err
+		}
+		if !elem.IsValid() {
+			return reflect.New(alefAnyType), nil
+		}
+		ptr := reflect.New(elem.Type())
+		ptr.Elem().Set(elem)
+		return ptr, nil
+	case reflect.Slice:
+		if !alefNeedsRewrite(v.Type()) {
+			return v, nil
+		}
+		outType := reflect.SliceOf(alefAnyType)
+		if v.IsNil() {
+			return reflect.Zero(outType), nil
+		}
+		n := v.Len()
+		if n == 0 {
+			return reflect.MakeSlice(outType, 0, 0), nil
+		}
+		key := alefCycleKey{typ: v.Type(), ptr: v.Pointer(), length: n}
+		if _, seen := active[key]; seen {
+			return reflect.Value{}, fmt.Errorf("json: unsupported value: encountered a cycle via %s", v.Type())
+		}
+		active[key] = struct{}{}
+		out := reflect.MakeSlice(outType, n, n)
+		for i := 0; i < n; i++ {
+			elem, err := alefRewriteJSONValue(v.Index(i), active)
+			if err != nil {
+				delete(active, key)
+				return reflect.Value{}, err
+			}
+			if elem.IsValid() {
+				out.Index(i).Set(elem)
+			}
+		}
+		delete(active, key)
+		return out, nil
+	case reflect.Map:
+		if !alefNeedsRewrite(v.Type()) {
+			return v, nil
+		}
+		outType := reflect.MapOf(v.Type().Key(), alefAnyType)
+		if v.IsNil() {
+			return reflect.Zero(outType), nil
+		}
+		n := v.Len()
+		if n == 0 {
+			return reflect.MakeMapWithSize(outType, 0), nil
+		}
+		key := alefCycleKey{typ: v.Type(), ptr: v.Pointer()}
+		if _, seen := active[key]; seen {
+			return reflect.Value{}, fmt.Errorf("json: unsupported value: encountered a cycle via %s", v.Type())
+		}
+		active[key] = struct{}{}
+		out := reflect.MakeMapWithSize(outType, n)
+		iter := v.MapRange()
+		for iter.Next() {
+			val, err := alefRewriteJSONValue(iter.Value(), active)
+			if err != nil {
+				delete(active, key)
+				return reflect.Value{}, err
+			}
+			if !val.IsValid() {
+				val = reflect.Zero(alefAnyType)
+			}
+			out.SetMapIndex(iter.Key(), val)
+		}
+		delete(active, key)
+		return out, nil
+	case reflect.Array:
+		if !alefNeedsRewrite(v.Type()) {
+			return v, nil
+		}
+		n := v.Len()
+		outType := reflect.ArrayOf(n, alefAnyType)
+		out := reflect.New(outType).Elem()
+		for i := 0; i < n; i++ {
+			elem, err := alefRewriteJSONValue(v.Index(i), active)
+			if err != nil {
+				return reflect.Value{}, err
+			}
+			if elem.IsValid() {
+				out.Index(i).Set(elem)
+			}
+		}
+		return out, nil
+	case reflect.Struct:
+		if v.Type().Implements(alefAdjacentTaggedEnumType) {
+			if err := v.Interface().(alefAdjacentTaggedEnum).alefValidateAdjacentTagged(); err != nil {
+				return reflect.Value{}, err
+			}
+			return alefRewriteStruct(v, active)
+		}
+		if v.Type().Implements(alefWireValueMarshalerType) {
+			aux := v.Interface().(alefWireValueMarshaler).alefMarshalWireValue()
+			return alefRewriteJSONValue(reflect.ValueOf(aux), active)
+		}
+		if !alefNeedsRewrite(v.Type()) {
+			return v, nil
+		}
+		return alefRewriteStruct(v, active)
+	default:
+		return v, nil
+	}
+}
+
+func alefMarshalAdjacentTagged(value any) ([]byte, error) {
+	rewritten, err := alefRewriteJSONValue(reflect.ValueOf(value), make(map[alefCycleKey]struct{}))
+	if err != nil {
+		return nil, err
+	}
+	if !rewritten.IsValid() {
+		return []byte("null"), nil
+	}
+	return json.Marshal(rewritten.Interface())
+}

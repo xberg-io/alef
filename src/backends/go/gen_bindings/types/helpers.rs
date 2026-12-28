@@ -185,6 +185,18 @@ pub(in crate::backends::go::gen_bindings) fn gen_ptr_helper() -> String {
     crate::backends::go::template_env::render("ptr_helper.jinja", minijinja::Value::default())
 }
 
+/// Generate the package-level reflection rewrite helper used by adjacent-tagged enum
+/// `MarshalJSON` methods.
+///
+/// Emitted once per generated `binding.go` when at least one adjacent-tagged enum is present.
+/// Validates every nested adjacent-tagged enum (including typed-nil payloads), detects
+/// reference cycles across the full value graph, unwraps generated struct wire-value helpers
+/// (preserving `[]byte` integer-array encoding), and rewrites into cached methodless structs
+/// so a single `json.Marshal` pass encodes the entire graph in linear time.
+pub(in crate::backends::go::gen_bindings) fn gen_adjacent_tagged_marshal_helper() -> String {
+    crate::backends::go::template_env::render("adjacent_tagged_marshal_helper.jinja", minijinja::Value::default())
+}
+
 /// The error type `lastError()` constructs: the configured crate error type, else the first
 /// error that exposes introspection methods, else the first error.
 pub(in crate::backends::go::gen_bindings) fn primary_go_error<'a>(

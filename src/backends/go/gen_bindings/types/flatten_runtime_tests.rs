@@ -6,6 +6,7 @@ use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use serde_json::{Value, json};
 
 use super::enums::{GoEnumRepresentation, gen_enum_type, go_enum_representation};
+use super::helpers::gen_adjacent_tagged_marshal_helper;
 use super::structs::gen_struct_type;
 use crate::core::ir::{EnumDef, EnumVariant, FieldDef, TypeDef, TypeRef};
 use crate::test_support::toolchain;
@@ -278,7 +279,11 @@ fn generated_codec() -> String {
     let mut structs: HashSet<&str> = types.iter().map(|typ| typ.name.as_str()).collect();
     structs.insert("AdjacentChoice");
     let data_enums = HashSet::from(["SealedChoice", "RegularChoice", "ExternalChoice"]);
-    let mut source = String::from("package codec\n\nimport (\"bytes\"; \"encoding/json\"; \"fmt\")\n\n");
+    let mut source = String::from(
+        "package codec\n\nimport (\"bytes\"; \"encoding\"; \"encoding/json\"; \"fmt\"; \"reflect\"; \"sync\")\n\n",
+    );
+    source.push_str(&gen_adjacent_tagged_marshal_helper());
+    source.push_str("\n\n");
     let enums = fixture_enums();
     for enumeration in &enums {
         source.push_str(&gen_enum_type(enumeration, &[]));

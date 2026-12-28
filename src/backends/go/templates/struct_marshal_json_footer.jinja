@@ -1,2 +1,8 @@
-	return json.Marshal(aux)
+	return aux
+}
+
+// MarshalJSON serializes `[]byte` fields as a JSON array of integers (the format
+// Rust's serde `Vec<u8>` deserializer expects) instead of Go's default base64 string.
+func (v {{ go_name }}) MarshalJSON() ([]byte, error) {
+	return json.Marshal(v.alefMarshalWireValue())
 }

@@ -190,6 +190,30 @@ pub(crate) fn go_struct_enum_variant_fields(enum_def: &EnumDef) -> Vec<GoStructE
         .collect()
 }
 
+const RESERVED_ENUM_JSON_METHODS: &[&str] = &["MarshalJSON", "UnmarshalJSON"];
+
+/// Disambiguate a struct-shaped enum's generated Go field name when it would collide with a
+/// generated JSON marshaler method (`MarshalJSON` / `UnmarshalJSON`).
+fn go_enum_json_field_name(wire_name: &str) -> String {
+    let candidate = to_go_name(wire_name);
+    if RESERVED_ENUM_JSON_METHODS.contains(&candidate.as_str()) {
+        format!("{candidate}Field")
+    } else {
+        candidate
+    }
+}
+
+/// Select non-colliding Go struct field names for an adjacent-tagged enum's tag and content
+/// fields while preserving the original JSON keys.
+fn go_adjacent_tagged_field_names(tag_name: &str, content_name: &str) -> (String, String) {
+    let tag_field = go_enum_json_field_name(tag_name);
+    let mut content_field = go_enum_json_field_name(content_name);
+    while content_field == tag_field || RESERVED_ENUM_JSON_METHODS.contains(&content_field.as_str()) {
+        content_field.push_str("Field");
+    }
+    (tag_field, content_field)
+}
+
 /// The discriminator field a struct-shaped enum declares, as `(Go identifier, JSON key)`.
 ///
 /// `None` when the emitted struct carries no tag field — an untagged union, or a
@@ -200,7 +224,7 @@ pub(crate) fn go_struct_enum_tag_field(enum_def: &EnumDef) -> Option<(String, &s
     match go_enum_representation(enum_def) {
         GoEnumRepresentation::TupleTaggedStruct | GoEnumRepresentation::AdjacentTaggedStruct => {
             let tag_name = enum_def.serde_tag.as_deref()?;
-            Some((to_go_name(tag_name), tag_name))
+            Some((go_enum_json_field_name(tag_name), tag_name))
         }
         _ => None,
     }
@@ -358,8 +382,7 @@ fn gen_adjacent_tagged_enum_type(enum_def: &EnumDef) -> String {
     let go_enum_name = go_type_name(&enum_def.name);
     let tag_name = enum_def.serde_tag.as_deref().expect("adjacent tag is present");
     let content_name = enum_def.serde_content.as_deref().expect("adjacent content is present");
-    let tag_field = to_go_name(tag_name);
-    let content_field = to_go_name(content_name);
+    let (tag_field, content_field) = go_adjacent_tagged_field_names(tag_name, content_name);
     let payload_types: std::collections::BTreeSet<String> = enum_def
         .variants
         .iter()
@@ -609,7 +632,7 @@ fn gen_tuple_tagged_union_type(enum_def: &EnumDef) -> String {
     ));
 
     if let Some(tag_name) = &enum_def.serde_tag {
-        let tag_field = to_go_name(tag_name);
+        let tag_field = go_enum_json_field_name(tag_name);
         out.push_str(&crate::backends::go::template_env::render(
             "tagged_union_tag_field.jinja",
             crate::alef_context! {
@@ -737,7 +760,7 @@ fn gen_externally_tagged_union_type(enum_def: &EnumDef) -> String {
 /// `tag_name` is supplied by the caller that already proved it exists, so this function has no
 /// second opinion on whether the enum is tagged. ~keep
 fn emit_tagged_union_marshalers(out: &mut String, go_enum_name: &str, enum_def: &EnumDef, tag_name: &str) {
-    let tag_field_name = to_go_name(tag_name);
+    let tag_field_name = go_enum_json_field_name(tag_name);
 
     out.push_str(&crate::backends::go::template_env::render(
         "tagged_union_marshal_json_header.jinja",

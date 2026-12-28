@@ -468,6 +468,7 @@ fn render_struct_marshal_json(
         crate::alef_context! {
             go_name => go_name,
             keeps_base64 => binding_fields(&typ.fields).any(field_uses_base64_wire),
+            uses_wire_value => flattened.is_empty(),
         },
     ));
     out.push_str(&render_marshal_aux_fields(typ, sets, trait_bridges));
@@ -479,7 +480,7 @@ fn render_struct_marshal_json(
     if flattened.is_empty() {
         out.push_str(&crate::backends::go::template_env::render(
             "struct_marshal_json_footer.jinja",
-            minijinja::Value::default(),
+            crate::alef_context! { go_name => go_name },
         ));
     } else {
         out.push_str(&crate::backends::go::template_env::render(

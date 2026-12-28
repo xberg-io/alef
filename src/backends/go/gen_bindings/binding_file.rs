@@ -4,9 +4,9 @@ use super::functions::{
 };
 use super::methods::{StreamingWrapperCtx, gen_method_wrapper, gen_streaming_method_wrapper, split_bytes_inputs};
 use super::types::{
-    gen_c_string_bytes_helper, gen_config_options, gen_duration_millis_helper, gen_enum_type, gen_last_error_helper,
-    gen_last_error_wrap_helper, gen_opaque_type, gen_opaque_type_free_only, gen_ptr_helper, gen_struct_type,
-    gen_unmarshal_bytes_helper, go_struct_field_names, primary_go_error,
+    gen_adjacent_tagged_marshal_helper, gen_c_string_bytes_helper, gen_config_options, gen_duration_millis_helper,
+    gen_enum_type, gen_last_error_helper, gen_last_error_wrap_helper, gen_opaque_type, gen_opaque_type_free_only,
+    gen_ptr_helper, gen_struct_type, gen_unmarshal_bytes_helper, go_struct_field_names, primary_go_error,
 };
 use crate::codegen::naming::{field_uses_duration_map_wire, go_type_name, to_go_name};
 use crate::core::config::{AdapterPattern, ResolvedCrateConfig, TraitBridgeConfig};
@@ -585,6 +585,14 @@ pub(super) fn gen_go_file(
         body.insert_str(context_helper_at, &format!("{}\n\n", gen_last_error_wrap_helper()));
     }
 
+    let needs_adjacent_tagged_helper = body.contains("alefMarshalAdjacentTagged(");
+    if needs_adjacent_tagged_helper {
+        body.insert_str(
+            context_helper_at,
+            &format!("{}\n\n", gen_adjacent_tagged_marshal_helper()),
+        );
+    }
+
     let has_opaque_types = !emission.opaque.is_empty();
     // `gen_duration_millis_helper` (pushed into `body` above, when `needs_duration_helper`) emits
     // its `MarshalJSON`/`UnmarshalJSON` methods with literal `json.Marshal`/`json.Unmarshal` calls,
@@ -595,6 +603,11 @@ pub(super) fn gen_go_file(
     let needs_json = body_uses_qualified_name(&body, "json.");
 
     let mut imports = vec!["fmt"];
+    if needs_adjacent_tagged_helper {
+        imports.push("encoding");
+        imports.push("reflect");
+        imports.push("sync");
+    }
     if needs_json {
         imports.push("encoding/json");
     }
