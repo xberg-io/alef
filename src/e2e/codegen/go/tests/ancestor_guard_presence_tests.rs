@@ -55,8 +55,15 @@ fn indexed_result_guard_is_scoped_to_each_generated_test() {
             },
         );
     }
-    assert_eq!(out.matches("if len(result) == 0 {").count(), 2, "{out}");
-    assert_eq!(out.matches("len(result[0])").count(), 4, "{out}");
+    let generated_tests: Vec<_> = out.split("func Test_").skip(1).collect();
+    assert_eq!(generated_tests.len(), 2, "{out}");
+    for test in generated_tests {
+        let guard = "if len(result) == 0 {";
+        let access = "len(result[0])";
+        assert_eq!(test.matches(guard).count(), 1, "{test}");
+        assert_eq!(test.matches(access).count(), 2, "{test}");
+        assert!(test.find(guard).unwrap() < test.find(access).unwrap(), "{test}");
+    }
 }
 
 fn base_fixture(id: &str, assertions: Vec<Assertion>) -> Fixture {
