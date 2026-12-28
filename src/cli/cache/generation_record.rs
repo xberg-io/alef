@@ -183,6 +183,17 @@ fn deferred_pages() -> std::sync::MutexGuard<'static, BTreeMap<std::path::PathBu
     DEFERRED_PAGES.lock().unwrap_or_else(|error| error.into_inner())
 }
 
+/// `base_dir` in the one form the per-directory registries are keyed by, so that `.`, as
+/// `sync-versions` passes it, and the absolute working directory are the same root.
+pub(super) fn root_key(base_dir: &Path) -> std::path::PathBuf {
+    let dir = if base_dir.as_os_str().is_empty() {
+        Path::new(".")
+    } else {
+        base_dir
+    };
+    std::path::absolute(dir).unwrap_or_else(|_| dir.to_path_buf())
+}
+
 /// Base directories whose record this process has found unreadable.
 static UNREADABLE_SEEN: std::sync::Mutex<std::collections::BTreeSet<std::path::PathBuf>> =
     std::sync::Mutex::new(std::collections::BTreeSet::new());
@@ -193,9 +204,9 @@ static UNREADABLE_SEEN: std::sync::Mutex<std::collections::BTreeSet<std::path::P
 pub(super) fn record_was_unreadable(base_dir: &Path) -> bool {
     let mut seen = UNREADABLE_SEEN.lock().unwrap_or_else(|error| error.into_inner());
     if unreadable_generation_record(base_dir).is_some() {
-        seen.insert(base_dir.to_path_buf());
+        seen.insert(root_key(base_dir));
     }
-    seen.contains(base_dir)
+    seen.contains(&root_key(base_dir))
 }
 
 /// Change the `[pages]` table. An unreadable record is left as it is, because rewriting it from
@@ -209,7 +220,7 @@ pub(super) fn update_pages(
             manifest = %GENERATION_RECORD,
             "the alef generation-inputs record is unreadable and was not changed; run `alef all` to repair it"
         );
-        change(deferred_pages().entry(base_dir.to_path_buf()).or_default());
+        change(deferred_pages().entry(root_key(base_dir)).or_default());
         return Ok(());
     }
     update_generation_record(base_dir, |record| change(&mut record.pages))
@@ -264,7 +275,7 @@ pub fn record_inputs_hash(base_dir: &Path, crate_name: &str, inputs_hash: &str) 
     update_generation_record(base_dir, |record| {
         record
             .pages
-            .extend(deferred_pages().remove(base_dir).unwrap_or_default());
+            .extend(deferred_pages().remove(&root_key(base_dir)).unwrap_or_default());
         record
             .crates
             .insert(crate_name.to_string(), inputs_hash.to_string())
