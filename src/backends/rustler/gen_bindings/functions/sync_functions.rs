@@ -358,19 +358,23 @@ pub(in crate::backends::rustler::gen_bindings) fn gen_nif_function(
                     TypeRef::Duration => format!("std::time::Duration::from_millis({})", p.name),
                     TypeRef::Vec(inner)
                         if p.is_ref
-                            && !p.optional
                             && !p.vec_inner_is_ref
                             && matches!(inner.as_ref(), TypeRef::String | TypeRef::Char) => {
-                        format!("&{}", p.name)
+                        if p.optional {
+                            format!("{}.as_deref()", p.name)
+                        } else {
+                            format!("&{}", p.name)
+                        }
                     }
                     TypeRef::Vec(inner)
                         if p.is_ref && matches!(inner.as_ref(), TypeRef::String | TypeRef::Char) => {
                         if p.optional {
                             deser_lines.push(render_named_deser_line("vec_str_refs_optional.rs.jinja", &p.name));
+                            format!("{}_refs.as_deref()", p.name)
                         } else {
                             deser_lines.push(render_named_deser_line("vec_str_refs_required.rs.jinja", &p.name));
+                            format!("&{}_refs", p.name)
                         }
-                        format!("&{}_refs", p.name)
                     }
                     TypeRef::Vec(_) => {
                         if p.is_ref {
@@ -518,19 +522,23 @@ pub(in crate::backends::rustler::gen_bindings) fn gen_nif_function(
                     TypeRef::Duration => format!("std::time::Duration::from_millis({})", p.name),
                     TypeRef::Vec(inner)
                         if p.is_ref
-                            && !p.optional
                             && !p.vec_inner_is_ref
                             && matches!(inner.as_ref(), TypeRef::String | TypeRef::Char) => {
-                        format!("&{}", p.name)
+                        if p.optional {
+                            format!("{}.as_deref()", p.name)
+                        } else {
+                            format!("&{}", p.name)
+                        }
                     }
                     TypeRef::Vec(inner)
                         if p.is_ref && matches!(inner.as_ref(), TypeRef::String | TypeRef::Char) => {
                         if p.optional {
                             deser_lines.push(render_named_deser_line("vec_str_refs_optional.rs.jinja", &p.name));
+                            format!("{}_refs.as_deref()", p.name)
                         } else {
                             deser_lines.push(render_named_deser_line("vec_str_refs_required.rs.jinja", &p.name));
+                            format!("&{}_refs", p.name)
                         }
-                        format!("&{}_refs", p.name)
                     }
                     TypeRef::Vec(_) => {
                         if p.is_ref {
@@ -655,11 +663,17 @@ mod tests {
     #[test]
     fn string_slice_arguments_preserve_core_element_ownership() {
         for with_default_config in [false, true] {
-            for (inner_is_ref, expected) in [(false, "&texts"), (true, "&texts_refs")] {
+            for (optional, inner_is_ref, expected) in [
+                (false, false, "&texts"),
+                (false, true, "&texts_refs"),
+                (true, false, "texts.as_deref()"),
+                (true, true, "texts_refs.as_deref()"),
+            ] {
                 let mut params = vec![ParamDef {
                     name: "texts".to_string(),
                     ty: TypeRef::Vec(Box::new(TypeRef::String)),
                     is_ref: true,
+                    optional,
                     vec_inner_is_ref: inner_is_ref,
                     ..ParamDef::default()
                 }];

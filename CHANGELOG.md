@@ -7,6 +7,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- Dependencies: jsonschema 0.68, flate2 1.2.0, thiserror 2.0.27.
+- CI: the comment guard skips comments by organization members and bots.
+
+### Fixed
+
+- Rustler: an `Option<&[String]>` argument keeps `None`, and a `&[String]` or `Option<&[String]>` argument is borrowed
+  as owned strings instead of `&str` slices, which did not compile.
+- e2e (Java): a test backend returns the DTO its fixture supplies for a callback, not an empty default.
+- e2e (Swift): a snippet of a `"repeat"` fixture binds only the final call.
+
 ## [1.4.0] - 2026-12-28
 
 ### Added
