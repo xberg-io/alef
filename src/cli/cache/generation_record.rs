@@ -58,7 +58,8 @@ const GENERATION_RECORD_HEADER: &str = "\
 # `alef:hash:` stamp of the file written from it, so that a run without `poly` can tell a
 # formatted page from a stale one.
 #
-# Resolve a merge conflict in this file by running `alef all`.
+# Resolve a merge conflict in this file by running `alef all`. If `alef generate` has already
+# rewritten it, run `alef all --clean` to record every page again.
 #
 # Do not hand-edit; it is rewritten by `alef generate`/`alef all` on every successful run.
 ";
@@ -182,6 +183,21 @@ fn deferred_pages() -> std::sync::MutexGuard<'static, BTreeMap<std::path::PathBu
     DEFERRED_PAGES.lock().unwrap_or_else(|error| error.into_inner())
 }
 
+/// Base directories whose record this process has found unreadable.
+static UNREADABLE_SEEN: std::sync::Mutex<std::collections::BTreeSet<std::path::PathBuf>> =
+    std::sync::Mutex::new(std::collections::BTreeSet::new());
+
+/// Whether the record under `base_dir` is, or was earlier in this run, unreadable. Stage caches
+/// are bypassed then, so that every page is noted again. The answer stays `true` after the repair,
+/// because the crates that follow have lost their page entries too.
+pub(super) fn record_was_unreadable(base_dir: &Path) -> bool {
+    let mut seen = UNREADABLE_SEEN.lock().unwrap_or_else(|error| error.into_inner());
+    if unreadable_generation_record(base_dir).is_some() {
+        seen.insert(base_dir.to_path_buf());
+    }
+    seen.contains(base_dir)
+}
+
 /// Change the `[pages]` table. An unreadable record is left as it is, because rewriting it from
 /// this table alone would drop every crate's fingerprint and let `alef verify` pass stale output.
 pub(super) fn update_pages(
@@ -244,6 +260,7 @@ fn update_generation_record(
 /// no crate name in scope and runs many times per crate per command. It is also what repairs an
 /// unreadable record, so only `generate` and `all` do.
 pub fn record_inputs_hash(base_dir: &Path, crate_name: &str, inputs_hash: &str) -> anyhow::Result<()> {
+    record_was_unreadable(base_dir);
     update_generation_record(base_dir, |record| {
         record
             .pages

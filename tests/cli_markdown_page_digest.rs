@@ -146,3 +146,50 @@ fn a_page_command_leaves_a_conflicted_record_alone() {
     let content = fs::read_to_string(&record).expect("read record");
     assert!(content.contains("[crates]") && content.contains("[pages]"), "{content}");
 }
+
+fn workspace(dir: &Path) -> PathBuf {
+    let root = dir.canonicalize().expect("canonical workspace");
+    fs::create_dir_all(root.join("src")).expect("create source directory");
+    fs::write(root.join("src/lib.rs"), SOURCE).expect("write source");
+    fs::write(root.join("Cargo.toml"), CARGO_TOML).expect("write manifest");
+    fs::write(root.join("alef.toml"), ALEF_TOML).expect("write config");
+    root
+}
+
+fn run_successfully(root: &Path, args: &[&str]) -> String {
+    let output = run_alef_without_tools(root, args);
+    assert!(output.status.success(), "{}", context(&output));
+    context(&output)
+}
+
+#[test]
+fn page_digests_follow_the_replacement_rules_of_a_custom_config() {
+    let dir = tempfile::tempdir().expect("temporary workspace");
+    let root = workspace(dir.path());
+    let pages_recorded_with = |search: &str| {
+        let rule = format!("\n[[workspace.sync.text_replacements]]\npath = \"*.md\"\nsearch = \"{search}\"\n");
+        let config = format!("{ALEF_TOML}{rule}replace = \"\"\n");
+        fs::write(root.join("custom.toml"), config).expect("write custom config");
+        run_successfully(&root, &["--config", "custom.toml", "docs"]);
+        let record = fs::read_to_string(root.join(".alef-generation.toml")).expect("read record");
+        record.split_once("[pages]").expect("recorded pages").1.to_string()
+    };
+
+    assert_ne!(
+        pages_recorded_with("never-written-a"),
+        pages_recorded_with("never-written-b")
+    );
+}
+
+#[test]
+fn a_stage_cache_does_not_hide_pages_from_an_unreadable_record() {
+    let dir = tempfile::tempdir().expect("temporary workspace");
+    let root = workspace(dir.path());
+    let cached = "Docs up to date (cached)";
+    run_successfully(&root, &["docs"]);
+    assert!(run_successfully(&root, &["docs"]).contains(cached));
+
+    fs::write(root.join(".alef-generation.toml"), "<<<<<<< HEAD\n").expect("write conflicted record");
+
+    assert!(!run_successfully(&root, &["docs"]).contains(cached));
+}

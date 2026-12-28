@@ -220,6 +220,7 @@ fn load_config_in(
         crate::core::config::validation::validate_resolved(resolved_cfg)
             .with_context(|| format!("invalid resolved config for crate `{}`", resolved_cfg.name))?;
     }
+    crate::cli::cache::page_digests::use_replacement_rules(cwd, cfg.workspace.sync.as_ref())?;
     Ok((cfg.workspace, resolved))
 }
 

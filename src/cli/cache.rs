@@ -827,6 +827,9 @@ fn rearm_untracked_record_notice(base_dir: &Path) {
 /// false`, create-once seeds) keeps the existence-only rule instead of forcing a permanent miss --
 /// and why an output that carries the marker but no stamp is a miss rather than agreement. ~keep
 pub fn is_stage_cached(crate_name: &str, stage: &str, stage_hash: &CacheKey) -> bool {
+    if std::env::current_dir().is_ok_and(|cwd| generation_record::record_was_unreadable(&cwd)) {
+        return false;
+    }
     let dir = hashes_dir(crate_name);
     let hash_path = dir.join(format!("{stage}.hash"));
     let manifest_path = dir.join(format!("{stage}.manifest"));
