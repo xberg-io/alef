@@ -32,6 +32,7 @@ pub(super) fn make_enum(name: &str, variants: &[&str]) -> EnumDef {
         variants: variants
             .iter()
             .map(|v| EnumVariant {
+                is_non_exhaustive: false,
                 serde_untagged: false,
                 name: v.to_string(),
                 fields: vec![],
@@ -87,6 +88,7 @@ fn format_metadata_enum() -> EnumDef {
         original_rust_path: String::new(),
         variants: vec![
             EnumVariant {
+                is_non_exhaustive: false,
                 serde_untagged: false,
                 name: "Pdf".to_string(),
                 fields: vec![],
@@ -102,6 +104,7 @@ fn format_metadata_enum() -> EnumDef {
                 version: Default::default(),
             },
             EnumVariant {
+                is_non_exhaustive: false,
                 serde_untagged: false,
                 name: "Custom".to_string(),
                 fields: vec![FieldDef {
@@ -362,6 +365,7 @@ fn gen_enum_keeps_foreign_cfg_variant_unconditionally_regardless_of_configured_f
 /// `pub enum Message { System(SystemMessage), User(UserMessage) }`.
 pub(super) fn make_tagged_tuple_enum() -> EnumDef {
     let make_tuple_variant = |variant_name: &str, tag: &str| EnumVariant {
+        is_non_exhaustive: false,
         serde_untagged: false,
         name: variant_name.to_string(),
         sensitive: false,
@@ -511,6 +515,7 @@ fn gen_tagged_enum_core_to_binding_unit_variants_unchanged() {
         original_rust_path: String::new(),
         variants: vec![
             EnumVariant {
+                is_non_exhaustive: false,
                 serde_untagged: false,
                 name: "Active".to_string(),
                 fields: vec![],
@@ -526,6 +531,7 @@ fn gen_tagged_enum_core_to_binding_unit_variants_unchanged() {
                 version: Default::default(),
             },
             EnumVariant {
+                is_non_exhaustive: false,
                 serde_untagged: false,
                 name: "Inactive".to_string(),
                 fields: vec![],
@@ -582,6 +588,7 @@ fn gen_tagged_enum_core_to_binding_struct_variants_unchanged() {
         rust_path: "test_lib::Auth".to_string(),
         original_rust_path: String::new(),
         variants: vec![EnumVariant {
+            is_non_exhaustive: false,
             serde_untagged: false,
             name: "Basic".to_string(),
             sensitive: false,

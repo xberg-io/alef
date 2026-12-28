@@ -124,6 +124,7 @@ fn make_assistant_content_enum() -> alef::core::ir::EnumDef {
         rename_all_fields: None,
         variants: vec![
             alef::core::ir::EnumVariant {
+                is_non_exhaustive: false,
                 serde_untagged: false,
                 name: "Text".to_string(),
                 doc: String::new(),
@@ -139,6 +140,7 @@ fn make_assistant_content_enum() -> alef::core::ir::EnumDef {
                 version: Default::default(),
             },
             alef::core::ir::EnumVariant {
+                is_non_exhaustive: false,
                 serde_untagged: false,
                 name: "Parts".to_string(),
                 doc: String::new(),
@@ -191,6 +193,7 @@ package = "dev.test"
 
 fn make_plain_enum_variant(name: &str, serde_rename: Option<&str>) -> EnumVariant {
     EnumVariant {
+        is_non_exhaustive: false,
         serde_untagged: false,
         name: name.to_string(),
         fields: vec![],

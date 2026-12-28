@@ -103,6 +103,7 @@ fn test_basic_rbs_stubs() {
             original_rust_path: String::new(),
             variants: vec![
                 EnumVariant {
+                    is_non_exhaustive: false,
                     serde_untagged: false,
                     name: "Tesseract".to_string(),
                     fields: vec![],
@@ -118,6 +119,7 @@ fn test_basic_rbs_stubs() {
                     version: Default::default(),
                 },
                 EnumVariant {
+                    is_non_exhaustive: false,
                     serde_untagged: false,
                     name: "PaddleOcr".to_string(),
                     fields: vec![],
@@ -258,6 +260,7 @@ fn test_tagged_enum_stubs_mirror_module_and_variants() {
             original_rust_path: String::new(),
             variants: vec![
                 EnumVariant {
+                    is_non_exhaustive: false,
                     serde_untagged: false,
                     name: "Analyze".to_string(),
                     fields: vec![make_field("_0", TypeRef::Named("AnalyzePolicy".to_string()), false)],
@@ -273,6 +276,7 @@ fn test_tagged_enum_stubs_mirror_module_and_variants() {
                     version: Default::default(),
                 },
                 EnumVariant {
+                    is_non_exhaustive: false,
                     serde_untagged: false,
                     name: "Merge3".to_string(),
                     fields: vec![make_field("_0", TypeRef::Named("AnalyzePolicy".to_string()), false)],
@@ -496,6 +500,7 @@ fn test_enum_stubs() {
             original_rust_path: String::new(),
             variants: vec![
                 EnumVariant {
+                    is_non_exhaustive: false,
                     serde_untagged: false,
                     name: "Pending".to_string(),
                     fields: vec![],
@@ -511,6 +516,7 @@ fn test_enum_stubs() {
                     version: Default::default(),
                 },
                 EnumVariant {
+                    is_non_exhaustive: false,
                     serde_untagged: false,
                     name: "Processing".to_string(),
                     fields: vec![],
@@ -526,6 +532,7 @@ fn test_enum_stubs() {
                     version: Default::default(),
                 },
                 EnumVariant {
+                    is_non_exhaustive: false,
                     serde_untagged: false,
                     name: "Complete".to_string(),
                     fields: vec![],
@@ -541,6 +548,7 @@ fn test_enum_stubs() {
                     version: Default::default(),
                 },
                 EnumVariant {
+                    is_non_exhaustive: false,
                     serde_untagged: false,
                     name: "Failed".to_string(),
                     fields: vec![],

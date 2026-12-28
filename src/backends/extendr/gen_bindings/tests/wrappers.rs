@@ -821,6 +821,7 @@ fn extendr_wrappers_emits_roxygen_block_for_flat_data_enum_with_variant_fields()
             original_rust_path: String::new(),
             variants: vec![
                 EnumVariant {
+                    is_non_exhaustive: false,
                     serde_untagged: false,
                     name: "Text".to_string(),
                     fields: vec![make_field("inner", TypeRef::String, false)],
@@ -836,6 +837,7 @@ fn extendr_wrappers_emits_roxygen_block_for_flat_data_enum_with_variant_fields()
                     version: Default::default(),
                 },
                 EnumVariant {
+                    is_non_exhaustive: false,
                     serde_untagged: false,
                     name: "Binary".to_string(),
                     fields: vec![make_field("inner", TypeRef::String, false)],

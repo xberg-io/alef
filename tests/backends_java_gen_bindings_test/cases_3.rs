@@ -122,6 +122,7 @@ fn test_tagged_union_newtype_variants_produce_valid_java() {
             cfg: None,
             variants: vec![
                 EnumVariant {
+                    is_non_exhaustive: false,
                     serde_untagged: false,
                     name: "System".to_string(),
                     fields: vec![make_newtype_field(TypeRef::Named("SystemMessage".to_string()))],
@@ -137,6 +138,7 @@ fn test_tagged_union_newtype_variants_produce_valid_java() {
                     version: Default::default(),
                 },
                 EnumVariant {
+                    is_non_exhaustive: false,
                     serde_untagged: false,
                     name: "User".to_string(),
                     fields: vec![make_newtype_field(TypeRef::Named("UserMessage".to_string()))],
@@ -152,6 +154,7 @@ fn test_tagged_union_newtype_variants_produce_valid_java() {
                     version: Default::default(),
                 },
                 EnumVariant {
+                    is_non_exhaustive: false,
                     serde_untagged: false,
                     name: "Assistant".to_string(),
                     fields: vec![make_newtype_field(TypeRef::Named("AssistantMessage".to_string()))],

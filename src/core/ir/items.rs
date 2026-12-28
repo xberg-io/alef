@@ -600,6 +600,10 @@ pub struct EnumVariant {
     /// when the attribute is explicitly present on the variant itself.
     #[serde(default)]
     pub serde_untagged: bool,
+    /// True when the source variant is `#[non_exhaustive]`: another crate, and so every binding
+    /// crate, may read it but not construct it.
+    #[serde(default)]
+    pub is_non_exhaustive: bool,
     /// Version annotation (since, deprecated).
     #[serde(default)]
     pub version: VersionAnnotation,

@@ -203,6 +203,8 @@ fn collect_variant_constructors(enum_def: &EnumDef, include_tuples: bool) -> Vec
             !v.fields.is_empty()
                 && (include_tuples || !v.is_tuple)
                 && !v.binding_excluded
+                // The binding crate is another crate, so E0639 forbids building one. ~keep
+                && !v.is_non_exhaustive
                 && !v.fields.iter().any(|f| f.sanitized || f.binding_excluded)
         })
         .map(|v| {

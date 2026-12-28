@@ -453,6 +453,7 @@ fn enum_emits_zig_enum_or_union() {
             original_rust_path: String::new(),
             variants: vec![
                 EnumVariant {
+                    is_non_exhaustive: false,
                     serde_untagged: false,
                     name: "Active".into(),
                     fields: vec![],
@@ -468,6 +469,7 @@ fn enum_emits_zig_enum_or_union() {
                     version: Default::default(),
                 },
                 EnumVariant {
+                    is_non_exhaustive: false,
                     serde_untagged: false,
                     name: "Inactive".into(),
                     fields: vec![],

@@ -49,6 +49,7 @@ pub(crate) fn extract_enum_variant(v: &syn::Variant) -> EnumVariant {
     let serde_untagged = has_serde_untagged(&v.attrs);
 
     EnumVariant {
+        is_non_exhaustive: v.attrs.iter().any(|a| a.path().is_ident("non_exhaustive")),
         name: v.ident.to_string(),
         fields: variant_fields,
         doc: extract_doc_comments(&v.attrs),

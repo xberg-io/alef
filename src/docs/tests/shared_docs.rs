@@ -123,6 +123,7 @@ fn table_model_enum() -> EnumDef {
         original_rust_path: String::new(),
         variants: vec![
             EnumVariant {
+                is_non_exhaustive: false,
                 serde_untagged: false,
                 name: "Tatr".into(),
                 fields: vec![],
@@ -138,6 +139,7 @@ fn table_model_enum() -> EnumDef {
                 version: Default::default(),
             },
             EnumVariant {
+                is_non_exhaustive: false,
                 serde_untagged: false,
                 name: "SlanetWired".into(),
                 fields: vec![],
@@ -219,6 +221,7 @@ fn html_theme_enum_with_rename_all() -> EnumDef {
         original_rust_path: String::new(),
         variants: vec![
             EnumVariant {
+                is_non_exhaustive: false,
                 serde_untagged: false,
                 name: "Default".into(),
                 fields: vec![],
@@ -234,6 +237,7 @@ fn html_theme_enum_with_rename_all() -> EnumDef {
                 version: Default::default(),
             },
             EnumVariant {
+                is_non_exhaustive: false,
                 serde_untagged: false,
                 name: "Github".into(),
                 fields: vec![],
@@ -286,6 +290,7 @@ fn test_render_enum_for_shared_doc_demotes_internal_headings() {
         rust_path: "test::OutputFormat".into(),
         original_rust_path: String::new(),
         variants: vec![EnumVariant {
+            is_non_exhaustive: false,
             serde_untagged: false,
             name: "Markdown".into(),
             fields: vec![],
@@ -409,6 +414,7 @@ fn image_format_enum() -> EnumDef {
         rust_path: "mylib::ImageFormat".into(),
         original_rust_path: String::new(),
         variants: vec![EnumVariant {
+            is_non_exhaustive: false,
             serde_untagged: false,
             name: "Png".into(),
             fields: vec![],
@@ -453,6 +459,7 @@ fn unrelated_enum() -> EnumDef {
         rust_path: "mylib::Unrelated".into(),
         original_rust_path: String::new(),
         variants: vec![EnumVariant {
+            is_non_exhaustive: false,
             serde_untagged: false,
             name: "A".into(),
             fields: vec![],

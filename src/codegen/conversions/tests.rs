@@ -127,6 +127,7 @@ pub(super) fn simple_enum() -> EnumDef {
         original_rust_path: String::new(),
         variants: vec![
             EnumVariant {
+                is_non_exhaustive: false,
                 serde_untagged: false,
                 name: "Cpu".into(),
                 fields: vec![],
@@ -142,6 +143,7 @@ pub(super) fn simple_enum() -> EnumDef {
                 version: Default::default(),
             },
             EnumVariant {
+                is_non_exhaustive: false,
                 serde_untagged: false,
                 name: "Gpu".into(),
                 fields: vec![],
@@ -349,6 +351,7 @@ fn test_enum_from_binding_to_core_no_excluded_variants_no_catchall() {
 fn test_enum_from_core_to_binding_with_excluded_variants_has_catchall() {
     let mut enum_def = simple_enum();
     enum_def.excluded_variants.push(EnumVariant {
+        is_non_exhaustive: false,
         serde_untagged: false,
         name: "Tpu".into(),
         fields: vec![],
@@ -374,6 +377,7 @@ fn test_enum_from_core_to_binding_with_excluded_variants_has_catchall() {
 fn test_enum_from_binding_to_core_with_excluded_variants_no_catchall() {
     let mut enum_def = simple_enum();
     enum_def.excluded_variants.push(EnumVariant {
+        is_non_exhaustive: false,
         serde_untagged: false,
         name: "Tpu".into(),
         fields: vec![],
@@ -399,6 +403,7 @@ fn test_enum_from_binding_to_core_with_excluded_variants_no_catchall() {
 fn test_enum_from_core_to_binding_unit_only_with_struct_variants_no_catchall() {
     let mut enum_def = simple_enum();
     enum_def.variants.push(EnumVariant {
+        is_non_exhaustive: false,
         serde_untagged: false,
         name: "Disconnect".into(),
         fields: vec![FieldDef {
@@ -459,6 +464,7 @@ fn untagged_tuple_enum() -> EnumDef {
         original_rust_path: String::new(),
         variants: vec![
             EnumVariant {
+                is_non_exhaustive: false,
                 serde_untagged: false,
                 name: "Text".into(),
                 sensitive: false,
@@ -501,6 +507,7 @@ fn untagged_tuple_enum() -> EnumDef {
                 version: Default::default(),
             },
             EnumVariant {
+                is_non_exhaustive: false,
                 serde_untagged: false,
                 name: "Parts".into(),
                 sensitive: false,
@@ -1143,6 +1150,7 @@ fn cache_backend_like_enum() -> EnumDef {
         original_rust_path: String::new(),
         variants: vec![
             EnumVariant {
+                is_non_exhaustive: false,
                 serde_untagged: false,
                 name: "Memory".into(),
                 fields: vec![],
@@ -1158,6 +1166,7 @@ fn cache_backend_like_enum() -> EnumDef {
                 version: Default::default(),
             },
             EnumVariant {
+                is_non_exhaustive: false,
                 serde_untagged: false,
                 name: "OpenDal".into(),
                 fields: vec![

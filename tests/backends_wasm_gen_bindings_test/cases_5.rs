@@ -16,6 +16,7 @@ fn test_option_and_bare_tagged_data_enum_fields_use_js_value() {
         original_rust_path: String::new(),
         variants: vec![
             EnumVariant {
+                is_non_exhaustive: false,
                 serde_untagged: false,
                 name: "Text".to_string(),
                 sensitive: false,
@@ -57,6 +58,7 @@ fn test_option_and_bare_tagged_data_enum_fields_use_js_value() {
                 version: Default::default(),
             },
             EnumVariant {
+                is_non_exhaustive: false,
                 serde_untagged: false,
                 name: "JsonObject".to_string(),
                 fields: vec![],
@@ -282,6 +284,7 @@ fn test_required_tagged_data_enum_field_decode_does_not_require_default() {
         rust_path: "test_lib::Authentication".to_string(),
         original_rust_path: String::new(),
         variants: vec![EnumVariant {
+            is_non_exhaustive: false,
             serde_untagged: false,
             name: "Bearer".to_string(),
             sensitive: false,
@@ -634,6 +637,7 @@ fn test_wasm_js_name_on_unit_enum() {
             original_rust_path: String::new(),
             variants: vec![
                 EnumVariant {
+                    is_non_exhaustive: false,
                     serde_untagged: false,
                     name: "Fast".to_string(),
                     fields: vec![],
@@ -649,6 +653,7 @@ fn test_wasm_js_name_on_unit_enum() {
                     version: Default::default(),
                 },
                 EnumVariant {
+                    is_non_exhaustive: false,
                     serde_untagged: false,
                     name: "Accurate".to_string(),
                     fields: vec![],

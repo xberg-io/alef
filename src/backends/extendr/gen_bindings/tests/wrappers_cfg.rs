@@ -254,6 +254,7 @@ fn r_public_api_omits_from_json_for_unregistered_dto_roots() {
             rust_path: "test_lib::SearchMode".to_string(),
             original_rust_path: String::new(),
             variants: vec![EnumVariant {
+                is_non_exhaustive: false,
                 serde_untagged: false,
                 name: "Fast".to_string(),
                 fields: vec![],

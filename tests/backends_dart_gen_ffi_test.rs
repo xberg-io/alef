@@ -319,6 +319,7 @@ fn unit_enum_emits_dart_enum() {
         original_rust_path: String::new(),
         variants: vec![
             EnumVariant {
+                is_non_exhaustive: false,
                 serde_untagged: false,
                 name: "Active".to_string(),
                 fields: vec![],
@@ -334,6 +335,7 @@ fn unit_enum_emits_dart_enum() {
                 version: Default::default(),
             },
             EnumVariant {
+                is_non_exhaustive: false,
                 serde_untagged: false,
                 name: "Inactive".to_string(),
                 fields: vec![],

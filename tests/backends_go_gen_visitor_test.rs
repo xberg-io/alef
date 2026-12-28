@@ -586,6 +586,7 @@ fn result_enum(name: &str, variants: Vec<EnumVariant>, serde_rename_all: Option<
 
 fn variant(name: &str, payload_field: Option<&str>, is_tuple: bool) -> EnumVariant {
     EnumVariant {
+        is_non_exhaustive: false,
         serde_untagged: false,
         name: name.to_string(),
         sensitive: false,

@@ -10,6 +10,7 @@ pub(super) fn make_simple_enum(name: &str, variants: &[&str]) -> EnumDef {
         variants: variants
             .iter()
             .map(|v| EnumVariant {
+                is_non_exhaustive: false,
                 serde_untagged: false,
                 name: v.to_string(),
                 fields: vec![],
@@ -73,6 +74,7 @@ fn gen_tagged_enum_unit_variant_uses_kind_discriminant() {
         original_rust_path: String::new(),
         variants: vec![
             EnumVariant {
+                is_non_exhaustive: false,
                 serde_untagged: false,
                 name: "Bold".to_string(),
                 fields: vec![],
@@ -88,6 +90,7 @@ fn gen_tagged_enum_unit_variant_uses_kind_discriminant() {
                 version: Default::default(),
             },
             EnumVariant {
+                is_non_exhaustive: false,
                 serde_untagged: false,
                 name: "FontSize".to_string(),
                 sensitive: false,
@@ -168,6 +171,7 @@ fn gen_tagged_enum_tuple_variant_uses_camel_case_value() {
         rust_path: "test::AnnotationKind".to_string(),
         original_rust_path: String::new(),
         variants: vec![EnumVariant {
+            is_non_exhaustive: false,
             serde_untagged: false,
             name: "FontSize".to_string(),
             sensitive: false,
@@ -247,6 +251,7 @@ fn gen_tagged_enum_struct_variant_emits_field_names() {
         rust_path: "test::AnnotationKind".to_string(),
         original_rust_path: String::new(),
         variants: vec![EnumVariant {
+            is_non_exhaustive: false,
             serde_untagged: false,
             name: "Custom".to_string(),
             fields: vec![FieldDef {
@@ -332,6 +337,7 @@ fn gen_enum_escapes_jsdoc_block_close_in_variant_docs() {
         original_rust_path: String::new(),
         variants: vec![
             EnumVariant {
+                is_non_exhaustive: false,
                 serde_untagged: false,
                 name: "Block".to_string(),
                 fields: vec![],
@@ -347,6 +353,7 @@ fn gen_enum_escapes_jsdoc_block_close_in_variant_docs() {
                 version: Default::default(),
             },
             EnumVariant {
+                is_non_exhaustive: false,
                 serde_untagged: false,
                 name: "Doc".to_string(),
                 fields: vec![],
@@ -515,6 +522,7 @@ fn data_enum_with_a_bytes_payload_emits_a_compilable_buffer_round_trip() {
         original_rust_path: String::new(),
         variants: vec![
             EnumVariant {
+                is_non_exhaustive: false,
                 serde_untagged: false,
                 name: "Text".to_string(),
                 fields: vec![FieldDef {
@@ -534,6 +542,7 @@ fn data_enum_with_a_bytes_payload_emits_a_compilable_buffer_round_trip() {
                 version: Default::default(),
             },
             EnumVariant {
+                is_non_exhaustive: false,
                 serde_untagged: false,
                 name: "Binary".to_string(),
                 fields: vec![FieldDef {

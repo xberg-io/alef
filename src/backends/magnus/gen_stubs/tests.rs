@@ -41,6 +41,7 @@ fn optional_field(name: &str, ty: TypeRef) -> FieldDef {
 
 fn variant(name: &str, fields: Vec<FieldDef>) -> EnumVariant {
     EnumVariant {
+        is_non_exhaustive: false,
         serde_untagged: false,
         name: name.to_string(),
         fields,

@@ -163,6 +163,7 @@ fn unit_enum_variants_emit_zig_doc_comments_above_tag() {
             original_rust_path: String::new(),
             variants: vec![
                 EnumVariant {
+                    is_non_exhaustive: false,
                     serde_untagged: false,
                     name: "Trace".into(),
                     fields: vec![],
@@ -178,6 +179,7 @@ fn unit_enum_variants_emit_zig_doc_comments_above_tag() {
                     version: Default::default(),
                 },
                 EnumVariant {
+                    is_non_exhaustive: false,
                     serde_untagged: false,
                     name: "Info".into(),
                     fields: vec![],
@@ -241,6 +243,7 @@ fn tagged_enum_variants_emit_zig_doc_comments() {
             original_rust_path: String::new(),
             variants: vec![
                 EnumVariant {
+                    is_non_exhaustive: false,
                     serde_untagged: false,
                     name: "Empty".into(),
                     fields: vec![],
@@ -256,6 +259,7 @@ fn tagged_enum_variants_emit_zig_doc_comments() {
                     version: Default::default(),
                 },
                 EnumVariant {
+                    is_non_exhaustive: false,
                     serde_untagged: false,
                     name: "Text".into(),
                     fields: vec![field_with_doc("0", TypeRef::String, "")],

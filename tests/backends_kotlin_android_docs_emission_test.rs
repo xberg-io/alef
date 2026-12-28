@@ -158,6 +158,7 @@ fn enum_variants_carry_kdoc() {
             original_rust_path: String::new(),
             variants: vec![
                 EnumVariant {
+                    is_non_exhaustive: false,
                     serde_untagged: false,
                     name: "Fast".into(),
                     fields: vec![],
@@ -173,6 +174,7 @@ fn enum_variants_carry_kdoc() {
                     version: Default::default(),
                 },
                 EnumVariant {
+                    is_non_exhaustive: false,
                     serde_untagged: false,
                     name: "Accurate".into(),
                     fields: vec![],

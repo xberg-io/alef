@@ -216,6 +216,7 @@ pub(super) fn sample_api() -> ApiSurface {
             original_rust_path: String::new(),
             variants: vec![
                 EnumVariant {
+                    is_non_exhaustive: false,
                     serde_untagged: false,
                     name: "Text".to_string(),
                     fields: vec![],
@@ -231,6 +232,7 @@ pub(super) fn sample_api() -> ApiSurface {
                     version: Default::default(),
                 },
                 EnumVariant {
+                    is_non_exhaustive: false,
                     serde_untagged: false,
                     name: "Html".to_string(),
                     fields: vec![],

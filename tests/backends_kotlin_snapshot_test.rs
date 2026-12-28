@@ -130,6 +130,7 @@ fn make_basic_api() -> ApiSurface {
             original_rust_path: String::new(),
             variants: vec![
                 EnumVariant {
+                    is_non_exhaustive: false,
                     serde_untagged: false,
                     name: "Active".to_string(),
                     fields: vec![],
@@ -145,6 +146,7 @@ fn make_basic_api() -> ApiSurface {
                     version: Default::default(),
                 },
                 EnumVariant {
+                    is_non_exhaustive: false,
                     serde_untagged: false,
                     name: "Inactive".to_string(),
                     fields: vec![],

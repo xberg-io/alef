@@ -20,6 +20,7 @@ fn enum_and_variant_docs_emitted_as_rustdoc() {
             original_rust_path: String::new(),
             variants: vec![
                 EnumVariant {
+                    is_non_exhaustive: false,
                     serde_untagged: false,
                     name: "Document".to_string(),
                     fields: vec![],
@@ -35,6 +36,7 @@ fn enum_and_variant_docs_emitted_as_rustdoc() {
                     version: Default::default(),
                 },
                 EnumVariant {
+                    is_non_exhaustive: false,
                     serde_untagged: false,
                     name: "Image".to_string(),
                     fields: vec![],
@@ -433,6 +435,7 @@ fn test_trait_bridge_function_uses_alias_rust_path_outside_visitor_module() {
             rust_path: "test_lib::callbacks::RenderResult".to_string(),
             original_rust_path: String::new(),
             variants: vec![EnumVariant {
+                is_non_exhaustive: false,
                 serde_untagged: false,
                 name: "Continue".to_string(),
                 fields: vec![],

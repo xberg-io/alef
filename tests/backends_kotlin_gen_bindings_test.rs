@@ -240,6 +240,7 @@ fn unit_enum_emits_enum_class() {
             original_rust_path: String::new(),
             variants: vec![
                 EnumVariant {
+                    is_non_exhaustive: false,
                     serde_untagged: false,
                     name: "Active".into(),
                     fields: vec![],
@@ -255,6 +256,7 @@ fn unit_enum_emits_enum_class() {
                     version: Default::default(),
                 },
                 EnumVariant {
+                    is_non_exhaustive: false,
                     serde_untagged: false,
                     name: "Inactive".into(),
                     fields: vec![],
@@ -1414,6 +1416,7 @@ fn long_data_class_emits_multi_line() {
 
 fn make_enum_variant(name: &str, fields: Vec<FieldDef>) -> EnumVariant {
     EnumVariant {
+        is_non_exhaustive: false,
         serde_untagged: false,
         name: name.to_string(),
         fields,

@@ -8,6 +8,7 @@ use crate::core::ir::{EnumDef, EnumVariant, FieldDef, TypeRef};
 fn gen_tagged_enum_core_to_binding_hidden_variant_uses_safe_default() {
     let mut e = make_tagged_tuple_enum();
     e.excluded_variants.push(EnumVariant {
+        is_non_exhaustive: false,
         serde_untagged: false,
         name: "Internal".to_string(),
         fields: vec![],
@@ -69,6 +70,7 @@ fn gen_tagged_enum_struct_variant_preserves_optional_fields() {
         rust_path: "test_lib::SecuritySchemeInfo".to_string(),
         original_rust_path: String::new(),
         variants: vec![EnumVariant {
+            is_non_exhaustive: false,
             serde_untagged: false,
             name: "Http".to_string(),
             fields: vec![
@@ -225,6 +227,7 @@ fn gen_tagged_enum_binding_to_core_matches_camel_case_tags() {
 /// a conversion from the `TypeRef` instead of the binding type.
 fn make_tagged_struct_enum_with_mixed_field() -> EnumDef {
     let make_variant = |variant_name: &str, tag: &str, model_ty: &str| EnumVariant {
+        is_non_exhaustive: false,
         serde_untagged: false,
         name: variant_name.to_string(),
         sensitive: false,

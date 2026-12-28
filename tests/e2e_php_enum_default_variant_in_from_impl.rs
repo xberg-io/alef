@@ -14,6 +14,7 @@ fn php_enum_default_variant_uses_marked_variant() {
         original_rust_path: String::new(),
         variants: vec![
             EnumVariant {
+                is_non_exhaustive: false,
                 serde_untagged: false,
                 name: "First".to_string(),
                 fields: vec![],
@@ -29,6 +30,7 @@ fn php_enum_default_variant_uses_marked_variant() {
                 version: Default::default(),
             },
             EnumVariant {
+                is_non_exhaustive: false,
                 serde_untagged: false,
                 name: "Second".to_string(),
                 fields: vec![],
@@ -81,6 +83,7 @@ fn enum_default_variant_falls_back_to_first_when_no_default_marker() {
         original_rust_path: String::new(),
         variants: vec![
             EnumVariant {
+                is_non_exhaustive: false,
                 serde_untagged: false,
                 name: "First".to_string(),
                 fields: vec![],
@@ -96,6 +99,7 @@ fn enum_default_variant_falls_back_to_first_when_no_default_marker() {
                 version: Default::default(),
             },
             EnumVariant {
+                is_non_exhaustive: false,
                 serde_untagged: false,
                 name: "Second".to_string(),
                 fields: vec![],

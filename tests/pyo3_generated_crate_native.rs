@@ -872,3 +872,43 @@ fn the_public_package_constructs_only_what_the_native_module_can() {
         String::from_utf8_lossy(&output.stderr)
     );
 }
+
+const NON_EXHAUSTIVE_CORE: &str = r#"
+#[derive(Clone)]
+#[non_exhaustive]
+pub enum Event {
+    #[non_exhaustive]
+    Count { n: u32 },
+}
+
+#[derive(Clone)]
+#[non_exhaustive]
+pub enum Signal {
+    Level { value: u32 },
+}
+
+#[derive(Clone)]
+pub struct Report {
+    pub event: Option<Event>,
+    pub signal: Option<Signal>,
+}
+
+pub fn report() -> Report {
+    Report { event: Some(Event::Count { n: 7 }), signal: None }
+}
+"#;
+
+const NON_EXHAUSTIVE_PROBE: &str = r#"
+event = native.report().event
+assert isinstance(event, native.Event)
+assert not callable(native.Event.__dict__["count"]), "no factory"
+assert event.count == {"n": 7}
+assert native.Signal.level(value=1).level_payload == {"value": 1}
+print("probe: passed", flush=True)
+"#;
+
+#[test]
+#[ignore = "requires Python and cached PyO3 dependencies"]
+fn a_non_exhaustive_variant_is_readable_but_has_no_factory() {
+    run_probe(NON_EXHAUSTIVE_CORE, "", NON_EXHAUSTIVE_PROBE);
+}

@@ -84,6 +84,7 @@ fn test_basic_generation() {
             original_rust_path: String::new(),
             variants: vec![
                 EnumVariant {
+                    is_non_exhaustive: false,
                     serde_untagged: false,
                     name: "Fast".to_string(),
                     fields: vec![],
@@ -99,6 +100,7 @@ fn test_basic_generation() {
                     version: Default::default(),
                 },
                 EnumVariant {
+                    is_non_exhaustive: false,
                     serde_untagged: false,
                     name: "Accurate".to_string(),
                     fields: vec![],
@@ -365,6 +367,7 @@ fn test_enum_generation() {
             original_rust_path: String::new(),
             variants: vec![
                 EnumVariant {
+                    is_non_exhaustive: false,
                     serde_untagged: false,
                     name: "Pending".to_string(),
                     fields: vec![],
@@ -380,6 +383,7 @@ fn test_enum_generation() {
                     version: Default::default(),
                 },
                 EnumVariant {
+                    is_non_exhaustive: false,
                     serde_untagged: false,
                     name: "Active".to_string(),
                     fields: vec![],
@@ -395,6 +399,7 @@ fn test_enum_generation() {
                     version: Default::default(),
                 },
                 EnumVariant {
+                    is_non_exhaustive: false,
                     serde_untagged: false,
                     name: "Completed".to_string(),
                     fields: vec![],
@@ -670,6 +675,7 @@ fn test_emits_lossy_from_impls_for_data_variant_enums() {
             original_rust_path: String::new(),
             variants: vec![
                 EnumVariant {
+                    is_non_exhaustive: false,
                     serde_untagged: false,
                     name: "Text".to_string(),
                     fields: vec![],
@@ -685,6 +691,7 @@ fn test_emits_lossy_from_impls_for_data_variant_enums() {
                     version: Default::default(),
                 },
                 EnumVariant {
+                    is_non_exhaustive: false,
                     serde_untagged: false,
                     name: "Heading".to_string(),
                     fields: vec![make_field("level", TypeRef::Primitive(PrimitiveType::U32), false)],

@@ -66,6 +66,7 @@ fn make_image_output_format_enum() -> EnumDef {
         original_rust_path: String::new(),
         variants: vec![
             EnumVariant {
+                is_non_exhaustive: false,
                 serde_untagged: false,
                 name: "Native".to_string(),
                 fields: vec![],
@@ -81,6 +82,7 @@ fn make_image_output_format_enum() -> EnumDef {
                 version: Default::default(),
             },
             EnumVariant {
+                is_non_exhaustive: false,
                 serde_untagged: false,
                 name: "Jpeg".to_string(),
                 fields: vec![make_field("quality", TypeRef::Primitive(PrimitiveType::U8), false)],
@@ -96,6 +98,7 @@ fn make_image_output_format_enum() -> EnumDef {
                 version: Default::default(),
             },
             EnumVariant {
+                is_non_exhaustive: false,
                 serde_untagged: false,
                 name: "Heif".to_string(),
                 fields: vec![make_field("quality", TypeRef::Primitive(PrimitiveType::U8), false)],

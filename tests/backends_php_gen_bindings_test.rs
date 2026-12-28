@@ -212,6 +212,7 @@ fn make_visit_result_php() -> EnumDef {
         original_rust_path: String::new(),
         variants: vec![
             EnumVariant {
+                is_non_exhaustive: false,
                 serde_untagged: false,
                 name: "Continue".to_string(),
                 fields: vec![],
@@ -227,6 +228,7 @@ fn make_visit_result_php() -> EnumDef {
                 version: Default::default(),
             },
             EnumVariant {
+                is_non_exhaustive: false,
                 serde_untagged: false,
                 name: "Stop".to_string(),
                 fields: vec![],

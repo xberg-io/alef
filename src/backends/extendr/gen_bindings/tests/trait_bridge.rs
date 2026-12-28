@@ -162,6 +162,7 @@ fn regression_namespace_exports_functions_types_enums() {
         original_rust_path: String::new(),
         variants: vec![
             EnumVariant {
+                is_non_exhaustive: false,
                 serde_untagged: false,
                 name: "Ok".to_string(),
                 fields: vec![make_field("content", TypeRef::String, false)],
@@ -177,6 +178,7 @@ fn regression_namespace_exports_functions_types_enums() {
                 version: Default::default(),
             },
             EnumVariant {
+                is_non_exhaustive: false,
                 serde_untagged: false,
                 name: "Err".to_string(),
                 fields: vec![make_field("msg", TypeRef::String, false)],

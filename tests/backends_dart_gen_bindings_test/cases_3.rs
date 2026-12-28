@@ -440,6 +440,7 @@ fn enum_variant_named_default_is_escaped() {
             original_rust_path: String::new(),
             variants: vec![
                 EnumVariant {
+                    is_non_exhaustive: false,
                     serde_untagged: false,
                     name: "Default".into(),
                     fields: vec![],
@@ -455,6 +456,7 @@ fn enum_variant_named_default_is_escaped() {
                     version: Default::default(),
                 },
                 EnumVariant {
+                    is_non_exhaustive: false,
                     serde_untagged: false,
                     name: "Dark".into(),
                     fields: vec![],
@@ -523,6 +525,7 @@ fn tuple_variant_with_numeric_field_name_is_escaped() {
             rust_path: "demo::FormatMetadata".into(),
             original_rust_path: String::new(),
             variants: vec![EnumVariant {
+                is_non_exhaustive: false,
                 serde_untagged: false,
                 name: "Pdf".into(),
                 fields: vec![make_field("0", TypeRef::String, false)],

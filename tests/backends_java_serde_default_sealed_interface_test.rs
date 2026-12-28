@@ -106,6 +106,7 @@ fn test_java_serde_default_sealed_interface_with_fields_uses_null() {
         "EmbeddingModelType",
         vec![
             EnumVariant {
+                is_non_exhaustive: false,
                 serde_untagged: false,
                 name: "Preset".to_string(),
                 fields: vec![FieldDef {
@@ -147,6 +148,7 @@ fn test_java_serde_default_sealed_interface_with_fields_uses_null() {
                 version: Default::default(),
             },
             EnumVariant {
+                is_non_exhaustive: false,
                 serde_untagged: false,
                 name: "Custom".to_string(),
                 fields: vec![
@@ -299,6 +301,7 @@ fn test_java_serde_default_all_unit_enum_uses_plain_enum_constant() {
         "Status",
         vec![
             EnumVariant {
+                is_non_exhaustive: false,
                 serde_untagged: false,
                 name: "Pending".to_string(),
                 fields: vec![],
@@ -314,6 +317,7 @@ fn test_java_serde_default_all_unit_enum_uses_plain_enum_constant() {
                 version: Default::default(),
             },
             EnumVariant {
+                is_non_exhaustive: false,
                 serde_untagged: false,
                 name: "Complete".to_string(),
                 fields: vec![],

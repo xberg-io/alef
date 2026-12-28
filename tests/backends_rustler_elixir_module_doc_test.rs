@@ -218,6 +218,7 @@ fn test_unit_enum_module_emits_doc_on_each_variant_accessor() {
         original_rust_path: String::new(),
         variants: vec![
             EnumVariant {
+                is_non_exhaustive: false,
                 serde_untagged: false,
                 name: "Error".into(),
                 fields: vec![],
@@ -233,6 +234,7 @@ fn test_unit_enum_module_emits_doc_on_each_variant_accessor() {
                 version: Default::default(),
             },
             EnumVariant {
+                is_non_exhaustive: false,
                 serde_untagged: false,
                 name: "Warning".into(),
                 fields: vec![],
@@ -323,6 +325,7 @@ fn test_data_enum_module_emits_typedoc_on_each_variant_alias() {
         original_rust_path: String::new(),
         variants: vec![
             EnumVariant {
+                is_non_exhaustive: false,
                 serde_untagged: false,
                 name: "Error".into(),
                 fields: vec![FieldDef {
@@ -364,6 +367,7 @@ fn test_data_enum_module_emits_typedoc_on_each_variant_alias() {
                 version: Default::default(),
             },
             EnumVariant {
+                is_non_exhaustive: false,
                 serde_untagged: false,
                 name: "Warning".into(),
                 fields: vec![FieldDef {

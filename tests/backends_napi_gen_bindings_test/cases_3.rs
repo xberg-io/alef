@@ -10,6 +10,7 @@ fn test_tagged_enum_different_named_types_per_variant_uses_into_not_serde_json()
     // #[serde(tag = "role")] #[serde(rename = "system")]  System(SystemMessage),
     //     #[serde(rename = "user")]    User(UserMessage),
     let make_variant = |name: &str, rename: &str, struct_name: &str| EnumVariant {
+        is_non_exhaustive: false,
         serde_untagged: false,
         name: name.to_string(),
         fields: vec![FieldDef {

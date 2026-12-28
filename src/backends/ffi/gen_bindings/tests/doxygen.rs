@@ -88,6 +88,7 @@ fn doxygen_sample_api() -> ApiSurface {
             rust_path: "my_lib::Severity".to_string(),
             original_rust_path: String::new(),
             variants: vec![EnumVariant {
+                is_non_exhaustive: false,
                 serde_untagged: false,
                 name: "Warn".to_string(),
                 fields: vec![],

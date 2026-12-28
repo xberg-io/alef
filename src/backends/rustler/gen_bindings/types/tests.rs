@@ -9,6 +9,7 @@ fn unit_enum() -> EnumDef {
         original_rust_path: String::new(),
         variants: vec![
             EnumVariant {
+                is_non_exhaustive: false,
                 serde_untagged: false,
                 name: "Red".into(),
                 fields: vec![],
@@ -24,6 +25,7 @@ fn unit_enum() -> EnumDef {
                 version: Default::default(),
             },
             EnumVariant {
+                is_non_exhaustive: false,
                 serde_untagged: false,
                 name: "Blue".into(),
                 fields: vec![],
@@ -66,6 +68,7 @@ fn data_enum() -> EnumDef {
         original_rust_path: String::new(),
         variants: vec![
             EnumVariant {
+                is_non_exhaustive: false,
                 serde_untagged: false,
                 name: "Http".into(),
                 fields: vec![
@@ -138,6 +141,7 @@ fn data_enum() -> EnumDef {
                 version: Default::default(),
             },
             EnumVariant {
+                is_non_exhaustive: false,
                 serde_untagged: false,
                 name: "ApiKey".into(),
                 fields: vec![
@@ -516,6 +520,7 @@ fn test_gen_enum_tuple_named_uses_nif_struct() {
         original_rust_path: String::new(),
         variants: vec![
             EnumVariant {
+                is_non_exhaustive: false,
                 serde_untagged: false,
                 name: "Excel".into(),
                 sensitive: false,
@@ -558,6 +563,7 @@ fn test_gen_enum_tuple_named_uses_nif_struct() {
                 version: Default::default(),
             },
             EnumVariant {
+                is_non_exhaustive: false,
                 serde_untagged: false,
                 name: "Pdf".into(),
                 sensitive: false,
@@ -689,6 +695,7 @@ fn test_flat_data_enum_from_core_uses_full_rust_path() {
         original_rust_path: String::new(),
         variants: vec![
             EnumVariant {
+                is_non_exhaustive: false,
                 serde_untagged: false,
                 name: "Inline".into(),
                 fields: vec![],
@@ -704,6 +711,7 @@ fn test_flat_data_enum_from_core_uses_full_rust_path() {
                 version: Default::default(),
             },
             EnumVariant {
+                is_non_exhaustive: false,
                 serde_untagged: false,
                 name: "Anchored".into(),
                 sensitive: false,

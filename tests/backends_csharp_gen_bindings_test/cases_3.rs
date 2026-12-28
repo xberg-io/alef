@@ -439,6 +439,7 @@ fn test_plain_enum_without_field_default_stays_required() {
             rust_path: "test::Mode".to_string(),
             original_rust_path: String::new(),
             variants: vec![EnumVariant {
+                is_non_exhaustive: false,
                 serde_untagged: false,
                 name: "Fast".to_string(),
                 fields: vec![],

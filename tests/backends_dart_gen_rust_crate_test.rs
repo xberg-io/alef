@@ -394,6 +394,7 @@ fn sanitized_vec_vec_string_enum_field_uses_tuple_pair_conversion() {
         rust_path: "demo_crate::NodeContent".into(),
         original_rust_path: String::new(),
         variants: vec![EnumVariant {
+            is_non_exhaustive: false,
             serde_untagged: false,
             name: "MetadataBlock".into(),
             fields: vec![entries_field],

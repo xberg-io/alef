@@ -103,6 +103,7 @@ fn test_module_registration() {
             rust_path: "test_lib::Kind".to_string(),
             original_rust_path: String::new(),
             variants: vec![EnumVariant {
+                is_non_exhaustive: false,
                 serde_untagged: false,
                 name: "First".to_string(),
                 fields: vec![],

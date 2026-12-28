@@ -102,6 +102,7 @@ fn default_config_param_synthesizes_expression_from_type_metadata() {
             rust_path: "demo::Strategy".into(),
             original_rust_path: String::new(),
             variants: vec![EnumVariant {
+                is_non_exhaustive: false,
                 serde_untagged: false,
                 name: "Balanced".into(),
                 fields: vec![],

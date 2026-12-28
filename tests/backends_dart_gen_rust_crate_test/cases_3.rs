@@ -561,6 +561,7 @@ fn mirror_enum_unit_variants_emit_rustdoc_per_variant() {
             original_rust_path: String::new(),
             variants: vec![
                 EnumVariant {
+                    is_non_exhaustive: false,
                     serde_untagged: false,
                     name: "Document".into(),
                     fields: vec![],
@@ -576,6 +577,7 @@ fn mirror_enum_unit_variants_emit_rustdoc_per_variant() {
                     version: Default::default(),
                 },
                 EnumVariant {
+                    is_non_exhaustive: false,
                     serde_untagged: false,
                     name: "Image".into(),
                     fields: vec![],
@@ -648,6 +650,7 @@ fn mirror_enum_data_variant_field_emits_rustdoc() {
             rust_path: "demo::AuthConfig".into(),
             original_rust_path: String::new(),
             variants: vec![EnumVariant {
+                is_non_exhaustive: false,
                 serde_untagged: false,
                 name: "Bearer".into(),
                 fields: vec![make_field_with_doc(

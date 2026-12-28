@@ -53,6 +53,7 @@ fn should_key_a_flat_data_enum_variants_typespec_by_its_snake_cased_variant_name
         original_rust_path: String::new(),
         variants: vec![
             EnumVariant {
+                is_non_exhaustive: false,
                 serde_untagged: false,
                 name: "Pdf".into(),
                 sensitive: false,
@@ -95,6 +96,7 @@ fn should_key_a_flat_data_enum_variants_typespec_by_its_snake_cased_variant_name
                 version: Default::default(),
             },
             EnumVariant {
+                is_non_exhaustive: false,
                 serde_untagged: false,
                 name: "Docx".into(),
                 sensitive: false,
@@ -199,6 +201,7 @@ fn test_gen_elixir_enum_module_with_serde_rename_special_chars() {
         original_rust_path: String::new(),
         variants: vec![
             EnumVariant {
+                is_non_exhaustive: false,
                 serde_untagged: false,
                 name: "Img".into(),
                 fields: vec![],
@@ -214,6 +217,7 @@ fn test_gen_elixir_enum_module_with_serde_rename_special_chars() {
                 version: Default::default(),
             },
             EnumVariant {
+                is_non_exhaustive: false,
                 serde_untagged: false,
                 name: "OgImage".into(),
                 fields: vec![],
@@ -229,6 +233,7 @@ fn test_gen_elixir_enum_module_with_serde_rename_special_chars() {
                 version: Default::default(),
             },
             EnumVariant {
+                is_non_exhaustive: false,
                 serde_untagged: false,
                 name: "TwitterImage".into(),
                 fields: vec![],
@@ -323,6 +328,7 @@ fn test_gen_elixir_enum_module_resolves_known_payload_types() {
         original_rust_path: String::new(),
         variants: vec![
             EnumVariant {
+                is_non_exhaustive: false,
                 serde_untagged: false,
                 name: "Pdf".into(),
                 sensitive: false,
@@ -365,6 +371,7 @@ fn test_gen_elixir_enum_module_resolves_known_payload_types() {
                 version: Default::default(),
             },
             EnumVariant {
+                is_non_exhaustive: false,
                 serde_untagged: false,
                 name: "Other".into(),
                 sensitive: false,

@@ -191,6 +191,7 @@ fn make_visit_result_wasm() -> EnumDef {
         original_rust_path: String::new(),
         variants: vec![
             EnumVariant {
+                is_non_exhaustive: false,
                 serde_untagged: false,
                 name: "Continue".to_string(),
                 fields: vec![],
@@ -206,6 +207,7 @@ fn make_visit_result_wasm() -> EnumDef {
                 version: Default::default(),
             },
             EnumVariant {
+                is_non_exhaustive: false,
                 serde_untagged: false,
                 name: "Stop".to_string(),
                 fields: vec![],
@@ -465,6 +467,7 @@ fn test_default_factory_emitted_for_required_args_struct() {
             rust_path: "test_lib::ToolKind".to_string(),
             original_rust_path: String::new(),
             variants: vec![EnumVariant {
+                is_non_exhaustive: false,
                 serde_untagged: false,
                 name: "Function".to_string(),
                 fields: vec![],
@@ -545,6 +548,7 @@ fn make_enum_def(name: &str, variants: &[&str], serde_rename_all: Option<&str>) 
         variants: variants
             .iter()
             .map(|v| EnumVariant {
+                is_non_exhaustive: false,
                 serde_untagged: false,
                 name: v.to_string(),
                 fields: vec![],
@@ -622,6 +626,7 @@ fn test_vec_of_tagged_data_enum_field_uses_js_value() {
     let backend = WasmBackend;
 
     let make_data_variant = |name: &str, tag: &str| EnumVariant {
+        is_non_exhaustive: false,
         serde_untagged: false,
         name: name.to_string(),
         sensitive: false,

@@ -71,6 +71,7 @@ fn test_pyi_stub_escapes_python_keyword_variant_names() {
             original_rust_path: String::new(),
             variants: vec![
                 EnumVariant {
+                    is_non_exhaustive: false,
                     serde_untagged: false,
                     name: "Del".to_string(),
                     fields: vec![],
@@ -86,6 +87,7 @@ fn test_pyi_stub_escapes_python_keyword_variant_names() {
                     version: Default::default(),
                 },
                 EnumVariant {
+                    is_non_exhaustive: false,
                     serde_untagged: false,
                     name: "Ins".to_string(),
                     fields: vec![],
@@ -101,6 +103,7 @@ fn test_pyi_stub_escapes_python_keyword_variant_names() {
                     version: Default::default(),
                 },
                 EnumVariant {
+                    is_non_exhaustive: false,
                     serde_untagged: false,
                     name: "Title".to_string(),
                     fields: vec![],
@@ -370,6 +373,7 @@ fn test_data_enum_typed_dict_literals_use_serde_wire_names() {
             original_rust_path: String::new(),
             variants: vec![
                 EnumVariant {
+                    is_non_exhaustive: false,
                     serde_untagged: false,
                     name: "OpenURL".to_string(),
                     fields: vec![make_field("url", TypeRef::String, false)],
@@ -385,6 +389,7 @@ fn test_data_enum_typed_dict_literals_use_serde_wire_names() {
                     version: Default::default(),
                 },
                 EnumVariant {
+                    is_non_exhaustive: false,
                     serde_untagged: false,
                     name: "ReadText".to_string(),
                     fields: vec![make_field("value", TypeRef::String, false)],

@@ -423,6 +423,7 @@ fn test_sanitized_tuple_vec_field_uses_js_value_in_tagged_enum() {
         original_rust_path: String::new(),
         variants: vec![
             EnumVariant {
+                is_non_exhaustive: false,
                 serde_untagged: false,
                 name: "Text".to_string(),
                 fields: vec![FieldDef {
@@ -464,6 +465,7 @@ fn test_sanitized_tuple_vec_field_uses_js_value_in_tagged_enum() {
                 version: Default::default(),
             },
             EnumVariant {
+                is_non_exhaustive: false,
                 serde_untagged: false,
                 name: "MetadataBlock".to_string(),
                 fields: vec![FieldDef {

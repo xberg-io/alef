@@ -34,6 +34,7 @@ pub(super) fn make_field(name: &str, ty: TypeRef) -> FieldDef {
 
 pub(super) fn make_variant(name: &str, serde_rename: Option<&str>, fields: Vec<FieldDef>) -> EnumVariant {
     EnumVariant {
+        is_non_exhaustive: false,
         serde_untagged: false,
         name: name.to_string(),
         fields,

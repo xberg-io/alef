@@ -204,6 +204,7 @@ fn make_demo_api() -> ApiSurface {
             rust_path: "demo::DemoModel".to_string(),
             original_rust_path: String::new(),
             variants: vec![EnumVariant {
+                is_non_exhaustive: false,
                 serde_untagged: false,
                 name: "Standard".to_string(),
                 fields: vec![],

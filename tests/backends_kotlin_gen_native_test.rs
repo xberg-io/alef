@@ -316,6 +316,7 @@ fn native_unit_enum_emits_enum_class() {
             doc: String::new(),
             variants: vec![
                 EnumVariant {
+                    is_non_exhaustive: false,
                     serde_untagged: false,
                     name: "Markdown".to_string(),
                     fields: vec![],
@@ -331,6 +332,7 @@ fn native_unit_enum_emits_enum_class() {
                     version: Default::default(),
                 },
                 EnumVariant {
+                    is_non_exhaustive: false,
                     serde_untagged: false,
                     name: "PlainText".to_string(),
                     fields: vec![],

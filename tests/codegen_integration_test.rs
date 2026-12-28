@@ -219,6 +219,7 @@ fn simple_enum_def() -> EnumDef {
         original_rust_path: String::new(),
         variants: vec![
             EnumVariant {
+                is_non_exhaustive: false,
                 serde_untagged: false,
                 name: "Json".to_string(),
                 fields: vec![],
@@ -234,6 +235,7 @@ fn simple_enum_def() -> EnumDef {
                 version: Default::default(),
             },
             EnumVariant {
+                is_non_exhaustive: false,
                 serde_untagged: false,
                 name: "Csv".to_string(),
                 fields: vec![],
@@ -249,6 +251,7 @@ fn simple_enum_def() -> EnumDef {
                 version: Default::default(),
             },
             EnumVariant {
+                is_non_exhaustive: false,
                 serde_untagged: false,
                 name: "Plain".to_string(),
                 fields: vec![],

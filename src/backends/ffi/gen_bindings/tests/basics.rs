@@ -76,6 +76,7 @@ fn enum_return_api() -> ApiSurface {
             original_rust_path: String::new(),
             variants: vec![
                 EnumVariant {
+                    is_non_exhaustive: false,
                     serde_untagged: false,
                     name: "Red".to_string(),
                     fields: vec![],
@@ -91,6 +92,7 @@ fn enum_return_api() -> ApiSurface {
                     version: Default::default(),
                 },
                 EnumVariant {
+                    is_non_exhaustive: false,
                     serde_untagged: false,
                     name: "Green".to_string(),
                     fields: vec![],

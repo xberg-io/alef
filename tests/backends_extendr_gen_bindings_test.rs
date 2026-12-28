@@ -118,6 +118,7 @@ fn make_unit_enum(name: &str, variants: &[&str]) -> EnumDef {
         variants: variants
             .iter()
             .map(|variant| EnumVariant {
+                is_non_exhaustive: false,
                 serde_untagged: false,
                 name: (*variant).to_string(),
                 fields: vec![],

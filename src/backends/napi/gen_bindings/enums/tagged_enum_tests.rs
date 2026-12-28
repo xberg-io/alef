@@ -17,6 +17,7 @@ fn default_tagged_data_enum_preserves_custom_string_variant_payload_round_trip()
         original_rust_path: String::new(),
         variants: vec![
             EnumVariant {
+                is_non_exhaustive: false,
                 serde_untagged: false,
                 name: "Pdf".to_string(),
                 fields: vec![],
@@ -32,6 +33,7 @@ fn default_tagged_data_enum_preserves_custom_string_variant_payload_round_trip()
                 version: Default::default(),
             },
             EnumVariant {
+                is_non_exhaustive: false,
                 serde_untagged: false,
                 name: "Custom".to_string(),
                 fields: vec![FieldDef {

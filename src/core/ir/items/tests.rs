@@ -228,6 +228,7 @@ fn enum_variant_field_coverage_witness(value: EnumVariant) {
         cfg: _,                        // matching `#[cfg]` attribute emission requirement
         serde_untagged: _,             // routes a data-carrying variant to string-union codegen
         version: _,                    // since/deprecated annotation emission
+        is_non_exhaustive: _,          // bindings cannot construct such a variant; factories are omitted
     } = value;
 }
 

@@ -42,6 +42,7 @@ fn test_enum_doc_summary_emits_separate_lines_for_class_and_variants() {
             original_rust_path: String::new(),
             variants: vec![
                 EnumVariant {
+                    is_non_exhaustive: false,
                     serde_untagged: false,
                     name: "NetworkIdle".to_string(),
                     fields: vec![],
@@ -57,6 +58,7 @@ fn test_enum_doc_summary_emits_separate_lines_for_class_and_variants() {
                     version: Default::default(),
                 },
                 EnumVariant {
+                    is_non_exhaustive: false,
                     serde_untagged: false,
                     name: "Selector".to_string(),
                     fields: vec![],

@@ -177,6 +177,7 @@ fn test_generated_code_example() {
             original_rust_path: String::new(),
             variants: vec![
                 EnumVariant {
+                    is_non_exhaustive: false,
                     serde_untagged: false,
                     name: "Tesseract".to_string(),
                     fields: vec![],
@@ -192,6 +193,7 @@ fn test_generated_code_example() {
                     version: Default::default(),
                 },
                 EnumVariant {
+                    is_non_exhaustive: false,
                     serde_untagged: false,
                     name: "PaddleOcr".to_string(),
                     fields: vec![],
@@ -310,6 +312,7 @@ fn make_untagged_enum(name: &str) -> EnumDef {
         rename_all_fields: None,
         variants: vec![
             EnumVariant {
+                is_non_exhaustive: false,
                 serde_untagged: false,
                 name: "Text".to_string(),
                 doc: String::new(),
@@ -351,6 +354,7 @@ fn make_untagged_enum(name: &str) -> EnumDef {
                 version: Default::default(),
             },
             EnumVariant {
+                is_non_exhaustive: false,
                 serde_untagged: false,
                 name: "Parts".to_string(),
                 doc: String::new(),

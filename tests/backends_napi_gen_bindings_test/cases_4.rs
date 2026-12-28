@@ -414,6 +414,7 @@ fn test_napi_js_name_on_string_enum() {
             cfg: None,
             variants: vec![
                 EnumVariant {
+                    is_non_exhaustive: false,
                     serde_untagged: false,
                     name: "Active".to_string(),
                     fields: vec![],
@@ -429,6 +430,7 @@ fn test_napi_js_name_on_string_enum() {
                     version: Default::default(),
                 },
                 EnumVariant {
+                    is_non_exhaustive: false,
                     serde_untagged: false,
                     name: "Inactive".to_string(),
                     fields: vec![],

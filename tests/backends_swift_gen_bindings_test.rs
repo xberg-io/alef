@@ -127,6 +127,7 @@ fn data_variant_serde_enum_with_opaque_field_falls_back_to_rust_bridge_from_json
             original_rust_path: String::new(),
             variants: vec![
                 EnumVariant {
+                    is_non_exhaustive: false,
                     serde_untagged: false,
                     name: "Plain".into(),
                     fields: vec![make_field("text", TypeRef::String, false)],
@@ -142,6 +143,7 @@ fn data_variant_serde_enum_with_opaque_field_falls_back_to_rust_bridge_from_json
                     version: Default::default(),
                 },
                 EnumVariant {
+                    is_non_exhaustive: false,
                     serde_untagged: false,
                     name: "Handle".into(),
                     fields: vec![make_field("handle", TypeRef::Named("OpaqueHandle".into()), false)],

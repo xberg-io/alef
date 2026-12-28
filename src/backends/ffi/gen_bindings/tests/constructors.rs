@@ -136,6 +136,7 @@ fn opaque_with_constructor_api() -> ApiSurface {
             original_rust_path: String::new(),
             variants: vec![
                 EnumVariant {
+                    is_non_exhaustive: false,
                     serde_untagged: false,
                     name: "Get".to_string(),
                     fields: vec![],
@@ -151,6 +152,7 @@ fn opaque_with_constructor_api() -> ApiSurface {
                     version: Default::default(),
                 },
                 EnumVariant {
+                    is_non_exhaustive: false,
                     serde_untagged: false,
                     name: "Post".to_string(),
                     fields: vec![],

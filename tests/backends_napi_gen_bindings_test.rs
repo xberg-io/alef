@@ -180,6 +180,7 @@ fn make_api_napi() -> ApiSurface {
             rust_path: "my_lib::VisitResult".to_string(),
             original_rust_path: String::new(),
             variants: vec![EnumVariant {
+                is_non_exhaustive: false,
                 serde_untagged: false,
                 name: "Continue".to_string(),
                 fields: vec![],

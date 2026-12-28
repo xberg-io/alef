@@ -8,6 +8,7 @@ fn lib_rs_struct_with_tagged_enum_field_serializes_to_json() {
         rust_path: "demo::Payload".to_string(),
         original_rust_path: String::new(),
         variants: vec![EnumVariant {
+            is_non_exhaustive: false,
             serde_untagged: false,
             name: "Text".to_string(),
             fields: vec![make_field("value", TypeRef::String)],

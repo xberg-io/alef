@@ -151,6 +151,7 @@ fn test_sum_type_sealed_interface_with_record_variants() {
             original_rust_path: String::new(),
             variants: vec![
                 EnumVariant {
+                    is_non_exhaustive: false,
                     serde_untagged: false,
                     name: "Basic".to_string(),
                     fields: vec![
@@ -221,6 +222,7 @@ fn test_sum_type_sealed_interface_with_record_variants() {
                     version: Default::default(),
                 },
                 EnumVariant {
+                    is_non_exhaustive: false,
                     serde_untagged: false,
                     name: "Bearer".to_string(),
                     fields: vec![FieldDef {
@@ -535,6 +537,7 @@ fn test_tagged_enum_emits_sealed_interface_with_record_variants() {
             cfg: None,
             variants: vec![
                 EnumVariant {
+                    is_non_exhaustive: false,
                     serde_untagged: false,
                     name: "Circle".to_string(),
                     fields: vec![make_field("radius", TypeRef::Primitive(PrimitiveType::F64))],
@@ -550,6 +553,7 @@ fn test_tagged_enum_emits_sealed_interface_with_record_variants() {
                     version: Default::default(),
                 },
                 EnumVariant {
+                    is_non_exhaustive: false,
                     serde_untagged: false,
                     name: "Rectangle".to_string(),
                     fields: vec![

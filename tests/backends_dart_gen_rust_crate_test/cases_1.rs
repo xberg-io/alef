@@ -383,6 +383,7 @@ fn lib_rs_emits_mirror_enum_per_ir_enum() {
             original_rust_path: String::new(),
             variants: vec![
                 EnumVariant {
+                    is_non_exhaustive: false,
                     serde_untagged: false,
                     name: "Active".into(),
                     fields: vec![],
@@ -398,6 +399,7 @@ fn lib_rs_emits_mirror_enum_per_ir_enum() {
                     version: Default::default(),
                 },
                 EnumVariant {
+                    is_non_exhaustive: false,
                     serde_untagged: false,
                     name: "Inactive".into(),
                     fields: vec![],

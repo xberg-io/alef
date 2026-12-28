@@ -139,6 +139,7 @@ fn unit_enum_emits_dart_enum() {
             original_rust_path: String::new(),
             variants: vec![
                 EnumVariant {
+                    is_non_exhaustive: false,
                     serde_untagged: false,
                     name: "Active".into(),
                     fields: vec![],
@@ -154,6 +155,7 @@ fn unit_enum_emits_dart_enum() {
                     version: Default::default(),
                 },
                 EnumVariant {
+                    is_non_exhaustive: false,
                     serde_untagged: false,
                     name: "Inactive".into(),
                     fields: vec![],
@@ -223,6 +225,7 @@ fn data_bearing_enum_emits_sealed_class() {
             original_rust_path: String::new(),
             variants: vec![
                 EnumVariant {
+                    is_non_exhaustive: false,
                     serde_untagged: false,
                     name: "Circle".into(),
                     fields: vec![make_field("radius", TypeRef::Primitive(PrimitiveType::F64), false)],
@@ -238,6 +241,7 @@ fn data_bearing_enum_emits_sealed_class() {
                     version: Default::default(),
                 },
                 EnumVariant {
+                    is_non_exhaustive: false,
                     serde_untagged: false,
                     name: "Rectangle".into(),
                     fields: vec![],

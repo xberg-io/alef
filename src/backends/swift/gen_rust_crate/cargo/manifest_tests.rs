@@ -3,6 +3,7 @@ use crate::core::ir::{ApiSurface, EnumDef, EnumVariant};
 
 fn make_unit_variant(name: &str, cfg: Option<&str>) -> EnumVariant {
     EnumVariant {
+        is_non_exhaustive: false,
         serde_untagged: false,
         name: name.to_string(),
         fields: vec![],

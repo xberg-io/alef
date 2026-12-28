@@ -1333,6 +1333,7 @@ fn make_sealed_field(name: &str, ty: TypeRef) -> FieldDef {
 
 fn make_sealed_variant(name: &str, fields: Vec<FieldDef>, is_tuple: bool) -> EnumVariant {
     EnumVariant {
+        is_non_exhaustive: false,
         serde_untagged: false,
         name: name.to_string(),
         sensitive: false,
@@ -2351,6 +2352,7 @@ fn make_exclude_types_api() -> ApiSurface {
             rust_path: "demo::TowerStatus".into(),
             original_rust_path: "demo::TowerStatus".into(),
             variants: vec![EnumVariant {
+                is_non_exhaustive: false,
                 serde_untagged: false,
                 name: "Ok".into(),
                 fields: vec![],
@@ -3113,6 +3115,7 @@ fn skipped_types_and_enums_are_not_emitted_as_kt_files() {
         rust_path: "demo::IncludedMode".into(),
         original_rust_path: String::new(),
         variants: vec![EnumVariant {
+            is_non_exhaustive: false,
             serde_untagged: false,
             name: "On".into(),
             fields: vec![],
@@ -3150,6 +3153,7 @@ fn skipped_types_and_enums_are_not_emitted_as_kt_files() {
         rust_path: "demo::SkippedMode".into(),
         original_rust_path: String::new(),
         variants: vec![EnumVariant {
+            is_non_exhaustive: false,
             serde_untagged: false,
             name: "Off".into(),
             fields: vec![],

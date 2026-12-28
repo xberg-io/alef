@@ -488,6 +488,7 @@ fn test_multiple_types_and_functions() {
             original_rust_path: String::new(),
             variants: vec![
                 EnumVariant {
+                    is_non_exhaustive: false,
                     serde_untagged: false,
                     name: "Asc".to_string(),
                     fields: vec![],
@@ -503,6 +504,7 @@ fn test_multiple_types_and_functions() {
                     version: Default::default(),
                 },
                 EnumVariant {
+                    is_non_exhaustive: false,
                     serde_untagged: false,
                     name: "Desc".to_string(),
                     fields: vec![],

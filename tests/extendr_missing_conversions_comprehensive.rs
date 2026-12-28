@@ -112,6 +112,7 @@ fn make_enum(name: &str, variants: Vec<EnumVariant>) -> EnumDef {
 
 fn make_variant(name: &str, fields: Vec<FieldDef>, is_tuple: bool) -> EnumVariant {
     EnumVariant {
+        is_non_exhaustive: false,
         serde_untagged: false,
         name: name.to_string(),
         sensitive: false,

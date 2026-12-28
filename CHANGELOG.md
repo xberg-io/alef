@@ -44,6 +44,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   method that returns its value directly has no error channel: it logs and returns the zero value.
 - Extraction: `impl FromStr for T` after `use std::str::FromStr` no longer exports `from_str`, matching the qualified
   spelling; the generated wrapper called a trait method that was not in scope (#1315).
+- Python: a `#[non_exhaustive]` enum variant no longer gets a factory the binding crate cannot compile (#1316).
 
 ## [1.4.0] - 2026-12-28
 
