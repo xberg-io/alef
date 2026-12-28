@@ -19,8 +19,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `alef_wrapper_tests` build tag: field round trips (also through the native library), enum constants, handle
   lifecycle, and plugin trait-bridge callbacks and registration. `wrapper_test_skips` names what to leave out, with
   the reason (#1297). Wrapper functions that need real inputs are left to e2e fixtures.
-- Python: a data enum without Serde exposes its named variant fields through `<variant>_payload` getters when every
-  field is a primitive, `String`, `char`, or an `Option`/`Vec` of those (#1318).
+- Python: a data enum without Serde exposes its named variant fields through a getter per variant when every field is
+  a primitive, `String`, `char`, or an `Option`/`Vec` of those (#1318). The getter is `<variant>_payload` when the
+  variant has a factory of its own name, and the bare `<variant>` when it has none (a `#[non_exhaustive]` variant).
+
+### Changed (BREAKING)
+
+- **Breaking** (Python): a static method with the same name as a field is exported as `from_<name>`, so the field stays
+  readable and the stub declares each name once (#1317). Migration: call `Type.from_<name>(...)` instead of
+  `Type.<name>(...)`.
+- **Breaking** (Rust API): `EnumVariant` gains the public field `is_non_exhaustive` (#1316), `GoConfig` gains
+  `wrapper_tests` and `wrapper_test_skips`, and `TestConfig` gains `e2e_coverage` (#1297). Migration: set them in
+  struct literals, or end the literal with `..Default::default()` where the type implements `Default`.
 
 ### Changed
 
@@ -50,8 +60,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Python: a `#[non_exhaustive]` enum variant no longer gets a factory the binding crate cannot compile (#1316).
 - Python: a data enum without Serde no longer matches a unit variant with a struct pattern, which failed
   `clippy::unneeded_struct_pattern` (#1319).
-- Python: a static method with the same name as a field is exported as `from_<name>`, so the field stays readable and
-  the stub declares each name once (#1317).
 - e2e (Go): an indexed assertion keeps its bounds guard when an earlier test in the file emitted the same one.
 - e2e (Elixir): a documented field presentation unwraps a tagged `{:ok, value}` result and reports the error.
 - Go: a service handler context is a C allocation instead of a registry number passed as `unsafe.Pointer`, which the
