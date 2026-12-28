@@ -25,7 +25,23 @@ fn python_export_name_attr(name: &str, cfg: &super::RustBindingConfig<'_>) -> St
 }
 
 /// The Python name of a static method whose own name is taken by a field's getter, else `None`.
-/// Both bind one class attribute and the method wins, so the factory moves to `from_<name>`. ~keep
+/// Both bind one class attribute and the method wins, so the factory moves to `from_<name>`. Every
+/// site that names a static method in Python asks here. ~keep
+pub(crate) fn python_static_export_name_in(
+    typ: &crate::core::ir::TypeDef,
+    method_name: &str,
+    config: &crate::core::config::ResolvedCrateConfig,
+) -> Option<String> {
+    let field_renames = crate::codegen::shared::binding_fields(&typ.fields)
+        .filter_map(|field| {
+            let renamed = config.resolve_field_name(crate::core::config::Language::Python, &typ.name, &field.name)?;
+            Some((field.name.clone(), renamed))
+        })
+        .collect();
+    python_static_export_name(typ, method_name, Some(&field_renames))
+}
+
+/// [`python_static_export_name_in`] with the field renames already collected.
 pub(crate) fn python_static_export_name(
     typ: &crate::core::ir::TypeDef,
     method_name: &str,

@@ -5,7 +5,7 @@ use super::{
 };
 use crate::backends::pyo3::gen_bindings::constructors::has_field_constructor_beside_new;
 use crate::backends::pyo3::type_map::python_type;
-use crate::codegen::generators::methods::{has_field_constructor, python_static_export_name};
+use crate::codegen::generators::methods::{has_field_constructor, python_static_export_name_in};
 use crate::codegen::shared::binding_fields;
 use crate::core::config::workspace::ClientConstructorConfig;
 use crate::core::config::{Language, ResolvedCrateConfig};
@@ -236,16 +236,10 @@ pub(super) fn gen_type_stub(
         }
     }
 
-    let field_renames: std::collections::HashMap<String, String> = binding_fields(&typ.fields)
-        .filter_map(|field| {
-            let renamed = config.resolve_field_name(Language::Python, &typ.name, &field.name)?;
-            Some((field.name.clone(), renamed))
-        })
-        .collect();
     for method in &typ.methods {
         if method.is_static {
             let mut method = method.clone();
-            if let Some(name) = python_static_export_name(typ, &method.name, Some(&field_renames)) {
+            if let Some(name) = python_static_export_name_in(typ, &method.name, config) {
                 method.name = name;
             }
             lines.push(gen_method_stub(

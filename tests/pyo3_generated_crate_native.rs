@@ -1016,3 +1016,60 @@ fn the_stub_declares_one_property_and_the_renamed_factory() {
     assert!(stub.contains("def from_code(n: int) -> Item"), "{stub}");
     assert!(!stub.contains("def code(n: int)"), "{stub}");
 }
+
+const WRAPPED_FACTORY_CORE: &str = r#"
+#[derive(Clone, Default)]
+pub struct Options {
+    pub width: u32,
+}
+
+#[derive(Clone)]
+pub struct Item {
+    pub code: Option<u32>,
+}
+
+impl Item {
+    pub fn code(options: Options) -> Self {
+        Self {
+            code: Some(options.width),
+        }
+    }
+}
+
+pub fn width(options: Options) -> u32 {
+    options.width
+}
+"#;
+
+const WRAPPED_FACTORY_PROBE: &str = r#"
+import sys
+
+sys.path.insert(0, PACKAGE_ROOT)
+sys.modules["sample._sample"] = native
+
+from sample import api, options
+
+assert native.Item(7).code == 7, "the field getter survives the public wrappers"
+assert native.Item.from_code(options.Options(width=9)).code == 9
+print("probe: passed", flush=True)
+"#;
+
+#[test]
+#[ignore = "requires Python and cached PyO3 dependencies"]
+fn a_wrapped_factory_named_like_a_field_is_installed_under_its_new_name() {
+    let fixture = Fixture::new(WRAPPED_FACTORY_CORE, "[crates.python.stubs]\noutput='sample'\n");
+    let root = fixture.directory.path().join("public");
+    let package = root.join("sample");
+    std::fs::create_dir_all(&package).expect("package directory");
+    let public = Pyo3Backend
+        .generate_public_api(&fixture.api, &fixture.config)
+        .expect("public package");
+    for file in public {
+        let name = file.path.file_name().expect("file name");
+        std::fs::write(package.join(name), file.content).expect("public module");
+    }
+    std::fs::write(package.join("__init__.py"), "").expect("package marker");
+
+    let root_literal = format!("PACKAGE_ROOT = {:?}\n", root.to_str().expect("utf-8 path"));
+    fixture.build_and_run(&format!("{root_literal}{WRAPPED_FACTORY_PROBE}"));
+}

@@ -31,6 +31,8 @@ pub(in crate::backends::pyo3) enum MethodResult {
 pub(in crate::backends::pyo3) struct MethodConversion<'a> {
     pub owner: &'a str,
     pub method: &'a MethodDef,
+    /// The attribute the native class binds the method to.
+    attribute: String,
     /// For each parameter, the published type it holds and how it is wrapped.
     pub(super) params: Vec<Option<(&'a str, Wrapping)>>,
     pub result: MethodResult,
@@ -164,6 +166,11 @@ fn method_conversion<'a>(
     Some(MethodConversion {
         owner: &typ.name,
         method,
+        attribute: method
+            .is_static
+            .then(|| crate::codegen::generators::methods::python_static_export_name_in(typ, &method.name, config))
+            .flatten()
+            .unwrap_or_else(|| crate::core::keywords::python_ident(&method.name)),
         params,
         result,
         is_async: method.is_async
@@ -321,7 +328,13 @@ fn render_method_wrapper(
 ) {
     let method = conversion.method;
     // ~keep Two underscores: with one, `Reader.text_parse` and `ReaderText.parse` name the same global.
-    let stem = format!("{}__{}", conversion.owner.to_snake_case(), method.name);
+    // A keyword's trailing underscore is dropped from the stem, so the global keeps the Rust name.
+    let stem_name = if conversion.attribute == crate::core::keywords::python_ident(&method.name) {
+        &method.name
+    } else {
+        &conversion.attribute
+    };
+    let stem = format!("{}__{stem_name}", conversion.owner.to_snake_case());
     let original = format!("_alef_native_{stem}");
     let wrapper = format!("_alef_{stem}");
 
@@ -360,7 +373,7 @@ fn render_method_wrapper(
         "method_wrapper.py.jinja",
         crate::alef_context! {
             owner => conversion.owner,
-            attribute => crate::core::keywords::python_ident(&method.name),
+            attribute => &conversion.attribute,
             call => format!("{original}({})", arguments.join(", ")),
             original => original,
             wrapper => wrapper,
