@@ -7,25 +7,34 @@
 {% if expects_error %}  {% endif %}{{ call_expr }}
 {% elif is_streaming %}
 {% if expects_error %}  {% endif %}{{ result_var }} = {{ call_expr }} |> Enum.to_list()
+{% elif unwrap_presentation %}
+case {{ call_expr }} do
+  {:ok, {{ result_var }}} ->
 {% else %}
 {% if expects_error %}  {% endif %}{{ result_var }} = {{ call_expr }}
 {% endif %}
 {% if not expects_error and not returns_void %}
 {% if presentation %}
+{% set indent = "    " if unwrap_presentation else "" %}
 {% for operation in presentation %}
 {% if operation.kind == "show" %}
-{{ "IO.puts" if operation.display else "IO.inspect" }}({{ operation.expression }})
+{{ indent }}{{ "IO.puts" if operation.display else "IO.inspect" }}({{ operation.expression }})
 {% else %}
-Enum.each({{ operation.expression }}{% if operation.optional %} || []{% endif %}, fn {{ operation.item }} ->
+{{ indent }}Enum.each({{ operation.expression }}{% if operation.optional %} || []{% endif %}, fn {{ operation.item }} ->
 {% for field in operation.fields %}
-  {{ "IO.puts" if operation.display else "IO.inspect" }}({{ field }})
+{{ indent }}  {{ "IO.puts" if operation.display else "IO.inspect" }}({{ field }})
 {% endfor %}
 {% if not operation.fields %}
-  {{ "IO.puts" if operation.display else "IO.inspect" }}({{ operation.item }})
+{{ indent }}  {{ "IO.puts" if operation.display else "IO.inspect" }}({{ operation.item }})
 {% endif %}
-end)
+{{ indent }}end)
 {% endif %}
 {% endfor %}
+{% if unwrap_presentation %}
+  {:error, reason} ->
+    IO.puts(:stderr, "Error: #{inspect(reason)}")
+end
+{% endif %}
 {% else %}
 IO.inspect({{ result_var }})
 {% endif %}
