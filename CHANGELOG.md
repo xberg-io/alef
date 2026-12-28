@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.4.0] - 2026-12-28
+
 ### Added
 
 - Python: a free function, associated function or `&self` method of an opaque type that returns an opaque type takes
@@ -14,23 +16,61 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   type has a lifetime parameter, or the argument is `&mut`, `&'static` or follows an optional one.
 - Python: `[crates.python] readme` sets `[project] readme` in the scaffolded `pyproject.toml` (#1296).
 - Python: the same signatures take `&Enum` arguments (#1293). A data enum must derive `Clone`, and the same limits apply.
+- **`"repeat"` (#1263) and `follow_up` (#1264) render for every e2e target that runs fixtures:** Rust, C, C#, Dart,
+  Elixir, Gleam, Go, Java, Kotlin, Kotlin Android, Node, PHP, Python, R, Ruby, Swift, WASM, Zig and Brew. `homebrew`
+  and `php_ext` render no fixture calls. C, Brew, Gleam and Kotlin (JVM) have no in-process test backend stub, so they
+  leave out such a sequence when it registers one.
+
+### Changed (BREAKING)
+
+- **Breaking** (Python): a function taking a `Default` opaque type or fieldless struct requires the argument. The
+  public package defaulted it to `None` and then called a constructor the native class does not have.
+  Migration: Pass the argument explicitly.
+- **Breaking** (Python): the stubs no longer let a type checker construct a class the native module cannot (#1294),
+  such as an opaque type built only by a factory, a struct with its own `new` and no public dataclass, or a data
+  enum without `Serialize` and `Deserialize`. Its `__init__` takes a `Never` argument, so the call that raised
+  `TypeError` at run time is now a type error. A registration variant type declares the `__init__` it does have.
+  Migration: Build such a value through the factory or function that returns it.
+- **Breaking** (Python): the stubs declare the attributes the native module only lets you read as `@property` (#1295):
+  struct fields, a data enum's tag and variant getters, and the fields of an `{Error}Info` class. Assigning one
+  raised `AttributeError` at run time and is now a type error.
+  Migration: Remove the assignment and build a new value.
+- **Breaking** (Python): methods and associated functions returning `Result` raise the typed exception a free
+  function raises, not `RuntimeError` (#1291). `except RuntimeError` no longer catches it.
+  Migration: Catch the typed exception instead.
+- **Breaking** (e2e): PHP and C# tests, and PHP, C# and Go snippets, call the function a fixture or `follow_up` step
+  names, even when its input omits a required argument (#1285). Only an unnamed fixture is re-routed.
+  Migration: Put each required argument in the fixture input, or leave the fixture unnamed.
+- **Breaking** (C FFI trait bridges and their C#, Go, Java and Zig hosts): a trait method returning `Option<T>` or
+  `Duration` compiles, and one returning a `Result` of a primitive yields the host's value instead of 0 (#1284). An
+  optional or fallible scalar now comes back through `out_result` as JSON text (a `Duration` as milliseconds). Go hosts
+  returning an infallible `u8`, `u16`, `i8`, `i16` or float no longer read a stray pointer. An
+  infallible `char` or `Path` return gains the `out_error` slot the Rust side already passed, so the crate compiles.
+  Migration: Regenerate, and update hand-written vtables to read and write the new slots.
+- **Breaking** (Python): a stream no longer holds its owner's lock while it is read, so other calls on the client do
+  not block or deadlock behind it (#1281). A stream of a locked owner must be `'static`, as the other bindings already
+  require: an `impl Stream` return needs `+ use<>`.
+  Migration: Add `+ use<>` to an `impl Stream` return of a locked owner.
+- **Breaking** (C FFI trait bridges and their C#, Go, Java and Zig hosts): a trait method with an `Option<primitive>`
+  or `Duration` parameter compiles (#1277). An optional one crosses the vtable as nullable JSON text (`const char *`,
+  a `Duration` as milliseconds) and a required `Duration` as `uint64_t` milliseconds. Host implementations receive
+  the optional types (`*uint32`, `Integer`, `uint?`), so update implementations that name the old ones.
+- **Breaking** (C FFI trait bridges and their C#, Go, Java and Zig hosts): a trait method can return `Vec<u8>` or
+  `Option<Vec<u8>>` (#1286). The slot takes `uint8_t **out_result, size_t *out_result_len, char **out_error`; a null buffer
+  is `None` and an empty one is non-null with length 0. The library releases the buffer with `free_string`, so a
+  hand-written vtable's `free_string` must not rely on a NUL terminator. The generated Zig `free_string` now calls
+  `free`. Host methods return `byte[]`, `[]byte` (`*[]byte`) or `[]const u8` (`?[]const u8`). A borrowed `&[u8]`
+  return still fails with a `compile_error!` naming `ffi_skip_methods`.
+  Migration: Regenerate, and update hand-written vtables to the new slot.
+- **Breaking** (e2e): a `follow_up` call that the target skips or has no function for now leaves the whole fixture out,
+  and so does `follow_up` on an HTTP fixture. Java included.
+  Migration: Give each target the `follow_up` function, or drop the step.
 
 ### Fixed
 
 - The generated Homebrew `Brewfile` passes the generated Ruby lint configuration (#1302).
 - Python: the public package constructs a public dataclass whose struct has its own `new(..) -> TypeName`. The
   native class gets the field constructor beside that `new`, so `area(Size(..))` no longer raises `TypeError`.
-- **Breaking** (Python): a function taking a `Default` opaque type or fieldless struct requires the argument. The
-  public package defaulted it to `None` and then called a constructor the native class does not have.
-- **Breaking** (Python): the stubs no longer let a type checker construct a class the native module cannot (#1294),
-  such as an opaque type built only by a factory, a struct with its own `new` and no public dataclass, or a data
-  enum without `Serialize` and `Deserialize`. Its `__init__` takes a `Never` argument, so the call that raised
-  `TypeError` at run time is now a type error. A registration variant type declares the `__init__` it does have.
-- **Breaking** (Python): the stubs declare the attributes the native module only lets you read as `@property` (#1295):
-  struct fields, a data enum's tag and variant getters, and the fields of an `{Error}Info` class. Assigning one
-  raised `AttributeError` at run time and is now a type error.
-- **Breaking** (Python): methods and associated functions returning `Result` raise the typed exception a free
-  function raises, not `RuntimeError` (#1291). `except RuntimeError` no longer catches it.
 - A Python function or method returning another crate's error with the same name as one of the source crate's errors
   compiles and raises `RuntimeError`.
 - A Python record holding a data enum without `Serialize` and `Deserialize` compiles (#1289). Serializing or
@@ -38,50 +78,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `alef verify` without `poly` no longer reports a Markdown page as drifted when it differs from the render, since the
   page may have been formatted with `poly`; it counts the page as skipped. Such a run cannot detect a stale page (#1287).
 - The Swift API reference declares `throws` and `async throws` as the generated function does (#1288).
-- **Breaking** (e2e): PHP and C# tests, and PHP, C# and Go snippets, call the function a fixture or `follow_up` step
-  names, even when its input omits a required argument (#1285). Only an unnamed fixture is re-routed.
-- **Breaking** (C FFI trait bridges and their C#, Go, Java and Zig hosts): a trait method returning `Option<T>` or
-  `Duration` compiles, and one returning a `Result` of a primitive yields the host's value instead of 0 (#1284). An
-  optional or fallible scalar now comes back through `out_result` as JSON text (a `Duration` as milliseconds). Go hosts
-  returning an infallible `u8`, `u16`, `i8`, `i16` or float no longer read a stray pointer. An
-  infallible `char` or `Path` return gains the `out_error` slot the Rust side already passed, so the crate compiles.
 - The Zig `unregister` and clear wrappers of a trait bridge compile when `error_type` is unset or is not an extracted
   error enum (#1283).
 - A Go trait bridge without a `super_trait` compiles (#1282). The caller names the plugin, `Register<Trait>(impl, name)`,
   as in C# and Java.
-- **Breaking** (Python): a stream no longer holds its owner's lock while it is read, so other calls on the client do
-  not block or deadlock behind it (#1281). A stream of a locked owner must be `'static`, as the other bindings already
-  require: an `impl Stream` return needs `+ use<>`.
 - A Python stream iterator that is dropped before the response headers arrive now cancels the request (#1279).
 - A Python stream compiles when its owner is locked with `std::sync::Mutex` (it has a synchronous `&mut self` method),
   and when the adapter's `core_path` is qualified (`Type::method`) on a locked owner (#1281). The former opens the
   stream on a blocking thread, and dropping the iterator still cancels the open. A synchronous method of such an owner
   still waits while a stream is opening.
-- **Breaking** (C FFI trait bridges and their C#, Go, Java and Zig hosts): a trait method with an `Option<primitive>`
-  or `Duration` parameter compiles (#1277). An optional one crosses the vtable as nullable JSON text (`const char *`,
-  a `Duration` as milliseconds) and a required `Duration` as `uint64_t` milliseconds. Host implementations receive
-  the optional types (`*uint32`, `Integer`, `uint?`), so update implementations that name the old ones.
 - A backend registered by a Java or Python `follow_up` step stays registered until the test ends.
 - A documentation snippet no longer renders a fixture's `repeat` or `follow_up` calls.
 - `follow_up` assertions on request bodies and assertion recipes are checked like the main call's.
-
-### Added
-
-- **Breaking** (C FFI trait bridges and their C#, Go, Java and Zig hosts): a trait method can return `Vec<u8>` or
-  `Option<Vec<u8>>` (#1286). The slot takes `uint8_t **out_result, size_t *out_result_len, char **out_error`; a null buffer
-  is `None` and an empty one is non-null with length 0. The library releases the buffer with `free_string`, so a
-  hand-written vtable's `free_string` must not rely on a NUL terminator. The generated Zig `free_string` now calls
-  `free`. Host methods return `byte[]`, `[]byte` (`*[]byte`) or `[]const u8` (`?[]const u8`). A borrowed `&[u8]`
-  return still fails with a `compile_error!` naming `ffi_skip_methods`.
-- **`"repeat"` (#1263) and `follow_up` (#1264) render for every e2e target that runs fixtures:** Rust, C, C#, Dart,
-  Elixir, Gleam, Go, Java, Kotlin, Kotlin Android, Node, PHP, Python, R, Ruby, Swift, WASM, Zig and Brew. `homebrew`
-  and `php_ext` render no fixture calls. C, Brew, Gleam and Kotlin (JVM) have no in-process test backend stub, so they
-  leave out such a sequence when it registers one.
-
-### Changed
-
-- **Breaking** (e2e): a `follow_up` call that the target skips or has no function for now leaves the whole fixture out,
-  and so does `follow_up` on an HTTP fixture. Java included.
 - A `follow_up` call of a mock-server fixture stays on the mock server.
 
 ## [1.3.1] - 2026-12-27
