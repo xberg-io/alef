@@ -10,7 +10,7 @@
 			alefMessage := fmt.Sprintf("decode parameter %q: %v", "{{ param }}", alefErr)
 {% if direct %}
 			fmt.Fprintln(os.Stderr, "[{{ trait_pascal }}Bridge] host '{{ method }}' not called; returning default:", alefMessage)
-			return{% if not returns_void %} 0{% endif %}
+			return{% if not returns_void %} 0{% endif +%}
 {% else %}
 			*outError = C.CString(alefMessage)
 			return 1
