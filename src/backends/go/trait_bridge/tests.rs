@@ -215,7 +215,15 @@ fn trampoline_bytes_param_includes_len_companion() {
         version: Default::default(),
     };
     let mut out = String::new();
-    gen_trampoline(&mut out, "Ingester", "Ingester", &method, None, false);
+    gen_trampoline(
+        &mut out,
+        "Ingester",
+        "Ingester",
+        &method,
+        None,
+        false,
+        &Default::default(),
+    );
 
     assert!(
         out.contains("payloadLen C.size_t"),
@@ -338,7 +346,7 @@ fn trait_bridge_register_uses_c_vtable_helper_and_free_string_callback() {
         &bridge_cfg,
         "sample_crate",
         &excluded,
-        "ocr_backend",
+        &Default::default(),
     );
 
     assert!(out.contains("vtable := C.sample_crate_ocr_backend_vtable_new("));
@@ -389,7 +397,7 @@ fn register_wrapper_deletes_the_handle_when_vtable_allocation_fails() {
         &bridge_cfg,
         "sample_crate",
         &excluded,
-        "ocr_backend",
+        &Default::default(),
     );
 
     let handle_created = out
@@ -487,7 +495,14 @@ fn register_c_call_passes_vtable_by_value() {
     let mut out = String::new();
     let excluded = HashSet::new();
 
-    gen_trait_bridge(&mut out, &trait_def, &bridge_cfg, "test_crate", &excluded, "backend");
+    gen_trait_bridge(
+        &mut out,
+        &trait_def,
+        &bridge_cfg,
+        "test_crate",
+        &excluded,
+        &Default::default(),
+    );
 
     assert!(
         out.contains("C.test_crate_register_backend(\n\t\tcName,\n\t\tvtable,"),
@@ -558,7 +573,7 @@ fn text_processor_interface_and_bridge_wrapper_emitted() {
         &bridge_cfg,
         "sample_crate",
         &excluded,
-        "text_processor",
+        &Default::default(),
     );
 
     assert!(
@@ -618,7 +633,15 @@ fn trampoline_callback_result_name_does_not_collide_with_param_name() {
     };
     let mut out = String::new();
 
-    gen_trampoline(&mut out, "Renderer", "Renderer", &method, None, false);
+    gen_trampoline(
+        &mut out,
+        "Renderer",
+        "Renderer",
+        &method,
+        None,
+        false,
+        &Default::default(),
+    );
 
     assert!(
         out.contains("callbackResult, err := impl.RenderResult(goResult)"),
@@ -777,6 +800,7 @@ fn writeback_trampoline_declares_out_param_and_marshals_document() {
         &method,
         Some("document"),
         false,
+        &Default::default(),
     );
 
     let document_at = out.find("document *C.char").expect("document param");
@@ -815,7 +839,15 @@ fn writeback_c_trampoline_signature_places_out_param_after_document() {
 fn non_mut_trampoline_has_no_writeback_slot() {
     let method = writeback_method(false);
     let mut out = String::new();
-    gen_trampoline(&mut out, "PostProcessor", "PostProcessor", &method, None, false);
+    gen_trampoline(
+        &mut out,
+        "PostProcessor",
+        "PostProcessor",
+        &method,
+        None,
+        false,
+        &Default::default(),
+    );
     let sig = c_trampoline_signature("goPostProcessorProcess", &method, None);
 
     assert!(

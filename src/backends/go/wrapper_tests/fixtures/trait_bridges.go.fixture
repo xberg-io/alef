@@ -48,8 +48,8 @@ func ListScorers() ([]string, error) {
 	return scorers, nil
 }
 
-func scorer(userData unsafe.Pointer, outError **C.char) (Scorer, bool) {
-	impl, ok := cgo.Handle(uintptr(userData)).Value().(Scorer)
+func scorer(userData C.uintptr_t, outError **C.char) (Scorer, bool) {
+	impl, ok := cgo.Handle(userData).Value().(Scorer)
 	if !ok && outError != nil {
 		*outError = C.CString("invalid handle")
 	}
@@ -57,7 +57,7 @@ func scorer(userData unsafe.Pointer, outError **C.char) (Scorer, bool) {
 }
 
 //export goScorerName
-func goScorerName(userData unsafe.Pointer, outResult **C.char, outError **C.char) C.int32_t {
+func goScorerName(userData C.uintptr_t, outResult **C.char, outError **C.char) C.int32_t {
 	impl, ok := scorer(userData, outError)
 	if !ok {
 		return 1
@@ -68,7 +68,7 @@ func goScorerName(userData unsafe.Pointer, outResult **C.char, outError **C.char
 
 //export goScorerScore
 func goScorerScore(
-	userData unsafe.Pointer,
+	userData C.uintptr_t,
 	text *C.char,
 	point *C.char,
 	outPoint **C.char,
@@ -103,13 +103,13 @@ func goScorerScore(
 }
 
 //export goScorerLimit
-func goScorerLimit(userData unsafe.Pointer, outError **C.char) (ret C.int32_t) {
+func goScorerLimit(userData C.uintptr_t, outError **C.char) (ret C.int32_t) {
 	defer func() {
 		if r := recover(); r != nil {
 			ret = 0
 		}
 	}()
-	impl, ok := cgo.Handle(uintptr(userData)).Value().(ScorerLimitProvider)
+	impl, ok := cgo.Handle(userData).Value().(ScorerLimitProvider)
 	if !ok {
 		return 0
 	}

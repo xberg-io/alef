@@ -5,6 +5,7 @@ use super::helpers::{
 use super::registration::{gen_clear_fn, gen_unregistration_fn};
 use super::wrapper::{gen_bridge_wrapper, gen_interface_method};
 use crate::backends::go::c_symbols;
+use crate::backends::go::gen_bindings::types::{GoEnumRepresentation, go_enum_representation};
 use crate::codegen::generators::trait_bridge::is_delegate_forwardable_defaulted_method;
 use crate::core::config::{Language, ResolvedCrateConfig, TraitBridgeConfig};
 use crate::core::hash::{self, CommentStyle};
@@ -58,6 +59,13 @@ pub fn gen_trait_bridges_file(
         .keys()
         .map(|s| s.as_str())
         .chain(api.types.iter().filter(|t| t.binding_excluded).map(|t| t.name.as_str()))
+        .collect();
+
+    let sum_types: HashSet<String> = api
+        .enums
+        .iter()
+        .filter(|e| go_enum_representation(e) == GoEnumRepresentation::DataInterface)
+        .map(|e| e.name.clone())
         .collect();
 
     out.push_str(&hash::header(CommentStyle::DoubleSlash));
@@ -252,14 +260,13 @@ pub fn gen_trait_bridges_file(
 
     for bridge_cfg in config.trait_bridges_for(Language::Go) {
         if let Some(trait_def) = api.types.iter().find(|t| t.name == bridge_cfg.trait_name) {
-            let trait_snake = heck::AsSnakeCase(&trait_def.name).to_string();
             gen_trait_bridge(
                 &mut out,
                 trait_def,
                 bridge_cfg,
                 ffi_prefix,
                 &excluded_named_types,
-                &trait_snake,
+                &sum_types,
             );
             out.push('\n');
         }
@@ -294,7 +301,7 @@ pub(super) fn gen_trait_bridge(
     bridge_cfg: &TraitBridgeConfig,
     ffi_prefix: &str,
     excluded_named_types: &HashSet<&str>,
-    #[allow(unused_variables)] trait_snake: &str,
+    sum_types: &HashSet<String>,
 ) {
     let trait_name = &trait_def.name;
     let trait_snake = super::helpers::registry_var_stem(trait_name);
@@ -381,6 +388,7 @@ pub(super) fn gen_trait_bridge(
             &method_substituted,
             writeback.map(|wb| wb.name.as_str()),
             is_delegate_forwardable_defaulted_method(trait_def, method),
+            sum_types,
         );
     }
 

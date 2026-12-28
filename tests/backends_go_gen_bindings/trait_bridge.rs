@@ -632,7 +632,7 @@ fn test_gen_trait_bridges_file_trampolines_retrieve_go_object_via_cgo_handle() {
     let code = gen_trait_bridges_file(&api, &config, "testlib", "krz", "test.h", "../ffi", "..");
 
     assert!(
-        code.contains("cgo.Handle(uintptr(unsafe.Pointer(userData)))"),
+        code.contains("userData C.uintptr_t") && code.contains("cgo.Handle(userData)"),
         "trampolines must retrieve the Go object via cgo.Handle from userData"
     );
     assert!(

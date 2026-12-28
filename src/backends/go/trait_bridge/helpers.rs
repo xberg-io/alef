@@ -27,7 +27,7 @@ pub(super) fn method_with_excluded_substituted(method: &MethodDef, excluded: &Ha
 /// and does not use an out_result parameter. For complex types, uses the out_result + out_error pattern.
 #[allow(dead_code)]
 pub(super) fn c_trampoline_signature(_export_name: &str, method: &MethodDef, writeback: Option<&str>) -> String {
-    let mut params = vec!["void* user_data".to_string()];
+    let mut params = vec!["uintptr_t user_data".to_string()];
     for p in &method.params {
         let cty = rust_to_plain_c_type(&p.ty);
         params.push(format!("{} {}", cty, p.name));
@@ -157,8 +157,18 @@ pub(super) fn rust_to_c_type(ty: &TypeRef) -> String {
     }
 }
 
+/// What a trampoline needs to report a parameter it cannot decode.
+pub(super) struct DecodeFailure<'a> {
+    pub trait_pascal: &'a str,
+    pub method: &'a str,
+    /// The slot returns its value directly, so it has no status code to fail with.
+    pub direct: bool,
+    /// Enums Go renders as sealed interfaces, which `encoding/json` cannot fill.
+    pub sum_types: &'a std::collections::HashSet<String>,
+}
+
 /// Generate parameter conversion code (C to Go).
-pub(super) fn gen_param_conversion(out: &mut String, param: &crate::core::ir::ParamDef) {
+pub(super) fn gen_param_conversion(out: &mut String, param: &crate::core::ir::ParamDef, failure: &DecodeFailure) {
     let var_name = format!("go{}", capitalize(&param.name));
     match &param.ty {
         TypeRef::String | TypeRef::Char | TypeRef::Path => {
@@ -183,99 +193,25 @@ pub(super) fn gen_param_conversion(out: &mut String, param: &crate::core::ir::Pa
                 },
             ));
         }
-        TypeRef::Vec(_) => {
-            let go_type = rust_to_go_type(&param.ty);
+        TypeRef::Vec(_) | TypeRef::Named(_) | TypeRef::Map(_, _) | TypeRef::Optional(_) => {
+            // JSON `null` never arrives: an absent value is a null pointer and stays `nil`.
+            let sum_type = match &param.ty {
+                TypeRef::Named(name) if failure.sum_types.contains(name.as_str()) => {
+                    Some(crate::codegen::naming::go_type_name(name))
+                }
+                _ => None,
+            };
             out.push_str(&crate::backends::go::template_env::render(
-                "var_type_decl.jinja",
+                "trampoline_json_param_decode.jinja",
                 crate::alef_context! {
                     var_name => &var_name,
-                    type_name => &go_type,
-                },
-            ));
-            out.push_str(&crate::backends::go::template_env::render(
-                "if_nil_check.jinja",
-                crate::alef_context! {
+                    type_name => rust_to_go_type(&param.ty),
                     param => param.name.as_str(),
+                    sum_type => sum_type,
+                    direct => failure.direct,
+                    trait_pascal => failure.trait_pascal,
+                    method => failure.method,
                 },
-            ));
-            out.push_str(&crate::backends::go::template_env::render(
-                "json_unmarshal_simple.jinja",
-                crate::alef_context! {
-                    param => param.name.as_str(),
-                    var_name => &var_name,
-                },
-            ));
-            out.push('\n');
-            out.push_str("\t}\n");
-            out.push('\n');
-        }
-        TypeRef::Named(_) => {
-            let go_type = rust_to_go_type(&param.ty);
-            out.push_str(&crate::backends::go::template_env::render(
-                "var_type_decl.jinja",
-                crate::alef_context! {
-                    var_name => &var_name,
-                    type_name => &go_type,
-                },
-            ));
-            out.push_str(&crate::backends::go::template_env::render(
-                "if_nil_check.jinja",
-                crate::alef_context! {
-                    param => param.name.as_str(),
-                },
-            ));
-            out.push_str(&crate::backends::go::template_env::render(
-                "json_unmarshal_simple.jinja",
-                crate::alef_context! {
-                    param => param.name.as_str(),
-                    var_name => &var_name,
-                },
-            ));
-            out.push('\n');
-            out.push_str("\t}\n");
-            out.push('\n');
-        }
-        TypeRef::Map(_, _) => {
-            let go_type = rust_to_go_type(&param.ty);
-            out.push_str(&crate::backends::go::template_env::render(
-                "var_type_decl.jinja",
-                crate::alef_context! {
-                    var_name => &var_name,
-                    type_name => &go_type,
-                },
-            ));
-            out.push_str(&crate::backends::go::template_env::render(
-                "if_nil_check.jinja",
-                crate::alef_context! {
-                    param => param.name.as_str(),
-                },
-            ));
-            out.push_str("\t\tvar rawData interface{}\n");
-            out.push_str(&crate::backends::go::template_env::render(
-                "json_unmarshal_rawdata.jinja",
-                crate::alef_context! {
-                    param => param.name.as_str(),
-                },
-            ));
-            out.push('\n');
-            out.push_str("\t\tif m, ok := rawData.(map[string]interface{}); ok {\n");
-            out.push_str(&crate::backends::go::template_env::render(
-                "var_assign_m.jinja",
-                crate::alef_context! {
-                    var => &var_name,
-                },
-            ));
-            out.push('\n');
-            out.push_str("\t\t}\n");
-            out.push_str("\t}\n");
-            out.push('\n');
-        }
-        // JSON `null` never arrives: an absent value is a null pointer and stays `nil`.
-        TypeRef::Optional(inner) if matches!(**inner, TypeRef::Primitive(_) | TypeRef::Duration) => {
-            let go_type = rust_to_go_type(&param.ty);
-            let name = &param.name;
-            out.push_str(&format!(
-                "\tvar {var_name} {go_type}\n\tif {name} != nil {{\n\t\t_ = json.Unmarshal([]byte(C.GoString({name})), &{var_name})\n\t}}\n\n"
             ));
         }
         TypeRef::Duration => {
@@ -287,41 +223,6 @@ pub(super) fn gen_param_conversion(out: &mut String, param: &crate::core::ir::Pa
                 },
             ));
             out.push('\n');
-            out.push('\n');
-        }
-        TypeRef::Optional(_) => {
-            let go_type = rust_to_go_type(&param.ty);
-            out.push_str(&crate::backends::go::template_env::render(
-                "var_type_decl.jinja",
-                crate::alef_context! {
-                    var_name => &var_name,
-                    type_name => &go_type,
-                },
-            ));
-            out.push_str(&crate::backends::go::template_env::render(
-                "if_nil_check.jinja",
-                crate::alef_context! {
-                    param => param.name.as_str(),
-                },
-            ));
-            out.push_str("\t\tvar rawData interface{}\n");
-            out.push_str(&crate::backends::go::template_env::render(
-                "json_unmarshal_rawdata.jinja",
-                crate::alef_context! {
-                    param => param.name.as_str(),
-                },
-            ));
-            out.push('\n');
-            out.push_str("\t\tif m, ok := rawData.(map[string]interface{}); ok {\n");
-            out.push_str(&crate::backends::go::template_env::render(
-                "var_assign_m.jinja",
-                crate::alef_context! {
-                    var => &var_name,
-                },
-            ));
-            out.push('\n');
-            out.push_str("\t\t}\n");
-            out.push_str("\t}\n");
             out.push('\n');
         }
         TypeRef::Json => {

@@ -568,13 +568,13 @@ pub fn gen_visitor_file(
 
 /// Build the C parameter list string for the extern declaration of an exported Go function.
 ///
-/// VisitorCallbacks ABI: `(const HtmContext* ctx, void* user_data, ...extras..., int32_t isHeader?, char** out_custom, uintptr_t* out_len)`
+/// VisitorCallbacks ABI: `(const HtmContext* ctx, uintptr_t user_data, ...extras..., int32_t isHeader?, char** out_custom, uintptr_t* out_len)`
 ///
 /// For the `visit_table_row` case the cells parameter is emitted as
 /// `const char* const* cells, uintptr_t cell_count` (matching the FFI struct)
 /// instead of the JSON-encoded single-string form used by the old VTable ABI.
 fn c_signature(spec: &CallbackSpec, context_c_type: &str) -> String {
-    let mut parts = vec![format!("{context_c_type}* ctx"), "void* user_data".to_string()];
+    let mut parts = vec![format!("{context_c_type}* ctx"), "uintptr_t user_data".to_string()];
     for ep in &spec.extra {
         if spec.has_is_header && ep.c_type == "*C.char" {
             parts.push(format!("char** {}", ep.c_name));
@@ -624,12 +624,9 @@ fn iface_param_names(spec: &CallbackSpec) -> Vec<String> {
 
 /// Generate one `//export goVisit*` C callback trampoline for the VisitorCallbacks ABI.
 ///
-/// VisitorCallbacks ABI signature: `(ctx *C.{{ context_c_type }}, userData unsafe.Pointer, ...extras..., outCustom **C.char, outLen *C.uintptr_t) C.int32_t`
+/// VisitorCallbacks ABI signature: `(ctx *C.{{ context_c_type }}, userData C.uintptr_t, ...extras..., outCustom **C.char, outLen *C.uintptr_t) C.int32_t`
 fn gen_trampoline(out: &mut String, spec: &CallbackSpec, context_c_type: &str) {
-    let mut go_params = vec![
-        format!("ctx *C.{context_c_type}"),
-        "userData unsafe.Pointer".to_string(),
-    ];
+    let mut go_params = vec![format!("ctx *C.{context_c_type}"), "userData C.uintptr_t".to_string()];
     for ep in &spec.extra {
         if spec.has_is_header && ep.c_type == "*C.char" {
             go_params.push(format!("{} **C.char", ep.c_name));

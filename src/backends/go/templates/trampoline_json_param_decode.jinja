@@ -1,0 +1,20 @@
+	var {{ var_name }} {{ type_name }}
+	if {{ param }} != nil {
+{% if sum_type %}
+		alefValue, alefErr := Unmarshal{{ sum_type }}(cStringBytes({{ param }}))
+		{{ var_name }} = alefValue
+{% else %}
+		alefErr := json.Unmarshal(cStringBytes({{ param }}), &{{ var_name }})
+{% endif %}
+		if alefErr != nil {
+			alefMessage := fmt.Sprintf("decode parameter %q: %v", "{{ param }}", alefErr)
+{% if direct %}
+			fmt.Fprintln(os.Stderr, "[{{ trait_pascal }}Bridge] host '{{ method }}' not called; returning default:", alefMessage)
+			return 0
+{% else %}
+			*outError = C.CString(alefMessage)
+			return 1
+{% endif %}
+		}
+	}
+

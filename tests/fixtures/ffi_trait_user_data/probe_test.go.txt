@@ -1,0 +1,80 @@
+package PACKAGE
+
+import (
+	"fmt"
+	"reflect"
+	"runtime/cgo"
+	"strings"
+	"testing"
+	"unsafe"
+)
+
+type scorer struct{ calls *int }
+
+func (scorer) Name() string      { return "host" }
+func (scorer) Version() string   { return "1" }
+func (scorer) Initialize() error { return nil }
+func (scorer) Shutdown() error   { return nil }
+
+func (s scorer) Score(doc Doc) (string, error) {
+	if s.calls != nil {
+		*s.calls++
+	}
+	// Grow the goroutine stack while the trampoline's frame is live.
+	return fmt.Sprintf("%d tags, depth %d", len(doc.Tags), depth(20000)), nil
+}
+
+func depth(n int) int {
+	var frame [512]byte
+	if n == 0 {
+		return int(frame[0])
+	}
+	return depth(n-1) + 1 + int(frame[n%len(frame)])
+}
+
+func TestProbe(t *testing.T) {
+	// The first handle of a process is 1, which the runtime rejects in a pointer slot.
+	if err := RegisterScorer(scorer{}); err != nil {
+		t.Fatal(err)
+	}
+	output, err := RunScorer()
+	if err != nil {
+		t.Fatal(err)
+	}
+	fmt.Println(output)
+}
+
+// A parameter that cannot be decoded must fail the call instead of reaching the plugin half filled.
+func TestUndecodableParameterFailsTheCall(t *testing.T) {
+	calls := 0
+	handle := cgo.NewHandle(NewScorerBridge(scorer{calls: &calls}))
+	defer handle.Delete()
+
+	trampoline := reflect.ValueOf(goScorerScore)
+	signature := trampoline.Type()
+	var userData reflect.Value
+	if signature.In(0).Kind() == reflect.UnsafePointer {
+		userData = reflect.ValueOf(*(*unsafe.Pointer)(unsafe.Pointer(&handle)))
+	} else {
+		userData = reflect.ValueOf(handle).Convert(signature.In(0))
+	}
+	input := []byte(`{"tags":["a",2]}` + "\x00")
+	outResult := reflect.New(signature.In(2).Elem())
+	outError := reflect.New(signature.In(3).Elem())
+	results := trampoline.Call([]reflect.Value{
+		userData,
+		reflect.NewAt(signature.In(1).Elem(), unsafe.Pointer(&input[0])),
+		outResult,
+		outError,
+	})
+
+	message := ""
+	if !outError.Elem().IsNil() {
+		for p := outError.Elem().UnsafePointer(); *(*byte)(p) != 0; p = unsafe.Add(p, 1) {
+			message += string(rune(*(*byte)(p)))
+		}
+	}
+	if results[0].Int() != 1 || !strings.Contains(message, `parameter "doc"`) || calls != 0 {
+		t.Fatalf("status %d, message %q, plugin calls %d", results[0].Int(), message, calls)
+	}
+}

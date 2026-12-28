@@ -1,4 +1,6 @@
-use super::helpers::{capitalize, direct_c_type, gen_param_conversion, rust_to_c_type, trampoline_assertion_type};
+use super::helpers::{
+    DecodeFailure, capitalize, direct_c_type, gen_param_conversion, rust_to_c_type, trampoline_assertion_type,
+};
 use crate::core::ir::{MethodDef, TypeRef};
 use heck::ToPascalCase;
 
@@ -38,11 +40,12 @@ pub(super) fn gen_trampoline(
     method: &MethodDef,
     writeback: Option<&str>,
     forwardable_defaulted: bool,
+    sum_types: &std::collections::HashSet<String>,
 ) {
     let method_pascal = method.name.to_pascal_case();
     let export_name = format!("go{}{}", trait_pascal, method_pascal);
 
-    let mut params = vec!["userData unsafe.Pointer".to_string()];
+    let mut params = vec!["userData C.uintptr_t".to_string()];
     for p in &method.params {
         let c_type = rust_to_c_type(&p.ty);
         params.push(format!("{} {}", p.name, c_type));
@@ -79,7 +82,7 @@ pub(super) fn gen_trampoline(
     let fallible = method.error_type.is_some();
     gen_panic_recovery(out, trait_pascal, &method_pascal, fallible);
 
-    out.push_str("\thandle := cgo.Handle(uintptr(unsafe.Pointer(userData)))\n");
+    out.push_str("\thandle := cgo.Handle(userData)\n");
     let assertion_type = trampoline_assertion_type(trait_name, trait_pascal, method, forwardable_defaulted);
     out.push_str(&crate::backends::go::template_env::render(
         "handle_type_assertion.jinja",
@@ -105,7 +108,16 @@ pub(super) fn gen_trampoline(
     out.push('\n');
 
     for p in &method.params {
-        gen_param_conversion(out, p);
+        gen_param_conversion(
+            out,
+            p,
+            &DecodeFailure {
+                trait_pascal,
+                method: &method_pascal,
+                direct: is_direct,
+                sum_types,
+            },
+        );
     }
 
     let mut call_args = Vec::new();
@@ -261,12 +273,12 @@ fn gen_lifecycle_trampolines(out: &mut String, trait_name: &str, trait_pascal: &
         crate::alef_context! {
             pascal => &trait_pascal,
             method => "Name",
-            params => "userData unsafe.Pointer, outResult **C.char, outError **C.char",
+            params => "userData C.uintptr_t, outResult **C.char, outError **C.char",
         },
     ));
     out.push('\n');
     gen_panic_recovery(out, trait_pascal, "Name", true);
-    out.push_str("\thandle := cgo.Handle(uintptr(unsafe.Pointer(userData)))\n");
+    out.push_str("\thandle := cgo.Handle(userData)\n");
     out.push_str(&crate::backends::go::template_env::render(
         "handle_type_assertion.jinja",
         crate::alef_context! {
@@ -299,12 +311,12 @@ fn gen_lifecycle_trampolines(out: &mut String, trait_name: &str, trait_pascal: &
         crate::alef_context! {
             pascal => &trait_pascal,
             method => "Version",
-            params => "userData unsafe.Pointer, outResult **C.char, outError **C.char",
+            params => "userData C.uintptr_t, outResult **C.char, outError **C.char",
         },
     ));
     out.push('\n');
     gen_panic_recovery(out, trait_pascal, "Version", true);
-    out.push_str("\thandle := cgo.Handle(uintptr(unsafe.Pointer(userData)))\n");
+    out.push_str("\thandle := cgo.Handle(userData)\n");
     out.push_str(&crate::backends::go::template_env::render(
         "handle_type_assertion.jinja",
         crate::alef_context! {
@@ -337,12 +349,12 @@ fn gen_lifecycle_trampolines(out: &mut String, trait_name: &str, trait_pascal: &
         crate::alef_context! {
             pascal => &trait_pascal,
             method => "Initialize",
-            params => "userData unsafe.Pointer, outError **C.char",
+            params => "userData C.uintptr_t, outError **C.char",
         },
     ));
     out.push('\n');
     gen_panic_recovery(out, trait_pascal, "Initialize", true);
-    out.push_str("\thandle := cgo.Handle(uintptr(unsafe.Pointer(userData)))\n");
+    out.push_str("\thandle := cgo.Handle(userData)\n");
     out.push_str(&crate::backends::go::template_env::render(
         "handle_type_assertion.jinja",
         crate::alef_context! {
@@ -378,12 +390,12 @@ fn gen_lifecycle_trampolines(out: &mut String, trait_name: &str, trait_pascal: &
         crate::alef_context! {
             pascal => &trait_pascal,
             method => "Shutdown",
-            params => "userData unsafe.Pointer, outError **C.char",
+            params => "userData C.uintptr_t, outError **C.char",
         },
     ));
     out.push('\n');
     gen_panic_recovery(out, trait_pascal, "Shutdown", true);
-    out.push_str("\thandle := cgo.Handle(uintptr(unsafe.Pointer(userData)))\n");
+    out.push_str("\thandle := cgo.Handle(userData)\n");
     out.push_str(&crate::backends::go::template_env::render(
         "handle_type_assertion.jinja",
         crate::alef_context! {

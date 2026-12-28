@@ -810,23 +810,16 @@ static TEMPLATES: &[(&str, &str)] = &[
     ),
     ("go_string_cast.jinja", include_str!("templates/go_string_cast.jinja")),
     ("var_bytes_decl.jinja", include_str!("templates/var_bytes_decl.jinja")),
-    ("if_nil_check.jinja", include_str!("templates/if_nil_check.jinja")),
     ("var_assign.jinja", include_str!("templates/var_assign.jinja")),
-    ("var_type_decl.jinja", include_str!("templates/var_type_decl.jinja")),
+    (
+        "trampoline_json_param_decode.jinja",
+        include_str!("templates/trampoline_json_param_decode.jinja"),
+    ),
     (
         "json_unmarshal_unsafe.jinja",
         include_str!("templates/json_unmarshal_unsafe.jinja"),
     ),
-    (
-        "json_unmarshal_simple.jinja",
-        include_str!("templates/json_unmarshal_simple.jinja"),
-    ),
-    ("var_assign_m.jinja", include_str!("templates/var_assign_m.jinja")),
     ("var_assign_cast.jinja", include_str!("templates/var_assign_cast.jinja")),
-    (
-        "json_unmarshal_rawdata.jinja",
-        include_str!("templates/json_unmarshal_rawdata.jinja"),
-    ),
     ("c_bridge_new.jinja", include_str!("templates/c_bridge_new.jinja")),
     (
         "c_bridge_defer_free.jinja",
@@ -959,7 +952,7 @@ mod template_registration_tests {
             "trampoline_signature.jinja",
             crate::alef_context! {
                 name => "goPluginProcess",
-                params => ["userData unsafe.Pointer"],
+                params => ["userData C.uintptr_t"],
                 return_type => "int32_t",
             },
         );
@@ -967,7 +960,7 @@ mod template_registration_tests {
             "trampoline_signature.jinja",
             crate::alef_context! {
                 name => "goPluginProcess",
-                params => ["userData unsafe.Pointer"],
+                params => ["userData C.uintptr_t"],
             },
         );
 

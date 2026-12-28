@@ -43,7 +43,7 @@ fn generate_go(trait_name: &str, register_fn: Option<&str>) -> String {
         &bridge_config(trait_name, register_fn),
         PREFIX,
         &excluded,
-        "",
+        &Default::default(),
     );
     out
 }

@@ -37,6 +37,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   the cache while it publishes. A library with `[crates.ffi] abi_version` is cached under `abi-<n>`, and a static
   download apart from the dynamic one.
 - Go: `Free` on a nil opaque-handle pointer does nothing instead of panicking.
+- Go: trait-bridge callbacks receive their `cgo.Handle` as `uintptr_t`, not `unsafe.Pointer`, so a callback that grows
+  the goroutine stack no longer crashes with `invalid pointer found on stack` (#1303).
+- Go: a trait-bridge parameter that cannot be decoded fails the call with the decode error instead of handing the
+  plugin a partly filled value, and a sealed-interface parameter is decoded instead of arriving as `nil` (#1304). A
+  method that returns its value directly has no error channel: it logs and returns the zero value.
 
 ## [1.4.0] - 2026-12-28
 
