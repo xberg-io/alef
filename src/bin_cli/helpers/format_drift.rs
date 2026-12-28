@@ -194,7 +194,7 @@ struct DriftAccumulator {
 }
 
 struct TextDriftContext<'a> {
-    pages: &'a crate::cli::cache::generation_record::PageDigests,
+    pages: &'a crate::cli::cache::page_digests::PageDigests,
     base_dir: &'a Path,
     config: &'a ResolvedCrateConfig,
     coverage: &'a PolyCoverage,
@@ -557,17 +557,18 @@ fn is_reformatted_markdown(path: &Path, existing: &str, rendered: &str) -> bool 
 }
 
 /// Judge a formatted page by the digest of the render it was written from, which needs no `poly`.
-/// Returns `false` when there is nothing to judge it by: no digest is recorded, or a
+/// Returns `false` when there is nothing to judge it by: the record has no entry for this file, or a
 /// `text_replacements` rule rewrites this page after it is written, so the recorded render is not
 /// the one compared here.
 fn record_page_comparison(
     file: &crate::core::backend::GeneratedFile,
     full_path: &Path,
+    existing: &str,
     rendered: &str,
     context: &TextDriftContext<'_>,
     result: &mut DriftAccumulator,
 ) -> bool {
-    let Some(unchanged) = context.pages.matches(context.base_dir, full_path, rendered) else {
+    let Some(unchanged) = context.pages.matches(context.base_dir, full_path, existing, rendered) else {
         return false;
     };
     let unreplaced = managed_output_for_drift(file, rendered, context.base_dir);
@@ -777,7 +778,7 @@ fn compare_text_drift(
         // reproduce poly's Markdown pass without it: a difference is then not evidence of drift.
         // As a candidate it is counted as skipped for the missing formatter. ~keep
         if !context.poly_available && is_reformatted_markdown(&full_path, existing, &rendered) {
-            if record_page_comparison(file, &full_path, &rendered, context, result) {
+            if record_page_comparison(file, &full_path, existing, &rendered, context, result) {
                 return;
             }
             result.real_format_candidates.push(RealFormatCandidate {
@@ -856,7 +857,7 @@ fn drifted_managed_paths_with_sync(
         .as_ref()
         .map_or(&[][..], |sync| sync.text_replacements.as_slice());
     let version = config.resolved_version().unwrap_or_default();
-    let pages = crate::cli::cache::generation_record::PageDigests::read(base_dir);
+    let pages = crate::cli::cache::page_digests::PageDigests::read(base_dir);
     let text_context = TextDriftContext {
         pages: &pages,
         base_dir,

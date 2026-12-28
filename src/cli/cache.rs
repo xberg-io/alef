@@ -19,6 +19,7 @@ pub use toml_merge::{read_toml_merge_provenance, write_toml_merge_provenance};
 /// replaces and why. Split into its own file for the same `file-modularization` reason
 /// [`ownership`] was; `pub(crate)`, not `pub` -- see that module's marker-fn doc. ~keep
 pub(crate) mod generation_record;
+pub(crate) mod page_digests;
 pub use generation_record::{
     record_inputs_hash, recorded_inputs_hash, stale_crate_names, unreadable_generation_record,
 };

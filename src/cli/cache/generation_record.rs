@@ -27,10 +27,8 @@
 //! it. A record that exists but cannot be parsed is *not* a missing baseline: `alef verify`
 //! fails closed on it, naming the file and the regenerate remedy.
 //!
-//! The same file also holds, under `[pages]`, a digest of every generated Markdown page as
-//! rendered. `poly` reformats those pages after alef writes them, so a run without `poly` cannot
-//! reproduce their bytes: the digest says whether the render behind a formatted page has changed.
-//! Unlike the fingerprint, it is written by every command that writes a page (alef#1287).
+//! The same file also holds the `[pages]` table of [`super::page_digests`], which every command
+//! that writes a Markdown page keeps up to date.
 //!
 //! This module also owns a second, deliberately UNcommitted record alongside the fingerprint
 //! above: the per-crate in-progress marker ([`mark_generation_in_progress`] /
@@ -56,8 +54,11 @@ const GENERATION_RECORD_HEADER: &str = "\
 # `alef:hash:` stamp, which used to restamp every file on any unrelated config or source
 # change (see `core::hash`'s module doc for the incident this record replaces).
 #
-# `[pages]` holds a digest of each generated Markdown page as rendered, before `poly`
-# formats it, so that a run without `poly` can tell a formatted page from a stale one.
+# `[pages]` holds, for each generated Markdown page, a digest of its render and the
+# `alef:hash:` stamp of the file written from it, so that a run without `poly` can tell a
+# formatted page from a stale one.
+#
+# Resolve a merge conflict in this file by running `alef all`.
 #
 # Do not hand-edit; it is rewritten by `alef generate`/`alef all` on every successful run.
 ";
@@ -172,6 +173,37 @@ fn render_generation_record(record: &GenerationRecordFile) -> String {
     body
 }
 
+/// Page entries that could not be written because the record is unreadable, per base directory.
+/// The run that repairs the record takes them along.
+static DEFERRED_PAGES: std::sync::Mutex<BTreeMap<std::path::PathBuf, BTreeMap<String, String>>> =
+    std::sync::Mutex::new(BTreeMap::new());
+
+fn deferred_pages() -> std::sync::MutexGuard<'static, BTreeMap<std::path::PathBuf, BTreeMap<String, String>>> {
+    DEFERRED_PAGES.lock().unwrap_or_else(|error| error.into_inner())
+}
+
+/// Change the `[pages]` table. An unreadable record is left as it is, because rewriting it from
+/// this table alone would drop every crate's fingerprint and let `alef verify` pass stale output.
+pub(super) fn update_pages(
+    base_dir: &Path,
+    change: impl FnOnce(&mut BTreeMap<String, String>) -> bool,
+) -> anyhow::Result<()> {
+    if unreadable_generation_record(base_dir).is_some() {
+        tracing::warn!(
+            manifest = %GENERATION_RECORD,
+            "the alef generation-inputs record is unreadable and was not changed; run `alef all` to repair it"
+        );
+        change(deferred_pages().entry(base_dir.to_path_buf()).or_default());
+        return Ok(());
+    }
+    update_generation_record(base_dir, |record| change(&mut record.pages))
+}
+
+/// The recorded `[pages]` table, empty when there is no readable record.
+pub(super) fn recorded_pages(base_dir: &Path) -> BTreeMap<String, String> {
+    read_generation_record(base_dir).pages
+}
+
 /// Apply `change` to the committed record and write it back, leaving the file untouched when
 /// nothing changed, so that a converged tree never produces a diff.
 fn update_generation_record(
@@ -209,71 +241,19 @@ fn update_generation_record(
 /// [`GENERATION_RECORD`], replacing any previous entry for the same crate. Called once per
 /// crate at the end of a successful `alef generate`/`alef all` run -- see this module's doc
 /// for why it is not folded into `cli::pipeline::generate::write::finalize_hashes`, which has
-/// no crate name in scope and runs many times per crate per command.
+/// no crate name in scope and runs many times per crate per command. It is also what repairs an
+/// unreadable record, so only `generate` and `all` do.
 pub fn record_inputs_hash(base_dir: &Path, crate_name: &str, inputs_hash: &str) -> anyhow::Result<()> {
     update_generation_record(base_dir, |record| {
+        record
+            .pages
+            .extend(deferred_pages().remove(base_dir).unwrap_or_default());
         record
             .crates
             .insert(crate_name.to_string(), inputs_hash.to_string())
             .as_deref()
             != Some(inputs_hash)
     })
-}
-
-/// The digest of a Markdown page as rendered, independent of the page's `alef:hash:` stamp.
-pub(crate) fn page_digest(rendered: &str) -> String {
-    crate::core::hash::hash_content(&crate::core::hash::strip_hash_line(rendered))
-}
-
-/// Whether `rendered` is a generated Markdown page, whose final bytes depend on `poly`.
-pub(crate) fn is_formatted_page(path: &Path, rendered: &str) -> bool {
-    path.extension().is_some_and(|extension| extension == "md") && crate::core::hash::content_has_alef_marker(rendered)
-}
-
-fn page_key(base_dir: &Path, path: &Path) -> String {
-    let relative = path.strip_prefix(base_dir).unwrap_or(path);
-    relative.to_string_lossy().replace('\\', "/")
-}
-
-/// Record the digests of the pages a write delivered, and drop those of pages that are gone.
-pub(crate) fn record_page_digests(base_dir: &Path, pages: &BTreeMap<std::path::PathBuf, String>) -> anyhow::Result<()> {
-    if pages.is_empty() {
-        return Ok(());
-    }
-    update_generation_record(base_dir, |record| {
-        let before = record.pages.clone();
-        for (path, digest) in pages {
-            record.pages.insert(page_key(base_dir, path), digest.clone());
-        }
-        record.pages.retain(|page, _| base_dir.join(page).is_file());
-        record.pages != before
-    })
-}
-
-/// The recorded page digests, read once by a run that judges many pages.
-#[derive(Debug, Default)]
-pub(crate) struct PageDigests(BTreeMap<String, String>);
-
-impl PageDigests {
-    /// The digests recorded under `base_dir`, none when there is no readable record.
-    pub(crate) fn read(base_dir: &Path) -> Self {
-        Self(read_generation_record(base_dir).pages)
-    }
-
-    /// Whether the page at `path` was last written from exactly `rendered`, or `None` when no
-    /// digest is recorded for it.
-    pub(crate) fn matches(&self, base_dir: &Path, path: &Path, rendered: &str) -> Option<bool> {
-        let recorded = self.0.get(&page_key(base_dir, path))?;
-        Some(*recorded == page_digest(rendered))
-    }
-
-    /// Whether a writer without `poly` must leave `existing` alone: the page is unedited since
-    /// alef stamped it and its render is unchanged, so writing would only undo the formatting.
-    pub(crate) fn keeps_formatted_page(&self, base_dir: &Path, path: &Path, existing: &str, rendered: &str) -> bool {
-        is_formatted_page(path, rendered)
-            && crate::core::hash::extract_hash(existing) == Some(crate::core::hash::compute_file_hash(existing))
-            && self.matches(base_dir, path, rendered) == Some(true)
-    }
 }
 
 /// File name of the per-crate "a generation run started and has not yet finished" marker.
@@ -584,44 +564,25 @@ mod tests {
         assert_eq!(recorded_inputs_hash(dir.path(), "my-crate"), Some("hash-a".to_string()));
     }
 
-    fn stamped(body: &str) -> String {
-        let hash = crate::core::hash::compute_file_hash(body);
-        crate::core::hash::inject_hash_line(body, &hash)
-    }
-
     #[test]
-    fn a_formatted_page_is_kept_only_while_unedited_and_rendered_the_same() {
+    fn a_page_write_leaves_an_unreadable_record_alone_and_the_repair_keeps_its_pages() {
         let dir = tempfile::tempdir().expect("tempdir");
-        let path = dir.path().join("page.md");
-        let render = "<!-- This file is auto-generated by alef -->\n# Title\n";
-        let formatted = stamped("<!-- This file is auto-generated by alef -->\n\n# Title\n");
-        std::fs::write(&path, &formatted).expect("write page");
-        record_inputs_hash(dir.path(), "my-crate", "hash-a").expect("record crate");
-        record_page_digests(dir.path(), &BTreeMap::from([(path.clone(), page_digest(render))])).expect("record page");
+        let conflicted = "<<<<<<< HEAD\n[crates]\n=======\n>>>>>>> branch\n";
+        std::fs::write(generation_record_path(dir.path()), conflicted).expect("write conflicted record");
 
-        let pages = PageDigests::read(dir.path());
-        let keeps = |existing: &str, rendered: &str| pages.keeps_formatted_page(dir.path(), &path, existing, rendered);
-        assert!(keeps(&formatted, render));
-        assert!(!keeps(&formatted, &format!("{render}More.\n")));
-        assert!(!keeps(&format!("{formatted}Edited.\n"), render));
+        update_pages(dir.path(), |pages| {
+            pages.insert("docs/a.md".to_string(), "digest".to_string());
+            true
+        })
+        .expect("update pages");
+        let untouched = std::fs::read_to_string(generation_record_path(dir.path())).expect("read record");
+        assert_eq!(untouched, conflicted);
+
+        record_inputs_hash(dir.path(), "my-crate", "hash-a").expect("repair");
         assert_eq!(recorded_inputs_hash(dir.path(), "my-crate"), Some("hash-a".to_string()));
-    }
-
-    #[test]
-    fn recording_pages_drops_those_that_are_gone() {
-        let dir = tempfile::tempdir().expect("tempdir");
-        let [first, second] = ["docs/a.md", "docs/b.md"].map(|page| dir.path().join(page));
-        std::fs::create_dir_all(dir.path().join("docs")).expect("docs directory");
-        std::fs::write(&first, "a").expect("write page");
-        record_page_digests(dir.path(), &BTreeMap::from([(first.clone(), "one".to_string())])).expect("record");
-        std::fs::remove_file(&first).expect("remove page");
-        std::fs::write(&second, "b").expect("write page");
-        record_page_digests(dir.path(), &BTreeMap::from([(second.clone(), "two".to_string())])).expect("record");
-
-        let record = read_generation_record(dir.path());
         assert_eq!(
-            record.pages,
-            BTreeMap::from([("docs/b.md".to_string(), "two".to_string())])
+            recorded_pages(dir.path()),
+            BTreeMap::from([("docs/a.md".to_string(), "digest".to_string())])
         );
     }
 }

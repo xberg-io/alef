@@ -49,8 +49,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - e2e (Java): a test backend returns the DTO its fixture supplies for a callback, not an empty default.
 - e2e (Swift): a snippet of a `"repeat"` fixture binds only the final call.
 - `alef verify` without `poly` detects a stale Markdown page, and `alef generate`, `all`, `docs` and `readme` without
-  `poly` leave a formatted page alone while its render is unchanged. `.alef-generation.toml` records a digest of each
-  page under `[pages]`: regenerate once and commit it (#1287).
+  `poly` leave a formatted page alone while its render is unchanged. `.alef-generation.toml` records, under `[pages]`,
+  a digest of each page's render and the stamp of the file written from it: regenerate once and commit it, and resolve
+  a merge conflict in it by running `alef all` (#1287). A page that is not the file the record was made from is counted
+  as not checked. `docs` and `readme` leave an unreadable record unchanged.
 - Go: encoding an adjacently tagged enum struct fails for a zero value, an unknown tag or a payload variant without
   content, instead of writing JSON its own decoder rejects (#1305).
 - Go: an adjacently tagged enum whose tag or content key spells `MarshalJSON` or `UnmarshalJSON` compiles; the field

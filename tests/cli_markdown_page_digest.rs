@@ -56,12 +56,16 @@ fn pages_under(root: &Path) -> Vec<PathBuf> {
 }
 
 /// Stand in for `poly`: change the page's layout and stamp the result, as `alef generate` does
-/// after its formatting pass.
-fn format_and_restamp(page: &Path) -> String {
+/// after its formatting pass: the record seals the stamp of the formatted bytes.
+fn format_and_restamp(root: &Path, page: &Path) -> String {
     let content = fs::read_to_string(page).expect("read page");
     let body = format!("{}\nFormatted.\n", alef::core::hash::strip_hash_line(&content));
     let stamped = alef::core::hash::inject_hash_line(&body, &alef::core::hash::compute_file_hash(&body));
     fs::write(page, &stamped).expect("write formatted page");
+    let record = root.join(".alef-generation.toml");
+    let sealed = fs::read_to_string(&record).expect("read record");
+    let stamp = |content: &str| alef::core::hash::extract_hash(content).expect("stamped page");
+    fs::write(&record, sealed.replace(&stamp(&content), &stamp(&stamped))).expect("reseal the page");
     stamped
 }
 
@@ -90,9 +94,9 @@ fn a_formatted_page_is_kept_and_verified_without_poly_until_its_render_changes()
         .collect();
     assert!(marked.iter().any(|path| path.ends_with("README.md")), "{marked:?}");
     for other in marked.iter().filter(|path| **path != page) {
-        format_and_restamp(other);
+        format_and_restamp(&root, other);
     }
-    let formatted = format_and_restamp(&page);
+    let formatted = format_and_restamp(&root, &page);
     let verified = run_alef_without_tools(&root, &["verify"]);
     assert!(verified.status.success(), "{}", context(&verified));
 
@@ -117,4 +121,28 @@ fn a_formatted_page_is_kept_and_verified_without_poly_until_its_render_changes()
             .expect("read page")
             .contains("Greet someone else")
     );
+}
+
+#[test]
+fn a_page_command_leaves_a_conflicted_record_alone() {
+    let dir = tempfile::tempdir().expect("temporary workspace");
+    let root = dir.path().canonicalize().expect("canonical workspace");
+    fs::create_dir_all(root.join("src")).expect("create source directory");
+    fs::write(root.join("src/lib.rs"), SOURCE).expect("write source");
+    fs::write(root.join("Cargo.toml"), CARGO_TOML).expect("write manifest");
+    fs::write(root.join("alef.toml"), ALEF_TOML).expect("write config");
+    let record = root.join(".alef-generation.toml");
+    let conflicted = "<<<<<<< HEAD\n[crates]\n=======\n>>>>>>> branch\n";
+    fs::write(&record, conflicted).expect("write conflicted record");
+
+    for command in ["docs", "readme"] {
+        let output = run_alef_without_tools(&root, &[command]);
+        assert!(output.status.success(), "{}", context(&output));
+        assert_eq!(fs::read_to_string(&record).expect("read record"), conflicted);
+    }
+
+    let repaired = run_alef_without_tools(&root, &["all"]);
+    assert!(repaired.status.success(), "{}", context(&repaired));
+    let content = fs::read_to_string(&record).expect("read record");
+    assert!(content.contains("[crates]") && content.contains("[pages]"), "{content}");
 }

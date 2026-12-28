@@ -1,6 +1,6 @@
 use super::normalization::normalize_content;
 use super::write::apply_shebang_chmod;
-use crate::cli::cache::generation_record;
+use crate::cli::cache::page_digests::PageRecorder;
 use crate::core::backend::GeneratedFile;
 use crate::core::config::{Language, ResolvedCrateConfig};
 use crate::core::ir::ApiSurface;
@@ -248,9 +248,7 @@ pub fn write_scaffold_files_report(
     let declared = super::user_owned::declared_user_owned(base_dir)?;
     let mut report = super::write::WriteReport::default();
     let mut prepared = std::collections::BTreeMap::new();
-    let mut pages = std::collections::BTreeMap::new();
-    let recorded_pages =
-        (!crate::cli::pipeline::is_tool_available("poly")).then(|| generation_record::PageDigests::read(base_dir));
+    let pages = PageRecorder::new(base_dir);
     for file in files {
         if let Some(existing) = prepared.insert(file.path.clone(), file) {
             anyhow::ensure!(
@@ -348,9 +346,7 @@ pub fn write_scaffold_files_report(
                 crate::core::hash::strip_hash_line(existing) == crate::core::hash::strip_hash_line(&normalized)
             });
             if is_unchanged {
-                if generation_record::is_formatted_page(&full_path, &normalized) {
-                    pages.insert(full_path.clone(), generation_record::page_digest(&normalized));
-                }
+                pages.note(&full_path, &normalized, existing_text.as_deref());
                 apply_shebang_chmod(&full_path, &normalized)?;
                 debug!("  unchanged: {}", full_path.display());
                 // Deliberately records nothing. Byte-equality with this run's output is not
@@ -364,12 +360,9 @@ pub fn write_scaffold_files_report(
                 // that created them. ~keep
                 continue;
             }
-            if recorded_pages
-                .as_ref()
-                .zip(existing_text.as_deref())
-                .is_some_and(|(pages, existing)| {
-                    pages.keeps_formatted_page(base_dir, &full_path, existing, &normalized)
-                })
+            if existing_text
+                .as_deref()
+                .is_some_and(|existing| pages.keeps_formatted_page(&full_path, existing, &normalized))
             {
                 debug!("  unchanged render, formatted page kept: {}", full_path.display());
                 report.expected_paths.insert(full_path.clone());
@@ -444,8 +437,8 @@ pub fn write_scaffold_files_report(
                 .with_context(|| format!("failed to create directory {}", parent.display()))?;
         }
         super::write::atomic_write(&full_path, normalized.as_bytes())?;
-        if generation_record::is_formatted_page(&full_path, &normalized) && !declared.matches(base_dir, &full_path) {
-            pages.insert(full_path.clone(), generation_record::page_digest(&normalized));
+        if !declared.matches(base_dir, &full_path) {
+            pages.note(&full_path, &normalized, None);
         }
         apply_shebang_chmod(&full_path, &normalized)?;
         // A snippet already owned by the coverage ledger is deliberately NOT copied into
@@ -476,7 +469,7 @@ pub fn write_scaffold_files_report(
     // phases, and a summary printed by one writer can only ever describe that writer's refusals —
     // which is how `alef all` came to report the scaffold phase's refusals while silently omitting
     // every binding-phase one. Callers accumulate with `absorb_unwritten` and report once. ~keep
-    generation_record::record_page_digests(base_dir, &pages)?;
+    pages.commit()?;
     Ok(report)
 }
 
