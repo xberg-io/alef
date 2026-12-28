@@ -44,6 +44,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Swift: a map field, an optional list or another field that crosses the bridge as JSON no longer removes the type's
+  Rust-bridge initializers and `new_with_fields`; the constructor takes such a field as a JSON string and panics on
+  invalid JSON. Each recorded signature is declared on its own, and a signature that `exclude_fields` reduces to
+  another one is declared once (#1323).
 - Rustler: an `Option<&[String]>` argument keeps `None`, and a `&[String]` or `Option<&[String]>` argument is borrowed
   as owned strings instead of `&str` slices, which did not compile.
 - e2e (Java): a test backend returns the DTO its fixture supplies for a callback, not an empty default.

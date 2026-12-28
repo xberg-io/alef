@@ -30,6 +30,8 @@ mod json_bridge;
 #[cfg(test)]
 mod lossless_fields_tests;
 #[cfg(test)]
+mod map_field_constructor_tests;
+#[cfg(test)]
 mod owned_inputs_tests;
 #[cfg(test)]
 mod owned_values_tests;

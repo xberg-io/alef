@@ -12,7 +12,7 @@ use crate::backends::swift::gen_rust_crate::default_construction::{
     EnumKinds, emit_default_construction_body, emit_direct_field_inits,
 };
 use crate::backends::swift::gen_rust_crate::extern_block::{constructor_fields, has_constructor_extern};
-use crate::backends::swift::gen_rust_crate::type_bridge::{bridge_type, needs_json_bridge};
+use crate::backends::swift::gen_rust_crate::type_bridge::{constructor_param_type, field_needs_json_bridge};
 use crate::codegen::generators::type_paths::resolve_type_path;
 use crate::core::ir::{TypeDef, TypeRef};
 use crate::core::keywords::swift_ident;
@@ -125,12 +125,7 @@ fn emit_constructor(
     let params: Vec<_> = fields
         .iter()
         .map(|field| {
-            let mapped = bridge_type(&field.ty);
-            let mapped = if field.optional && !needs_json_bridge(&field.ty) {
-                format!("Option<{mapped}>")
-            } else {
-                mapped
-            };
+            let mapped = constructor_param_type(field);
             format!("{}: {mapped}", swift_ident(&field.name.to_snake_case()))
         })
         .collect();
@@ -176,9 +171,9 @@ fn constructor_needs_default(ty: &TypeDef, fields: &[&crate::core::ir::FieldDef]
             || has_vec
             || has_string
             || ty.has_stripped_cfg_fields
-            || fields
-                .iter()
-                .any(|field| needs_json_bridge(&field.ty) || matches!(field.ty, TypeRef::Named(_))))
+            || fields.iter().any(|field| {
+                field_needs_json_bridge(&field.ty, field.optional) || matches!(field.ty, TypeRef::Named(_))
+            }))
 }
 
 #[allow(clippy::too_many_arguments)]

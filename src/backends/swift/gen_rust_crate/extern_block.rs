@@ -8,8 +8,8 @@ use crate::backends::swift::gen_rust_crate::default_construction::EnumKinds;
 use crate::backends::swift::gen_rust_crate::owned_vec;
 use crate::backends::swift::gen_rust_crate::type_bridge::{
     bridge_result_ok_type_with_handles, bridge_type_enum_and_serde_struct_aware, bridge_type_enum_aware,
-    bridge_type_enum_aware_ref, bridge_type_with_handles, forces_fallible_enum_bridge, is_vec_of_enum,
-    method_bridge_param_type, needs_json_bridge,
+    bridge_type_enum_aware_ref, bridge_type_with_handles, field_needs_json_bridge, forces_fallible_enum_bridge,
+    is_vec_of_enum, method_bridge_param_type, needs_json_bridge,
 };
 use crate::backends::swift::gen_rust_crate::wrappers::is_unbridgeable_getter;
 use crate::core::config::AdapterConfig;
@@ -61,10 +61,7 @@ pub(crate) fn has_constructor_extern(
     {
         return false;
     }
-    if fields
-        .iter()
-        .any(|field| super::type_bridge::field_needs_json_bridge(&field.ty, field.optional))
-    {
+    if fields.iter().any(|field| !json_param_decodes(ty, field)) {
         return false;
     }
     let all_primitive_fields = fields.iter().all(|f| matches!(f.ty, TypeRef::Primitive(_)));
@@ -84,8 +81,20 @@ pub(crate) fn has_constructor_extern(
         || ty.has_stripped_cfg_fields
         || fields
             .iter()
-            .any(|f| needs_json_bridge(&f.ty) || matches!(f.ty, TypeRef::Named(_)));
+            .any(|f| field_needs_json_bridge(&f.ty, f.optional) || matches!(f.ty, TypeRef::Named(_)));
     !needs_default_construction || ty.has_default
+}
+
+/// Whether the wrapper can decode `field` when it crosses the constructor as a JSON string.
+///
+/// `serde_json` needs the core field type to implement `Deserialize`. The type's own derive
+/// guarantees that for every field it reads; without it, only fields naming no user type qualify.
+fn json_param_decodes(ty: &TypeDef, field: &FieldDef) -> bool {
+    if !field_needs_json_bridge(&field.ty, field.optional) {
+        return true;
+    }
+    let derived = ty.has_serde && !field.serde_skip && field.serde_with.is_none();
+    derived || (!field.ty.contains_named() && !field.sanitized)
 }
 
 pub(crate) fn has_lossless_constructor_extern(
@@ -122,7 +131,7 @@ pub(crate) fn getter_bridge_type(
     );
     if let Some(projected) = super::type_bridge::text_projected_getter_type(field, text_types) {
         projected.to_string()
-    } else if super::type_bridge::field_needs_json_bridge(&field.ty, field.optional) {
+    } else if field_needs_json_bridge(&field.ty, field.optional) {
         "String".to_string()
     } else if field.optional {
         if is_vec_of_enum(&field.ty, enum_set)
@@ -333,13 +342,12 @@ pub(crate) fn emit_extern_block_for_type(
         },
     ));
 
-    let constructor_fields = constructor_fields(ty, exclude_fields, configured_features);
-    let emit_constructor =
-        has_constructor_extern(ty, exclude_fields, configured_features, enum_kinds, parent_first_class);
-
-    if emit_constructor {
-        block.push_str(&super::constructor_history::emit_externs(ty, &constructor_fields));
-    }
+    block.push_str(&super::constructor_history::emit_externs(
+        ty,
+        exclude_fields,
+        configured_features,
+        enum_kinds,
+    ));
 
     for field in &ty.fields {
         if is_unbridgeable_getter(
