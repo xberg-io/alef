@@ -79,6 +79,26 @@ fn generated_linux_setup_checks_the_native_runtime_name() {
     );
 }
 
+#[cfg(target_os = "linux")]
+#[test]
+fn generated_linux_setup_serializes_publication_writers() {
+    run_setup_test(
+        "TestLinuxPublicationWritersSerialize",
+        include_str!("setup_soname_test.go"),
+        &make_config(),
+    );
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn generated_linux_setup_releases_publication_lock_on_process_exit() {
+    run_setup_test(
+        "TestLinuxPublicationLockReleasedOnProcessExit",
+        include_str!("setup_soname_test.go"),
+        &make_config(),
+    );
+}
+
 fn run_setup_test(name: &str, fixture: &str, config: &ResolvedCrateConfig) {
     let api = ApiSurface {
         crate_name: "test-lib".to_string(),
@@ -98,6 +118,19 @@ fn run_setup_test(name: &str, fixture: &str, config: &ResolvedCrateConfig) {
     std::fs::write(&setup_path, &setup.content).unwrap();
     let reader_test_path = temp.path().join("main_test.go");
     std::fs::write(&reader_test_path, fixture).unwrap();
+    let lock_name = if cfg!(any(target_os = "linux", target_os = "macos")) {
+        "publication_lock_unix.go"
+    } else if cfg!(target_os = "windows") {
+        "publication_lock_windows.go"
+    } else {
+        "publication_lock_other.go"
+    };
+    let lock = files
+        .iter()
+        .find(|f| f.path.to_string_lossy().ends_with(&format!("cmd/setup/{lock_name}")))
+        .expect("cmd/setup publication lock must be generated");
+    let lock_path = temp.path().join(lock_name);
+    std::fs::write(&lock_path, &lock.content).unwrap();
     let output = std::process::Command::new(go)
         .args([
             "test",
@@ -105,6 +138,7 @@ fn run_setup_test(name: &str, fixture: &str, config: &ResolvedCrateConfig) {
             name,
             "-v",
             setup_path.to_str().unwrap(),
+            lock_path.to_str().unwrap(),
             reader_test_path.to_str().unwrap(),
         ])
         .output()

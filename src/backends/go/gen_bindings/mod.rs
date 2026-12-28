@@ -381,6 +381,29 @@ impl Backend for GoBackend {
             generated_header: false,
         });
 
+        // Supported hosts use OS-managed locks; other hosts retain a portable
+        // directory lock for cross-target setup.
+        for (name, content) in [
+            (
+                "publication_lock_unix.go",
+                include_str!("../templates/publication_lock_unix.go"),
+            ),
+            (
+                "publication_lock_windows.go",
+                include_str!("../templates/publication_lock_windows.go"),
+            ),
+            (
+                "publication_lock_other.go",
+                include_str!("../templates/publication_lock_other.go"),
+            ),
+        ] {
+            files.push(GeneratedFile {
+                path: PathBuf::from(format!("{output_dir}cmd/setup/{name}")),
+                content: content.to_string(),
+                generated_header: false,
+            });
+        }
+
         // Generate native_setup.go with the RequireNativeSetup_<version> sentinel that the
         // cmd/setup-written shim references, turning shim/module version skew into a
         // compile-time error.
