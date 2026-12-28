@@ -14,6 +14,23 @@ func {{ variant.constructor }}() {{ go_enum_name }} {
 }
 {% endif %}
 {% endfor %}
+func (value {{ go_enum_name }}) MarshalJSON() ([]byte, error) {
+	switch value.{{ tag_field }} {
+{% for variant in variants %}
+	case "{{ variant.wire_value }}":
+{% if variant.has_payload %}
+		if value.{{ content_field }} == nil {
+			return nil, fmt.Errorf("missing {{ content_name }} for {{ go_enum_name }} variant %q", value.{{ tag_field }})
+		}
+{% endif %}
+{% endfor %}
+	default:
+		return nil, fmt.Errorf("unknown {{ go_enum_name }} {{ tag_name }} %q", value.{{ tag_field }})
+	}
+	type wireValue {{ go_enum_name }}
+	return json.Marshal(wireValue(value))
+}
+
 func (value *{{ go_enum_name }}) UnmarshalJSON(data []byte) error {
 	type wireValue {{ go_enum_name }}
 	var decoded wireValue

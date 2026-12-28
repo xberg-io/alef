@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- Go: adjacently tagged enum structs (`#[serde(tag = ..., content = ...)]`) now emit `MarshalJSON` rejecting unknown
+  or zero-value tags and payload variants with nil content instead of serializing JSON their own `UnmarshalJSON`
+  rejects (#1305).
+
 ## [1.4.0] - 2026-12-28
 
 ### Added
