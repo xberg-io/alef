@@ -22,7 +22,7 @@ require 'coverage'
 Coverage.start(lines: true)
 
 at_exit do
-  root = "#{ENV.fetch('ALEF_COVERAGE_SOURCE')}/"
+  root = "#{File.expand_path(ENV.fetch('ALEF_COVERAGE_SOURCE'))}/"
   report = Coverage.result.filter_map do |file, data|
     next unless file.start_with?(root)
 
@@ -197,6 +197,28 @@ fn java(config: &ResolvedCrateConfig, base_dir: &Path, reports: &Path) -> Instru
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_ruby_report_matches_a_source_root_that_is_not_in_expanded_form() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let root = plain_path(&dir.path().canonicalize().expect("canonicalize"));
+        std::fs::create_dir(root.join("lib")).expect("create lib");
+        write(&root.join("lib/sample.rb"), "SAMPLE = 1\n").expect("write source");
+        write(&root.join("script.rb"), RUBY_SCRIPT_SOURCE).expect("write script");
+        let report = root.join("ruby.lcov");
+
+        let status = std::process::Command::new("ruby")
+            .args(["-r./script", "-e", "require './lib/sample'"])
+            .current_dir(&root)
+            .env("ALEF_COVERAGE_SOURCE", root.join("lib/../lib"))
+            .env("ALEF_COVERAGE_REPORT", &report)
+            .status()
+            .expect("run ruby");
+
+        assert!(status.success());
+        let written = std::fs::read_to_string(report).expect("read report");
+        assert!(written.contains("lib/sample.rb\nDA:1,1\n"), "{written}");
+    }
 
     #[test]
     fn verbatim_windows_prefixes_are_removed() {
