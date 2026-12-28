@@ -91,11 +91,35 @@ func TestValidValuesRoundTrip(t *testing.T) {
 }
 "#;
 
+const RESERVED_NAME_TEST: &str = r#"package sample
+
+import (
+	"encoding/json"
+	"testing"
+)
+
+func TestKeysNamedLikeTheMarshalersKeepTheirWireForm(t *testing.T) {
+	data, err := json.Marshal(NewClashA("x"))
+	if err != nil || string(data) != `{"marshal_json":"a","unmarshal_json":"x"}` {
+		t.Fatalf("got %s, %v", data, err)
+	}
+	var decoded Clash
+	if err := json.Unmarshal(data, &decoded); err != nil || decoded.MarshalJSONField != "a" {
+		t.Fatalf("decoded %+v, %v", decoded, err)
+	}
+}
+"#;
+
+#[test]
+fn adjacent_tagged_enum_keys_named_like_the_marshalers_compile() {
+    let mut clash = adjacent_enum("Clash", &[("A", Some(TypeRef::String))]);
+    clash.serde_tag = Some("marshal_json".to_string());
+    clash.serde_content = Some("unmarshal_json".to_string());
+    run_go_test(&[clash], RESERVED_NAME_TEST.to_string());
+}
+
 #[test]
 fn adjacent_tagged_enum_encoding_fails_instead_of_writing_rejected_json() {
-    let Some(go) = toolchain::GO.open() else {
-        return;
-    };
     let diff_line = adjacent_enum("DiffLine", &[("Added", Some(TypeRef::String)), ("HunkBreak", None)]);
     let event = adjacent_enum(
         "Event",
@@ -107,18 +131,30 @@ fn adjacent_tagged_enum_encoding_fails_instead_of_writing_rejected_json() {
     );
     let mut maybe = adjacent_enum("Maybe", &[("Note", Some(TypeRef::String))]);
     maybe.variants[0].fields[0].optional = true;
+    run_go_test(
+        &[diff_line, event, maybe],
+        format!("{RUNTIME_TEST}{OPTIONAL_RUNTIME_TEST}"),
+    );
+}
+
+fn run_go_test(enums: &[EnumDef], test: String) {
+    let Some(go) = toolchain::GO.open() else {
+        return;
+    };
     let source = format!(
-        "package sample\n\nimport (\n\t\"encoding/json\"\n\t\"fmt\"\n)\n\n{}\n{}\n{}",
-        gen_enum_type(&diff_line, &[]),
-        gen_enum_type(&event, &[]),
-        gen_enum_type(&maybe, &[]),
+        "package sample\n\nimport (\n\t\"encoding/json\"\n\t\"fmt\"\n)\n\n{}",
+        enums
+            .iter()
+            .map(|e| gen_enum_type(e, &[]))
+            .collect::<Vec<_>>()
+            .join("\n"),
     );
 
     let directory = tempfile::tempdir().expect("create Go runtime fixture");
     for (name, content) in [
         ("go.mod", "module example.com/adjacent\n\ngo 1.24\n"),
         ("enum.go", source.as_str()),
-        ("enum_test.go", &format!("{RUNTIME_TEST}{OPTIONAL_RUNTIME_TEST}")),
+        ("enum_test.go", test.as_str()),
     ] {
         std::fs::write(directory.path().join(name), content).expect("write Go fixture");
     }
