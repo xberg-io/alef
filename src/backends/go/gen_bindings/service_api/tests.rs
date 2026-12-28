@@ -221,7 +221,8 @@ fn go_service_response_deallocator_compiles_and_runs_when_go_is_available() {
         .expect("run Go allocator control");
     assert!(
         output.status.success(),
-        "generated Go allocator control failed:\n{}",
+        "generated Go allocator control failed:\n{}\n{}",
+        String::from_utf8_lossy(&output.stdout),
         String::from_utf8_lossy(&output.stderr)
     );
 }
@@ -252,6 +253,16 @@ var _ = fmt.Sprintf
 var _ net.IP
 var _ = time.Second
 
+// Rust may still hold the context of an unregistered handler, so no later one may reuse it.
+func contextIsReused() bool {
+    noop := func(_ []byte) ([]byte, error) { return nil, nil }
+    released := registerHandler(noop)
+    unregisterHandler(released)
+    next := registerHandler(noop)
+    defer unregisterHandler(next)
+    return released == next
+}
+
 func allocatorControl() int {
     id := registerHandler(func(_ []byte) ([]byte, error) { return []byte("{}"), nil })
     defer unregisterHandler(id)
@@ -266,6 +277,7 @@ func allocatorControl() int {
 const GO_ALLOCATOR_TEST: &str = r#"package binding
 import "testing"
 func TestAllocatorControl(t *testing.T) {
+    if contextIsReused() { t.Fatal("status = context reused") }
     if status := allocatorControl(); status != 17 { t.Fatalf("status = %d", status) }
 }
 "#;

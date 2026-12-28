@@ -18,12 +18,12 @@ func registerHandler(fn HandlerFunc) unsafe.Pointer {
 	return id
 }
 
-// unregisterHandler removes a handler from the registry.
+// unregisterHandler removes a handler from the registry. The context stays allocated: Rust may
+// still hold it after a failed registration, and a later handler must not get the same address.
 func unregisterHandler(id unsafe.Pointer) {
 	handlerRegistryMu.Lock()
 	defer handlerRegistryMu.Unlock()
 	delete(handlerRegistry, uintptr(id))
-	C.free(id)
 }
 
 // invokeHandler looks up a handler by ID and invokes it with the request JSON.
