@@ -18,6 +18,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   as owned strings instead of `&str` slices, which did not compile.
 - e2e (Java): a test backend returns the DTO its fixture supplies for a callback, not an empty default.
 - e2e (Swift): a snippet of a `"repeat"` fixture binds only the final call.
+- Go: encoding an adjacently tagged enum struct fails for a zero value, an unknown tag or a payload variant without
+  content, instead of writing JSON its own decoder rejects (#1305).
 
 ## [1.4.0] - 2026-12-28
 

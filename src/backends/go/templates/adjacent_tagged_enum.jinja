@@ -14,6 +14,35 @@ func {{ variant.constructor }}() {{ go_enum_name }} {
 }
 {% endif %}
 {% endfor %}
+// MarshalJSON fails for a value that UnmarshalJSON would reject, such as the zero value.
+func (value {{ go_enum_name }}) MarshalJSON() ([]byte, error) {
+	// The content is encoded once, so that a nil behind a non-nil interface is visible as null.
+	var content json.RawMessage
+	if value.{{ content_field }} != nil {
+		data, err := json.Marshal(value.{{ content_field }})
+		if err != nil {
+			return nil, err
+		}
+		content = data
+	}
+	switch value.{{ tag_field }} {
+{% for variant in variants %}
+	case "{{ variant.wire_value }}":
+{% if variant.has_payload %}
+		if content == nil || string(content) == "null" {
+			return nil, fmt.Errorf("missing {{ content_name }} for {{ go_enum_name }} variant %q", value.{{ tag_field }})
+		}
+{% endif %}
+{% endfor %}
+	default:
+		return nil, fmt.Errorf("unknown {{ go_enum_name }} {{ tag_name }} %q", value.{{ tag_field }})
+	}
+	return json.Marshal(struct {
+		{{ tag_field }} string `json:"{{ tag_name }}"`
+		{{ content_field }} json.RawMessage `json:"{{ content_name }},omitempty"`
+	}{value.{{ tag_field }}, content})
+}
+
 func (value *{{ go_enum_name }}) UnmarshalJSON(data []byte) error {
 	type wireValue {{ go_enum_name }}
 	var decoded wireValue

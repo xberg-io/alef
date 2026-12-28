@@ -36,6 +36,10 @@ mod field_shape_tests;
 mod externally_tagged_newtype_enum_tests;
 
 #[cfg(test)]
+#[path = "types/adjacent_tagged_enum_json_tests.rs"]
+mod adjacent_tagged_enum_json_tests;
+
+#[cfg(test)]
 #[path = "types/named_serde_default_tests.rs"]
 mod named_serde_default_tests;
 
