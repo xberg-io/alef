@@ -69,6 +69,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   returns its value and a unit method returns `void`, neither with an `out_error` parameter (#1322).
 - Go: the `New<Trait>Bridge` wrapper of an infallible unit trait method compiles; it returned the call's missing
   value (#1322).
+- Docs (Swift): an async method of a configured trait bridge is documented as the synchronous callback the generated
+  protocol declares (#1324).
 
 ### Changed (BREAKING)
 

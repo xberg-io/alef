@@ -576,6 +576,20 @@ pub(super) fn render_method(
     crate_name: &str,
     api: &ApiSurface,
 ) -> String {
+    // Swift's generated trait protocols use synchronous callbacks even when the Rust
+    // implementation is async. Keep the Rust method intact for every other surface,
+    // including ordinary Swift methods and async entry points. ~keep
+    let swift_callback = (lang == Language::Swift
+        && method.is_async
+        && config
+            .trait_bridges_for(lang)
+            .any(|bridge| bridge.trait_name == type_name_str))
+    .then(|| {
+        let mut callback = method.clone();
+        callback.is_async = false;
+        callback
+    });
+    let method = swift_callback.as_ref().unwrap_or(method);
     let mut out = String::new();
     let docs_override = streaming_method_docs_override(config, method, type_name_str, lang, ffi_prefix, crate_name);
     let mname = docs_override
@@ -668,6 +682,55 @@ mod tests {
     use super::*;
     use crate::core::config::AdapterParam;
     use crate::docs::test_helpers::{TEST_CRATE_NAME, TEST_PREFIX, make_method, make_param};
+
+    #[test]
+    fn swift_trait_bridge_callbacks_are_synchronous_but_ordinary_methods_stay_async() {
+        use crate::core::config::TraitBridgeConfig;
+
+        let mut config = ResolvedCrateConfig::default();
+        for name in ["EmbeddingBackend", "RerankerBackend"] {
+            config.push_trait_bridge(TraitBridgeConfig {
+                trait_name: name.to_string(),
+                ..Default::default()
+            });
+        }
+        let embed = make_method(
+            "embed",
+            vec![make_param("texts", TypeRef::Vec(Box::new(TypeRef::String)), false)],
+            TypeRef::String,
+            true,
+            false,
+            Some("PluginError"),
+        );
+        let rerank = make_method("rerank", vec![], TypeRef::String, true, false, Some("PluginError"));
+        let render = |method: &MethodDef, owner: &str, lang| {
+            render_method(
+                method,
+                owner,
+                lang,
+                &config,
+                TEST_PREFIX,
+                TEST_CRATE_NAME,
+                &ApiSurface::default(),
+            )
+        };
+        for (method, owner, signature) in [
+            (
+                &embed,
+                "EmbeddingBackend",
+                "public func embed(texts: [String]) throws -> String",
+            ),
+            (&rerank, "RerankerBackend", "public func rerank() throws -> String"),
+        ] {
+            let doc = render(method, owner, Language::Swift);
+            assert!(doc.contains(signature), "{doc}");
+            assert!(!doc.contains("async throws"), "{doc}");
+        }
+        let ordinary = render(&embed, "EmbeddingClient", Language::Swift);
+        assert!(ordinary.contains("async throws"), "{ordinary}");
+        let other_language = render(&embed, "EmbeddingBackend", Language::Rust);
+        assert!(other_language.contains("pub async fn"), "{other_language}");
+    }
 
     fn make_adapter(name: &str, owner: &str, item_type: &str) -> AdapterConfig {
         AdapterConfig {
