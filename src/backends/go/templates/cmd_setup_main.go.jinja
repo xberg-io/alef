@@ -711,7 +711,7 @@ func vendorMode(cacheDir, libDir, platform, link string) error {
 		if err := stageLinuxDynamic(dest, func(stage string) error {
 			// Release the source lock before stageLinuxDynamic acquires the
 			// destination lock, including when both paths identify the same cache.
-			return withNativePublicationLock(cacheDir, link, func() error {
+			return readPublishedNativeLibrary(cacheDir, link, func() error {
 				if err := verifyNativeLibrary(cacheDir, link); err != nil {
 					return fmt.Errorf("verify source cache: %w", err)
 				}

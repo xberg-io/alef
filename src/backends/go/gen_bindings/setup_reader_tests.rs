@@ -125,6 +125,27 @@ fn generated_setup_reads_a_cache_that_cannot_be_locked() {
 }
 
 #[test]
+fn generated_setup_reads_every_published_cache_through_the_optional_lock() {
+    let files = GoBackend
+        .generate_bindings(&ApiSurface::default(), &make_config())
+        .unwrap();
+    let setup = files
+        .iter()
+        .find(|f| f.path.to_string_lossy().ends_with("cmd/setup/main.go"))
+        .expect("cmd/setup/main.go must be generated");
+    // Only a writer may require the lock; `cacheDir` is only ever read. ~keep
+    assert!(
+        !setup.content.contains("withNativePublicationLock(cacheDir, link, func"),
+        "a read of the cache requires a lock it may not support"
+    );
+    assert!(
+        setup
+            .content
+            .contains("return readPublishedNativeLibrary(cacheDir, link, func() error {")
+    );
+}
+
+#[test]
 fn generated_setup_reader_returns_flags_only() {
     run_setup_test(
         "TestReadNativeStaticLibsCleansTheNote",
