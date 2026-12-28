@@ -77,6 +77,53 @@ func TestReadNativeStaticLibsCleansTheNote(t *testing.T) {
 }
 "#;
 
+const UNSUPPORTED_LOCK_TEST: &str = r#"package main
+
+import (
+	"errors"
+	"fmt"
+	"syscall"
+	"testing"
+)
+
+func TestCacheReadSurvivesAnUnsupportedLock(t *testing.T) {
+	broken := errors.New("broken library")
+	for name, tc := range map[string]struct {
+		lockErr, readErr, want error
+		reads                  int
+	}{
+		"nfs rejects a directory lock": {lockErr: syscall.EBADF, reads: 1},
+		"no lock support":              {lockErr: syscall.ENOLCK, reads: 1},
+		"a bad cache still fails":      {lockErr: syscall.EBADF, readErr: broken, want: broken, reads: 1},
+		"another lock error":           {lockErr: syscall.EACCES, want: syscall.EACCES},
+		"a locked read":                {reads: 1},
+	} {
+		reads := 0
+		err := readWithOptionalLock(func(operation func() error) error {
+			if tc.lockErr != nil {
+				return fmt.Errorf("acquire lock: %w", tc.lockErr)
+			}
+			return operation()
+		}, func() error {
+			reads++
+			return tc.readErr
+		})
+		if !errors.Is(err, tc.want) || (tc.want == nil && err != nil) || reads != tc.reads {
+			t.Errorf("%s: %v after %d reads", name, err, reads)
+		}
+	}
+}
+"#;
+
+#[test]
+fn generated_setup_reads_a_cache_that_cannot_be_locked() {
+    run_setup_test(
+        "TestCacheReadSurvivesAnUnsupportedLock",
+        UNSUPPORTED_LOCK_TEST,
+        &make_config(),
+    );
+}
+
 #[test]
 fn generated_setup_reader_returns_flags_only() {
     run_setup_test(

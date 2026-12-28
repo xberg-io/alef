@@ -42,6 +42,7 @@ import (
 	"regexp"
 	"runtime"
 	"strings"
+	"syscall"
 )
 
 const (
@@ -250,6 +251,26 @@ func withNativePublicationLock(dir, link string, operation func() error) (err er
 	return operation()
 }
 
+// readWithOptionalLock reads a published cache under the lock, or without it on a
+// filesystem that cannot lock a directory (NFS), where no writer can lock it either.
+func readWithOptionalLock(locked func(func() error) error, read func() error) error {
+	ran := false
+	err := locked(func() error {
+		ran = true
+		return read()
+	})
+	if !ran && (errors.Is(err, syscall.EBADF) || errors.Is(err, syscall.ENOLCK) || errors.Is(err, syscall.EOPNOTSUPP)) {
+		return read()
+	}
+	return err
+}
+
+func readPublishedNativeLibrary(dir, link string, read func() error) error {
+	return readWithOptionalLock(func(operation func() error) error {
+		return withNativePublicationLock(dir, link, operation)
+	}, read)
+}
+
 func nativeLibraryAvailable(dir, link string) (bool, error) {
 	if _, err := os.Stat(dir); os.IsNotExist(err) {
 		return false, nil
@@ -257,7 +278,7 @@ func nativeLibraryAvailable(dir, link string) (bool, error) {
 		return false, err
 	}
 	var verificationErr error
-	lockErr := withNativePublicationLock(dir, link, func() error {
+	lockErr := readPublishedNativeLibrary(dir, link, func() error {
 		verificationErr = verifyNativeLibrary(dir, link)
 		return nil
 	})
@@ -265,7 +286,7 @@ func nativeLibraryAvailable(dir, link string) (bool, error) {
 }
 
 func verifyPublishedNativeLibrary(dir, link string) error {
-	return withNativePublicationLock(dir, link, func() error {
+	return readPublishedNativeLibrary(dir, link, func() error {
 		return verifyNativeLibrary(dir, link)
 	})
 }

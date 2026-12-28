@@ -23,15 +23,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   a primitive, `String`, `char`, or an `Option`/`Vec` of those (#1318). The getter is `<variant>_payload` when the
   variant has a factory of its own name, and the bare `<variant>` when it has none (a `#[non_exhaustive]` variant).
 
-### Changed (BREAKING)
-
-- **Breaking** (Python): a static method with the same name as a field is exported as `from_<name>`, so the field stays
-  readable and the stub declares each name once (#1317). Migration: call `Type.from_<name>(...)` instead of
-  `Type.<name>(...)`.
-- **Breaking** (Rust API): `EnumVariant` gains the public field `is_non_exhaustive` (#1316), `GoConfig` gains
-  `wrapper_tests` and `wrapper_test_skips`, and `TestConfig` gains `e2e_coverage` (#1297). Migration: set them in
-  struct literals, or end the literal with `..Default::default()` where the type implements `Default`.
-
 ### Changed
 
 - Dependencies: jsonschema 0.68, flate2 1.2.0, thiserror 2.0.27.
@@ -69,6 +60,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   missing payload.
 - Rustler: async functions and opaque methods convert a `&[&str]` parameter, and borrow an optional `&[String]` one,
   instead of passing the owned `Vec` through.
+- Go (Linux): `cmd/setup` uses a cached library on a filesystem that cannot lock a directory (NFS) instead of failing.
+
+### Changed (BREAKING)
+
+- **Breaking** (Python): a static method with the same name as a field is exported as `from_<name>`, so the field stays
+  readable and the stub declares each name once (#1317). Migration: call `Type.from_<name>(...)` instead of
+  `Type.<name>(...)`.
+- **Breaking** (Rust API): `EnumVariant` gains the public field `is_non_exhaustive` (#1316), `GoConfig` gains
+  `wrapper_tests` and `wrapper_test_skips`, and `TestConfig` gains `e2e_coverage` (#1297). Migration: set them in
+  struct literals, or end the literal with `..Default::default()` where the type implements `Default`.
 
 ## [1.4.0] - 2026-12-28
 
