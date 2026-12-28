@@ -38,6 +38,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   content, instead of writing JSON its own decoder rejects (#1305).
 - Go: an adjacently tagged enum whose tag or content key spells `MarshalJSON` or `UnmarshalJSON` compiles; the field
   takes a `Field` suffix and keeps its JSON key (#1313).
+- Go: a trait-bridge callback whose result or write-back cannot be encoded as JSON fails with the encoder's error
+  instead of sending Rust an empty string (#1313).
 - Go (Linux): `cmd/setup` reuses a cached or vendored dynamic library only when the file its SONAME names is present and
   matches, stages a download before replacing the cache, rejects archive entries without a plain file name, and locks
   the cache while it publishes. A library with `[crates.ffi] abi_version` is cached under `abi-<n>`, and a static

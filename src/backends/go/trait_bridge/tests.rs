@@ -812,7 +812,7 @@ fn writeback_trampoline_declares_out_param_and_marshals_document() {
     );
     assert!(
         out.contains("if outDocument != nil {")
-            && out.contains("jsonBytes, _ := json.Marshal(goDocument)")
+            && out.contains("jsonBytes, alefMarshalErr := json.Marshal(goDocument)")
             && out.contains("*outDocument = C.CString(string(jsonBytes))"),
         "trampoline must marshal the mutated document into the reply slot;\nactual:\n{out}"
     );

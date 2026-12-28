@@ -162,7 +162,7 @@ pub(super) fn gen_trampoline(
         out.push_str("\t}\n");
 
         if !matches!(&method.return_type, TypeRef::Unit) {
-            gen_result_conversion(out, &method.return_type, direct_type.as_deref());
+            gen_result_conversion(out, method, trait_pascal, direct_type.as_deref());
         }
     } else if writeback.is_some() && matches!(method.return_type, TypeRef::Unit) {
         // Infallible unit-returning write-back method: call it as a statement; there is no result
@@ -183,7 +183,7 @@ pub(super) fn gen_trampoline(
         out.push('\n');
 
         if !matches!(&method.return_type, TypeRef::Unit) {
-            gen_result_conversion(out, &method.return_type, direct_type.as_deref());
+            gen_result_conversion(out, method, trait_pascal, direct_type.as_deref());
         }
     }
 
@@ -191,7 +191,20 @@ pub(super) fn gen_trampoline(
         let local = format!("go{}", capitalize(name));
         let out_name = format!("out{}", capitalize(name));
         out.push_str(&format!("\tif {out_name} != nil {{\n"));
-        out.push_str(&format!("\t\tjsonBytes, _ := json.Marshal({local})\n"));
+        out.push_str(&format!("\t\tjsonBytes, alefMarshalErr := json.Marshal({local})\n"));
+        // An infallible unit slot has no `outError` on the Rust side, so it must not be written.
+        let has_out_error =
+            crate::backends::ffi::trait_bridge::returns_through_out_result(&method.return_type, fallible) || fallible;
+        let what = format!("write-back '{name}'");
+        gen_marshal_failure(
+            out,
+            "\t\t",
+            trait_pascal,
+            &method_pascal,
+            &what,
+            fallible,
+            has_out_error,
+        );
         out.push_str(&format!("\t\t*{out_name} = C.CString(string(jsonBytes))\n"));
         out.push_str("\t}\n");
     }
@@ -212,7 +225,8 @@ pub(super) fn gen_trampoline(
 /// while Json/Named/Vec/Map returns are parsed as JSON payloads. Keep those contracts
 /// separate so string-like returns are not accidentally JSON-quoted and raw JSON payloads
 /// are not double-encoded.
-fn gen_result_conversion(out: &mut String, return_type: &TypeRef, direct_type: Option<&str>) {
+fn gen_result_conversion(out: &mut String, method: &MethodDef, trait_pascal: &str, direct_type: Option<&str>) {
+    let return_type = &method.return_type;
     if let Some(direct_type) = direct_type {
         match return_type {
             TypeRef::Primitive(crate::core::ir::PrimitiveType::Bool) => {
@@ -245,12 +259,41 @@ fn gen_result_conversion(out: &mut String, return_type: &TypeRef, direct_type: O
                 out.push_str("\t*outResult = cResult\n");
             }
             _ => {
-                out.push_str("\tjsonBytes, _ := json.Marshal(callbackResult)\n");
+                out.push_str("\tjsonBytes, alefMarshalErr := json.Marshal(callbackResult)\n");
+                let method_pascal = method.name.to_pascal_case();
+                let fallible = method.error_type.is_some();
+                gen_marshal_failure(out, "\t", trait_pascal, &method_pascal, "result", fallible, true);
                 out.push_str("\tcResult := C.CString(string(jsonBytes))\n");
                 out.push_str("\t*outResult = cResult\n");
             }
         }
     }
+}
+
+/// Fail the callback when `json.Marshal` failed, rather than hand Rust an empty string.
+///
+/// Rust discards the status of an infallible method and returns its default, so the Go side logs it.
+fn gen_marshal_failure(
+    out: &mut String,
+    indent: &str,
+    trait_pascal: &str,
+    method_pascal: &str,
+    what: &str,
+    fallible: bool,
+    has_out_error: bool,
+) {
+    out.push_str(&format!("{indent}if alefMarshalErr != nil {{\n"));
+    if !fallible {
+        out.push_str(&format!(
+            "{indent}\tfmt.Fprintln(os.Stderr, \"[{trait_pascal}Bridge] host '{method_pascal}' failed to marshal {what}:\", alefMarshalErr)\n"
+        ));
+    }
+    if has_out_error {
+        out.push_str(&format!(
+            "{indent}\tif outError != nil {{\n{indent}\t\t*outError = C.CString(alefMarshalErr.Error())\n{indent}\t}}\n"
+        ));
+    }
+    out.push_str(&format!("{indent}\treturn 1\n{indent}}}\n"));
 }
 
 /// Generate trampolines for plugin methods: Name, Version, Initialize, Shutdown.

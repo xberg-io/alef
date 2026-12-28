@@ -79,8 +79,20 @@ registry_getter = "sample_core::ocr_registry"
 "#;
 
 fn vet_generated_trait_bridge(core: &str, config: &str, project: &str) {
+    check_generated_trait_bridge(core, "", config, project, &["vet", "-mod=mod", "."], &[]);
+}
+
+/// Run `go` in the generated package after adding `extra` files to it.
+fn check_generated_trait_bridge(
+    core: &str,
+    core_dependencies: &str,
+    config: &str,
+    project: &str,
+    go: &[&str],
+    extra: &[(&str, &str)],
+) {
     let directory = tempfile::tempdir().expect("tempdir");
-    let fixture = ffi_fixture::Fixture::new(directory.path(), core, "", config);
+    let fixture = ffi_fixture::Fixture::new(directory.path(), core, core_dependencies, config);
     fixture.generate(Language::Ffi, &FfiBackend);
     let go_files = fixture.generate(Language::Go, &GoBackend);
     let library_dir = fixture.build_ffi(project);
@@ -98,12 +110,17 @@ fn vet_generated_trait_bridge(core: &str, config: &str, project: &str) {
         &std::fs::read_to_string(&header).expect("generated header"),
     );
 
+    for (name, content) in extra {
+        ffi_fixture::write(&package_dir.join(name), content);
+    }
     ffi_fixture::run(
         Command::new("go")
-            .args(["vet", "-mod=mod", "."])
+            .args(go)
             .current_dir(package_dir)
             .env("GOWORK", "off")
-            .env("CGO_LDFLAGS", format!("-L{}", library_dir.display())),
+            .env("CGO_LDFLAGS", format!("-L{}", library_dir.display()))
+            .env("LD_LIBRARY_PATH", &library_dir)
+            .env("DYLD_LIBRARY_PATH", &library_dir),
     );
 }
 
@@ -120,4 +137,143 @@ fn should_pass_go_vet_on_a_trait_bridge_without_a_super_trait() {
     assert_ne!(config, ALEF_TOML);
     assert_ne!(core, CORE);
     vet_generated_trait_bridge(&core, &config, "ffi-go-trait-bridge-vet-no-super-trait");
+}
+
+/// A trait whose reply and write-back can hold a value `encoding/json` refuses (NaN).
+const MARSHAL_CORE: &str = r#"
+use std::sync::Arc;
+
+pub type Error = String;
+
+#[derive(Clone, Default, serde::Serialize, serde::Deserialize)]
+pub struct Score {
+    pub value: f64,
+}
+
+pub trait Scorer: Send + Sync {
+    fn score(&self, text: String) -> Result<Score, String>;
+    fn adjust(&self, score: &mut Score) -> Result<(), String>;
+}
+
+#[doc(hidden)]
+pub struct ScorerRegistry;
+
+impl ScorerRegistry {
+    pub fn write(&self) -> ScorerRegistry {
+        ScorerRegistry
+    }
+
+    pub fn register(&mut self, backend: Arc<dyn Scorer>) -> Result<(), String> {
+        let _ = backend;
+        Ok(())
+    }
+
+    pub fn remove(&mut self, name: &str) -> Result<(), String> {
+        let _ = name;
+        Ok(())
+    }
+}
+
+#[doc(hidden)]
+pub fn scorer_registry() -> ScorerRegistry {
+    ScorerRegistry
+}
+"#;
+
+/// Calls the trampolines as Rust would; a `_test.go` file cannot import `C`.
+const MARSHAL_PROBE: &str = r#"package sample
+
+/*
+#include <stdint.h>
+#include <stdlib.h>
+*/
+import "C"
+
+import (
+	"math"
+	"runtime/cgo"
+	"unsafe"
+)
+
+type nanScorer struct{}
+
+func (nanScorer) Name() string      { return "nan" }
+func (nanScorer) Version() string   { return "1" }
+func (nanScorer) Initialize() error { return nil }
+func (nanScorer) Shutdown() error   { return nil }
+
+func (nanScorer) Score(string) (Score, error) { return Score{Value: math.NaN()}, nil }
+
+func (nanScorer) Adjust(score *Score) error {
+	score.Value = math.NaN()
+	return nil
+}
+
+type probeReply struct {
+	status  int
+	message string
+	written bool
+}
+
+func probe(call func(handle C.uintptr_t, out, outError **C.char) C.int32_t) probeReply {
+	handle := cgo.NewHandle(Scorer(nanScorer{}))
+	defer handle.Delete()
+	var out, outError *C.char
+	status := call(C.uintptr_t(handle), &out, &outError)
+	reply := probeReply{status: int(status), written: out != nil}
+	if outError != nil {
+		reply.message = C.GoString(outError)
+		C.free(unsafe.Pointer(outError))
+	}
+	return reply
+}
+
+func probeScore() probeReply {
+	text := C.CString("text")
+	defer C.free(unsafe.Pointer(text))
+	return probe(func(handle C.uintptr_t, out, outError **C.char) C.int32_t {
+		return goScorerScore(handle, text, out, outError)
+	})
+}
+
+func probeAdjust() probeReply {
+	score := C.CString(`{"value":1}`)
+	defer C.free(unsafe.Pointer(score))
+	return probe(func(handle C.uintptr_t, out, outError **C.char) C.int32_t {
+		return goScorerAdjust(handle, score, out, outError)
+	})
+}
+"#;
+
+const MARSHAL_TEST: &str = r#"package sample
+
+import (
+	"strings"
+	"testing"
+)
+
+func TestAnUnencodableReplyFailsTheCallback(t *testing.T) {
+	for name, reply := range map[string]probeReply{"result": probeScore(), "write-back": probeAdjust()} {
+		if reply.status != 1 || reply.written || !strings.Contains(reply.message, "NaN") {
+			t.Errorf("%s: %+v", name, reply)
+		}
+	}
+}
+"#;
+
+#[test]
+fn should_fail_a_callback_whose_reply_cannot_be_encoded() {
+    let config = ALEF_TOML
+        .replace("super_trait = \"Plugin\"\n", "")
+        .replace("OcrBackend", "Scorer")
+        .replace("register_ocr_backend", "register_scorer")
+        .replace("ocr_registry", "scorer_registry");
+    check_generated_trait_bridge(
+        MARSHAL_CORE,
+        "serde = { version = \"1\", features = [\"derive\"] }\n",
+        &config,
+        "ffi-go-trait-bridge-marshal-error",
+        &["test", "-mod=mod", "-count=1", "."],
+        &[("probe.go", MARSHAL_PROBE), ("probe_test.go", MARSHAL_TEST)],
+    );
 }
