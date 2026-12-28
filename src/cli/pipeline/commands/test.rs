@@ -71,15 +71,29 @@ fn e2e_commands(
     Ok((commands(plain), Instrumentation::default()))
 }
 
-/// `base` with `added`, where a variable in both holds both values.
+/// How two values of one variable are combined: lists of options or directories are joined, and
+/// anything else takes the added value.
+fn joined_with(name: &str) -> Option<&'static str> {
+    match name {
+        "PYTEST_ADDOPTS" | "RUBYOPT" | "JAVA_TOOL_OPTIONS" => Some(" "),
+        "RUBYLIB" if cfg!(windows) => Some(";"),
+        "RUBYLIB" => Some(":"),
+        _ => None,
+    }
+}
+
+/// `base` with `added` over it.
 fn merged_env<'a>(base: &[(&'a str, String)], added: &[(&'static str, String)]) -> Vec<(&'a str, String)> {
     let mut env = base.to_vec();
     for (name, value) in added {
         match env.iter_mut().find(|(existing, _)| existing == name) {
-            Some((_, existing)) => {
-                existing.push(' ');
-                existing.push_str(value);
-            }
+            Some((_, existing)) => match joined_with(name) {
+                Some(separator) => {
+                    existing.push_str(separator);
+                    existing.push_str(value);
+                }
+                None => existing.clone_from(value),
+            },
             None => env.push((name, value.clone())),
         }
     }
@@ -812,11 +826,10 @@ e2e = "true"
         assert_eq!(commands, ["own"]);
         assert!(around.env.is_empty());
 
-        let merged = merged_env(
-            &[("A", "1".to_string())],
-            &[("A", "2".to_string()), ("B", "3".to_string())],
-        );
-        assert_eq!(merged, [("A", "1 2".to_string()), ("B", "3".to_string())]);
+        let base = ["RUBYOPT", "RUBYLIB", "ALEF_COVERAGE_REPORT"].map(|name| (name, "1".to_string()));
+        let added = ["RUBYOPT", "RUBYLIB", "ALEF_COVERAGE_REPORT"].map(|name| (name, "2".to_string()));
+        let merged: Vec<String> = merged_env(&base, &added).into_iter().map(|(_, value)| value).collect();
+        assert_eq!(merged, ["1 2", "1:2", "2"]);
     }
 
     #[test]

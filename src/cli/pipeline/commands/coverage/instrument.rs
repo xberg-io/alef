@@ -64,6 +64,19 @@ fn appended(name: &str, value: String, separator: &str) -> String {
     }
 }
 
+/// `path` without the `\\?\` prefix `canonicalize` adds on Windows, which Ruby, Maven and Java do
+/// not accept.
+pub(super) fn plain_path(path: &Path) -> PathBuf {
+    let text = path.display().to_string();
+    match text.strip_prefix(r"\\?\") {
+        Some(rest) => match rest.strip_prefix(r"UNC\") {
+            Some(share) => PathBuf::from(format!(r"\\{share}")),
+            None => PathBuf::from(rest),
+        },
+        None => path.to_path_buf(),
+    }
+}
+
 fn text(path: &Path) -> String {
     path.display().to_string()
 }
@@ -87,6 +100,7 @@ pub fn instrumentation(
     let base_dir = base_dir
         .canonicalize()
         .with_context(|| format!("failed to resolve {}", base_dir.display()))?;
+    let base_dir = plain_path(&base_dir);
     let reports = base_dir.join(coverage_dir(config));
     std::fs::create_dir_all(&reports).with_context(|| format!("failed to create {}", reports.display()))?;
 
@@ -177,5 +191,19 @@ fn java(config: &ResolvedCrateConfig, base_dir: &Path, reports: &Path) -> Instru
             quote_word(&text(&classes)),
             quote_word(&text(&reports.join(JACOCO_REPORT))),
         )],
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn verbatim_windows_prefixes_are_removed() {
+        let plain = |path: &str| plain_path(Path::new(path)).display().to_string();
+
+        assert_eq!(plain(r"\\?\C:\work\repo"), r"C:\work\repo");
+        assert_eq!(plain(r"\\?\UNC\host\share\repo"), r"\\host\share\repo");
+        assert_eq!(plain("/work/repo"), "/work/repo");
     }
 }

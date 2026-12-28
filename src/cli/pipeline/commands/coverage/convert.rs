@@ -47,11 +47,17 @@ pub(super) fn jacoco_to_lcov(report: &str, source_path: impl Fn(&str) -> String)
 /// A path under `base_dir` becomes relative, and an installed copy of the Python package becomes
 /// its source under `python_source`.
 pub(super) fn repository_paths(report: &str, base_dir: &Path, python_source: Option<(&str, &str)>) -> String {
-    let roots: Vec<String> = [Some(base_dir.to_path_buf()), base_dir.canonicalize().ok()]
-        .into_iter()
-        .flatten()
-        .map(|root| format!("{}/", root.display().to_string().replace('\\', "/")))
-        .collect();
+    let roots: Vec<String> = [
+        Some(base_dir.to_path_buf()),
+        base_dir
+            .canonicalize()
+            .ok()
+            .map(|root| super::instrument::plain_path(&root)),
+    ]
+    .into_iter()
+    .flatten()
+    .map(|root| format!("{}/", root.display().to_string().replace('\\', "/")))
+    .collect();
     let mut out = String::with_capacity(report.len());
     for line in report.lines() {
         match line.strip_prefix("SF:") {

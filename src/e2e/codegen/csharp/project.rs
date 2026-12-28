@@ -582,6 +582,27 @@ mod tests {
     }
 
     #[test]
+    fn the_local_test_project_references_the_coverage_collector_once() {
+        use crate::core::config::manifest_extras::{ExtraDepSpec, ManifestExtras};
+        use crate::e2e::config::DependencyMode;
+
+        let render = |mode, extras: Option<&ManifestExtras>| {
+            let project = "../../packages/csharp/MyLib/MyLib.csproj";
+            render_csproj("MyLib", "MyLib", project, "0.1.0", mode, extras)
+        };
+        let references = |output: &str| output.matches("Include=\"coverlet.collector\"").count();
+        let mut extras = ManifestExtras::default();
+        extras.dependencies.insert(
+            "coverlet.collector".to_string(),
+            ExtraDepSpec::Simple("9.0.0".to_string()),
+        );
+
+        assert_eq!(references(&render(DependencyMode::Local, None)), 1);
+        assert_eq!(references(&render(DependencyMode::Local, Some(&extras))), 1);
+        assert_eq!(references(&render(DependencyMode::Registry, None)), 0);
+    }
+
+    #[test]
     fn test_render_csproj_idempotent_with_same_extras() {
         use crate::core::config::manifest_extras::{ExtraDepSpec, ManifestExtras};
 

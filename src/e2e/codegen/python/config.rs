@@ -555,6 +555,15 @@ mod tests {
     use crate::e2e::config::DependencyMode;
 
     #[test]
+    fn only_the_local_e2e_project_depends_on_the_coverage_plugin() {
+        let render = |mode| render_pyproject("pkg", "../../packages/python", "1.0.0", mode);
+        let dependency = format!("\"pytest-cov{}\"", tv::pypi::PYTEST_COV);
+
+        assert!(render(DependencyMode::Local).contains(&dependency));
+        assert!(!render(DependencyMode::Registry).contains("pytest-cov"));
+    }
+
+    #[test]
     fn render_pyproject_local_uses_uv_sources_block() {
         let out = render_pyproject("my-pkg", "../../packages/python", ">=0.1.0", DependencyMode::Local);
         assert!(out.contains("[tool.uv]"), "got: {out}");
