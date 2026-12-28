@@ -66,14 +66,20 @@ impl Fixture {
         let content = std::fs::read_to_string(&manifest).expect("scaffolded FFI manifest");
         write(&manifest, &format!("{content}\n[workspace]\n"));
         let target = Path::new(env!("CARGO_MANIFEST_DIR")).join("target").join(probe);
-        run(Command::new("cargo")
+        let library_dir = target.join("debug");
+        let mut command = Command::new("cargo");
+        command
             .args(["build", "--quiet"])
             .current_dir(&crate_dir)
             .env("CARGO_TARGET_DIR", &target)
             .env_remove("CARGO_BUILD_TARGET")
             .env("ALEF_EXPORT_GENERATED_HEADERS", "1")
-            .env("RUSTC_WRAPPER", ""));
-        target.join("debug")
+            .env("RUSTC_WRAPPER", "");
+        if cfg!(target_os = "linux") {
+            command.env("ALEF_FFI_ARTIFACT_DIR", &library_dir);
+        }
+        run(&mut command);
+        library_dir
     }
 
     pub fn ffi_crate_dir(&self) -> PathBuf {

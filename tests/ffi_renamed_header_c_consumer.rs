@@ -228,6 +228,12 @@ fn should_compile_and_run_a_c_consumer_that_uses_the_renamed_header_types() {
         let library = library_dir.join("libsample_core_ffi.so");
         let dynamic = ffi_fixture::run(std::process::Command::new("readelf").arg("-d").arg(&library));
         assert!(dynamic.contains("soname: [libsample_core_ffi.so.7]"), "{dynamic}");
+        let alias = library_dir.join("libsample_core_ffi.so.7");
+        assert_eq!(
+            std::fs::read_link(&alias).expect("generated Linux runtime alias"),
+            std::path::Path::new("libsample_core_ffi.so"),
+        );
+        assert!(alias.is_file(), "runtime alias does not resolve to the built library");
     }
 
     let header_path = fixture.header_path();
