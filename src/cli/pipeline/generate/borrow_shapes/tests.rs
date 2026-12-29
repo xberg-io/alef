@@ -25,7 +25,7 @@ pub fn plain(value: &Input, many: &[Input], maybe: Option<&[Input]>, vec: &Vec<I
 pub fn strings(a: &[&String], b: &[&char], c: Option<&[&str]>, d: &Vec<String>) -> u32 { todo!() }
 ";
 
-const REFUSED: [&str; 8] = [
+const REPORTED: [&str; 8] = [
     "function arced",
     "function boxed",
     "function opt_slice_refs",
@@ -36,7 +36,7 @@ const REFUSED: [&str; 8] = [
     "function static_chars",
 ];
 
-fn refused(language: Language, extra_config: &str) -> Vec<String> {
+fn reported(language: Language, extra_config: &str) -> Vec<String> {
     let directory = tempfile::tempdir().expect("temporary directory");
     let source = directory.path().join("lib.rs");
     std::fs::write(&source, SOURCE).expect("source");
@@ -56,7 +56,7 @@ fn refused(language: Language, extra_config: &str) -> Vec<String> {
 }
 
 #[test]
-fn should_refuse_every_unlendable_shape_for_every_rust_binding() {
+fn should_report_every_unlendable_shape_for_every_rust_binding() {
     for language in [
         Language::Python,
         Language::Node,
@@ -66,24 +66,24 @@ fn should_refuse_every_unlendable_shape_for_every_rust_binding() {
         Language::Wasm,
         Language::R,
     ] {
-        let mut expected: Vec<String> = REFUSED.iter().map(ToString::to_string).collect();
+        let mut expected: Vec<String> = REPORTED.iter().map(ToString::to_string).collect();
         if language != Language::R {
             expected.push("method Client.check".to_string());
         }
-        assert_eq!(refused(language, ""), expected, "{language}");
+        assert_eq!(reported(language, ""), expected, "{language}");
     }
 }
 
 #[test]
-fn should_not_refuse_a_language_that_is_not_covered() {
-    assert_eq!(refused(Language::Go, ""), Vec::<String>::new());
+fn should_not_report_a_language_that_is_not_covered() {
+    assert_eq!(reported(Language::Go, ""), Vec::<String>::new());
 }
 
 #[test]
-fn should_not_refuse_excluded_items_or_a_suppressed_code() {
+fn should_not_report_excluded_items_or_a_suppressed_code() {
     let excluded = "[crates.python]\nexclude_types = [\"Client\"]\nexclude_functions = [\"arced\", \"boxed\", \
                     \"opt_slice_refs\", \"opt_vec\", \"ref_opt\", \"slice_boxed\", \"slice_refs\"]\n";
-    assert_eq!(refused(Language::Python, excluded), ["function static_chars"]);
+    assert_eq!(reported(Language::Python, excluded), ["function static_chars"]);
     let directory = tempfile::tempdir().expect("temporary directory");
     let source = directory.path().join("lib.rs");
     std::fs::write(&source, SOURCE).expect("source");
@@ -96,24 +96,25 @@ fn should_not_refuse_excluded_items_or_a_suppressed_code() {
 }
 
 #[test]
-fn should_fail_generation_naming_the_item_and_the_shape() {
+fn should_warn_and_not_fail_generation_naming_the_item_and_the_shape() {
     let directory = tempfile::tempdir().expect("temporary directory");
     let source = directory.path().join("lib.rs");
-    std::fs::write(
-        &source,
-        "pub fn boxed(value: &Box<String>, many: &[Box<String>]) -> u32 { todo!() }",
-    )
-    .expect("source");
+    std::fs::write(&source, "pub fn boxed(many: &[Box<String>]) -> u32 { todo!() }").expect("source");
     let api = crate::extract::extractor::extract(&[source.as_path()], "sample", "0.1.0", None).expect("extract");
     let config = ResolvedCrateConfig {
         name: "sample".to_string(),
         ..ResolvedCrateConfig::default()
     };
-    let error = crate::cli::pipeline::generate::validation::validate_generation_api(&api, &config, &[Language::Node])
-        .expect_err("an unlendable shape must fail")
-        .to_string();
+    let diagnostics = borrow_shape_diagnostics(&api, &config, &[Language::Node]);
+    assert_eq!(diagnostics.len(), 1, "{diagnostics:?}");
+    assert_eq!(diagnostics[0].severity, ValidationSeverity::Warning);
+    let message = diagnostics[0].to_string();
     assert!(
-        error.contains("unsupported_borrow_shape") && error.contains("function boxed") && error.contains("&[Box<"),
-        "{error}"
+        message.contains("unsupported_borrow_shape")
+            && message.contains("function boxed")
+            && message.contains("&[Box<"),
+        "{message}"
     );
+    crate::cli::pipeline::generate::validation::validate_generation_api(&api, &config, &[Language::Node])
+        .expect("an unlendable shape only warns");
 }

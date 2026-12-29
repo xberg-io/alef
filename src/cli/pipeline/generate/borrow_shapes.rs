@@ -1,5 +1,5 @@
-//! Refuses the borrowed parameter shapes a Rust binding cannot produce from its own value, instead of
-//! emitting a crate that does not compile.
+//! Warns about the borrowed parameter shapes a Rust binding cannot produce from its own value. It is
+//! not an error: a backend may still leave such an item out, so the crate it writes can build.
 
 use crate::core::config::{Language, ResolvedCrateConfig};
 use crate::core::ir::{ApiSurface, MethodDef, ParamDef, TypeDef, TypeRef};
@@ -108,13 +108,14 @@ fn param_diagnostics(
                 "`[crates.exclude].methods`".to_string()
             };
             ValidationDiagnostic {
-                severity: ValidationSeverity::Error,
+                severity: ValidationSeverity::Warning,
                 code: ValidationCode::UnsupportedBorrowShape,
                 crate_name: config.name.clone(),
                 language: Some(language),
                 item_path: Some(item.to_string()),
                 reason: format!(
-                    "parameter `{}` is `{spelled}`, which the {language} binding cannot borrow from its own value",
+                    "parameter `{}` is `{spelled}`, which the {language} binding cannot borrow from its own value, so the \
+                     generated crate may not compile or the item may be a stub",
                     param.name
                 ),
                 suggested_fix: format!(

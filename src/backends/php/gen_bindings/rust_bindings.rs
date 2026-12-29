@@ -28,6 +28,17 @@ use ahash::{AHashMap, AHashSet};
 use std::collections::HashMap;
 use std::path::PathBuf;
 
+/// Whether serde writes every value of `enum_def` as its variant's wire name.
+fn serializes_as_variant_string(enum_def: &crate::core::ir::EnumDef) -> bool {
+    enum_def.has_serde
+        && !enum_def.serde_untagged
+        && enum_def.serde_tag.is_none()
+        && enum_def
+            .variants
+            .iter()
+            .all(|variant| variant.fields.is_empty() && !variant.originally_had_data_fields)
+}
+
 pub(super) fn generate_bindings(api: &ApiSurface, config: &ResolvedCrateConfig) -> anyhow::Result<Vec<GeneratedFile>> {
     // host method so the generated `#[php_impl]` block does not emit duplicate associated
     let mut deduped_api = api.with_deduped_functions();
@@ -64,10 +75,11 @@ pub(super) fn generate_bindings(api: &ApiSurface, config: &ResolvedCrateConfig) 
         .cloned()
         .collect();
 
+    // Only a plain unit enum with serde serializes to a string; every other one keeps `Debug`. ~keep
     let debug_enum_names: AHashSet<String> = api
         .enums
         .iter()
-        .filter(|e| !e.has_serde && all_string_enums.contains(&e.name))
+        .filter(|e| all_string_enums.contains(&e.name) && !serializes_as_variant_string(e))
         .map(|e| e.name.clone())
         .collect();
 

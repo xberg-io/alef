@@ -123,3 +123,27 @@ fn php_returns_a_serde_unit_enum_without_requiring_debug() {
     assert!(binding.contains("serde_json::to_value"), "{binding}");
     assert!(!binding.contains("{:?}"), "{binding}");
 }
+
+#[test]
+fn php_formats_every_other_enum_return_with_debug() {
+    const OTHERS: &str = "
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+pub enum Data { Empty, Sized(u32) }
+
+#[derive(Debug, Clone)]
+pub enum Bare { First }
+
+pub fn data() -> Data { Data::Empty }
+
+pub fn bare() -> Bare { Bare::First }
+";
+    let root = tempfile::tempdir().expect("tempdir");
+    let manifest = generate(root.path(), Language::Php, &PhpBackend, OTHERS);
+    let binding = std::fs::read_to_string(manifest.with_file_name("src").join("lib.rs")).expect("binding source");
+    for call in ["sample_core::data()", "sample_core::bare()"] {
+        assert!(
+            binding.contains(&format!("format!(\"{{:?}}\", {call})")),
+            "{call}: {binding}"
+        );
+    }
+}

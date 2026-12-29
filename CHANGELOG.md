@@ -19,15 +19,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   optional (#1329). A consumer that reads such a key from a returned value now sees `T | undefined` under strict
   checks. Migration: handle the missing case, for example `value.additionalFiles ?? []`. A field with
   `#[serde(default = "path")]` stays required.
-- **Breaking** (Python, Node, Ruby, PHP, Elixir, WebAssembly, R): generation fails with `unsupported_borrow_shape`
-  for a parameter the binding cannot borrow from its own value, instead of writing a crate that does not compile
-  or a stub (#1368): `&[&Struct]`, `Option<&Vec<Struct>>`, `&Option<Struct>`, `&Box<T>`, `&Arc<T>`, `&[Box<T>]` of
-  a struct or enum, and `'static` borrows of structs, enums, string slices or char slices. Migration: take `&T`,
-  `&[T]`, `Option` of either or `&Vec<T>`, or exclude the item. `suppress_validation_codes =
-  ["unsupported_borrow_shape"]` restores the previous output.
+- **Breaking** (PHP): a free function, associated function or method of a non-opaque type returning a unit enum
+  that derives serde returns the serde wire value, as opaque methods and the class constants already did (#1381).
+  A variant renamed by `serde(rename_all)` or `serde(rename)` reads `"second"` where it read `"Second"`. Migration:
+  compare against the class constants.
 
 ### Changed
 
+- Python, Node, Ruby, PHP, Elixir, WebAssembly and R: generation warns with `unsupported_borrow_shape` for a
+  parameter the binding cannot borrow from its own value, whose crate may not compile or whose item may be a stub
+  (#1368): `&[&Struct]`, `Option<&Vec<Struct>>`, `&Option<Struct>`, `&Box<T>`, `&Arc<T>`, `&[Box<T>]` of a struct or
+  enum, and `'static` borrows of structs, enums, string slices or char slices. The output is unchanged.
 - Ruby, Elixir and R: without `[crates.output]` or `[workspace.output_template]`, the sources are written into the
   crate the scaffold creates and the Elixir modules under `lib/`, not into the package root (#1341). Delete the
   files an earlier run left in `packages/ruby`, `packages/elixir`, `packages/r` and `packages/rR`, and any
@@ -37,10 +39,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Every Rust binding: `&[&String]` and `&[&char]` parameters, their `Option` and `&Vec` forms, compile (#1368).
 - PHP: a `&Vec<Struct>` parameter compiles (#1368).
-- PHP: a function returning a unit enum that derives serde no longer requires `Debug` (#1381). Free functions,
-  associated functions and methods of non-opaque types now return the serde wire value, as opaque methods and the
-  class constants already did: a variant renamed by `serde(rename_all)` reads `"second"` where it read `"Second"`. A
-  unit enum without serde is unchanged.
+- PHP: a function returning a unit enum that derives serde no longer requires `Debug` (#1381). Data enums and enums
+  without serde are unchanged.
 - Node, WebAssembly, Elixir, R, Ruby and Python: functions and methods taking `&Struct`, `&[Struct]` or an `Option`
   of either delegate and compile (#1359).
 - Every Rust binding: a `&[char]` parameter is converted from the strings the binding receives, taking the first
