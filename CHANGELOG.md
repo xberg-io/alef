@@ -14,6 +14,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   checks. Migration: handle the missing case, for example `value.additionalFiles ?? []`. A field with
   `#[serde(default = "path")]` stays required.
 
+### Changed
+
+- Ruby, Elixir and R: without `[crates.output]` or `[workspace.output_template]`, the sources are written into the
+  crate the scaffold creates and the Elixir modules under `lib/`, not into the package root (#1341). Delete the
+  files an earlier run left in `packages/ruby`, `packages/elixir`, `packages/r` and `packages/rR`, and any
+  hand-written shim that includes one of them, such as `packages/ruby/lib.rs`.
+
 ### Fixed
 
 - Python: a documentation snippet builds a `json_object` argument with the class the core signature declares when
@@ -24,9 +31,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `Default` (#1355).
 - Python, Node, Ruby, PHP and WebAssembly: a function or method taking `&[String]`, `&[&str]` or an `Option` of
   either delegates to the core function and compiles, instead of emitting a stub or a mismatched borrow (#1347).
-- Ruby, Elixir and R: without `[crates.output]` or `[workspace.output_template]`, the sources are written into the
-  crate the scaffold creates and the Elixir modules under `lib/`, not into the package root (#1341). Delete the
-  files an earlier run left in `packages/ruby`, `packages/elixir`, `packages/r` and `packages/rR`.
 - Elixir: a function or method taking `&[String]` or `&[&str]` is delegated even without a configuration or
   named-vector parameter beside it, instead of raising `Not implemented` or failing the build, and
   `Option<&[&str]>` is lent as borrowed strings (#1346).
