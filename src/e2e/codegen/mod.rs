@@ -37,6 +37,8 @@ pub mod client;
 mod client_config_snippet_tests;
 pub mod client_factory;
 pub mod csharp;
+#[cfg(test)]
+mod csharp_byte_wire_tests;
 pub mod dart;
 mod dart_visitors;
 pub(crate) mod declared_error_variant;

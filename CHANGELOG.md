@@ -14,6 +14,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   three recognize a `Vec<u8>` return from the IR (#1339).
 - e2e: an `element_type` naming a scalar (`u32`, `u64`, ...) is no longer treated as a DTO: Java, Kotlin, C#, PHP and
   Dart emit a list of the binding's numeric type instead of importing or deserializing a class named `u32` (#1338).
+- e2e (C#): fixture byte arrays that reach the suite as JSON are written as Base64, which every generated `byte[]`
+  property reads, and a `bytes` argument written as an array becomes `new byte[] { ... }` (#1337).
 
 ## [1.5.0] - 2026-12-29
 
