@@ -1,0 +1,82 @@
+//! A feature the core dependency line enables unconditionally is compiled into the core crate even
+//! when the wrapper's own forwarding feature is off, so the wrapper's gates must admit it.
+
+use alef::backends::magnus::MagnusBackend;
+use alef::backends::napi::NapiBackend;
+use alef::backends::pyo3::Pyo3Backend;
+use alef::backends::rustler::RustlerBackend;
+use alef::core::backend::Backend;
+use alef::core::config::NewAlefConfig;
+
+const SOURCE: &str = r#"
+#[derive(Clone, serde::Serialize, serde::Deserialize)]
+pub enum Format {
+    Plain,
+    #[cfg(feature = "svg")]
+    Svg,
+    #[cfg(feature = "gpu")]
+    Gpu,
+    #[cfg(feature = "extra")]
+    Extra,
+}
+
+pub fn render(format: Format) -> Format { format }
+"#;
+
+fn generate(backend: &dyn Backend, language: &str, language_config: &str) -> String {
+    let directory = tempfile::tempdir().expect("temporary directory");
+    let source = directory.path().join("lib.rs");
+    std::fs::write(&source, SOURCE).expect("source");
+    let api = alef::extract::extractor::extract(&[source.as_path()], "sample", "0.1.0", None).expect("extract");
+    let config: NewAlefConfig = toml::from_str(&format!(
+        "[workspace]\nlanguages = [\"{language}\"]\n\n[[crates]]\nname = \"sample\"\nsources = [\"src/lib.rs\"]\n\n\
+         [crates.{language}]\n{language_config}"
+    ))
+    .expect("config");
+    let config = config.resolve().expect("resolved config").remove(0);
+    backend
+        .generate_bindings(&api, &config)
+        .expect("generate")
+        .into_iter()
+        .find(|file| file.path.ends_with("lib.rs"))
+        .expect("binding source")
+        .content
+}
+
+fn backends() -> [(&'static dyn Backend, &'static str); 4] {
+    [
+        (&RustlerBackend, "elixir"),
+        (&MagnusBackend, "ruby"),
+        (&Pyo3Backend, "python"),
+        (&NapiBackend, "node"),
+    ]
+}
+
+#[test]
+fn a_feature_on_the_only_dependency_line_is_always_admitted() {
+    for (backend, language) in backends() {
+        let code = generate(backend, language, "features = [\"svg\"]\n");
+
+        assert!(!code.contains("feature = \"svg\""), "{language}: {code}");
+        assert!(code.contains("#[cfg(all())]"), "{language}: {code}");
+        assert!(code.contains("feature = \"gpu\""), "{language}: {code}");
+    }
+}
+
+#[test]
+fn a_feature_of_one_target_line_is_admitted_on_that_target() {
+    for (backend, language) in backends() {
+        let code = generate(
+            backend,
+            language,
+            "features = [\"svg\", \"extra\"]\n\
+             target_dep_overrides = [{ cfg = 'target_os = \"windows\"', features = [\"gpu\", \"extra\"] }]\n",
+        );
+
+        let svg = "any(feature = \"svg\", not(target_os = \"windows\"))";
+        let gpu = "any(feature = \"gpu\", target_os = \"windows\")";
+        assert!(code.contains(svg), "{language}: {code}");
+        assert!(code.contains(gpu), "{language}: {code}");
+        assert!(!code.contains("feature = \"extra\""), "{language}: {code}");
+    }
+}

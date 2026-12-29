@@ -30,6 +30,7 @@ pub mod identifier_grammar;
 pub mod java_literal;
 pub mod json_wire_types;
 pub mod keywords;
+pub(crate) mod mandatory_features;
 pub mod mut_writeback;
 pub mod naming;
 pub mod private_accessors;

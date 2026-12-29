@@ -814,7 +814,7 @@ impl TraitReplyChannel {
 
     builder.add_item(&gen_nif_init(api, config, &exclude_functions, &exclude_types));
 
-    let content = builder.build();
+    let content = crate::codegen::mandatory_features::widen_feature_gates(&builder.build(), config, Language::Elixir);
 
     let output_dir = resolve_output_dir(
         config.output_paths.get("elixir"),
