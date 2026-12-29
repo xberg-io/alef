@@ -3,17 +3,106 @@
 
 use crate::core::ir::{ParamDef, TypeRef};
 
-/// Whether `param` is a core `&[String]`, `&[&str]` or `&[char]`, optionally wrapped in `Option`.
+/// How the source spells a borrowed parameter that a binding can lend.
+struct Lending {
+    /// The borrow is of a `Vec<T>` itself (`&Vec<T>`), not of a slice.
+    borrows_vec: bool,
+}
+
+/// The [`Lending`] of a `&T`, `&[T]` or `&Vec<T>` parameter, optionally in `Option`, whose element
+/// satisfies `element`. `None` for any other spelling (`&[&T]`, `&Box<T>`, `&Arc<T>`, `&Option<T>`,
+/// `'static`), which lending an owned conversion cannot produce. IR without the source spelling
+/// describes the plain form.
+fn lending(param: &ParamDef, element: fn(&syn::Type) -> bool) -> Option<Lending> {
+    if !param.is_ref || param.is_mut || param.sanitized || param.newtype_wrapper.is_some() {
+        return None;
+    }
+    let is_vec = matches!(param.ty, TypeRef::Vec(_));
+    let Some(source) = param.original_type.as_deref() else {
+        return (!(is_vec
+            && param.vec_inner_is_ref
+            && matches!(&param.ty, TypeRef::Vec(inner) if matches!(inner.as_ref(), TypeRef::Named(_)))))
+        .then_some(Lending { borrows_vec: false });
+    };
+    let parsed = syn::parse_str::<syn::Type>(source).ok()?;
+    let syn::Type::Reference(reference) = generic_argument(&parsed, "Option").unwrap_or(&parsed) else {
+        return None;
+    };
+    if reference
+        .lifetime
+        .as_ref()
+        .is_some_and(|lifetime| lifetime.ident == "static")
+    {
+        return None;
+    }
+    let (item, borrows_vec) = match reference.elem.as_ref() {
+        syn::Type::Slice(slice) if is_vec => (slice.elem.as_ref(), false),
+        target if is_vec => (generic_argument(target, "Vec")?, true),
+        target => (target, false),
+    };
+    element(item).then_some(Lending { borrows_vec })
+}
+
+/// The type argument of `ty` when it is spelled `wrapper<T>`.
+fn generic_argument<'a>(ty: &'a syn::Type, wrapper: &str) -> Option<&'a syn::Type> {
+    let syn::Type::Path(path) = ty else { return None };
+    let segment = path.path.segments.last().filter(|segment| segment.ident == wrapper)?;
+    let syn::PathArguments::AngleBracketed(arguments) = &segment.arguments else {
+        return None;
+    };
+    arguments.args.iter().find_map(|argument| match argument {
+        syn::GenericArgument::Type(inner) => Some(inner),
+        _ => None,
+    })
+}
+
+/// A path without generic arguments, such as `Doc` or `crate::Doc`.
+fn is_plain_path(ty: &syn::Type) -> bool {
+    matches!(ty, syn::Type::Path(path) if path.path.segments.iter().all(|segment| segment.arguments.is_empty()))
+}
+
+fn is_path_named(ty: &syn::Type, name: &str) -> bool {
+    is_plain_path(ty)
+        && matches!(ty, syn::Type::Path(path) if path.path.segments.last().is_some_and(|s| s.ident == name))
+}
+
+/// `String` or `&str`.
+fn is_string_element(ty: &syn::Type) -> bool {
+    match ty {
+        syn::Type::Reference(reference) => {
+            is_path_named(&reference.elem, "str")
+                && reference
+                    .lifetime
+                    .as_ref()
+                    .is_none_or(|lifetime| lifetime.ident != "static")
+        }
+        _ => is_path_named(ty, "String"),
+    }
+}
+
+fn is_char_element(ty: &syn::Type) -> bool {
+    is_path_named(ty, "char")
+}
+
+fn str_slice_lending(param: &ParamDef) -> Option<Lending> {
+    match &param.ty {
+        TypeRef::Vec(inner) if matches!(inner.as_ref(), TypeRef::String) => lending(param, is_string_element),
+        TypeRef::Vec(inner) if matches!(inner.as_ref(), TypeRef::Char) && !param.vec_inner_is_ref => {
+            lending(param, is_char_element)
+        }
+        _ => None,
+    }
+}
+
+/// Whether `param` is a core `&[String]`, `&[&str]` or `&[char]` (or the `&Vec` of one), optionally
+/// wrapped in `Option`.
 pub(crate) fn is_str_slice(param: &ParamDef) -> bool {
-    param.is_ref
-        && !param.is_mut
-        && !param.sanitized
-        && param.newtype_wrapper.is_none()
-        && matches!(&param.ty, TypeRef::Vec(inner) if matches!(inner.as_ref(), TypeRef::String | TypeRef::Char))
+    str_slice_lending(param).is_some()
 }
 
 /// Whether `param` is a `&Struct` or `&[Struct]` (optionally in `Option`) that a binding can lend from
-/// an owned conversion of its own value. A `'static` borrow cannot be lent.
+/// an owned conversion of its own value. `Option<&Vec<Struct>>` is not: the builders lend an optional
+/// vector as a slice.
 pub(crate) fn is_borrowed_dto(param: &ParamDef, opaque_types: &ahash::AHashSet<String>) -> bool {
     let named = match &param.ty {
         TypeRef::Named(name) => Some(name),
@@ -23,16 +112,8 @@ pub(crate) fn is_borrowed_dto(param: &ParamDef, opaque_types: &ahash::AHashSet<S
         },
         _ => None,
     };
-    let is_static = param
-        .original_type
-        .as_deref()
-        .is_some_and(|source| source.contains("'static"));
-    param.is_ref
-        && !param.is_mut
-        && !param.sanitized
-        && param.newtype_wrapper.is_none()
-        && !is_static
-        && named.is_some_and(|name| !opaque_types.contains(name.as_str()))
+    named.is_some_and(|name| !opaque_types.contains(name.as_str()))
+        && lending(param, is_plain_path).is_some_and(|lending| !(param.optional && lending.borrows_vec))
 }
 
 /// Whether every parameter converts to its core argument for a builder that lends with
@@ -125,9 +206,8 @@ pub(crate) fn borrowed_dto_argument(
 /// `param` is not a string slice. The expression holds its own temporaries, so it must sit inside the
 /// statement or `async` block that makes the call.
 pub(crate) fn str_slice_argument(param: &ParamDef, name: &str) -> Option<String> {
-    if !is_str_slice(param) {
-        return None;
-    }
+    let borrows_vec = str_slice_lending(param)?.borrows_vec;
+    let lend = if borrows_vec { "as_ref" } else { "as_deref" };
     let is_char = matches!(&param.ty, TypeRef::Vec(inner) if matches!(inner.as_ref(), TypeRef::Char));
     // A binding passes each `char` as a string; take its first character, as the field conversions do. ~keep
     let refs = if is_char {
@@ -138,7 +218,10 @@ pub(crate) fn str_slice_argument(param: &ParamDef, name: &str) -> Option<String>
     Some(match (param.optional, param.vec_inner_is_ref || is_char) {
         (false, false) => format!("&{name}"),
         (false, true) => format!("&{name}.{refs}"),
-        (true, false) => format!("{name}.as_deref()"),
-        (true, true) => format!("{name}.as_ref().map(|v| v.{refs}).as_deref()"),
+        (true, false) => format!("{name}.{lend}()"),
+        (true, true) => format!("{name}.as_ref().map(|v| v.{refs}).{lend}()"),
     })
 }
+
+#[cfg(test)]
+mod tests;
