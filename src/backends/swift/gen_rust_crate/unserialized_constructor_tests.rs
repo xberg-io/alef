@@ -169,10 +169,15 @@ const GETTERS_DO_NOT_COMPILE: &[&str] = &[
     "std::collections::HashSet<u32>",
 ];
 
+/// The further shapes whose getters do not compile on a type with serde derives.
+const SERDE_GETTERS_DO_NOT_COMPILE: &[&str] = &["Tag", "Option<Tag>", "Box<Tag>", "Box<String>"];
+
 /// The whole generated wrapper, or only its initializer for a shape with a broken getter.
-fn generated_wrapper(api: &ApiSurface, declared: &str) -> String {
+fn generated_wrapper(api: &ApiSurface, declared: &str, serialized: bool) -> String {
     let generated = wrappers(api, &HashSet::new());
-    if !GETTERS_DO_NOT_COMPILE.contains(&declared) {
+    let broken =
+        GETTERS_DO_NOT_COMPILE.contains(&declared) || serialized && SERDE_GETTERS_DO_NOT_COMPILE.contains(&declared);
+    if !broken {
         return generated;
     }
     let start = generated.find("    pub fn new(").expect("a constructor");
@@ -200,7 +205,7 @@ fn assert_shapes_construct(derives: &str) {
         let externs = externs(&api.types[0], &HashSet::new());
         assert_eq!(initializer_count(&externs), 1, "{}: {externs}", shape.declared);
 
-        let generated = generated_wrapper(&api, shape.declared);
+        let generated = generated_wrapper(&api, shape.declared, serialized);
         let consumer = format!(
             "#[allow(unused_imports)]\nuse sample_core::{{Index, Root, Tag, Wait}};\nfn main() {{\n    \
              assert!(Config::new({}).0.value == {});\n}}\n",
