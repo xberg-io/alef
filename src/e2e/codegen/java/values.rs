@@ -26,6 +26,10 @@ fn is_ir_enum_field(ir_enum_map: &IrEnumMap, type_name: &str, field_name: &str) 
 /// its bit pattern through a cast.
 fn java_number(n: &serde_json::Number, element: Option<ScalarElement>) -> String {
     use ScalarElement::{F32, F64, I8, I16, I32, I64, U8, U16, U32, U64};
+    // Above `Long.MAX_VALUE` there is no literal; the binding's `long` holds the same bits. ~keep
+    if n.is_u64() && n.as_i64().is_none() {
+        return format!("Long.parseUnsignedLong(\"{n}\")");
+    }
     match element {
         Some(I8 | U8) => format!("(byte) {n}"),
         Some(I16 | U16) => format!("(short) {n}"),
@@ -381,5 +385,18 @@ mod tests {
             literal.starts_with("String.join(") && literal.ends_with(')'),
             "expected a single self-contained expression: {literal}"
         );
+    }
+}
+
+#[cfg(test)]
+mod unsigned_long_tests {
+    use super::java_number;
+    use crate::e2e::codegen::scalar_element::ScalarElement;
+
+    #[test]
+    fn a_u64_above_the_signed_range_is_parsed_rather_than_written_as_a_literal() {
+        let number = |value: u64| java_number(&value.into(), Some(ScalarElement::U64));
+        assert_eq!(number(u64::MAX), "Long.parseUnsignedLong(\"18446744073709551615\")");
+        assert_eq!(number(i64::MAX as u64), "9223372036854775807L");
     }
 }

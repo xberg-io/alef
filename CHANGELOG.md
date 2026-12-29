@@ -45,6 +45,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - e2e (C): documentation snippets built on an engine factory check the config, the engine and the result; scalar
   results are checked through `last_error_code`; every early return releases the handles, buffers and files still
   allocated; each result is checked once, and two omitted parameters of one type get distinct handles (#1327, #1342).
+- e2e: C# `float` / `Float` element types cast their literals, and a Java or Kotlin `u64` above `Long.MAX_VALUE` is
+  written in a form that compiles (#1338).
 
 ## [1.5.0] - 2026-12-29
 

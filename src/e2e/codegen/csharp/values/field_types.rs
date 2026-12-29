@@ -41,7 +41,7 @@ pub(crate) fn csharp_scalar_type(element_type: &str) -> Option<&'static str> {
 /// - `"(String, String)"` → `List<List<string>>` for key-value pair arrays
 pub(crate) fn json_array_to_csharp_list(arr: &[serde_json::Value], element_type: Option<&str>) -> String {
     match element_type {
-        Some("f32") => {
+        Some(hint) if scalar_element(hint) == Some(ScalarElement::F32) => {
             let items: Vec<String> = arr.iter().map(|v| format!("(float){}", json_to_csharp(v))).collect();
             render_collection_literal("new List<float>()", items)
         }
@@ -219,5 +219,22 @@ mod tests {
         let rendered = json_array_to_csharp_list(&[serde_json::json!(111), serde_json::json!(107)], Some("u8"));
 
         assert_eq!(rendered, "new byte[] { 111, 107 }");
+    }
+}
+
+#[cfg(test)]
+mod float_element_tests {
+    use super::json_array_to_csharp_list;
+
+    #[test]
+    fn every_spelling_of_a_float_element_casts_its_doubles() {
+        let values = [serde_json::json!(1.5), serde_json::json!(2)];
+        for hint in ["f32", "float", "Float"] {
+            assert_eq!(
+                json_array_to_csharp_list(&values, Some(hint)),
+                "new List<float>() { (float)1.5d, (float)2 }",
+                "{hint}"
+            );
+        }
     }
 }
