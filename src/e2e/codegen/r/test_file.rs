@@ -16,6 +16,7 @@ pub(super) struct TestFileContext<'a> {
     pub(super) type_defs: &'a [crate::core::ir::TypeDef],
     pub(super) errors: &'a [crate::core::ir::ErrorDef],
     pub(super) functions: &'a [crate::core::ir::FunctionDef],
+    pub(super) enums: &'a [crate::core::ir::EnumDef],
 }
 
 pub(super) fn render_test_file(
@@ -41,6 +42,7 @@ pub(super) fn render_test_file(
             context.type_defs,
             context.errors,
             context.functions,
+            context.enums,
         );
         // ~keep R's error path renders `expect_error(...)` and returns, so every other assertion
         // on an error fixture — most often an `equals` against `error.status_code` — leaves no
@@ -113,6 +115,7 @@ mod error_path_marker_tests {
                 type_defs: &[],
                 errors,
                 functions: &[],
+                enums: &[],
             },
         )
     }

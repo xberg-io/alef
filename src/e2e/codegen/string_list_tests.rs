@@ -3,10 +3,13 @@
 use super::E2eCodegen;
 use super::string_list::json_array_element_fragments;
 use super::test_support::generate_from_toml;
-use crate::core::ir::{FunctionDef, TypeRef};
+use crate::cli::registry::get_backend;
+use crate::core::config::{Language, NewAlefConfig};
+use crate::core::ir::{ApiSurface, EnumDef, FunctionDef, ParamDef, TypeRef};
+use crate::e2e::fixture::FixtureGroup;
 
-fn render(codegen: &dyn E2eCodegen, return_type: TypeRef) -> String {
-    let config = r#"
+fn config() -> String {
+    r#"
 [workspace]
 languages = ["python", "node", "ruby", "php", "go", "java", "kotlin", "csharp", "swift", "dart", "gleam", "zig", "elixir", "r", "ffi"]
 
@@ -24,8 +27,12 @@ module = "sample"
 result_var = "result"
 returns_result = true
 args = []
-"#;
-    let fixture = serde_json::json!({
+"#
+    .to_string()
+}
+
+fn fixture() -> serde_json::Value {
+    serde_json::json!({
         "id": "list_renderers",
         "description": "Listing renderers",
         "input": {},
@@ -35,7 +42,10 @@ args = []
             {"type": "contains_any", "values": ["html", "djot"]},
             {"type": "not_contains", "value": "pdf"}
         ]
-    });
+    })
+}
+
+fn render(codegen: &dyn E2eCodegen, return_type: TypeRef) -> String {
     let functions = [FunctionDef {
         name: "list_renderers".into(),
         rust_path: "sample::list_renderers".into(),
@@ -43,7 +53,7 @@ args = []
         error_type: Some("Error".into()),
         ..Default::default()
     }];
-    generate_from_toml(codegen, config, &[fixture], &[], &functions)
+    generate_from_toml(codegen, &config(), &[fixture()], &[], &functions)
 }
 
 fn string_list() -> TypeRef {
@@ -168,4 +178,61 @@ fn the_json_fragments_accept_the_element_and_reject_a_longer_one() {
     for list in [&["markdown_extra", "plain"][..], &["a\"markdown"], &[]] {
         assert!(!holds(list), "{list:?}");
     }
+}
+
+/// The extendr binding returns a string list as JSON text when the function is JSON-bridged, here
+/// because of its enum parameter. The test must parse it, and the binding must agree.
+#[test]
+fn r_parses_the_json_text_of_a_bridged_function() {
+    let function = FunctionDef {
+        name: "list_renderers".into(),
+        rust_path: "sample::list_renderers".into(),
+        params: vec![ParamDef {
+            name: "format".into(),
+            ty: TypeRef::Named("Format".into()),
+            ..Default::default()
+        }],
+        return_type: string_list(),
+        error_type: Some("Error".into()),
+        ..Default::default()
+    };
+    let format = EnumDef {
+        name: "Format".into(),
+        rust_path: "sample::Format".into(),
+        ..Default::default()
+    };
+    let parsed: NewAlefConfig = toml::from_str(&config()).expect("config parses");
+    let e2e = parsed.crates[0].e2e.clone().expect("e2e config");
+    let resolved = parsed.resolve().expect("config resolves").remove(0);
+    let group = FixtureGroup {
+        category: "sample".to_string(),
+        fixtures: vec![serde_json::from_value(fixture()).expect("fixture parses")],
+    };
+    let functions = [function.clone()];
+    let enums = [format.clone()];
+    let out: String = super::r::RCodegen
+        .generate(&[group], &e2e, &resolved, &[], &enums, &functions, &[])
+        .expect("e2e codegen succeeds")
+        .into_iter()
+        .map(|file| file.content)
+        .collect();
+    assert!(out.contains("result <- jsonlite::fromJSON(list_renderers("), "{out}");
+    assert!(out.contains(r#"expect_true("markdown" %in% result)"#), "{out}");
+
+    let api = ApiSurface {
+        crate_name: "sample".into(),
+        functions: vec![function],
+        enums: vec![format],
+        ..Default::default()
+    };
+    let binding: String = get_backend(Language::R)
+        .generate_bindings(&api, &resolved)
+        .expect("R bindings generate")
+        .into_iter()
+        .map(|file| file.content)
+        .collect();
+    assert!(
+        binding.contains("pub fn list_renderers(format: String) -> String {"),
+        "{binding}"
+    );
 }

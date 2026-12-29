@@ -3,6 +3,7 @@
 #[path = "test_case/client_options.rs"]
 mod client_options;
 
+use crate::backends::extendr::gen_bindings::json_bridge::JsonBridging;
 use crate::core::config::ResolvedCrateConfig;
 use crate::e2e::codegen::declared_error_variant::{DeclaredErrorAssertion, classify, skip_line};
 use crate::e2e::config::E2eConfig;
@@ -45,6 +46,27 @@ fn render_r_error_check(
     }
 }
 
+/// Whether the extendr binding returns this call's result as JSON text.
+fn returns_json_text(
+    call: &crate::e2e::config::CallConfig,
+    config: &ResolvedCrateConfig,
+    type_defs: &[crate::core::ir::TypeDef],
+    enums: &[crate::core::ir::EnumDef],
+    functions: &[crate::core::ir::FunctionDef],
+) -> bool {
+    let Some(function) = call
+        .core_lookup_name("r")
+        .and_then(|name| functions.iter().find(|function| function.name == name))
+    else {
+        return false;
+    };
+    let bridges: Vec<_> = config
+        .trait_bridges_for(crate::core::config::Language::R)
+        .cloned()
+        .collect();
+    JsonBridging::new(type_defs, enums, &bridges).function_needs_json(function)
+}
+
 #[allow(clippy::too_many_arguments)]
 pub(super) fn render_test_case(
     out: &mut String,
@@ -56,6 +78,7 @@ pub(super) fn render_test_case(
     type_defs: &[crate::core::ir::TypeDef],
     errors: &[crate::core::ir::ErrorDef],
     functions: &[crate::core::ir::FunctionDef],
+    enums: &[crate::core::ir::EnumDef],
 ) {
     let test_name = sanitize_ident(&fixture.id);
     let description = fixture.description.replace('"', "\\\"");
@@ -71,6 +94,7 @@ pub(super) fn render_test_case(
         type_defs,
         errors,
         functions,
+        enums,
     );
     for step in fixture.follow_up_fixtures() {
         let mut body = String::new();
@@ -84,6 +108,7 @@ pub(super) fn render_test_case(
             type_defs,
             errors,
             functions,
+            enums,
         ));
         crate::e2e::codegen::error_path_assertions::emit_runtime(&mut body, &step, "  # ", "r");
         // ~keep `local` gives the step its own variables, inside the same test.
@@ -116,6 +141,7 @@ fn render_call(
     type_defs: &[crate::core::ir::TypeDef],
     errors: &[crate::core::ir::ErrorDef],
     functions: &[crate::core::ir::FunctionDef],
+    enums: &[crate::core::ir::EnumDef],
 ) -> String {
     let call_config = e2e_config.resolve_call_for_fixture(
         fixture.call.as_deref(),
@@ -308,8 +334,13 @@ fn render_call(
         let _ = writeln!(out, "  expect_no_error({function_name}({final_args}))");
     } else if call_config.returns_void {
         let _ = writeln!(out, "  invisible({function_name}({final_args}))");
-    } else if result_is_simple || result_is_r_list || field_resolver.returns_string_list() {
-        // A string list arrives as a character vector, which `fromJSON` cannot parse. ~keep
+    } else if result_is_simple
+        || result_is_r_list
+        || (field_resolver.returns_string_list()
+            && !returns_json_text(call_config, config, type_defs, enums, functions))
+    {
+        // A string list the binding returns natively is a character vector, which `fromJSON`
+        // cannot parse. ~keep
         if option_not_error {
             let _ = writeln!(out, "  {result_var} <- expect_no_error({function_name}({final_args}))");
         } else {
@@ -541,7 +572,18 @@ mod vacuous_assertion_fallback_tests {
         };
 
         let mut out = String::new();
-        render_test_case(&mut out, &fixture, &e2e_config, false, false, &config, &[], &[], &[]);
+        render_test_case(
+            &mut out,
+            &fixture,
+            &e2e_config,
+            false,
+            false,
+            &config,
+            &[],
+            &[],
+            &[],
+            &[],
+        );
 
         assert!(
             out.contains("# skipped: field 'nonexistent_field' not available on result type"),
@@ -575,7 +617,18 @@ mod vacuous_assertion_fallback_tests {
         };
 
         let mut out = String::new();
-        render_test_case(&mut out, &fixture, &e2e_config, false, false, &config, &[], &[], &[]);
+        render_test_case(
+            &mut out,
+            &fixture,
+            &e2e_config,
+            false,
+            false,
+            &config,
+            &[],
+            &[],
+            &[],
+            &[],
+        );
 
         assert!(
             !out.contains("expect_true(!is.null(result))"),
@@ -611,7 +664,18 @@ mod vacuous_assertion_fallback_tests {
         };
 
         let mut out = String::new();
-        render_test_case(&mut out, &fixture, &e2e_config, false, false, &config, &[], &[], &[]);
+        render_test_case(
+            &mut out,
+            &fixture,
+            &e2e_config,
+            false,
+            false,
+            &config,
+            &[],
+            &[],
+            &[],
+            &[],
+        );
 
         assert!(
             out.contains("expect_no_error(prefetch_languages())"),
@@ -659,7 +723,18 @@ mod vacuous_assertion_fallback_tests {
         };
 
         let mut out = String::new();
-        render_test_case(&mut out, &fixture, &e2e_config, false, false, &config, &[], &[], &[]);
+        render_test_case(
+            &mut out,
+            &fixture,
+            &e2e_config,
+            false,
+            false,
+            &config,
+            &[],
+            &[],
+            &[],
+            &[],
+        );
 
         assert!(
             out.contains(
@@ -700,7 +775,18 @@ mod vacuous_assertion_fallback_tests {
         };
 
         let mut out = String::new();
-        render_test_case(&mut out, &fixture, &e2e_config, false, false, &config, &[], &[], &[]);
+        render_test_case(
+            &mut out,
+            &fixture,
+            &e2e_config,
+            false,
+            false,
+            &config,
+            &[],
+            &[],
+            &[],
+            &[],
+        );
 
         assert!(
             out.contains("invisible(prefetch_languages())"),
