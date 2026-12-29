@@ -86,6 +86,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   guard uses names a test body cannot collide with (#1350, #1336).
 - e2e (Java, Kotlin): a `u64` above `Long.MAX_VALUE` also compiles as a Java builder field and in every Kotlin JSON
   literal, and stays a floating literal for an `f32` / `f64` element (#1338).
+- e2e (C): streaming requests, byte-result requests and engine actions substitute `$mock_url` too; an Option-returning
+  engine-factory snippet no longer reads the mock server environment; a snippet documenting a failure fails when the
+  call succeeds; repeated argument types never redeclare a handle (#1349, #1327).
 
 ## [1.5.0] - 2026-12-29
 

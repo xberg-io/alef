@@ -171,12 +171,17 @@ pub(super) fn render_streaming_test_function(
                 && !val.is_null()
             {
                 let normalized = transform_json_keys_for_language(val, "snake_case");
-                let json_str = serde_json::to_string(&normalized).unwrap_or_default();
-                let escaped = escape_c(&json_str);
+                let (setup, json_expr, _) = super::docs_input::render_c_docs_json(
+                    &var_name,
+                    &normalized,
+                    &[],
+                    documentation_snippet,
+                    &fixture.id,
+                );
+                out.push_str(&setup);
                 let _ = writeln!(
                     out,
-                    "    {handle_ty} {var_name} = \
-                         {prefix}_{request_type_snake}_from_json(\"{escaped}\");"
+                    "    {handle_ty} {var_name} = {prefix}_{request_type_snake}_from_json({json_expr});"
                 );
                 let _ = writeln!(out, "    assert({var_name} != 0 && \"failed to build request\");");
                 request_var = Some(var_name);
@@ -608,6 +613,47 @@ mod stream_completion_signal_tests {
             &[],
         );
         out
+    }
+
+    /// GH#1349: the request JSON is written with the mock server at run time.
+    #[test]
+    fn the_stream_request_substitutes_mock_urls() {
+        let fixture = Fixture {
+            id: "sample".to_string(),
+            input: serde_json::json!({"request": {"url": "$mock_url/a"}}),
+            ..Fixture::default()
+        };
+        let arg = crate::e2e::config::ArgMapping {
+            name: "request".into(),
+            field: "input.request".into(),
+            arg_type: "json_object".into(),
+            optional: false,
+            owned: true,
+            element_type: None,
+            go_type: None,
+            vec_inner_is_ref: false,
+            trait_name: None,
+        };
+        let mut out = String::new();
+        render_streaming_test_function(
+            &mut out,
+            &fixture,
+            "mylib",
+            "chunk",
+            &[arg],
+            "client_new",
+            &adapter(),
+            false,
+            &[],
+            None,
+            false,
+            &[],
+        );
+        assert!(
+            out.contains("mylib_chat_request_from_json(chat_request_handle_mock_json);"),
+            "{out}"
+        );
+        assert!(!out.contains("$mock_url/"), "{out}");
     }
 
     /// The defect: the driver declared `int stream_complete = 0;` and set it to `1` on any clean

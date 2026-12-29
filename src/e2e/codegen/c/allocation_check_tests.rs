@@ -32,6 +32,17 @@ fn snippet(
         preserve_input_urls: true,
         ..Fixture::default()
     };
+    snippet_of(fixture, function, args, overrides, type_defs, functions)
+}
+
+fn snippet_of(
+    fixture: Fixture,
+    function: &str,
+    args: Vec<crate::e2e::config::ArgMapping>,
+    overrides: crate::core::config::e2e::CallOverride,
+    type_defs: &[TypeDef],
+    functions: &[FunctionDef],
+) -> String {
     let mut e2e = E2eConfig::default();
     e2e.call.function = function.into();
     e2e.call.args = args;
@@ -220,4 +231,133 @@ fn two_omitted_parameters_of_one_type_get_their_own_handles() {
             "}\n",
         )
     );
+}
+
+/// A published failure example must not report success when the call it documents succeeds.
+#[test]
+fn an_engine_factory_failure_snippet_checks_the_result() {
+    let fixture = Fixture {
+        id: "sample".into(),
+        description: "Sample".into(),
+        input: serde_json::json!({"url": "https://example.com"}),
+        preserve_input_urls: true,
+        assertions: vec![crate::e2e::fixture::Assertion {
+            assertion_type: "error".into(),
+            ..Default::default()
+        }],
+        ..Fixture::default()
+    };
+    let rendered = snippet_of(
+        fixture,
+        "scrape",
+        Vec::new(),
+        crate::core::config::e2e::CallOverride {
+            c_engine_factory: Some("CrawlConfig".into()),
+            result_type: Some("CrawlResult".into()),
+            prefix: Some("sample".into()),
+            ..Default::default()
+        },
+        &[],
+        &[],
+    );
+    assert!(
+        rendered.contains(concat!(
+            "    SampleHandle result = sample_scrape(engine, url);\n",
+            "    if (result != 0) {\n",
+            "        if (result != 0) sample_crawl_result_free(result);\n",
+            "        sample_crawl_engine_handle_free(engine);\n",
+            "        return EXIT_FAILURE;\n",
+            "    }\n",
+            "    sample_crawl_engine_handle_free(engine);\n",
+            "    return EXIT_SUCCESS;\n",
+        )),
+        "{rendered}"
+    );
+}
+
+#[test]
+fn a_handle_name_is_never_declared_twice() {
+    let mut taken: Vec<(String, String)> = Vec::new();
+    for arg in ["options", "options", "options", "options_2"] {
+        let name = test_function::unused_handle_name(&taken, "options", arg);
+        taken.push((arg.to_string(), name));
+    }
+    let names: Vec<&str> = taken.iter().map(|(_, name)| name.as_str()).collect();
+    assert_eq!(
+        names,
+        [
+            "options_handle",
+            "options_2_handle",
+            "options_3_handle",
+            "options_2_2_handle"
+        ]
+    );
+}
+
+/// GH#1349: every JSON literal of an e2e test is written with the mock server at run time.
+#[test]
+fn engine_actions_and_byte_requests_substitute_mock_urls() {
+    let fixture = Fixture {
+        id: "sample".into(),
+        input: serde_json::json!({"actions": [{"goto": "$mock_url/a"}], "request": {"url": "$mock_url/b"}}),
+        ..Fixture::default()
+    };
+    let resolver = FieldResolver::new(
+        &Default::default(),
+        &Default::default(),
+        &Default::default(),
+        &Default::default(),
+        &Default::default(),
+    );
+    let sources = FieldConfigSources {
+        result_fields: EffectiveConfigSource::Global,
+        fields: EffectiveConfigSource::Global,
+    };
+    let mut engine = String::new();
+    render_engine_factory_test_function(
+        &mut engine,
+        &fixture,
+        "sample",
+        "interact",
+        "result",
+        &resolver,
+        &Default::default(),
+        &Default::default(),
+        "InteractResult",
+        "CrawlConfig",
+        false,
+        false,
+        false,
+        None,
+        &[],
+        &sources,
+    )
+    .expect("renders");
+    let mut bytes = String::new();
+    call_patterns::render_bytes_test_function(
+        &mut bytes,
+        &fixture,
+        "sample",
+        "speech",
+        "result",
+        &[arg("request", "json_object", false)],
+        "SpeechRequest",
+        "SpeechResponse",
+        "create_client",
+        "Client",
+        false,
+        &[],
+        false,
+    );
+    assert!(
+        engine.contains("const char* actions_json = actions_mock_json;"),
+        "{engine}"
+    );
+    assert!(
+        bytes.contains("sample_speech_request_from_json(speech_request_handle_mock_json);"),
+        "{bytes}"
+    );
+    for out in [engine, bytes] {
+        assert!(!out.contains("\"$mock_url") && !out.contains("$mock_url/"), "{out}");
+    }
 }

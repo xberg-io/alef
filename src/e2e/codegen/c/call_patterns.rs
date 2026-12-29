@@ -35,8 +35,8 @@ pub(super) fn render_engine_factory_test_function(
     result_type_name: &str,
     config_type: &str,
     expects_error: bool,
-    // A published snippet releases the result unconditionally, after its own failure check. ~keep
-    checked_result: bool,
+    documentation_snippet: bool,
+    result_is_option: bool,
     raw_c_result_type: Option<&str>,
     type_defs: &[crate::core::ir::TypeDef],
     config_sources: &FieldConfigSources,
@@ -45,6 +45,8 @@ pub(super) fn render_engine_factory_test_function(
     // `c_consumer::export_type_prefix`. ~keep
     let handle_ty = crate::codegen::c_consumer::handle_type(prefix);
     let config_snake = config_type.to_snake_case();
+    // A published snippet releases the result unconditionally, after its own failure check. ~keep
+    let checked_result = documentation_snippet && !result_is_option;
 
     // Build config JSON from fixture input (snake_case keys).
     let config_val = fixture.resolve_field_opt("config");
@@ -57,7 +59,7 @@ pub(super) fn render_engine_factory_test_function(
     };
     let config_value = serde_json::from_str(&config_json).unwrap_or_default();
     let (config_setup, config_expression, _) =
-        super::docs_input::render_c_docs_json("config", &config_value, &[], checked_result, &fixture.id);
+        super::docs_input::render_c_docs_json("config", &config_value, &[], documentation_snippet, &fixture.id);
     let fixture_id = &fixture.id;
 
     // An assertion is "active" when it has a field that is valid for the result type.
@@ -166,18 +168,13 @@ pub(super) fn render_engine_factory_test_function(
     // function signature is `{prefix}_{fn}(engine, url, actions_json)`.  Serialize the
     // actions value to a JSON string and emit a local `const char*` that is appended as
     // the third positional argument.
-    let actions_arg = fixture.input.get("actions").and_then(|v| {
-        if v.is_null() {
-            None
-        } else {
-            let normalized = transform_json_keys_for_language(v, "snake_case");
-            let json = serde_json::to_string(&normalized).ok()?;
-            let escaped = escape_c(&json);
-            Some(escaped)
-        }
+    let actions_arg = fixture.input.get("actions").filter(|v| !v.is_null()).map(|v| {
+        let normalized = transform_json_keys_for_language(v, "snake_case");
+        super::docs_input::render_c_docs_json("actions", &normalized, &[], documentation_snippet, &fixture.id)
     });
-    if let Some(ref escaped_actions) = actions_arg {
-        let _ = writeln!(out, "    const char* actions_json = \"{escaped_actions}\";");
+    if let Some((setup, expression, _)) = &actions_arg {
+        out.push_str(setup);
+        let _ = writeln!(out, "    const char* actions_json = {expression};");
     }
 
     // --- call ---
@@ -216,6 +213,36 @@ pub(super) fn render_engine_factory_test_function(
     //     {PREFIX}{Type}* and free with {prefix}_{type_snake}_free.  Callers set this when
     //     the function returns a named result struct (e.g. "BatchCrawlResults") that has no
     //     structured field accessors to assert on.
+    // A snippet documenting a failure must not exit successfully when the call succeeds. An
+    // `Option` return is null without failing, so only the error code tells the two apart. ~keep
+    if documentation_snippet && expects_error {
+        let (result_type, free_fn, null) = match raw_c_result_type {
+            Some("char*") => ("char*".to_string(), format!("{prefix}_free_string"), "NULL"),
+            other => (
+                handle_ty.clone(),
+                format!("{prefix}_{}_free", other.unwrap_or(result_type_name).to_snake_case()),
+                "0",
+            ),
+        };
+        let succeeded = if result_is_option {
+            format!("{prefix}_last_error_code() == 0")
+        } else {
+            format!("{result_var} != {null}")
+        };
+        let _ = writeln!(
+            out,
+            "    {result_type} {result_var} = {prefix}_{function_name}(engine, url{extra_call_args});"
+        );
+        let _ = writeln!(out, "    if ({succeeded}) {{");
+        let _ = writeln!(out, "        if ({result_var} != {null}) {free_fn}({result_var});");
+        let _ = writeln!(out, "        {prefix}_crawl_engine_handle_free(engine);");
+        let _ = writeln!(out, "        return EXIT_FAILURE;");
+        let _ = writeln!(out, "    }}");
+        let _ = writeln!(out, "    {prefix}_crawl_engine_handle_free(engine);");
+        let _ = writeln!(out, "}}");
+        return Ok(());
+    }
+
     if let Some(raw_type) = raw_c_result_type {
         if raw_type == "char*" {
             let _ = writeln!(
@@ -494,12 +521,17 @@ pub(super) fn render_bytes_test_function(
                 if !json_val.is_null() {
                     let val = json_val;
                     let normalized = transform_json_keys_for_language(val, "snake_case");
-                    let json_str = serde_json::to_string(&normalized).unwrap_or_default();
-                    let escaped = escape_c(&json_str);
+                    let (setup, json_expr, _) = super::docs_input::render_c_docs_json(
+                        &var_name,
+                        &normalized,
+                        &[],
+                        documentation_snippet,
+                        &fixture.id,
+                    );
+                    out.push_str(&setup);
                     let _ = writeln!(
                         out,
-                        "    {handle_ty} {var_name} = \
-                             {prefix}_{request_type_snake}_from_json(\"{escaped}\");"
+                        "    {handle_ty} {var_name} = {prefix}_{request_type_snake}_from_json({json_expr});"
                     );
                     if expects_error {
                         // For error fixtures (e.g. invalid enum value rejected by

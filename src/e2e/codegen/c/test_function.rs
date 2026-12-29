@@ -625,14 +625,20 @@ pub(super) fn render_snippet_body(context: SnippetContext<'_>) -> anyhow::Result
     ))
 }
 
-/// `{type}_handle`, or `{arg}_handle` when an earlier argument of the same type took it.
-fn unused_handle_name(taken: &[(String, String)], type_snake: &str, arg_name: &str) -> String {
-    let by_type = format!("{type_snake}_handle");
-    if taken.iter().any(|(_, name)| *name == by_type) {
-        format!("{}_handle", sanitize_ident(arg_name))
-    } else {
-        by_type
+/// `{type}_handle`, else `{arg}_handle`, else a numbered one: the first no earlier argument took.
+pub(super) fn unused_handle_name(taken: &[(String, String)], type_snake: &str, arg_name: &str) -> String {
+    let arg = sanitize_ident(arg_name);
+    let mut candidate = format!("{type_snake}_handle");
+    let mut number = 1;
+    while taken.iter().any(|(_, name)| *name == candidate) {
+        candidate = if number == 1 {
+            format!("{arg}_handle")
+        } else {
+            format!("{arg}_{number}_handle")
+        };
+        number += 1;
     }
+    candidate
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -846,7 +852,8 @@ pub(super) fn render_test_function_impl(
             result_type_name.require_owned_handle()?,
             config_type,
             expects_error,
-            documentation_snippet && !result_is_option,
+            documentation_snippet,
+            result_is_option,
             raw_c_result_type,
             type_defs,
             config_sources,
