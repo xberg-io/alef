@@ -16,6 +16,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Python, Node, Ruby, PHP and WebAssembly: a function or method taking `&[String]`, `&[&str]` or an `Option` of
+  either delegates to the core function and compiles, instead of emitting a stub or a mismatched borrow (#1347).
 - Ruby, Elixir and R: without `[crates.output]` or `[workspace.output_template]`, the sources are written into the
   crate the scaffold creates and the Elixir modules under `lib/`, not into the package root (#1341). Delete the
   files an earlier run left in `packages/ruby`, `packages/elixir`, `packages/r` and `packages/rR`.

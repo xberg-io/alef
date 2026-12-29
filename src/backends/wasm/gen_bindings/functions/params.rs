@@ -354,14 +354,7 @@ pub(super) fn wasm_serde_recovery_call_args(
                     format!("&{}_newtype", p.name)
                 };
             }
-            match &p.ty {
-                TypeRef::Vec(inner)
-                    if matches!(inner.as_ref(), TypeRef::String | TypeRef::Char) && p.is_ref && !p.optional =>
-                {
-                    format!("&{}_refs", p.name)
-                }
-                _ => generators::gen_call_args_with_let_bindings(std::slice::from_ref(p), opaque_types),
-            }
+            generators::gen_call_args_with_let_bindings(std::slice::from_ref(p), opaque_types)
         })
         .collect::<Vec<_>>()
         .join(", ")

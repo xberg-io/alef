@@ -195,25 +195,6 @@ fn build_method_preamble(
                     }
                 }
             }
-            TypeRef::Vec(inner) if matches!(inner.as_ref(), TypeRef::String | TypeRef::Char) && p.is_ref => {
-                if p.optional {
-                    out.push_str(&crate::backends::magnus::template_env::render(
-                        "method_optional_string_vec_ref_preamble.rs.jinja",
-                        crate::alef_context! {
-                            param_name => &p.name,
-                        },
-                    ));
-                    out.push_str("        ");
-                } else {
-                    out.push_str(&crate::backends::magnus::template_env::render(
-                        "method_string_vec_ref_preamble.rs.jinja",
-                        crate::alef_context! {
-                            param_name => &p.name,
-                        },
-                    ));
-                    out.push_str("        ");
-                }
-            }
             TypeRef::Bytes if !p.optional => {
                 out.push_str(&crate::backends::magnus::template_env::render(
                     "method_bytes_ref_preamble.rs.jinja",

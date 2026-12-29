@@ -470,104 +470,39 @@ fn test_gen_named_let_bindings_vec_named_non_opaque() {
     );
 }
 
+/// A string slice is lent in the call argument itself, so no intermediate `let` is emitted.
 #[test]
-fn test_gen_named_let_bindings_vec_string_is_ref() {
-    // `vec_inner_is_ref` must be true (the core param is `&[&str]`, not `&Vec<String>`) for the
-    // `_refs` intermediate to be emitted and consumed. This test was previously stale against
-    // `bef15796a`: it asserted the intermediate with `vec_inner_is_ref: false`, a shape the
-    // call-arg generator never consumes. ~keep
+fn test_string_slice_is_lent_in_the_call_argument() {
     let opaque_types = AHashSet::new();
-    let params = vec![ParamDef {
-        name: "labels".to_string(),
-        ty: TypeRef::Vec(Box::new(TypeRef::String)),
-        optional: false,
-        default: None,
-        sanitized: false,
-        typed_default: None,
-        is_ref: true,
-        is_mut: false,
-        newtype_wrapper: None,
-        original_type: None,
-        map_is_ahash: false,
-        map_key_is_cow: false,
-        vec_inner_is_ref: true,
-        map_is_btree: false,
-        core_wrapper: alef::core::ir::CoreWrapper::None,
-    }];
+    let cases = [
+        (false, true, "&labels.iter().map(String::as_str).collect::<Vec<_>>()"),
+        (
+            true,
+            true,
+            "labels.as_ref().map(|v| v.iter().map(String::as_str).collect::<Vec<_>>()).as_deref()",
+        ),
+        (false, false, "&labels"),
+        (true, false, "labels.as_deref()"),
+    ];
+    for (optional, vec_inner_is_ref, argument) in cases {
+        let params = vec![ParamDef {
+            name: "labels".to_string(),
+            ty: TypeRef::Vec(Box::new(TypeRef::String)),
+            optional,
+            is_ref: true,
+            vec_inner_is_ref,
+            ..ParamDef::default()
+        }];
 
-    let result =
-        binding_helpers::gen_named_let_bindings_pub(&params, &opaque_types, &ahash::AHashSet::new(), "my_crate");
-    assert!(
-        result.contains("let labels_refs: Vec<&str>"),
-        "should generate Vec<&str> intermediate for Vec<String> is_ref=true, vec_inner_is_ref=true"
-    );
-    assert!(
-        result.contains(".iter().map(|s| s.as_str()).collect()"),
-        "should collect str references"
-    );
-}
+        let lets =
+            binding_helpers::gen_named_let_bindings_pub(&params, &opaque_types, &ahash::AHashSet::new(), "my_crate");
 
-/// Companion to the two `is_ref` tests above. `call_args` only ever consumes `&<name>_refs`
-/// when BOTH `is_ref` and `vec_inner_is_ref` hold, so emitting the intermediate on `is_ref`
-/// alone left an unused `let` in every generated crate. ~keep
-#[test]
-fn test_gen_named_let_bindings_vec_string_is_ref_without_inner_ref_emits_no_intermediate() {
-    let opaque_types = AHashSet::new();
-    let params = vec![ParamDef {
-        name: "labels".to_string(),
-        ty: TypeRef::Vec(Box::new(TypeRef::String)),
-        optional: false,
-        default: None,
-        sanitized: false,
-        typed_default: None,
-        is_ref: true,
-        is_mut: false,
-        newtype_wrapper: None,
-        original_type: None,
-        map_is_ahash: false,
-        map_key_is_cow: false,
-        vec_inner_is_ref: false,
-        map_is_btree: false,
-        core_wrapper: alef::core::ir::CoreWrapper::None,
-    }];
-
-    let result =
-        binding_helpers::gen_named_let_bindings_pub(&params, &opaque_types, &ahash::AHashSet::new(), "my_crate");
-    assert!(
-        !result.contains("labels_refs"),
-        "is_ref without vec_inner_is_ref must not emit an unused Vec<&str> intermediate, got:\n{result}"
-    );
-}
-
-#[test]
-fn test_gen_named_let_bindings_vec_string_is_ref_optional() {
-    // See `test_gen_named_let_bindings_vec_string_is_ref` for why `vec_inner_is_ref: true` is
-    // required to exercise the `_refs` intermediate. ~keep
-    let opaque_types = AHashSet::new();
-    let params = vec![ParamDef {
-        name: "tags".to_string(),
-        ty: TypeRef::Vec(Box::new(TypeRef::String)),
-        optional: true,
-        default: None,
-        sanitized: false,
-        typed_default: None,
-        is_ref: true,
-        is_mut: false,
-        newtype_wrapper: None,
-        original_type: None,
-        map_is_ahash: false,
-        map_key_is_cow: false,
-        vec_inner_is_ref: true,
-        map_is_btree: false,
-        core_wrapper: alef::core::ir::CoreWrapper::None,
-    }];
-
-    let result =
-        binding_helpers::gen_named_let_bindings_pub(&params, &opaque_types, &ahash::AHashSet::new(), "my_crate");
-    assert!(
-        result.contains("let tags_refs: Vec<&str>"),
-        "should generate Vec<&str> intermediate for optional Vec<String> is_ref=true, vec_inner_is_ref=true"
-    );
+        assert!(lets.is_empty(), "{lets}");
+        assert_eq!(
+            binding_helpers::gen_call_args_with_let_bindings(&params, &opaque_types),
+            argument
+        );
+    }
 }
 
 /// The call arguments for `run(handle: <spelling>)`, extracted from real source, from both

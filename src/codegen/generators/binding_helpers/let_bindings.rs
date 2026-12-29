@@ -152,27 +152,6 @@ pub(in crate::codegen::generators) fn gen_named_let_bindings_by_ref(
                 bindings.push_str(&binding);
                 bindings.push_str("\n    ");
             }
-            TypeRef::Vec(inner)
-                if matches!(inner.as_ref(), TypeRef::String | TypeRef::Char) && p.is_ref && p.vec_inner_is_ref =>
-            {
-                let binding = if p.optional {
-                    crate::codegen::template_env::render(
-                        "binding_helpers/vec_string_refs_binding_optional.jinja",
-                        crate::alef_context! {
-                            name => &p.name,
-                        },
-                    )
-                } else {
-                    crate::codegen::template_env::render(
-                        "binding_helpers/vec_string_refs_binding_simple.jinja",
-                        crate::alef_context! {
-                            name => &p.name,
-                        },
-                    )
-                };
-                bindings.push_str(&binding);
-                bindings.push_str("\n    ");
-            }
             _ => {}
         }
     }
@@ -263,27 +242,6 @@ fn gen_named_let_bindings_inner(
                 } else {
                     crate::codegen::template_env::render(
                         "binding_helpers/vec_named_let_binding_simple.jinja",
-                        crate::alef_context! {
-                            name => &p.name,
-                        },
-                    )
-                };
-                bindings.push_str(&binding);
-                bindings.push_str("\n    ");
-            }
-            TypeRef::Vec(inner)
-                if matches!(inner.as_ref(), TypeRef::String | TypeRef::Char) && p.is_ref && p.vec_inner_is_ref =>
-            {
-                let binding = if p.optional {
-                    crate::codegen::template_env::render(
-                        "binding_helpers/vec_string_refs_binding_optional.jinja",
-                        crate::alef_context! {
-                            name => &p.name,
-                        },
-                    )
-                } else {
-                    crate::codegen::template_env::render(
-                        "binding_helpers/vec_string_refs_binding_simple.jinja",
                         crate::alef_context! {
                             name => &p.name,
                         },
@@ -413,23 +371,6 @@ fn gen_named_let_bindings_inner_augmented(
                         "binding_helpers/vec_named_let_binding_simple.jinja"
                     };
                     crate::codegen::template_env::render(template, crate::alef_context! { name => &p.name })
-                };
-                bindings.push_str(&binding);
-                bindings.push_str("\n    ");
-            }
-            TypeRef::Vec(inner)
-                if matches!(inner.as_ref(), TypeRef::String | TypeRef::Char) && p.is_ref && p.vec_inner_is_ref =>
-            {
-                let binding = if p.optional {
-                    crate::codegen::template_env::render(
-                        "binding_helpers/vec_string_refs_binding_optional.jinja",
-                        crate::alef_context! { name => &p.name },
-                    )
-                } else {
-                    crate::codegen::template_env::render(
-                        "binding_helpers/vec_string_refs_binding_simple.jinja",
-                        crate::alef_context! { name => &p.name },
-                    )
                 };
                 bindings.push_str(&binding);
                 bindings.push_str("\n    ");

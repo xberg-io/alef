@@ -196,10 +196,9 @@ pub(in crate::backends::napi::gen_bindings) fn gen_opaque_instance_method(
     let call_args =
         super::super::inputs::call_args(napi_gen_call_args(&method.params, opaque_types), inputs, &method.params);
 
-    let has_named_ref_param = method
-        .params
-        .iter()
-        .any(|p| crate::codegen::shared::is_named_ref_param_pub(p, opaque_types));
+    let has_named_ref_param = method.params.iter().any(|p| {
+        crate::codegen::shared::is_named_ref_param_pub(p, opaque_types) && !crate::codegen::str_slices::is_str_slice(p)
+    });
     let opaque_can_delegate = !method.sanitized
         && (!is_ref_mut_receiver || has_mut_methods)
         && (!is_owned_receiver || typ.is_clone)

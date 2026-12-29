@@ -196,7 +196,7 @@ pub fn can_auto_delegate_function(func: &crate::core::ir::FunctionDef, opaque_ty
         && func.params.iter().all(|p| {
             !p.sanitized
                 && is_delegatable_param_with_slices(&p.ty, opaque_types)
-                && !is_named_ref_param(p, opaque_types)
+                && (!is_named_ref_param(p, opaque_types) || crate::codegen::str_slices::is_str_slice(p))
         })
         && is_delegatable_return(&func.return_type)
 }
@@ -214,7 +214,7 @@ pub fn can_auto_delegate(method: &MethodDef, opaque_types: &AHashSet<String>) ->
         && method.params.iter().all(|p| {
             !p.sanitized
                 && is_delegatable_param_with_slices(&p.ty, opaque_types)
-                && !is_named_ref_param(p, opaque_types)
+                && (!is_named_ref_param(p, opaque_types) || crate::codegen::str_slices::is_str_slice(p))
         })
         && is_delegatable_return(&method.return_type)
 }

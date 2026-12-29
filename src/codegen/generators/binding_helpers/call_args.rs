@@ -97,6 +97,11 @@ fn gen_call_args_vec_inner(params: &[ParamDef], opaque_types: &AHashSet<String>,
             } else {
                 String::new()
             };
+            if let Some(argument) =
+                crate::codegen::str_slices::str_slice_argument(p, &format!("{}{unwrap_suffix}", p.name))
+            {
+                return argument;
+            }
             if p.newtype_wrapper.is_some() {
                 let expr = if promoted {
                     format!("{}{}", p.name, unwrap_suffix)
@@ -402,6 +407,11 @@ fn gen_call_args_with_let_bindings_inner(
             } else {
                 String::new()
             };
+            if let Some(argument) =
+                crate::codegen::str_slices::str_slice_argument(p, &format!("{}{unwrap_suffix}", p.name))
+            {
+                return argument;
+            }
             if let TypeRef::Primitive(prim) = &p.ty {
                 let needs_cast =
                     (cast_uints_to_i32 && needs_i32_cast(prim)) || (cast_large_ints_to_f64 && needs_f64_cast(prim));
@@ -538,15 +548,6 @@ fn gen_call_args_with_let_bindings_inner(
                             format!("&{}_core", p.name)
                         } else {
                             format!("{}_core", p.name)
-                        }
-                    } else if matches!(inner.as_ref(), TypeRef::String | TypeRef::Char)
-                        && p.is_ref
-                        && p.vec_inner_is_ref
-                    {
-                        if p.optional {
-                            format!("{}.as_deref()", p.name)
-                        } else {
-                            format!("&{}_refs", p.name)
                         }
                     } else if promoted {
                         format!("{}{}", p.name, unwrap_suffix)

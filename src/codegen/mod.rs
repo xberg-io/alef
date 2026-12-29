@@ -38,6 +38,7 @@ pub(crate) mod serde_default;
 pub mod serde_enum_repr;
 pub mod shared;
 pub mod skipped_fields;
+pub(crate) mod str_slices;
 pub mod type_mapper;
 pub(crate) mod visitor_accessor;
 pub(crate) mod visitor_context;

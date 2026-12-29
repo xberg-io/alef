@@ -179,17 +179,6 @@ fn serde_binding_for_param(
             ))
         }
         TypeRef::Vec(inner)
-            if matches!(inner.as_ref(), TypeRef::String | TypeRef::Char) && p.is_ref && !p.sanitized =>
-        {
-            Some(crate::backends::magnus::template_env::render(
-                "function_vec_refs_binding.rs.jinja",
-                crate::alef_context! {
-                    name => &p.name,
-                    optional => p.optional,
-                },
-            ))
-        }
-        TypeRef::Vec(inner)
             if matches!(inner.as_ref(), TypeRef::String) && p.sanitized && p.original_type.is_some() =>
         {
             Some(crate::backends::magnus::template_env::render(

@@ -90,6 +90,9 @@ pub(in crate::backends::napi::gen_bindings) fn napi_apply_primitive_casts_to_cal
             if let Some(converted) = newtype_call_arg(p) {
                 return converted;
             }
+            if let Some(borrowed) = crate::codegen::str_slices::str_slice_argument(p, &p.name) {
+                return borrowed;
+            }
             if let Some(borrowed) = borrowed_json_call_arg(p) {
                 return borrowed;
             }
@@ -136,6 +139,9 @@ pub(in crate::backends::napi::gen_bindings) fn napi_gen_call_args(
         .map(|p| {
             if let Some(converted) = newtype_call_arg(p) {
                 return converted;
+            }
+            if let Some(borrowed) = crate::codegen::str_slices::str_slice_argument(p, &p.name) {
+                return borrowed;
             }
             if let Some(borrowed) = borrowed_json_call_arg(p) {
                 return borrowed;
@@ -196,7 +202,7 @@ fn typed_call_arg(p: &ParamDef, opaque_types: &AHashSet<String>) -> String {
                 p.name.clone()
             }
         }
-        TypeRef::Vec(inner) => vec_call_arg(p, inner),
+        TypeRef::Vec(_) => vec_call_arg(p),
         TypeRef::Map(_, _) => map_call_arg(p),
         _ => p.name.clone(),
     }
@@ -248,15 +254,13 @@ fn path_call_arg(p: &ParamDef) -> String {
     }
 }
 
-fn vec_call_arg(p: &ParamDef, inner: &TypeRef) -> String {
+fn vec_call_arg(p: &ParamDef) -> String {
     if p.optional {
         if p.is_ref {
             format!("{}.as_deref()", p.name)
         } else {
             p.name.clone()
         }
-    } else if p.is_ref && p.vec_inner_is_ref && matches!(inner, TypeRef::String | TypeRef::Char) {
-        format!("&{}_refs", p.name)
     } else if p.is_ref {
         format!("&{}", p.name)
     } else {

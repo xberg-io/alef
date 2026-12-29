@@ -113,14 +113,6 @@ static TEMPLATES: &[(&str, &str)] = &[
         include_str!("templates/serde_vec_named_required.jinja"),
     ),
     (
-        "serde_vec_string_refs_optional",
-        include_str!("templates/serde_vec_string_refs_optional.jinja"),
-    ),
-    (
-        "serde_vec_string_refs_required",
-        include_str!("templates/serde_vec_string_refs_required.jinja"),
-    ),
-    (
         "serde_vec_nested_optional",
         include_str!("templates/serde_vec_nested_optional.jinja"),
     ),
