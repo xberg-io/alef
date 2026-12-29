@@ -278,6 +278,23 @@ fn single_type_argument<'a>(ty: &'a syn::Type, names: &[&str]) -> Option<&'a syn
     (types.next().is_none() && names.iter().any(|name| segment.ident == name)).then_some(first)
 }
 
+/// Whether `ty` holds a `Mutex` or `RwLock` anywhere (before resolution).
+pub(crate) fn holds_lock(ty: &syn::Type) -> bool {
+    match ty {
+        syn::Type::Reference(reference) => holds_lock(&reference.elem),
+        syn::Type::Group(group) => holds_lock(&group.elem),
+        syn::Type::Paren(paren) => holds_lock(&paren.elem),
+        syn::Type::Path(path) => path.path.segments.iter().any(|segment| {
+            segment.ident == "Mutex"
+                || segment.ident == "RwLock"
+                || matches!(&segment.arguments, syn::PathArguments::AngleBracketed(arguments)
+                    if arguments.args.iter().any(|argument| matches!(argument,
+                        syn::GenericArgument::Type(inner) if holds_lock(inner))))
+        }),
+        _ => false,
+    }
+}
+
 /// Detect a `&'static str` field, or an `Option` of one (before resolution).
 ///
 /// The resolved type is a plain `String` either way, so this is the only place the IR learns that

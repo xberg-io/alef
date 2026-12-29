@@ -3,7 +3,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use crate::core::ir::SerdeDeserializationPolicy;
 
 use super::attributes::{extract_serde_skip, for_each_serde_meta_list};
-use super::field_types::{holds_static_borrow, is_assignable_shape};
+use super::field_types::{holds_lock, holds_static_borrow, is_assignable_shape};
 
 fn serde_entries(attrs: &[syn::Attribute]) -> Vec<syn::Meta> {
     let mut entries = Vec::new();
@@ -77,6 +77,7 @@ pub(crate) fn extract_serde_deserialization_policy(item: &syn::ItemStruct) -> Se
         skipped_when_empty: skipped_when_empty(item),
         static_borrow_fields: fields_where(item, holds_static_borrow),
         unassignable_fields: fields_where(item, |ty| !is_assignable_shape(ty)),
+        locked_fields: fields_where(item, holds_lock),
     }
 }
 

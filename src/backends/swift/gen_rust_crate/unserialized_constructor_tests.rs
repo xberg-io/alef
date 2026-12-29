@@ -1,6 +1,7 @@
 //! A type without serde derives assigns every initializer argument, or offers no initializer (alef#1325).
 
 use super::map_field_constructor_tests::{compile_and_run, externs, extracted, initializer_count, wrappers};
+use crate::core::ir::ApiSurface;
 use std::collections::HashSet;
 
 const SOURCE: &str = r#"
@@ -229,8 +230,7 @@ fn assert_shapes_construct(derives: &str) {
             "{NEWTYPES}\n#[derive(Clone, Default{derives})]\npub struct Config {{\n    pub value: {},\n}}\n",
             shape.declared
         );
-        let mut api = extracted(&source);
-        api.types.retain(|ty| ty.name == "Config");
+        let api = sanitized(&source);
         let externs = externs(&api.types[0], &HashSet::new());
         assert_eq!(initializer_count(&externs), 1, "{}: {externs}", shape.declared);
 
@@ -254,6 +254,82 @@ fn assert_shapes_construct(derives: &str) {
 
         compile_and_run(&directory, &[&source, &generated, &consumer]);
     }
+}
+
+/// A getter over a value the test puts into core directly: the field, its value and what Swift
+/// reads back.
+const GETTERS: &[(&str, &str, &str)] = &[
+    ("String", r#""a \"b\"".into()"#, r#""a \"b\"""#),
+    ("Option<String>", r#"Some("a".into())"#, r#"Some("a".to_string())"#),
+    ("Vec<Box<u32>>", "vec![Box::new(1)]", "vec![1]"),
+    ("std::collections::HashSet<Box<u32>>", "[Box::new(1)].into()", "vec![1]"),
+    (
+        "std::sync::Arc<Option<String>>",
+        r#"std::sync::Arc::new(Some("a".into()))"#,
+        r#"Some("a".to_string())"#,
+    ),
+    ("Box<Option<u32>>", "Box::new(Some(1))", "Some(1)"),
+    ("Box<Option<char>>", "Box::new(Some('c'))", r#"Some("c".to_string())"#),
+    (
+        "std::sync::Arc<Option<std::path::PathBuf>>",
+        r#"std::sync::Arc::new(Some("/r".into()))"#,
+        r#"Some("/r".to_string())"#,
+    ),
+    ("std::rc::Rc<str>", r#""a".into()"#, r#""a""#),
+    ("std::rc::Rc<u32>", "std::rc::Rc::new(1)", "1"),
+    ("[u32; 2]", "[1, 2]", "vec![1, 2]"),
+    // Sanitized to text by the pipeline.
+    ("std::collections::VecDeque<u32>", "[1].into()", r#""[1]""#),
+];
+
+/// The API the backend sees: extracted, then sanitized as the pipeline does.
+fn sanitized(source: &str) -> ApiSurface {
+    let mut api = extracted(source);
+    crate::cli::pipeline::sanitize_binding_projection(&mut api);
+    api.types.retain(|ty| ty.name == "Config");
+    api
+}
+
+fn assert_getters_read(derives: &str) {
+    for (index, (declared, value, read)) in GETTERS.iter().enumerate() {
+        let source = format!("#[derive(Clone{derives})]\npub struct Config {{\n    pub value: {declared},\n}}\n");
+        let generated = wrappers(&sanitized(&source), &HashSet::new());
+        let getter_start = generated.find("    pub fn value(").expect("a getter");
+        let getter_end =
+            getter_start + generated[getter_start..].find("\n    }\n").expect("its end") + "\n    }\n".len();
+        let wrapper = format!(
+            "pub struct Config(pub sample_core::Config);\nimpl Config {{\n{}}}\n",
+            &generated[getter_start..getter_end]
+        );
+        let consumer = format!(
+            "fn main() {{\n    let config = Config(sample_core::Config {{ value: {value} }});\n    \
+             assert_eq!(config.value(), {read});\n}}\n"
+        );
+        let directory = tempfile::tempdir().unwrap();
+        let directory = directory.path().join(index.to_string());
+        std::fs::create_dir(&directory).unwrap();
+
+        compile_and_run(&directory, &[&source, &wrapper, &consumer]);
+    }
+}
+
+#[test]
+fn every_getter_reads_the_plain_value_without_serde() {
+    assert_getters_read("");
+}
+
+#[test]
+fn every_getter_reads_the_plain_value_with_serde() {
+    assert_getters_read(", serde::Serialize, serde::Deserialize");
+}
+
+#[test]
+fn a_locked_field_keeps_its_ordinary_getter() {
+    let api = sanitized("pub struct Config {\n    pub value: std::sync::Mutex<String>,\n}\n");
+
+    let generated = wrappers(&api, &HashSet::new());
+
+    assert!(generated.contains(r#"format!("{:?}", self.0.value)"#), "{generated}");
 }
 
 #[test]

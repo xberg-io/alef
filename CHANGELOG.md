@@ -15,8 +15,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed (BREAKING)
 
-- **Breaking** (Rust API): `SerdeDeserializationPolicy` gains the public fields `static_borrow_fields` (#1323) and
-  `unassignable_fields` (#1325). Migration: end a struct literal with `..Default::default()`.
+- **Breaking** (Rust API): `SerdeDeserializationPolicy` gains the public fields `static_borrow_fields` (#1323),
+  `unassignable_fields` (#1325), and `locked_fields` (#1367). Migration: end a struct literal with `..Default::default()`.
 
 ### Fixed
 
@@ -27,6 +27,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   initializer instead of one that does not compile; a type with serde derives still decodes what serde can. (#1325).
 - Swift: the getter of a tuple newtype, or of a scalar or list behind `Box`, `Arc` or a set, compiles and returns the
   plain value. An optional scalar newtype is read by reference, so it no longer needs `Copy`.
+- Swift: a `String` or JSON getter of a type without serde returns the value, not its `Debug` form with quotes (#1366).
+- Swift: getters compile for boxed list elements, a pointer around an `Option` and `Rc` values. An `Arc` or `Box`
+  string getter of a serde type returns the value instead of quoted JSON (#1367).
 - Swift: a map field, an optional list or another field that crosses the bridge as JSON no longer removes the type's
   Rust-bridge initializers and `new_with_fields`; the constructor takes such a field as a JSON string and panics on
   invalid JSON. A field whose decode cannot be shown to compile (one naming a user type, `bytes`, a sanitized type, a
