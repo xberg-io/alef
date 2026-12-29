@@ -204,6 +204,42 @@ const ASSIGNABLE: &[Shape] = &[
     ),
     shape("std::sync::Arc<char>", r#""c".to_string()"#, "std::sync::Arc::new('c')"),
     shape("Box<Vec<u32>>", "vec![1]", "Box::new(vec![1])").reads("vec![1]"),
+    shape(
+        "std::sync::Arc<std::collections::HashSet<String>>",
+        r#"vec!["a".to_string()]"#,
+        r#"std::sync::Arc::new(["a".to_string()].into())"#,
+    ),
+    shape(
+        "std::sync::Arc<std::collections::BTreeSet<std::path::PathBuf>>",
+        r#"vec!["/r".to_string()]"#,
+        r#"std::sync::Arc::new(["/r".into()].into())"#,
+    ),
+    shape(
+        "std::sync::Arc<std::collections::HashSet<u32>>",
+        "vec![1]",
+        "std::sync::Arc::new([1].into())",
+    )
+    .reads("vec![1]"),
+    shape("Box<std::collections::HashSet<u32>>", "vec![1]", "Box::new([1].into())").reads("vec![1]"),
+    shape(
+        "Box<std::collections::HashSet<String>>",
+        r#"vec!["a".to_string()]"#,
+        r#"Box::new(["a".to_string()].into())"#,
+    ),
+    shape(
+        "Vec<std::sync::Arc<str>>",
+        r#"vec!["a".to_string()]"#,
+        r#"vec!["a".into()]"#,
+    ),
+];
+
+/// Shapes whose elements are behind an `Arc` anywhere but directly in a bare `Vec`.
+const SHARED_ELEMENTS: &[&str] = &[
+    "std::collections::HashSet<std::sync::Arc<str>>",
+    "std::collections::BTreeSet<std::sync::Arc<String>>",
+    "std::sync::Arc<Vec<std::sync::Arc<str>>>",
+    "Box<Vec<std::sync::Arc<str>>>",
+    "std::sync::Arc<std::collections::HashSet<std::sync::Arc<str>>>",
 ];
 
 /// Shapes that a type without serde cannot be given, whatever the argument.
@@ -221,6 +257,15 @@ const UNASSIGNABLE: &[&str] = &[
     "std::sync::Arc<Vec<Other>>",
     "&'a str",
     "Vec<&'a str>",
+    "std::collections::HashSet<std::sync::Arc<str>>",
+    "std::collections::BTreeSet<std::sync::Arc<String>>",
+    "std::sync::Arc<Vec<std::sync::Arc<str>>>",
+    "Box<Vec<std::sync::Arc<str>>>",
+    "std::sync::Arc<std::collections::HashSet<std::sync::Arc<str>>>",
+    "std::collections::HashSet<std::sync::Arc<Other>>",
+    "Box<[Other]>",
+    "std::sync::Arc<[Other]>",
+    "std::sync::Arc<std::sync::Mutex<String>>",
 ];
 
 /// Compile the whole wrapper of one `Config` per shape against its core type, and run it.
@@ -340,6 +385,19 @@ fn every_assignable_shape_compiles_without_serde() {
 #[test]
 fn every_assignable_shape_compiles_with_serde() {
     assert_shapes_construct(", serde::Serialize, serde::Deserialize");
+}
+
+#[test]
+fn a_list_of_shared_elements_behind_a_set_or_pointer_compiles() {
+    for derives in ["", ", serde::Serialize, serde::Deserialize"] {
+        for declared in SHARED_ELEMENTS {
+            let source = format!("#[derive(Clone, Default{derives})]\npub struct Config {{\n    pub value: {declared},\n}}\n");
+            let generated = wrappers(&sanitized(&source), &HashSet::new());
+            let directory = tempfile::tempdir().unwrap();
+
+            compile_and_run(directory.path(), &[&source, &generated, "fn main() {}"]);
+        }
+    }
 }
 
 #[test]

@@ -160,7 +160,8 @@ fn converted(ty: &TypeDef, field: &FieldDef, param: &str, pointer: Pointer) -> A
     if is_list {
         let items = if one != "value" {
             format!("{param}.into_iter().map(|value| {one}).collect()")
-        } else if field.is_set {
+        // A set behind a pointer is not marked `is_set`, so the pointer also means "collect".
+        } else if field.is_set || pointer != Pointer::None {
             format!("{param}.into_iter().collect()")
         } else {
             param.to_string()

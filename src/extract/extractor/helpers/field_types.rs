@@ -205,27 +205,33 @@ pub(crate) fn holds_static_borrow(ty: &syn::Type) -> bool {
 
 /// Whether the declared type (before resolution) is one an argument of the resolved type can be
 /// converted into: a plain type, a list or set of plain types, or one `Box`, `Arc` or `Cow`
-/// around those, each optionally inside an `Option`.
+/// around those, each optionally inside an `Option`. `Arc` elements are accepted only in a bare
+/// `Vec`, the one place [`detect_vec_inner_core_wrapper`] records them.
 ///
 /// Resolution erases every other wrapper, so this is the only place to tell them apart. ~keep
 pub(crate) fn is_assignable_shape(ty: &syn::Type) -> bool {
     let ty = single_type_argument(ty, &["Option"]).unwrap_or(ty);
     if let Some(pointee) = single_type_argument(ty, &["Box", "Arc"]) {
-        return is_unsized_text_or_bytes(pointee) || is_plain_type(pointee) || is_assignable_list(pointee);
+        return is_unsized_text_or_bytes(pointee) || is_plain_type(pointee) || is_list_of_owned(pointee);
     }
     if let Some(borrowed) = single_type_argument(ty, &["Cow"]) {
         return is_unsized_text_or_bytes(borrowed);
     }
-    is_plain_type(ty) || is_assignable_list(ty)
+    is_plain_type(ty) || is_list_of_owned(ty) || is_vec_of_shared(ty)
 }
 
-fn is_assignable_list(ty: &syn::Type) -> bool {
+fn is_list_of_owned(ty: &syn::Type) -> bool {
     const LISTS: [&str; 6] = ["Vec", "HashSet", "BTreeSet", "AHashSet", "IndexSet", "FxHashSet"];
-    single_type_argument(ty, &LISTS).is_some_and(|element| match single_type_argument(element, &["Arc"]) {
-        Some(shared) => is_unsized_text_or_bytes(shared) || is_plain_type(shared),
+    single_type_argument(ty, &LISTS).is_some_and(|element| {
         // These cross the bridge as JSON, which decodes into any owned shape.
-        None => is_plain_type(element) || single_type_argument(element, &["Option", "Vec"]).is_some(),
+        is_plain_type(element) || single_type_argument(element, &["Option", "Vec"]).is_some()
     })
+}
+
+fn is_vec_of_shared(ty: &syn::Type) -> bool {
+    single_type_argument(ty, &["Vec"])
+        .and_then(|element| single_type_argument(element, &["Arc"]))
+        .is_some_and(|shared| is_unsized_text_or_bytes(shared) || is_plain_type(shared))
 }
 
 /// A path without type arguments, or a map, which crosses the bridge as JSON.

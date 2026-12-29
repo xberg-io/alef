@@ -24,7 +24,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   instead of dropping them, wrapping tuple newtypes. An initializer also converts into a `Box`, `Arc` or set field.
   A field that an argument cannot be shown to fill (a reference, an array, `Rc`, `VecDeque`, a pointer around an
   `Option`, a boxed list element, a boxed or `Arc` enum, or a sanitized field of a type without serde) gets no
-  initializer instead of one that does not compile; a type with serde derives still decodes what serde can. (#1325).
+  initializer instead of one that does not compile; a type with serde derives still decodes what serde can (#1325).
+- Swift: an initializer converts into a set behind `Box` or `Arc`. A set of `Arc` elements, or a list of them behind a
+  pointer, is no longer assigned directly.
+- Swift: a `Box<[Struct]>`, `Arc<[Struct]>` or `Arc<Mutex<String>>` field no longer gets an initializer.
 - Swift: the getter of a tuple newtype, or of a scalar or list behind `Box`, `Arc` or a set, compiles and returns the
   plain value. An optional scalar newtype is read by reference, so it no longer needs `Copy`.
 - Swift: a `String` or JSON getter of a type without serde returns the value, not its `Debug` form with quotes (#1366).
