@@ -134,10 +134,6 @@ pub(super) static TEMPLATES: &[(&str, &str)] = &[
         include_str!("../templates/default_field_excluded.jinja"),
     ),
     (
-        "default_field_inner_excluded.jinja",
-        include_str!("../templates/default_field_inner_excluded.jinja"),
-    ),
-    (
         "default_field_json_bridge.jinja",
         include_str!("../templates/default_field_json_bridge.jinja"),
     ),
@@ -198,10 +194,6 @@ pub(super) static TEMPLATES: &[(&str, &str)] = &[
         include_str!("../templates/direct_field_native_string.jinja"),
     ),
     (
-        "default_field_string_like_non_serde_comment.jinja",
-        include_str!("../templates/default_field_string_like_non_serde_comment.jinja"),
-    ),
-    (
         "default_field_string_like_optional_serde.jinja",
         include_str!("../templates/default_field_string_like_optional_serde.jinja"),
     ),
@@ -210,8 +202,8 @@ pub(super) static TEMPLATES: &[(&str, &str)] = &[
         include_str!("../templates/default_field_string_like_serde.jinja"),
     ),
     (
-        "default_field_bytes_assign.jinja",
-        include_str!("../templates/default_field_bytes_assign.jinja"),
+        "default_field_value_assign.jinja",
+        include_str!("../templates/default_field_value_assign.jinja"),
     ),
     (
         "default_field_duration_assign.jinja",
@@ -304,10 +296,6 @@ pub(super) static TEMPLATES: &[(&str, &str)] = &[
     (
         "default_field_vec_enum_direct.jinja",
         include_str!("../templates/default_field_vec_enum_direct.jinja"),
-    ),
-    (
-        "default_field_vec_non_primitive_comment.jinja",
-        include_str!("../templates/default_field_vec_non_primitive_comment.jinja"),
     ),
     (
         "default_field_vec_primitive_assign.jinja",

@@ -1,4 +1,5 @@
 use super::normalization::normalize_content;
+use crate::cli::cache::page_digests::{PageRecorder, Stamped, seal_page_stamps};
 use crate::core::backend::GeneratedFile;
 use crate::core::config::Language;
 use crate::core::config::output::validate_output_path;
@@ -620,6 +621,7 @@ pub fn write_files_report(files: &[(Language, Vec<GeneratedFile>)], base_dir: &P
     let user_owned_paths = std::sync::Mutex::new(std::collections::BTreeSet::new());
     let refused_drifted_paths = std::sync::Mutex::new(std::collections::BTreeSet::new());
     let refused_create_once_paths = std::sync::Mutex::new(std::collections::BTreeSet::new());
+    let pages = PageRecorder::new(base_dir);
     // `existing` is the disk bytes the caller has already read, or `None` when the file could
     // not be read as text at all. Classified here rather than by a later pass because this is
     // the only place both sides are in hand -- see `WriteReport::refused_drifted_paths`.
@@ -676,6 +678,7 @@ pub fn write_files_report(files: &[(Language, Vec<GeneratedFile>)], base_dir: &P
                     let existing_body = crate::core::hash::strip_hash_line(&existing);
                     let normalized_body = crate::core::hash::strip_hash_line(normalized);
                     if existing_body == normalized_body {
+                        pages.note(full_path, normalized, Some(&existing));
                         apply_shebang_chmod(full_path, normalized)?;
                         debug!("  unchanged: {}", full_path.display());
                         // Deliberately records nothing. Reaching here proves only that the
@@ -688,6 +691,10 @@ pub fn write_files_report(files: &[(Language, Vec<GeneratedFile>)], base_dir: &P
                         // shared, so a coincidence on one developer's disk would freeze into
                         // ownership for everyone. A file alef genuinely wrote was recorded by
                         // the authorised-write branch below on the run that created it. ~keep
+                        return Ok(());
+                    }
+                    if pages.keeps_formatted_page(full_path, &existing, normalized) {
+                        debug!("  unchanged render, formatted page kept: {}", full_path.display());
                         return Ok(());
                     }
                     // Checked unconditionally, not only for markable extensions: content
@@ -726,6 +733,9 @@ pub fn write_files_report(files: &[(Language, Vec<GeneratedFile>)], base_dir: &P
                     }
                 }
                 atomic_write(full_path, content)?;
+                if !declared.matches(base_dir, full_path) {
+                    pages.note(full_path, normalized, None);
+                }
                 apply_shebang_chmod(full_path, normalized)?;
                 // A declared user-owned path is seeded but never recorded: the record is the
                 // unmarkable formats' equivalent of a provenance marker, and writing one
@@ -768,6 +778,8 @@ pub fn write_files_report(files: &[(Language, Vec<GeneratedFile>)], base_dir: &P
             debug!("  wrote: {}", full_path.display());
             Ok(())
         })?;
+
+    pages.commit()?;
 
     Ok(WriteReport {
         // A declared user-owned path stays in `expected_paths` on purpose. That set is what
@@ -813,6 +825,7 @@ pub fn finalize_hashes(
     _alef_toml_bytes: &[u8],
 ) -> anyhow::Result<usize> {
     let updated: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+    let pages = std::sync::Mutex::new(Vec::new());
     paths.par_iter().try_for_each(|path| -> anyhow::Result<()> {
         let content = match std::fs::read_to_string(path) {
             Ok(c) => c,
@@ -825,6 +838,13 @@ pub fn finalize_hashes(
         let stripped = hash::strip_hash_line(&content);
         let file_hash = hash::compute_file_hash(&stripped);
         let final_content = hash::inject_hash_line(&stripped, &file_hash);
+        if path.extension().is_some_and(|extension| extension == "md") {
+            pages.lock().expect("stamped-page mutex poisoned").push(Stamped {
+                path: path.clone(),
+                stamp: file_hash,
+                restamped: final_content != content,
+            });
+        }
 
         if final_content == content {
             return Ok(());
@@ -835,6 +855,7 @@ pub fn finalize_hashes(
         updated.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         Ok(())
     })?;
+    seal_page_stamps(&pages.into_inner().expect("stamped-page mutex poisoned"))?;
     Ok(updated.into_inner())
 }
 

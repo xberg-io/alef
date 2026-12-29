@@ -1,7 +1,8 @@
 //! Binding coverage from the e2e suites: the instrumented commands, and one lcov report per language.
 //!
-//! Every suite writes into its crate's directory under [`COVERAGE_DIR`]: `<language>.lcov`, or for Go
-//! `go-*.coverprofile` files, which are merged into `go.lcov` here so that no extra converter is needed.
+//! Every suite writes into its crate's directory under [`COVERAGE_DIR`]: `<language>.lcov`, or a
+//! format of its own (Go cover profiles, the JaCoCo XML report, the .NET collector's directory) that
+//! is turned into `<language>.lcov` here, so that no extra converter is needed.
 
 use std::collections::BTreeMap;
 use std::path::Path;
@@ -9,6 +10,12 @@ use std::path::Path;
 use anyhow::Context as _;
 
 use crate::core::config::{Language, ResolvedCrateConfig, resolve_output_dir};
+
+mod convert;
+mod instrument;
+
+use instrument::{CSHARP_RESULTS, JACOCO_REPORT};
+pub use instrument::{Instrumentation, instrumentation};
 
 /// Where coverage data lands, relative to the workspace root.
 pub const COVERAGE_DIR: &str = "target/coverage";
@@ -24,10 +31,15 @@ fn coverage_dir(config: &ResolvedCrateConfig) -> String {
     format!("{COVERAGE_DIR}/{}", config.name)
 }
 
+/// The import name of the Python package the scaffolded `pyproject.toml` builds.
+fn python_package(config: &ResolvedCrateConfig) -> String {
+    crate::scaffold::naming::python_pip_name(config).replace('-', "_")
+}
+
 /// Remove the reports of `lang`, so that a suite writing none cannot pass on an earlier run's data.
 pub fn remove_reports(config: &ResolvedCrateConfig, base_dir: &Path, lang: Language) -> anyhow::Result<()> {
     let dir = base_dir.join(coverage_dir(config));
-    let report = format!("{lang}.lcov");
+    let report = format!("{lang}.");
     let profile = format!("{lang}-");
     let entries = match std::fs::read_dir(&dir) {
         Ok(entries) => entries,
@@ -37,9 +49,11 @@ pub fn remove_reports(config: &ResolvedCrateConfig, base_dir: &Path, lang: Langu
     for entry in entries {
         let entry = entry.with_context(|| format!("failed to read {}", dir.display()))?;
         let name = entry.file_name().to_string_lossy().into_owned();
-        if name == report || (name.starts_with(&profile) && name.ends_with(".coverprofile")) {
-            std::fs::remove_file(entry.path())
-                .with_context(|| format!("failed to remove {}", entry.path().display()))?;
+        let remove = || format!("failed to remove {}", entry.path().display());
+        if name == CSHARP_RESULTS && lang == Language::Csharp {
+            std::fs::remove_dir_all(entry.path()).with_context(remove)?;
+        } else if name.starts_with(&report) || (name.starts_with(&profile) && name.ends_with(".coverprofile")) {
+            std::fs::remove_file(entry.path()).with_context(remove)?;
         }
     }
     Ok(())
@@ -165,6 +179,70 @@ impl LanguageCoverage {
     }
 }
 
+/// The directory, relative to the repository, that the Java package's sources sit under.
+fn java_source_root(config: &ResolvedCrateConfig, base_dir: &Path, file: &str) -> String {
+    let project = config.package_dir(Language::Java);
+    let standard = format!("{project}/src/main/java");
+    if base_dir.join(&standard).join(file).is_file() {
+        standard
+    } else {
+        project
+    }
+}
+
+/// Write `<language>.lcov` from the reports that are not lcov under a repository path yet.
+fn convert_reports(config: &ResolvedCrateConfig, base_dir: &Path, dir: &Path) -> anyhow::Result<()> {
+    let read =
+        |path: &Path| std::fs::read_to_string(path).with_context(|| format!("failed to read {}", path.display()));
+    let write = |name: &str, content: &str| {
+        std::fs::write(dir.join(name), content).with_context(|| format!("failed to write {name}"))
+    };
+
+    let jacoco = dir.join(JACOCO_REPORT);
+    if jacoco.is_file() {
+        let lcov = convert::jacoco_to_lcov(&read(&jacoco)?, |file| {
+            format!("{}/{file}", java_source_root(config, base_dir, file))
+        })?;
+        write("java.lcov", &lcov)?;
+    }
+
+    let results = dir.join(CSHARP_RESULTS);
+    if results.is_dir() {
+        let mut runs = Vec::new();
+        for entry in std::fs::read_dir(&results).with_context(|| format!("failed to read {}", results.display()))? {
+            let report = entry?.path().join("coverage.info");
+            if report.is_file() {
+                runs.push(report);
+            }
+        }
+        runs.sort();
+        let mut lcov = String::new();
+        for report in &runs {
+            lcov.push_str(&read(report)?);
+        }
+        if !lcov.is_empty() {
+            write("csharp.lcov", &convert::repository_paths(&lcov, base_dir, None))?;
+        }
+    }
+
+    let package = python_package(config);
+    let python_dir = config.package_dir(Language::Python);
+    for (name, python) in [
+        ("python.lcov", Some((package.as_str(), python_dir.as_str()))),
+        ("ruby.lcov", None),
+    ] {
+        let path = dir.join(name);
+        if path.is_file() {
+            let report = read(&path)?;
+            let mapped = convert::repository_paths(&report, base_dir, python);
+            if mapped != report {
+                write(name, &mapped)?;
+            }
+        }
+    }
+    Ok(())
+}
+
 /// Merge the Go profiles into `go.lcov`, then total every `<language>.lcov`.
 ///
 /// Every language in `expected` gets a row, with zero lines when it produced no data.
@@ -175,6 +253,9 @@ pub fn collect(
 ) -> anyhow::Result<Vec<LanguageCoverage>> {
     let reports = coverage_dir(config);
     let dir = base_dir.join(&reports);
+    if dir.is_dir() {
+        convert_reports(config, base_dir, &dir)?;
+    }
     let mut names: Vec<String> = match std::fs::read_dir(&dir) {
         Ok(entries) => entries
             .map(|entry| Ok(entry?.file_name().to_string_lossy().into_owned()))
@@ -365,5 +446,88 @@ function = "run"
 
         assert_eq!(files.map(|file| root.join(file).exists()), [false, false, true, true]);
         remove_reports(&config(""), &workspace.path().join("absent"), Language::Go).expect("nothing to remove");
+    }
+
+    fn bindings() -> ResolvedCrateConfig {
+        let parsed: crate::core::config::NewAlefConfig = toml::from_str(
+            r#"
+[workspace]
+languages = ["ffi", "python", "ruby", "java", "csharp"]
+[[crates]]
+name = "my-lib"
+sources = ["src/lib.rs"]
+[crates.java]
+package = "com.example"
+"#,
+        )
+        .expect("config parses");
+        parsed.resolve().expect("config resolves").remove(0)
+    }
+
+    #[test]
+    fn e2e_commands_are_instrumented_through_the_environment() {
+        let workspace = tempfile::tempdir().expect("temporary workspace");
+        let prepare = |lang| instrumentation(&bindings(), workspace.path(), lang).expect("prepare");
+        let value = |prepared: &Instrumentation, name: &str| {
+            let found = prepared.env.iter().find(|(key, _)| *key == name);
+            found.map(|(_, value)| value.clone()).expect("variable is set")
+        };
+
+        let python = prepare(Language::Python).expect("python");
+        assert!(
+            value(&python, "PYTEST_ADDOPTS").contains("--cov='my_lib'"),
+            "{python:?}"
+        );
+        let ruby = prepare(Language::Ruby).expect("ruby");
+        assert!(value(&ruby, "RUBYOPT").ends_with("-rruby-coverage"), "{ruby:?}");
+        assert!(Path::new(&value(&ruby, "RUBYLIB")).join("ruby-coverage.rb").is_file());
+        let csharp = prepare(Language::Csharp).expect("csharp");
+        assert!(Path::new(&value(&csharp, "VSTestSetting")).is_file());
+        let java = prepare(Language::Java).expect("java");
+        assert!(
+            value(&java, "JAVA_TOOL_OPTIONS").contains("includes=com.example.*"),
+            "{java:?}"
+        );
+        assert_eq!((java.before.len(), java.after.len()), (2, 1));
+        assert!(prepare(Language::Node).is_none());
+    }
+
+    #[test]
+    fn reports_in_other_formats_are_counted_and_removed_with_their_language() {
+        let workspace = tempfile::tempdir().expect("temporary workspace");
+        let dir = workspace.path().join(COVERAGE_DIR).join("my-lib");
+        std::fs::create_dir_all(dir.join("csharp-results/run")).expect("coverage directory");
+        std::fs::write(
+            dir.join("java.jacoco.xml"),
+            "<package name=\"com/example\"><sourcefile name=\"A.java\"><line nr=\"1\" ci=\"1\"/></sourcefile></package>",
+        )
+        .expect("write report");
+        std::fs::write(
+            dir.join("csharp-results/run/coverage.info"),
+            "SF:A.cs\nDA:1,1\nDA:2,0\nend_of_record\n",
+        )
+        .expect("write report");
+        std::fs::write(
+            dir.join("python.lcov"),
+            "SF:venv/site-packages/my_lib/api.py\nDA:1,0\nend_of_record\n",
+        )
+        .expect("write report");
+        let languages = [Language::Csharp, Language::Java, Language::Python];
+
+        let rows = collect(&bindings(), workspace.path(), &languages).expect("collect");
+
+        assert_eq!(
+            rows.iter()
+                .map(|r| (r.language.as_str(), r.covered, r.total))
+                .collect::<Vec<_>>(),
+            [("csharp", 1, 2), ("java", 1, 1), ("python", 0, 1)]
+        );
+        let python = std::fs::read_to_string(dir.join("python.lcov")).expect("python.lcov");
+        assert!(python.starts_with("SF:packages/python/my_lib/api.py\n"), "{python}");
+
+        for lang in languages {
+            remove_reports(&bindings(), workspace.path(), lang).expect("remove");
+        }
+        assert_eq!(std::fs::read_dir(&dir).expect("coverage directory").count(), 0);
     }
 }

@@ -1,5 +1,6 @@
 use super::normalization::normalize_content;
 use super::write::apply_shebang_chmod;
+use crate::cli::cache::page_digests::PageRecorder;
 use crate::core::backend::GeneratedFile;
 use crate::core::config::{Language, ResolvedCrateConfig};
 use crate::core::ir::ApiSurface;
@@ -247,6 +248,7 @@ pub fn write_scaffold_files_report(
     let declared = super::user_owned::declared_user_owned(base_dir)?;
     let mut report = super::write::WriteReport::default();
     let mut prepared = std::collections::BTreeMap::new();
+    let pages = PageRecorder::new(base_dir);
     for file in files {
         if let Some(existing) = prepared.insert(file.path.clone(), file) {
             anyhow::ensure!(
@@ -344,6 +346,7 @@ pub fn write_scaffold_files_report(
                 crate::core::hash::strip_hash_line(existing) == crate::core::hash::strip_hash_line(&normalized)
             });
             if is_unchanged {
+                pages.note(&full_path, &normalized, existing_text.as_deref());
                 apply_shebang_chmod(&full_path, &normalized)?;
                 debug!("  unchanged: {}", full_path.display());
                 // Deliberately records nothing. Byte-equality with this run's output is not
@@ -355,6 +358,14 @@ pub fn write_scaffold_files_report(
                 // developer's disk would become a permanent claim in every clone. Files alef
                 // really owns were recorded by the authorised-write path below on the run
                 // that created them. ~keep
+                continue;
+            }
+            if existing_text
+                .as_deref()
+                .is_some_and(|existing| pages.keeps_formatted_page(&full_path, existing, &normalized))
+            {
+                debug!("  unchanged render, formatted page kept: {}", full_path.display());
+                report.expected_paths.insert(full_path.clone());
                 continue;
             }
             if !is_poly_merge_target && !ruby_gemfile.is_target() {
@@ -426,6 +437,9 @@ pub fn write_scaffold_files_report(
                 .with_context(|| format!("failed to create directory {}", parent.display()))?;
         }
         super::write::atomic_write(&full_path, normalized.as_bytes())?;
+        if !declared.matches(base_dir, &full_path) {
+            pages.note(&full_path, &normalized, None);
+        }
         apply_shebang_chmod(&full_path, &normalized)?;
         // A snippet already owned by the coverage ledger is deliberately NOT copied into
         // `.alef-ownership.toml`. Recording it would put one fact in two records that can then
@@ -455,6 +469,7 @@ pub fn write_scaffold_files_report(
     // phases, and a summary printed by one writer can only ever describe that writer's refusals —
     // which is how `alef all` came to report the scaffold phase's refusals while silently omitting
     // every binding-phase one. Callers accumulate with `absorb_unwritten` and report once. ~keep
+    pages.commit()?;
     Ok(report)
 }
 

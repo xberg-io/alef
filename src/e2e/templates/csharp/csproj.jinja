@@ -22,6 +22,9 @@
     <PackageReference Include="Microsoft.NET.Test.Sdk" Version="{{ microsoft_net_test_sdk_version }}" />
     <PackageReference Include="xunit.v3.mtp-off" Version="{{ xunit_version }}" />
     <PackageReference Include="xunit.runner.visualstudio" Version="{{ xunit_runner_version }}" />
+{% if coverlet_version %}
+    <PackageReference Include="coverlet.collector" Version="{{ coverlet_version }}" />
+{% endif %}
 {% if extras_block %}
 {{ extras_block }}
 {% endif %}

@@ -7,8 +7,27 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- `alef test --e2e --coverage` instruments the project's own `e2e` commands for Python (pytest-cov), Ruby (`Coverage`),
+  C# (coverlet) and Java (JaCoCo), so these need no `e2e_coverage` command. The report names repository paths. The
+  generated e2e projects depend on `pytest-cov` and `coverlet.collector`: run `alef e2e generate` once (#1297).
+
 ### Fixed
 
+- Swift: an initializer of a type without serde derives assigns its string, path, `char`, JSON and list arguments
+  instead of dropping them. An argument whose declared type cannot be shown to take the value (a reference, `Rc`, a set,
+  a boxed element, or a sanitized list of a serde type) gets no initializer (#1325).
+- Swift: a map field, an optional list or another field that crosses the bridge as JSON no longer removes the type's
+  Rust-bridge initializers and `new_with_fields`; the constructor takes such a field as a JSON string and panics on
+  invalid JSON. A field whose decode cannot be shown to compile (one naming a user type, `bytes`, a sanitized type, a
+  `'static` borrow, a type with a lifetime parameter or an `Arc`/`Cow` wrapper) still gets no initializer. Each recorded signature is declared on its own, and a signature that `exclude_fields` reduces to
+  another one is declared once (#1323).
+- `alef verify` without `poly` detects a stale Markdown page, and `alef generate`, `all`, `docs` and `readme` without
+  `poly` leave a formatted page alone while its render is unchanged. `.alef-generation.toml` records, under `[pages]`,
+  a digest of each page's render and the stamp of the file written from it: regenerate once and commit it, and resolve
+  a merge conflict in it by running `alef all`, which skips the stage caches then (#1287). A page that is not the file the record was made from is counted
+  as not checked. `docs` and `readme` leave an unreadable record unchanged.
 - e2e (Java, C#, Kotlin): a `min_length` or `max_length` assertion on a byte-array result measures the array instead
   of being skipped or emitting a `String` accessor. Java and C# also read a call-level `result_is_bytes`, and all
   three recognize a `Vec<u8>` return from the IR (#1339).

@@ -67,6 +67,7 @@ pub(super) fn render_pyproject(pkg_name: &str, pkg_path: &str, pkg_version: &str
                 format!("\"{pkg_name}\""),
                 format!("\"pytest{}\"", tv::pypi::PYTEST),
                 format!("\"pytest-asyncio{}\"", tv::pypi::PYTEST_ASYNCIO),
+                format!("\"pytest-cov{}\"", tv::pypi::PYTEST_COV),
                 format!("\"pytest-timeout{}\"", tv::pypi::PYTEST_TIMEOUT),
             ];
             (
@@ -552,6 +553,15 @@ if _TEST_DOCUMENTS.is_dir():
 mod tests {
     use super::*;
     use crate::e2e::config::DependencyMode;
+
+    #[test]
+    fn only_the_local_e2e_project_depends_on_the_coverage_plugin() {
+        let render = |mode| render_pyproject("pkg", "../../packages/python", "1.0.0", mode);
+        let dependency = format!("\"pytest-cov{}\"", tv::pypi::PYTEST_COV);
+
+        assert!(render(DependencyMode::Local).contains(&dependency));
+        assert!(!render(DependencyMode::Registry).contains("pytest-cov"));
+    }
 
     #[test]
     fn render_pyproject_local_uses_uv_sources_block() {
