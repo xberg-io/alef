@@ -1,4 +1,5 @@
 use super::manifest::{self, Declared};
+use super::text;
 use super::*;
 use crate::core::config::NewAlefConfig;
 use crate::core::ir::ApiSurface;
@@ -324,4 +325,238 @@ fn a_packaged_archive_lists_the_licence_and_notice_files() {
             "{name} not in:\n{listing}"
         );
     }
+}
+
+fn issues_for(config: &ResolvedCrateConfig, root: &Path) -> String {
+    verify_license(config, LANGUAGES, &scaffolded(config), root)
+        .expect("verify")
+        .join("\n")
+}
+
+fn put(root: &Path, path: &str, content: &str) {
+    let path = root.join(path);
+    fs::create_dir_all(path.parent().expect("parent")).expect("directory");
+    fs::write(path, content).expect("write");
+}
+
+fn read(root: &Path, path: &str) -> String {
+    fs::read_to_string(root.join(path)).expect(path)
+}
+
+#[test]
+fn a_workspace_only_root_pyproject_needs_no_licence() {
+    for marker in [
+        "classifiers = [\"Private :: Do Not Upload\"]\n",
+        "[tool.setuptools]\npackages = []\n",
+        "[tool.uv]\npackage = false\n",
+    ] {
+        let content = format!("[project]\nname = \"demo-workspace\"\n{marker}");
+        assert_eq!(
+            manifest::declared(Path::new("pyproject.toml"), &content, None),
+            Declared::NotApplicable,
+            "{content}"
+        );
+    }
+    assert_eq!(
+        manifest::declared(Path::new("pyproject.toml"), "[project]\nname = \"demo\"\n", None),
+        Declared::Missing
+    );
+}
+
+#[test]
+fn nuget_items_point_at_each_file_where_it_lives_in_the_repository() {
+    let root = project(Some(MIT_TEXT));
+    let config = config_with(root.path(), "license = \"MIT\"");
+
+    let items = nuget_license_items(&config);
+
+    assert!(items.contains("Include=\"../../../legal/GRAMMARS.md\""), "{items}");
+    assert!(items.contains("Include=\"../../../LICENSE\""), "{items}");
+}
+
+#[test]
+fn a_csproj_and_a_zon_that_leave_a_file_out_are_reported() {
+    let names = ["LICENSE".to_string(), "GRAMMARS.md".to_string()];
+    let csproj = "<PackageId>a</PackageId>\n<None Include=\"../../../LICENSE\" Pack=\"true\" PackagePath=\"/\" />";
+    let zon = ".{\n    .paths = .{\n        \"src\",\n        \"LICENSE\",\n    },\n}\n";
+
+    assert_eq!(
+        manifest::unlisted(Path::new("A.csproj"), csproj, &names),
+        ["GRAMMARS.md"]
+    );
+    assert_eq!(
+        manifest::unlisted(Path::new("build.zig.zon"), zon, &names),
+        ["GRAMMARS.md"]
+    );
+    assert_eq!(
+        manifest::unlisted(Path::new("A.csproj"), "<PackageId>a</PackageId>", &names),
+        names
+    );
+    assert_eq!(
+        manifest::unlisted(Path::new("A.csproj"), "<IsPackable>false</IsPackable>", &names),
+        Vec::<String>::new()
+    );
+}
+
+#[test]
+fn an_identical_copy_that_already_existed_follows_the_root_file() {
+    let root = project(Some(MIT_TEXT));
+    let config = config_with(root.path(), "license = \"MIT\"");
+    put(root.path(), "packages/go/LICENSE", MIT_TEXT);
+    write_all(root.path(), &scaffolded(&config));
+
+    put(root.path(), "LICENSE", "new terms\n");
+    write_all(root.path(), &scaffolded(&config));
+
+    assert_eq!(read(root.path(), "packages/go/LICENSE"), "new terms\n");
+}
+
+#[test]
+fn a_hand_edit_to_a_written_copy_is_kept() {
+    let root = project(Some(MIT_TEXT));
+    let config = config_with(root.path(), "license = \"MIT\"");
+    write_all(root.path(), &scaffolded(&config));
+
+    put(root.path(), "packages/python/LICENSE", "edited by hand\n");
+    write_all(root.path(), &scaffolded(&config));
+    put(root.path(), "LICENSE", "new terms\n");
+    write_all(root.path(), &scaffolded(&config));
+
+    assert_eq!(read(root.path(), "packages/python/LICENSE"), "edited by hand\n");
+    assert_eq!(read(root.path(), "packages/go/LICENSE"), "new terms\n");
+}
+
+#[test]
+fn a_configured_notice_follows_the_root_without_an_alef_toml() {
+    let root = project(Some(MIT_TEXT));
+    let config = config_with(root.path(), "license = \"MIT\"");
+    write_all(root.path(), &scaffolded(&config));
+
+    put(root.path(), "legal/GRAMMARS.md", "# Newer notices\n");
+    write_all(root.path(), &scaffolded(&config));
+
+    assert_eq!(read(root.path(), "packages/go/GRAMMARS.md"), "# Newer notices\n");
+}
+
+#[test]
+fn publishable_workspace_members_receive_the_files_and_nested_copies_are_checked() {
+    let root = project(Some(MIT_TEXT));
+    put(
+        root.path(),
+        "Cargo.toml",
+        "[workspace]\nmembers = [\"crates/*\"]\nexclude = [\"crates/excluded\"]\n",
+    );
+    for (name, extra) in [
+        ("demo-cli", ""),
+        ("demo-private", "publish = false\n"),
+        ("demo-other", "license = \"Apache-2.0\"\n"),
+        ("excluded", ""),
+    ] {
+        put(
+            root.path(),
+            &format!("crates/{name}/Cargo.toml"),
+            &format!("[package]\nname = \"{name}\"\n{extra}"),
+        );
+    }
+    let config = config_with(root.path(), "license = \"MIT\"");
+
+    let files = scaffolded(&config);
+
+    let has = |path: &str| files.iter().any(|file| file.path == Path::new(path));
+    assert!(has("crates/demo-cli/LICENSE"));
+    for skipped in ["demo-private", "demo-other", "excluded"] {
+        assert!(!has(&format!("crates/{skipped}/LICENSE")), "{skipped}");
+    }
+
+    write_all(root.path(), &files);
+    put(root.path(), "packages/java/src/main/java/LICENSE", "stale\n");
+    put(root.path(), "packages/java/third_party/x/LICENSE", "theirs\n");
+    let issues = issues_for(&config, root.path());
+    assert!(
+        issues.contains("crates/demo-cli/Cargo.toml: declares no licence"),
+        "{issues}"
+    );
+    assert!(
+        issues.contains("packages/java/src/main/java/LICENSE: differs from the root file"),
+        "{issues}"
+    );
+    assert!(!issues.contains("third_party"), "{issues}");
+}
+
+#[test]
+fn a_licence_text_is_identified_from_its_head() {
+    let bsd3 = "Copyright (c) X\n\nRedistribution and use in source and binary forms, with or without\n\
+                modification, are permitted.\n3. Neither the name of X nor the names may be used to \
+                endorse or promote products derived from this software.\n";
+    let bsd3_names = bsd3.replace("Neither the name of X nor the names", "The names of X may not");
+    let appendix = format!("{MIT_TEXT}{}\n{bsd3}", "filler ".repeat(600));
+
+    assert_eq!(text::identify(bsd3), Some("BSD-3-Clause"));
+    assert_eq!(text::identify(&bsd3_names), Some("BSD-3-Clause"));
+    assert_eq!(text::identify(&appendix), Some("MIT"));
+    let late = format!("Some other terms.\n{}\n{MIT_TEXT}", "filler ".repeat(600));
+    assert_eq!(text::identify(&late), None);
+}
+
+#[test]
+fn a_root_licence_text_is_accepted_when_any_file_matches_any_declared_term() {
+    let root = project(Some(MIT_TEXT));
+    put(
+        root.path(),
+        "LICENSE-APACHE",
+        "Apache License\nVersion 2.0, January 2004\n",
+    );
+    for license in ["MIT AND Unicode-3.0", "(Apache-2.0 OR Zlib) AND Unicode-3.0"] {
+        let config = config_with(root.path(), &format!("license = \"{license}\""));
+        let issues = issues_for(&config, root.path());
+        assert!(!issues.contains("the text is"), "{license}: {issues}");
+    }
+    let config = config_with(root.path(), "license = \"BSD-3-Clause\"");
+    assert!(issues_for(&config, root.path()).contains("the text is"));
+}
+
+#[test]
+fn an_adopted_copy_follows_the_root_file() {
+    let root = project(Some(MIT_TEXT));
+    let config = config_with(root.path(), "license = \"MIT\"");
+    put(root.path(), "packages/go/LICENSE", "hand written\n");
+    let files = scaffolded(&config);
+    write_all(root.path(), &files);
+    let managed: Vec<_> = files
+        .iter()
+        .filter(|file| file.path == Path::new("packages/go/LICENSE"))
+        .map(|file| crate::cli::commands::adopt::ManagedOutput {
+            relative: file.path.clone(),
+            content: file.content.clone(),
+            create_once: false,
+        })
+        .collect();
+    let options = crate::cli::commands::adopt::AdoptOptions {
+        target: "packages/go/LICENSE".to_string(),
+        base_dir: root.path().to_path_buf(),
+        write: true,
+        converged_only: false,
+        clobber_create_once_seeds: false,
+    };
+
+    crate::cli::commands::adopt::run(&options, &managed).expect("adopt");
+    write_all(root.path(), &scaffolded(&config));
+
+    assert_eq!(read(root.path(), "packages/go/LICENSE"), MIT_TEXT);
+}
+
+#[test]
+fn members_are_found_when_the_project_root_is_the_working_directory() {
+    let root = TempDir::new().expect("tempdir");
+    put(root.path(), "Cargo.toml", "[workspace]\nmembers = [\"crates/*\"]\n");
+    put(
+        root.path(),
+        "crates/demo-cli/Cargo.toml",
+        "[package]\nname = \"demo-cli\"\n",
+    );
+    let _cwd = crate::test_support::CwdGuard::enter(root.path());
+
+    let found = super::members::publishable(Path::new("."), None);
+
+    assert_eq!(found, BTreeSet::from([PathBuf::from("crates/demo-cli")]));
 }

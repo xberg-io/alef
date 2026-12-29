@@ -4,8 +4,24 @@ use super::manifest::{self, Declared};
 use super::{declared_license, license_files_in, text};
 use crate::core::backend::GeneratedFile;
 use crate::core::config::{Language, ResolvedCrateConfig};
-use std::collections::BTreeSet;
+use anyhow::Context as _;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
+
+/// Build output and vendored code, whose licences are not the project's.
+const THIRD_PARTY_DIRECTORIES: [&str; 11] = [
+    "target",
+    "pkg",
+    "tmp",
+    "node_modules",
+    "vendor",
+    "vendored",
+    "third_party",
+    "deps",
+    "_build",
+    "build",
+    "dist",
+];
 
 /// Every way the tree under `base_dir` fails to carry the declared licence: missing or stale
 /// copies, manifests that omit or contradict it or leave the files out of the published
@@ -61,21 +77,81 @@ pub(crate) fn verify_license(
         }
     }
 
-    let alternatives = manifest::alternatives(&license);
-    for (name, source) in &sources {
-        if !super::is_license_name(name) {
-            continue;
-        }
-        let content = std::fs::read_to_string(source)?;
-        if let Some(found) = text::identify(&content)
-            && !alternatives.iter().any(|id| id.starts_with(found))
-        {
-            issues.push(format!(
-                "{name}: the text is {found}, but the declared licence is `{license}`"
-            ));
+    issues.extend(nested_copies(config, languages, files, &sources, base_dir, &|path| {
+        declared.matches(base_dir, path)
+    }));
+    issues.extend(root_text_issue(&license, &sources)?);
+    Ok(issues)
+}
+
+/// A licence file below a package directory, named like a root one but saying something else.
+/// The copies alef writes are checked above.
+fn nested_copies(
+    config: &ResolvedCrateConfig,
+    languages: &[Language],
+    files: &[GeneratedFile],
+    sources: &BTreeMap<String, PathBuf>,
+    base_dir: &Path,
+    user_owned: &dyn Fn(&Path) -> bool,
+) -> Vec<String> {
+    let written: BTreeSet<&Path> = files.iter().map(|file| file.path.as_path()).collect();
+    let mut found = BTreeSet::new();
+    for directory in super::package_directories(config, languages, files) {
+        let walker = walkdir::WalkDir::new(base_dir.join(&directory))
+            .into_iter()
+            .filter_entry(|entry| {
+                let name = entry.file_name().to_string_lossy();
+                entry.depth() == 0
+                    || !entry.file_type().is_dir()
+                    || !(name.starts_with('.') || THIRD_PARTY_DIRECTORIES.contains(&name.as_ref()))
+            });
+        for entry in walker.flatten() {
+            let path = entry.path();
+            let Some(source) = entry
+                .file_name()
+                .to_str()
+                .filter(|name| super::is_license_name(name))
+                .and_then(|name| sources.get(name))
+            else {
+                continue;
+            };
+            let Ok(relative) = path.strip_prefix(base_dir) else {
+                continue;
+            };
+            if written.contains(relative) || user_owned(path) {
+                continue;
+            }
+            let same = std::fs::read_to_string(path)
+                .ok()
+                .zip(std::fs::read_to_string(source).ok())
+                .is_some_and(|(copy, root)| same_text(&copy, &root));
+            if !same {
+                found.insert(format!("{}: differs from the root file", relative.display()));
+            }
         }
     }
-    Ok(issues)
+    found.into_iter().collect()
+}
+
+/// The root licence texts against the declared expression. One file matching one term is
+/// enough; texts alef does not recognise say nothing.
+fn root_text_issue(license: &str, sources: &BTreeMap<String, PathBuf>) -> anyhow::Result<Option<String>> {
+    let terms: Vec<&str> = license
+        .split(|c: char| c.is_whitespace() || matches!(c, '(' | ')' | '/'))
+        .filter(|term| !term.is_empty() && !matches!(*term, "OR" | "AND" | "WITH"))
+        .collect();
+    let mut others = Vec::new();
+    for (name, source) in sources.iter().filter(|(name, _)| super::is_license_name(name)) {
+        let content = std::fs::read_to_string(source).with_context(|| format!("reading {}", source.display()))?;
+        let Some(found) = text::identify(&content) else {
+            continue;
+        };
+        if terms.iter().any(|term| term.starts_with(found)) {
+            return Ok(None);
+        }
+        others.push(format!("{name}: the text is {found}"));
+    }
+    Ok((!others.is_empty()).then(|| format!("{}, but the declared licence is `{license}`", others.join("; "))))
 }
 
 /// Formatters reflow Markdown notices, so only the non-whitespace content has to match.

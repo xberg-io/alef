@@ -85,11 +85,29 @@ fn cargo(content: &str, workspace_license: Option<&str>) -> Declared {
     }
 }
 
+/// A `[project]` table that only owns a workspace's tooling: PyPI rejects it, or it holds no
+/// code.
+fn is_workspace_only(document: &toml::Value) -> bool {
+    let private = toml_value(document, &["project", "classifiers"])
+        .and_then(|value| value.as_array().cloned())
+        .is_some_and(|classifiers| {
+            classifiers
+                .iter()
+                .filter_map(toml::Value::as_str)
+                .any(|classifier| classifier.starts_with("Private ::"))
+        });
+    let unpackaged = toml_value(document, &["tool", "uv", "package"]) == Some(toml::Value::Boolean(false));
+    let empty = toml_value(document, &["tool", "setuptools", "packages"])
+        .and_then(|value| value.as_array().map(Vec::is_empty))
+        == Some(true);
+    private || unpackaged || empty
+}
+
 fn pyproject(content: &str) -> Declared {
     let Ok(document) = toml::from_str::<toml::Value>(content) else {
         return Declared::Missing;
     };
-    if document.get("project").is_none() {
+    if document.get("project").is_none() || is_workspace_only(&document) {
         return Declared::NotApplicable;
     }
     match toml_value(&document, &["project", "license"]) {
@@ -140,8 +158,30 @@ fn gradle(content: &str) -> Declared {
     assigned(content, r#"(?s)licenses\s*\{.*?name(?:\.set\(|\s*=\s*)("[^"]*")"#)
 }
 
+fn is_packable(content: &str) -> bool {
+    !content.contains("<IsPackable>false</IsPackable>") && content.contains("<PackageId>")
+}
+
+/// The base names of the files a csproj packs.
+fn packed(content: &str) -> Vec<String> {
+    let item = regex::Regex::new(r"<(?:None|Content)\s[^>]*>").expect("valid pattern");
+    let include = regex::Regex::new(r#"Include\s*=\s*"([^"]*)""#).expect("valid pattern");
+    item.find_iter(content)
+        .map(|found| found.as_str())
+        .filter(|item| item.to_ascii_lowercase().contains("pack=\"true\""))
+        .filter_map(|item| include.captures(item))
+        .flat_map(|capture| {
+            capture[1]
+                .split(';')
+                .filter_map(|path| path.rsplit(['/', '\\']).next())
+                .map(str::to_string)
+                .collect::<Vec<_>>()
+        })
+        .collect()
+}
+
 fn csproj(content: &str) -> Declared {
-    if content.contains("<IsPackable>false</IsPackable>") || !content.contains("<PackageId>") {
+    if !is_packable(content) {
         return Declared::NotApplicable;
     }
     let pattern =
@@ -237,18 +277,28 @@ pub(super) fn unlisted(path: &Path, content: &str, names: &[String]) -> Vec<Stri
         "package.json" => r#"(?s)"files"\s*:\s*\[(.*?)\]"#,
         "pyproject.toml" => r"(?sm)^license-files\s*=\s*\[(.*?)\]",
         "mix.exs" => r"files:\s*~w\((.*?)\)",
+        "build.zig.zon" => r"(?s)\.paths\s*=\s*\.\{(.*?)\}",
         _ if name.ends_with(".gemspec") => r"Dir\.glob\(%W?\[(.*?)\]",
+        _ if name.ends_with(".csproj") && is_packable(content) => "",
         _ => return Vec::new(),
     };
-    let pattern = regex::Regex::new(list).expect("valid pattern");
-    let Some(capture) = pattern.captures(content) else {
-        return Vec::new();
-    };
-    let entries: Vec<String> = if name == "mix.exs" || name.ends_with(".gemspec") {
-        capture[1].split_whitespace().map(str::to_string).collect()
+    let entries: Vec<String> = if list.is_empty() {
+        packed(content)
     } else {
-        quoted(&capture[1])
+        let pattern = regex::Regex::new(list).expect("valid pattern");
+        let Some(capture) = pattern.captures(content) else {
+            return Vec::new();
+        };
+        if name == "mix.exs" || name.ends_with(".gemspec") {
+            capture[1].split_whitespace().map(str::to_string).collect()
+        } else {
+            quoted(&capture[1])
+        }
     };
+    // Zig reads an empty path as the whole package. ~keep
+    if name == "build.zig.zon" && entries.iter().any(|entry| entry.is_empty() || entry == ".") {
+        return Vec::new();
+    }
     // npm always packs LICENSE and LICENCE files, whatever `files` lists. ~keep
     names
         .iter()

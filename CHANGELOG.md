@@ -11,8 +11,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - The root `LICENSE*`, `NOTICE*`, `ATTRIBUTIONS.md` and `THIRD_PARTY_LICENSES*` files, and any file listed in the new
   `[package_metadata] notice_files`, are copied into every package directory, listed by the generated manifests and
-  added to the `alef publish` archives. Copies follow the root file; a hand-written file at the same path is kept and
-  reported. An unconfigured licence falls back to Cargo's `[workspace.package] license` (#1371).
+  added to the `alef publish` archives. Publishable Cargo workspace members receive them too, unless they declare
+  another licence. Copies follow the root file; a hand-written or hand-edited file at the same path is kept and
+  reported, as is a nested licence file that differs from the root one. An unconfigured licence falls back to Cargo's `[workspace.package] license` (#1371).
 - `alef test --e2e --coverage` instruments the project's own `e2e` commands for Python (pytest-cov), Ruby (`Coverage`),
   C# (coverlet) and Java (JaCoCo), so these need no `e2e_coverage` command. The report names repository paths. The
   generated e2e projects depend on `pytest-cov` and `coverlet.collector`: run `alef e2e generate` once (#1297).

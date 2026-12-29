@@ -58,6 +58,9 @@ const GENERATION_RECORD_HEADER: &str = "\
 # `alef:hash:` stamp of the file written from it, so that a run without `poly` can tell a
 # formatted page from a stale one.
 #
+# `[copies]` holds a digest of each licence or notice copy alef last wrote. A copy that no
+# longer matches was edited by hand and is left alone.
+#
 # Resolve a merge conflict in this file by running `alef all`. If `alef generate` has already
 # rewritten it, run `alef all --clean` to record every page again.
 #
@@ -70,6 +73,8 @@ struct GenerationRecordFile {
     crates: BTreeMap<String, String>,
     #[serde(default)]
     pages: BTreeMap<String, String>,
+    #[serde(default)]
+    copies: BTreeMap<String, String>,
 }
 
 fn generation_record_path(base_dir: &Path) -> std::path::PathBuf {
@@ -159,7 +164,12 @@ pub fn stale_crate_names<'a>(base_dir: &Path, current: impl IntoIterator<Item = 
 /// record that fails to parse.
 fn render_generation_record(record: &GenerationRecordFile) -> String {
     let mut body = String::from(GENERATION_RECORD_HEADER);
-    for (table, entries) in [("crates", &record.crates), ("pages", &record.pages)] {
+    let tables = [
+        ("crates", &record.crates),
+        ("pages", &record.pages),
+        ("copies", &record.copies),
+    ];
+    for (table, entries) in tables {
         if entries.is_empty() {
             continue;
         }
@@ -229,6 +239,25 @@ pub(super) fn update_pages(
 /// The recorded `[pages]` table, empty when there is no readable record.
 pub(super) fn recorded_pages(base_dir: &Path) -> BTreeMap<String, String> {
     read_generation_record(base_dir).pages
+}
+
+/// The recorded `[copies]` table, empty when there is no readable record.
+pub(crate) fn recorded_copies(base_dir: &Path) -> BTreeMap<String, String> {
+    read_generation_record(base_dir).copies
+}
+
+/// Add `copies` to the record and drop the entries of copies that are gone. An unreadable record
+/// is left as it is: a copy without an entry is only overwritten once it matches again.
+pub(crate) fn record_copies(base_dir: &Path, copies: BTreeMap<String, String>) -> anyhow::Result<()> {
+    if copies.is_empty() || unreadable_generation_record(base_dir).is_some() {
+        return Ok(());
+    }
+    update_generation_record(base_dir, |record| {
+        let before = record.copies.clone();
+        record.copies.extend(copies);
+        record.copies.retain(|path, _| base_dir.join(path).is_file());
+        record.copies != before
+    })
 }
 
 /// Apply `change` to the committed record and write it back, leaving the file untouched when

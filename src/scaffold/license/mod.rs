@@ -3,6 +3,7 @@
 //! copies go.
 
 mod manifest;
+mod members;
 mod text;
 mod verify;
 
@@ -17,6 +18,28 @@ use crate::core::config::{Language, ResolvedCrateConfig};
 use anyhow::Context as _;
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
+use std::sync::Mutex;
+
+/// The configured notice file names of each project root, so the writers, which only know the
+/// root, recognise their copies whichever config file named them.
+static NOTICE_NAMES: Mutex<BTreeMap<PathBuf, BTreeSet<String>>> = Mutex::new(BTreeMap::new());
+
+fn root_key(root: &Path) -> PathBuf {
+    let root = if root.as_os_str().is_empty() {
+        Path::new(".")
+    } else {
+        root
+    };
+    std::path::absolute(root).unwrap_or_else(|_| root.to_path_buf())
+}
+
+fn register_notice_names(config: &ResolvedCrateConfig) {
+    let names = notice_paths(config)
+        .iter()
+        .filter_map(|path| Path::new(path).file_name()?.to_str().map(str::to_string));
+    let mut registry = NOTICE_NAMES.lock().unwrap_or_else(|error| error.into_inner());
+    registry.entry(root_key(&root_of(config))).or_default().extend(names);
+}
 
 /// Root file name prefixes that always travel with a package.
 const LICENSE_PREFIXES: [&str; 2] = ["LICENSE", "LICENCE"];
@@ -195,6 +218,10 @@ fn package_directories(
     }
     if !languages.is_empty() {
         directories.insert(config.core_crate_root());
+        directories.extend(members::publishable(
+            &root_of(config),
+            declared_license(config).as_deref(),
+        ));
     }
     directories.retain(|directory| !directory.as_os_str().is_empty() && directory != Path::new("."));
     directories
@@ -207,6 +234,7 @@ pub(crate) fn mirror_files(
     files: &[GeneratedFile],
 ) -> anyhow::Result<Vec<GeneratedFile>> {
     let root = root_of(config);
+    register_notice_names(config);
     let sources = license_files_in(config, &root)?;
     let mut paths = BTreeMap::new();
     for directory in package_directories(config, languages, files) {
@@ -269,15 +297,24 @@ pub(crate) fn nuget_license_property(config: &ResolvedCrateConfig) -> String {
     format!("<PackageLicenseFile>{file}</PackageLicenseFile>")
 }
 
-/// The `<None Include>` items packing the bundled files into a NuGet package.
+/// The `<None Include>` items packing the bundled files into a NuGet package, each from where
+/// it lives in the repository (a configured notice file may be nested).
 pub(crate) fn nuget_license_items(config: &ResolvedCrateConfig) -> String {
-    let mut names = license_file_names(config);
-    if names.is_empty() {
-        names.push("LICENSE".to_string());
+    let root = root_of(config);
+    let mut paths: Vec<String> = license_files_in(config, &root)
+        .unwrap_or_default()
+        .into_values()
+        .map(|source| {
+            let relative = source.strip_prefix(&root).unwrap_or(&source);
+            relative.to_string_lossy().replace('\\', "/")
+        })
+        .collect();
+    if paths.is_empty() {
+        paths.push("LICENSE".to_string());
     }
-    names
+    paths
         .iter()
-        .map(|name| format!("    <None Include=\"../../../{name}\" Pack=\"true\" PackagePath=\"/\" />"))
+        .map(|path| format!("    <None Include=\"../../../{path}\" Pack=\"true\" PackagePath=\"/\" />"))
         .collect::<Vec<_>>()
         .join("\n")
 }
@@ -342,32 +379,28 @@ pub(crate) struct Mirrors(BTreeSet<String>);
 
 impl Mirrors {
     pub(crate) fn of(base_dir: &Path) -> Self {
-        let configured = std::fs::read_to_string(base_dir.join("alef.toml"))
-            .ok()
-            .and_then(|content| toml::from_str::<toml::Value>(&content).ok())
-            .map(|document| configured_notice_names(&document))
-            .unwrap_or_default();
-        Self(configured)
+        let registry = NOTICE_NAMES.lock().unwrap_or_else(|error| error.into_inner());
+        Self(registry.get(&root_key(base_dir)).cloned().unwrap_or_default())
     }
 
     pub(crate) fn contains(&self, file: &GeneratedFile) -> bool {
-        let Some(name) = file.path.file_name().and_then(|name| name.to_str()) else {
+        !file.generated_header && self.names_copy(&file.path)
+    }
+
+    /// Whether the project-relative `path` is where a copy goes.
+    pub(crate) fn names_copy(&self, path: &Path) -> bool {
+        let Some(name) = path.file_name().and_then(|name| name.to_str()) else {
             return false;
         };
         // The root files are the sources; only a file inside a package directory copies one. ~keep
-        let nested = file.path.parent().is_some_and(|parent| !parent.as_os_str().is_empty());
-        nested && !file.generated_header && (is_bundled_root_name(name) || self.0.contains(name))
+        let nested = path.parent().is_some_and(|parent| !parent.as_os_str().is_empty());
+        nested && (is_bundled_root_name(name) || self.0.contains(name))
     }
 }
 
-fn configured_notice_names(document: &toml::Value) -> BTreeSet<String> {
-    let workspace = document.get("workspace").into_iter();
-    let crates = document.get("crates").and_then(toml::Value::as_array);
-    workspace
-        .chain(crates.into_iter().flatten())
-        .filter_map(|table| table.get("package_metadata")?.get("notice_files")?.as_array())
-        .flatten()
-        .filter_map(toml::Value::as_str)
-        .filter_map(|path| Path::new(path).file_name()?.to_str().map(str::to_string))
-        .collect()
+/// What the generation record holds about a copy. Formatters reflow Markdown notices, so only
+/// the non-whitespace content counts.
+pub(crate) fn copy_digest(content: &str) -> String {
+    let words: Vec<&str> = content.split_whitespace().collect();
+    crate::core::hash::hash_content(&words.join(" "))
 }

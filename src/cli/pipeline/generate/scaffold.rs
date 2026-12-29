@@ -255,6 +255,8 @@ pub fn write_scaffold_files_report(
     let mut prepared = std::collections::BTreeMap::new();
     let pages = PageRecorder::new(base_dir);
     let mirrors = crate::scaffold::license::Mirrors::of(base_dir);
+    let recorded_copies = crate::cli::cache::generation_record::recorded_copies(base_dir);
+    let mut copies = std::collections::BTreeMap::new();
     for file in files {
         if let Some(existing) = prepared.insert(file.path.clone(), file) {
             anyhow::ensure!(
@@ -337,6 +339,7 @@ pub fn write_scaffold_files_report(
             }
             file.content.clone()
         };
+        let copy_key = file.path.to_string_lossy().replace('\\', "/");
         let normalized = if mirror {
             content.clone()
         } else {
@@ -355,9 +358,18 @@ pub fn write_scaffold_files_report(
         if full_path.exists() {
             let existing_text = std::fs::read_to_string(&full_path).ok();
             let is_unchanged = existing_text.as_deref().is_some_and(|existing| {
-                crate::core::hash::strip_hash_line(existing) == crate::core::hash::strip_hash_line(&normalized)
+                if mirror {
+                    crate::scaffold::license::copy_digest(existing)
+                        == crate::scaffold::license::copy_digest(&normalized)
+                } else {
+                    crate::core::hash::strip_hash_line(existing) == crate::core::hash::strip_hash_line(&normalized)
+                }
             });
             if is_unchanged {
+                // A copy equal to its root file keeps following it, whoever put it there. ~keep
+                if mirror && !declared.matches(base_dir, &full_path) {
+                    copies.insert(copy_key.clone(), crate::scaffold::license::copy_digest(&normalized));
+                }
                 pages.note(&full_path, &normalized, existing_text.as_deref());
                 apply_shebang_chmod(&full_path, &normalized)?;
                 debug!("  unchanged: {}", full_path.display());
@@ -417,8 +429,14 @@ pub fn write_scaffold_files_report(
                 //
                 // Delegates to `write::is_owned_by_ownership_record` rather than inlining its own
                 // copy of the OR-chain -- see that function's doc for the drift this closes. ~keep
-                let owned = has_marker
-                    || ((mirror || !is_markable) && super::write::is_owned_by_ownership_record(base_dir, &full_path));
+                // A copy carries no marker, and the path record cannot tell an edit from alef's
+                // own bytes: it is overwritten only while it holds what alef last wrote. ~keep
+                let owned = if mirror {
+                    let on_disk = existing_text.as_deref().map(crate::scaffold::license::copy_digest);
+                    on_disk.is_some() && on_disk.as_ref() == recorded_copies.get(&copy_key)
+                } else {
+                    has_marker || (!is_markable && super::write::is_owned_by_ownership_record(base_dir, &full_path))
+                };
                 if !owned {
                     // Distinguishes "nothing here even tried" from "something here tried and got
                     // the spelling wrong" -- see `hash::near_miss_marker`'s doc. Kept deliberately
@@ -453,6 +471,9 @@ pub fn write_scaffold_files_report(
             pages.note(&full_path, &normalized, None);
         }
         apply_shebang_chmod(&full_path, &normalized)?;
+        if mirror && !declared.matches(base_dir, &full_path) {
+            copies.insert(copy_key, crate::scaffold::license::copy_digest(&normalized));
+        }
         // A snippet already owned by the coverage ledger is deliberately NOT copied into
         // `.alef-ownership.toml`. Recording it would put one fact in two records that can then
         // disagree -- the defect this release is named for -- and would add one committed line per
@@ -482,6 +503,7 @@ pub fn write_scaffold_files_report(
     // which is how `alef all` came to report the scaffold phase's refusals while silently omitting
     // every binding-phase one. Callers accumulate with `absorb_unwritten` and report once. ~keep
     pages.commit()?;
+    crate::cli::cache::generation_record::record_copies(base_dir, copies)?;
     Ok(report)
 }
 

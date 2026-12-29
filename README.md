@@ -199,6 +199,10 @@ every generated package and included in the published artifacts. A declared lice
 notice_files = ["GRAMMAR_NOTICES.md"]
 ```
 
+A copy is overwritten only while it holds what Alef last wrote, recorded in `.alef-generation.toml`,
+or after `alef adopt`; a hand-edited copy is kept and reported. Publishable Cargo workspace members get
+copies too, unless they declare another licence or set `publish = false`.
+
 `alef verify` fails on a stale or missing copy and on a manifest that omits the licence or declares a
 different one. It does not edit create-once or hand-written manifests; correct those by hand.
 
