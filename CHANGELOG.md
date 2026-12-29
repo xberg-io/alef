@@ -29,6 +29,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- PHP: an async free function taking `&Struct`, `&[Struct]` or an `Option` of the slice delegates to the core function
+  instead of failing the build with `compile_error!` or raising `Not implemented` (#1362).
+- WebAssembly: an enum declares every variant gated on a feature the crate forwards, so a build with `--features`
+  compiles. A build without the feature now lists the variant too; passing it to the core panics with a message naming
+  the enum, and a gated `#[default]` moves to a variant the build has (#1363).
+- PHP: the factory of a data variant gated on a feature compiles with that feature off and throws (#1364).
 - Node, WebAssembly, Elixir, R, Ruby and Python: functions and methods taking `&Struct`, `&[Struct]` or an `Option`
   of either delegate and compile (#1359). Other borrows of them (`&[&Struct]`, `Option<&Vec<Struct>>`, `&Box<Struct>`,
   `&Arc<Struct>`, `'static`) are not covered.
@@ -38,7 +44,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   integer casts its result (#1361).
 - Elixir, Ruby, Python, Node and R: a match over a mirrored enum no longer misses the arm of a variant whose feature
   is off. Passing such a variant to the core panics with a message naming the enum. In Python and R, the enum's default
-  moves to a variant the build has. WebAssembly (#1363) and PHP data enums (#1364) still break (#1353).
+  moves to a variant the build has.
 - Python: a documentation snippet builds a `json_object` argument with the class the core signature declares when
   the call configures no `options_type`, instead of passing a dict the function rejects (#1356).
 - Dart: a carried map field, stored as a list of records, compares the collections inside each record by value

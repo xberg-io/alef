@@ -276,15 +276,10 @@ fn gen_enum_declares_host_cfg_variant_unconditionally_when_feature_configured() 
     );
 }
 
-/// Negative control for the test above, and the actual #536/#538 regression test: the gating
-/// feature is NOT in `configured_features` (mirrors a consumer dependency built without it), so
-/// `Extended` must be omitted from the wrapper entirely -- not declared behind a `#[cfg(...)]`
-/// guard (invalid, see above), just genuinely absent, along with every reference to it in
-/// `to_api_str`/`from_api_str`. Load-bearing gating: a fixture with every feature enabled, or no
-/// `cfg` at all, cannot reproduce this -- it would pass whether or not generation-time resolution
-/// actually ran. ~keep
+/// The wrapper forwards `extended-mode` even when the build does not configure it, so the variant is
+/// declared for the `--features` build whose conversion arms name it (#1363). ~keep
 #[test]
-fn gen_enum_omits_host_cfg_variant_entirely_when_feature_not_configured() {
+fn gen_enum_declares_a_forwarded_host_variant_when_feature_not_configured() {
     let enum_def = EnumDef {
         name: "RenderMode".to_string(),
         rust_path: "core_crate::RenderMode".to_string(),
@@ -310,12 +305,12 @@ fn gen_enum_omits_host_cfg_variant_entirely_when_feature_not_configured() {
         "a wasm_bindgen enum must never carry a #[cfg(...)] attribute on any variant, got:\n{output}"
     );
     assert!(
-        !output.contains("Extended"),
-        "an unconfigured host-owned variant must not be declared or referenced at all, got:\n{output}"
+        output.contains("Extended = 1,"),
+        "a forwarded variant must be declared, got:\n{output}"
     );
     assert!(
         output.contains("Fast = 0,"),
-        "the still-configured variant must remain, got:\n{output}"
+        "the ungated variant must remain, got:\n{output}"
     );
 }
 

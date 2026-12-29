@@ -133,8 +133,7 @@ impl Backend for WasmBackend {
             .with_options_constructors(wasm_config.is_some_and(|c| c.options_constructors));
         let core_import = config.core_import_for_language(Language::Wasm);
         // See `enums::gen_enum`'s doc comment: wasm-bindgen cannot express a per-variant cfg
-        // guard, so its declaration must be resolved definitively against this binding's own
-        // configured feature set instead of deferring to the compiler. ~keep
+        // guard, so its declaration is decided at generation time. ~keep
         let configured_features_set: std::collections::HashSet<&str> =
             enabled_features.iter().map(String::as_str).collect();
 
@@ -764,6 +763,7 @@ impl Backend for WasmBackend {
             // its now-provably-dead `_ => Default::default()` catch-all instead of leaving one
             // behind for `cargo clippy -- -D warnings` to trip on. ~keep
             configured_features: Some(enabled_features.as_slice()),
+            declaration_keeps_gated_host_variants: true,
             ..Default::default()
         };
         let convertible = crate::codegen::conversions::convertible_types(api);

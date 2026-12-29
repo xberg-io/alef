@@ -289,6 +289,61 @@ pub(crate) fn flat_field_name(variant: &EnumVariant, field_index: usize) -> Stri
 /// plain `String`, so the trivial per-shape templates below are both correct and the whole reason
 /// this narrower shape avoids the `E0716`/`E0596`/`E0507` risk `is_labeled_string_enum`'s doc
 /// comment describes for the general machinery. ~keep
+/// A variant factory named `_factory_<snake>` in Rust, whose `body` yields `Self`. A variant gated on
+/// `cfg` cannot be built without its feature, so the factory then throws; the method itself stays,
+/// because `#[php_impl]` reads it before `cfg` is applied. ~keep
+fn render_factory(
+    php_name: &str,
+    rust_fn_name: &str,
+    params: &str,
+    body: String,
+    cfg: Option<&str>,
+    param_names: &[String],
+) -> String {
+    let (body, return_type) = match cfg {
+        Some(cfg) => (
+            gated_factory_body(cfg, &ok_wrapped(&body), param_names),
+            "PhpResult<Self>",
+        ),
+        None => (body, "Self"),
+    };
+    render_factory_method(php_name, rust_fn_name, params, return_type, &body)
+}
+
+fn render_factory_method(php_name: &str, rust_fn_name: &str, params: &str, return_type: &str, body: &str) -> String {
+    crate::backends::php::template_env::render(
+        "php_flat_enum_variant_constructor.jinja",
+        crate::alef_context! {
+            php_name => php_name,
+            rust_fn_name => rust_fn_name,
+            params => params,
+            return_type => return_type,
+            body => body,
+        },
+    )
+}
+
+/// `Ok(body)`, with a block when `body` has statements.
+fn ok_wrapped(body: &str) -> String {
+    if body.contains(';') {
+        format!("Ok({{\n        {body}\n    }})")
+    } else {
+        format!("Ok({body})")
+    }
+}
+
+/// `body`, a `PhpResult<Self>` expression, compiled only under `cfg`.
+fn gated_factory_body(cfg: &str, body: &str, param_names: &[String]) -> String {
+    crate::backends::php::template_env::render(
+        "php_flat_enum_gated_factory_body.jinja",
+        crate::alef_context! {
+            cfg => cfg,
+            body => body,
+            param_names => param_names,
+        },
+    )
+}
+
 fn gen_labeled_string_enum_variant_constructors(enum_def: &EnumDef, core_import: &str) -> Vec<String> {
     use crate::codegen::generators::variant_constructor_is_reachable;
     use crate::codegen::naming::{pascal_to_snake, to_php_name};
@@ -305,26 +360,23 @@ fn gen_labeled_string_enum_variant_constructors(enum_def: &EnumDef, core_import:
             let php_name = to_php_name(&snake_name);
             let rust_fn_name = format!("_factory_{snake_name}");
             if variant.fields.is_empty() {
-                Some(crate::backends::php::template_env::render(
-                    "php_flat_enum_unit_variant_constructor.jinja",
-                    crate::alef_context! {
-                        php_name => php_name,
-                        rust_fn_name => rust_fn_name,
-                        core_path => &core_path,
-                        variant_name => &variant.name,
-                    },
+                Some(render_factory(
+                    &php_name,
+                    &rust_fn_name,
+                    "",
+                    format!("{core_path}::{}.into()", variant.name),
+                    variant.cfg.as_deref(),
+                    &[],
                 ))
             } else if variant.fields.len() == 1 && crate::codegen::conversions::is_tuple_variant(&variant.fields) {
                 let param_name = to_php_name(&flat_field_name(variant, 0));
-                Some(crate::backends::php::template_env::render(
-                    "php_flat_enum_label_variant_constructor.jinja",
-                    crate::alef_context! {
-                        php_name => php_name,
-                        rust_fn_name => rust_fn_name,
-                        core_path => &core_path,
-                        variant_name => &variant.name,
-                        param_name => &param_name,
-                    },
+                Some(render_factory(
+                    &php_name,
+                    &rust_fn_name,
+                    &format!("{param_name}: String"),
+                    format!("{core_path}::{}({param_name}).into()", variant.name),
+                    variant.cfg.as_deref(),
+                    std::slice::from_ref(&param_name),
                 ))
             } else {
                 None
@@ -840,17 +892,23 @@ pub(crate) fn gen_flat_data_enum_variant_constructors(
             } else {
                 (format!("{let_bindings}{core_variant}.into()"), "Self".to_string())
             };
+            // Only a host-owned gated variant reaches here: a foreign one has no factory. ~keep
+            let (body, return_type) = match variant.cfg.as_deref() {
+                Some(cfg) => {
+                    let names: Vec<String> = ctor.params.iter().map(|p| to_php_name(&p.name)).collect();
+                    let body = if fallible { body } else { ok_wrapped(&body) };
+                    (gated_factory_body(cfg, &body, &names), "PhpResult<Self>".to_string())
+                }
+                None => (body, return_type),
+            };
             let (body, return_type) = guard_panics(body, return_type, &ctor.params, opaque_types, enum_names, false);
 
-            Some(crate::backends::php::template_env::render(
-                "php_flat_enum_variant_constructor.jinja",
-                crate::alef_context! {
-                    php_name => to_php_name(&ctor.snake_name),
-                    rust_fn_name => format!("_factory_{}", ctor.snake_name),
-                    params => params,
-                    return_type => return_type,
-                    body => body,
-                },
+            Some(render_factory_method(
+                &to_php_name(&ctor.snake_name),
+                &format!("_factory_{}", ctor.snake_name),
+                &params,
+                &return_type,
+                &body,
             ))
         })
         .collect()

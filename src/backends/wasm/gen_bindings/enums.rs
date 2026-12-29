@@ -734,6 +734,30 @@ fn declared_wrapper_variants<'a>(
         .collect()
 }
 
+/// The wrapper's default value: the core's default variant, or the first. A variant declared for a
+/// feature this build does not configure is the default only when that feature is compiled in.
+fn default_expression(
+    variants: &[&EnumVariant],
+    configured_features: &std::collections::HashSet<&str>,
+) -> Option<String> {
+    let compiled =
+        |variant: &&&EnumVariant| crate::core::ir::cfg_feature_satisfied(variant.cfg.as_deref(), configured_features);
+    let default = variants.iter().find(|v| v.is_default).or_else(|| variants.first())?;
+    if compiled(&default) {
+        return Some(format!("Self::{}", default.name));
+    }
+    let Some(fallback) = variants.iter().find(compiled) else {
+        return Some(format!("Self::{}", default.name));
+    };
+    Some(match default.cfg.as_deref().filter(|_| default.is_default) {
+        Some(cfg) => format!(
+            "if cfg!({cfg}) {{ Self::{} }} else {{ Self::{} }}",
+            default.name, fallback.name
+        ),
+        None => format!("Self::{}", fallback.name),
+    })
+}
+
 /// Generate a wasm-bindgen enum definition.
 ///
 /// `configured_features` is REQUIRED (not `Option`, unlike `codegen::conversions`'
@@ -787,15 +811,11 @@ pub(crate) fn gen_enum(
 
     lines.push("}".to_string());
 
-    let default_variant = declared_variants
-        .iter()
-        .find(|v| v.is_default)
-        .or_else(|| declared_variants.first());
-    if let Some(dv) = default_variant {
+    if let Some(default) = default_expression(&declared_variants, configured_features) {
         lines.push(String::new());
         lines.push("#[allow(clippy::derivable_impls)]".to_string());
         lines.push(format!("impl Default for {} {{", js_name));
-        lines.push(format!("    fn default() -> Self {{ Self::{} }}", dv.name));
+        lines.push(format!("    fn default() -> Self {{ {default} }}"));
         lines.push("}".to_string());
     }
 
