@@ -1036,3 +1036,14 @@ fn dart_chdir_setup_all_restores_original_cwd_in_teardown() {
          `dart test`-run file, got:\n{output}"
     );
 }
+
+/// A test that reaches a slow host must end with the request's error, not the runner's 30 s default
+/// (xberg-io/crawlberg#841).
+#[test]
+fn dart_test_config_times_out_after_the_request_does() {
+    assert!(
+        super::DART_TEST_CONFIG.contains("\ntimeout: 90s\n"),
+        "{}",
+        super::DART_TEST_CONFIG
+    );
+}
