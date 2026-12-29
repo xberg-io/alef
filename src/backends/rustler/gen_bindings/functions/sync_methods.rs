@@ -112,9 +112,9 @@ pub(in crate::backends::rustler::gen_bindings) fn gen_nif_method(
                 && !shared::is_named_ref_param_pub(p, opaque_types)
         })
         && shared::is_delegatable_return(&method.return_type);
-    // A configured adapter body outranks string slice delegation. ~keep
-    let can_delegate_string_slices = !adapter_bodies.contains_key(&format!("{struct_name}.{}", method.name))
-        && crate::backends::rustler::gen_bindings::public_api_args::method_delegates_with_string_slices(
+    // A configured adapter body outranks delegation by borrow. ~keep
+    let can_delegate_by_borrow = !adapter_bodies.contains_key(&format!("{struct_name}.{}", method.name))
+        && crate::backends::rustler::gen_bindings::public_api_args::method_delegates_by_borrow(
             method,
             is_opaque,
             opaque_types,
@@ -122,7 +122,7 @@ pub(in crate::backends::rustler::gen_bindings) fn gen_nif_method(
     let can_delegate = shared::can_auto_delegate(method, opaque_types)
         || has_default_params
         || can_delegate_refmut_opaque
-        || can_delegate_string_slices;
+        || can_delegate_by_borrow;
     let deserialization_introduces_result =
         crate::backends::rustler::gen_bindings::public_api_args::method_deserialization_introduces_result(
             method,

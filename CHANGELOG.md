@@ -16,6 +16,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Elixir: a required `&Struct` parameter no longer stubs an async NIF or a client method when the struct has no
+  `Default` (#1355).
 - Python, Node, Ruby, PHP and WebAssembly: a function or method taking `&[String]`, `&[&str]` or an `Option` of
   either delegates to the core function and compiles, instead of emitting a stub or a mismatched borrow (#1347).
 - Ruby, Elixir and R: without `[crates.output]` or `[workspace.output_template]`, the sources are written into the

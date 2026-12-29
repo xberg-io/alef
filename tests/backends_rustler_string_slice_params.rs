@@ -91,3 +91,27 @@ fn a_string_slice_parameter_alone_does_not_stub_the_nif() {
         "{nif}"
     );
 }
+
+#[test]
+fn a_required_borrowed_struct_does_not_stub_the_nif() {
+    let nif = generate_nif(
+        "
+#[derive(Clone, serde::Serialize, serde::Deserialize)]
+pub struct Input { pub size: u32 }
+
+pub async fn fetch(input: &Input) -> Result<u32, std::io::Error> { todo!() }
+
+#[derive(Clone)]
+pub struct Client { size: u32 }
+
+impl Client {
+    pub async fn send(&self, input: &Input) -> Result<u32, std::io::Error> { todo!() }
+    pub fn measure(&self, input: &Input) -> u32 { todo!() }
+}
+",
+    );
+
+    assert!(!nif.contains("Not implemented"), "{nif}");
+    assert!(!nif.contains("compile_error!"), "{nif}");
+    assert!(nif.contains("sample::fetch(&input.clone().into())"), "{nif}");
+}

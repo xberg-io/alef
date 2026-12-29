@@ -197,10 +197,7 @@ pub(in crate::backends::rustler::gen_bindings) fn gen_nif_function(
         || has_default_params
         || has_batch_vec_params
         || can_delegate_with_required_named_ref_params
-        || crate::backends::rustler::gen_bindings::public_api_args::function_delegates_with_string_slices(
-            func,
-            opaque_types,
-        );
+        || crate::backends::rustler::gen_bindings::public_api_args::function_delegates_by_borrow(func, opaque_types);
     let deserialization_introduces_result =
         crate::backends::rustler::gen_bindings::public_api_args::function_deserialization_introduces_result(
             func,
