@@ -26,7 +26,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   labels, marshalled types and `throws` -- in signatures, examples and parameter tables (#1344, #1348).
 - Elixir, Ruby, Python and Node: a `#[cfg(feature = "...")]` gate in the binding also admits the targets whose
   dependency line on the core crate enables the feature, so a build with the wrapper's default features off still
-  matches the core types (#1345).
+  matches the core types. A gate that is then always true is removed, and comments, strings and
+  `target_feature` are left alone (#1345).
 - Java: a fenced code example in Rust documentation is rendered as an escaped `<pre><code>` block, and the
   documentation of generated exception classes is escaped like every other Javadoc comment, so `javadoc` with
   doclint accepts them (#1335).

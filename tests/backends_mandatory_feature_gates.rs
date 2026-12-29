@@ -58,7 +58,8 @@ fn a_feature_on_the_only_dependency_line_is_always_admitted() {
         let code = generate(backend, language, "features = [\"svg\"]\n");
 
         assert!(!code.contains("feature = \"svg\""), "{language}: {code}");
-        assert!(code.contains("#[cfg(all())]"), "{language}: {code}");
+        assert!(!code.contains("cfg(all())"), "{language}: {code}");
+        assert!(code.contains("Svg"), "{language}: {code}");
         assert!(code.contains("feature = \"gpu\""), "{language}: {code}");
     }
 }

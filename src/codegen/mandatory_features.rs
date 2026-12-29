@@ -6,6 +6,11 @@ use crate::codegen::cfg::expand_configured_features;
 use crate::core::config::{FfiTargetDepOverride, Language, ResolvedCrateConfig};
 use std::collections::{BTreeMap, BTreeSet, HashSet};
 
+mod predicate;
+mod rewrite;
+
+use predicate::Predicate;
+
 /// Rewrite the `feature = "..."` predicates of the `cfg` attributes in a generated binding; the code of
 /// a language without a Magnus, Rustler, PyO3 or NAPI crate is returned unchanged.
 pub(crate) fn widen_feature_gates(code: &str, config: &ResolvedCrateConfig, lang: Language) -> String {
@@ -13,22 +18,11 @@ pub(crate) fn widen_feature_gates(code: &str, config: &ResolvedCrateConfig, lang
     if predicates.is_empty() {
         return code.to_string();
     }
-    let lines: Vec<String> = code
-        .split('\n')
-        .map(|line| {
-            if !["cfg(", "cfg!(", "cfg_attr("].iter().any(|cfg| line.contains(cfg)) {
-                return line.to_string();
-            }
-            predicates.iter().fold(line.to_string(), |line, (feature, predicate)| {
-                line.replace(&format!("feature = \"{feature}\""), predicate)
-            })
-        })
-        .collect();
-    lines.join("\n")
+    rewrite::rewrite_cfg_sites(code, &predicates)
 }
 
 /// The replacement predicate of every feature some dependency line enables.
-fn mandatory_predicates(config: &ResolvedCrateConfig, lang: Language) -> BTreeMap<String, String> {
+fn mandatory_predicates(config: &ResolvedCrateConfig, lang: Language) -> BTreeMap<String, Predicate> {
     let (overrides, excluded): (&[FfiTargetDepOverride], &[String]) = match lang {
         Language::Elixir => config
             .elixir
@@ -86,9 +80,11 @@ fn mandatory_predicates(config: &ResolvedCrateConfig, lang: Language) -> BTreeMa
                 .map(|(cfg, _)| cfg.unwrap_or(&base_target))
                 .collect();
             let predicate = if on.len() == targets.len() {
-                "all()".to_string()
+                Predicate::True
             } else {
-                format!("any(feature = \"{feature}\", {})", on.join(", "))
+                let forwarded = Predicate::Atom(format!("feature = \"{feature}\""));
+                let targets = on.into_iter().map(|cfg| Predicate::Atom(cfg.to_string()));
+                Predicate::Any(std::iter::once(forwarded).chain(targets).collect())
             };
             (feature.clone(), predicate)
         })
