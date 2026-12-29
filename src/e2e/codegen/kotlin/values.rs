@@ -54,6 +54,8 @@ pub(super) fn json_to_kotlin(value: &serde_json::Value) -> String {
                 } else {
                     format!("{s}.0")
                 }
+            } else if n.as_i64().is_none() {
+                format!("{n}uL.toLong()")
             } else {
                 n.to_string()
             }
@@ -75,7 +77,7 @@ pub(super) fn json_to_kotlin(value: &serde_json::Value) -> String {
 pub(super) fn kotlin_number(n: &serde_json::Number, element: Option<ScalarElement>) -> String {
     use ScalarElement::{F32, F64, I8, I16, I32, I64, U8, U16, U32, U64};
     // Above `Long.MAX_VALUE` only an unsigned literal compiles; `Long` holds the same bits. ~keep
-    if n.is_u64() && n.as_i64().is_none() {
+    if n.is_u64() && n.as_i64().is_none() && !matches!(element, Some(F32 | F64)) {
         return format!("{n}uL.toLong()");
     }
     match element {
@@ -153,5 +155,24 @@ mod unsigned_long_tests {
         let number = |value: u64| kotlin_number(&value.into(), Some(ScalarElement::U64));
         assert_eq!(number(u64::MAX), "18446744073709551615uL.toLong()");
         assert_eq!(number(i64::MAX as u64), "9223372036854775807L");
+    }
+}
+
+#[cfg(test)]
+mod unsigned_json_tests {
+    use super::{json_to_kotlin, kotlin_number};
+    use crate::e2e::codegen::scalar_element::ScalarElement;
+
+    #[test]
+    fn a_u64_above_the_signed_range_compiles_in_any_position() {
+        let number = serde_json::Number::from(u64::MAX);
+        assert_eq!(
+            json_to_kotlin(&serde_json::json!([u64::MAX])),
+            "listOf(18446744073709551615uL.toLong())"
+        );
+        assert_eq!(
+            kotlin_number(&number, Some(ScalarElement::F64)),
+            "18446744073709551615.0"
+        );
     }
 }

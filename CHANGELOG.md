@@ -84,6 +84,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - e2e: the runners for registry-clearing cases start their child from the project directory (the Ruby one failed
   whenever `spec_helper` changed directory), report a skipped case as skipped (Go, Python, Ruby, Dart), and the C#
   guard uses names a test body cannot collide with (#1350, #1336).
+- e2e (Java, Kotlin): a `u64` above `Long.MAX_VALUE` also compiles as a Java builder field and in every Kotlin JSON
+  literal, and stays a floating literal for an `f32` / `f64` element (#1338).
 
 ## [1.5.0] - 2026-12-29
 
