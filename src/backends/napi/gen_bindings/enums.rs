@@ -553,7 +553,7 @@ pub(super) fn gen_enum(
         })
         .collect();
 
-    for (variant, cfg) in &declared_variants {
+    for (variant, _) in &declared_variants {
         let mut variant_doc = String::new();
         let sanitized_variant_doc = crate::codegen::doc_emission::sanitize_rust_idioms(
             &variant.doc,
@@ -564,9 +564,7 @@ pub(super) fn gen_enum(
         if !variant_doc.is_empty() {
             lines.push(variant_doc.trim_end_matches('\n').to_string());
         }
-        if let Some(cfg) = cfg {
-            lines.push(format!("    #[cfg({cfg})]"));
-        }
+        // No `#[cfg]` here: the `string_enum` macro names every variant it sees, gated off or not. ~keep
         if let Some(rename) = variant.serde_rename.as_deref() {
             lines.push(format!("    #[napi(value = \"{rename}\")]"));
         }

@@ -73,6 +73,10 @@ pub(super) fn gen_from_binding_to_core(
         .collect();
 
     let catch_all = binding_to_core_catch_all(enum_def, &core_path, is_host_enum, configured_features);
+    let gated_off = catch_all
+        .is_none()
+        .then(|| crate::codegen::conversions::gated_off_variant_cfg(enum_def, is_host_enum))
+        .flatten();
 
     crate::backends::extendr::template_env::render(
         "enum_from_binding_to_core_impl.jinja",
@@ -81,6 +85,7 @@ pub(super) fn gen_from_binding_to_core(
             core_path => core_path,
             arms => arms,
             catch_all => catch_all,
+            gated_off => gated_off,
         },
     )
 }

@@ -81,3 +81,14 @@ fn a_feature_of_one_target_line_is_admitted_on_that_target() {
         assert!(!code.contains("feature = \"extra\""), "{language}: {code}");
     }
 }
+
+#[test]
+fn a_binding_without_a_forwarded_feature_still_covers_its_mirrored_variant() {
+    for (backend, language) in backends() {
+        let code = generate(backend, language, "");
+
+        let fallback = "#[cfg(not(all(feature = \"extra\", feature = \"gpu\", feature = \"svg\")))]";
+        assert!(code.contains(fallback), "{language}: {code}");
+        assert!(code.contains("_ => panic!("), "{language}: {code}");
+    }
+}
