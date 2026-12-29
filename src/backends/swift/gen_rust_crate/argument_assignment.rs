@@ -45,7 +45,8 @@ fn serde_round_trips(ty: &TypeDef, field: &FieldDef) -> bool {
     ty.has_serde
         && match &field.ty {
             TypeRef::Vec(element) => match element.as_ref() {
-                TypeRef::Named(_) => false,
+                // A `Duration` crosses as milliseconds, which its own serde form does not read.
+                TypeRef::Named(_) | TypeRef::Duration => false,
                 TypeRef::Primitive(_) | TypeRef::Bytes => true,
                 _ => !field.sanitized,
             },
@@ -54,17 +55,38 @@ fn serde_round_trips(ty: &TypeDef, field: &FieldDef) -> bool {
         }
 }
 
+/// The assignment of a newtype field that its kind of newtype decides, `None` for any other field.
+fn newtype_assignment(ty: &TypeDef, field: &FieldDef, param: &str) -> Option<Assignment> {
+    let wrapper = field.newtype_wrapper.as_deref()?;
+    let unassignable = ty.serde_deserialization.unassignable_fields.contains(&field.name);
+    let wrapped = ty.serde_deserialization.wrapped_value_fields.contains(&field.name);
+    let json_bridged = field_needs_json_bridge(&field.ty, field.optional);
+    // A newtype is re-wrapped through `Option` and `Vec` only, so nothing else may hold the value.
+    let bare =
+        pointer(field) == Some(Pointer::None) && matches!(field.vec_inner_core_wrapper, CoreWrapper::None) && !wrapped;
+    if is_explicit_newtype(wrapper) {
+        return Some(if bare && (json_bridged || !unassignable) {
+            Assignment::Templated
+        } else {
+            Assignment::Impossible
+        });
+    }
+    if bare || !is_legacy_scalar_newtype(wrapper, &field.ty) {
+        return None;
+    }
+    Some(match pointer(field) {
+        Some(pointer) if !json_bridged && !(unassignable && wrapped) => converted(ty, field, param, pointer),
+        _ => Assignment::Impossible,
+    })
+}
+
 /// Decide how the argument `param` fills `field` of `ty`.
 pub(super) fn assignment(ty: &TypeDef, field: &FieldDef, param: &str, enum_kinds: EnumKinds<'_, '_>) -> Assignment {
-    // Decoded from a JSON string into whatever the field declares.
-    if field_needs_json_bridge(&field.ty, field.optional) {
-        return Assignment::Templated;
+    if let Some(assigned) = newtype_assignment(ty, field, param) {
+        return assigned;
     }
-    let Some(pointer) = pointer(field) else {
-        return Assignment::Impossible;
-    };
-    let wrapper = field.newtype_wrapper.as_deref();
     let unassignable = ty.serde_deserialization.unassignable_fields.contains(&field.name);
+    let json_bridged = field_needs_json_bridge(&field.ty, field.optional);
     let templated_if = |condition: bool| {
         if condition {
             Assignment::Templated
@@ -72,9 +94,13 @@ pub(super) fn assignment(ty: &TypeDef, field: &FieldDef, param: &str, enum_kinds
             Assignment::Impossible
         }
     };
-    if wrapper.is_some_and(is_explicit_newtype) {
-        return templated_if(!unassignable && pointer == Pointer::None);
+    // Decoded from a JSON string into whatever the field declares.
+    if json_bridged {
+        return Assignment::Templated;
     }
+    let Some(pointer) = pointer(field) else {
+        return Assignment::Impossible;
+    };
     let round_trips = serde_round_trips(ty, field);
     if unassignable {
         return templated_if(round_trips && !ty.has_lifetime_params);
@@ -116,8 +142,9 @@ fn converted(ty: &TypeDef, field: &FieldDef, param: &str, pointer: Pointer) -> A
         .newtype_wrapper
         .as_deref()
         .is_some_and(|wrapper| is_legacy_scalar_newtype(wrapper, &field.ty));
-    if owned && (ty.has_serde || !string_like)
-        || scalar_newtype && pointer == Pointer::None
+    let durations = is_list && matches!(element, TypeRef::Duration);
+    if owned && !durations && (ty.has_serde || !string_like)
+        || scalar_newtype && pointer == Pointer::None && !shared_element
         || matches!(field.ty, TypeRef::Bytes) && newtype.is_none()
     {
         return Assignment::Templated;

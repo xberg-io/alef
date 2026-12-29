@@ -234,15 +234,15 @@ fn is_vec_of_shared(ty: &syn::Type) -> bool {
         .is_some_and(|shared| is_unsized_text_or_bytes(shared) || is_plain_type(shared))
 }
 
+const MAPS: [&str; 5] = ["HashMap", "BTreeMap", "AHashMap", "IndexMap", "FxHashMap"];
+
 /// A path without type arguments, or a map, which crosses the bridge as JSON.
 fn is_plain_type(ty: &syn::Type) -> bool {
     match ty {
         syn::Type::Group(group) => is_plain_type(&group.elem),
         syn::Type::Paren(paren) => is_plain_type(&paren.elem),
         syn::Type::Path(path) if path.qself.is_none() => path.path.segments.last().is_some_and(|segment| {
-            ["HashMap", "BTreeMap", "AHashMap", "IndexMap", "FxHashMap"]
-                .iter()
-                .any(|map| segment.ident == map)
+            MAPS.iter().any(|map| segment.ident == map)
                 || match &segment.arguments {
                     syn::PathArguments::None => true,
                     syn::PathArguments::AngleBracketed(arguments) => arguments
@@ -282,6 +282,34 @@ fn single_type_argument<'a>(ty: &'a syn::Type, names: &[&str]) -> Option<&'a syn
     });
     let first = types.next()?;
     (types.next().is_none() && names.iter().any(|name| segment.ident == name)).then_some(first)
+}
+
+/// Whether a value inside `ty` sits behind anything: the type is more than `Option`, lists, sets
+/// and maps around plain types (before resolution).
+pub(crate) fn holds_wrapped_value(ty: &syn::Type) -> bool {
+    const CONTAINERS: [&str; 7] = [
+        "Option",
+        "Vec",
+        "HashSet",
+        "BTreeSet",
+        "AHashSet",
+        "IndexSet",
+        "FxHashSet",
+    ];
+    if let Some(inner) = single_type_argument(ty, &CONTAINERS) {
+        return holds_wrapped_value(inner);
+    }
+    if let syn::Type::Path(path) = ty
+        && let Some(segment) = path.path.segments.last()
+        && MAPS.iter().any(|map| segment.ident == map)
+        && let syn::PathArguments::AngleBracketed(arguments) = &segment.arguments
+    {
+        return arguments.args.iter().any(|argument| match argument {
+            syn::GenericArgument::Type(inner) => holds_wrapped_value(inner),
+            _ => false,
+        });
+    }
+    !is_plain_type(ty)
 }
 
 /// Whether `ty` holds a `Mutex`, `RwLock` or `Result` anywhere (before resolution).

@@ -16,7 +16,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Changed (BREAKING)
 
 - **Breaking** (Rust API): `SerdeDeserializationPolicy` gains the public fields `static_borrow_fields` (#1323),
-  `unassignable_fields` (#1325), and `opaque_fields` (#1367). Migration: end a struct literal with `..Default::default()`.
+  `unassignable_fields` (#1325), `opaque_fields` (#1367), and `wrapped_value_fields` (#1325). Migration: end a struct literal with `..Default::default()`.
 - **Breaking** (Node): a tagged-union member declares an `Option` field and a bare `#[serde(default)]` field as
   optional (#1329). A consumer that reads such a key from a returned value now sees `T | undefined` under strict
   checks. Migration: handle the missing case, for example `value.additionalFiles ?? []`. A field with
@@ -78,6 +78,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Swift: a `String` or JSON getter of a type without serde returns the value, not its `Debug` form with quotes (#1366).
 - Swift: getters compile for boxed list elements, a pointer around an `Option` and `Rc` values. An `Arc` or `Box`
   string getter of a serde type returns the value instead of quoted JSON (#1367).
+- Swift: a list, set or optional of a tuple newtype or a transparent string whose values sit behind `Box`, `Rc` or
+  `Arc` gets no initializer unless it converts them; `Vec<Arc<Newtype>>` over a number is converted (#1325).
+- Swift: a string or path argument such as `"123"`, `"null"` or quoted text reaches its field as written instead of
+  being parsed as JSON and dropped or unquoted (#1325).
+- Swift: a `Vec<Duration>` or `Vec<serde_json::Value>` initializer and getter of a serde type keep their elements
+  instead of returning or assigning an empty list. A getter of an `Arc` transparent string compiles (#1367).
+- Swift: a field behind a `Mutex`, `RwLock` or `Result` whose value is not text has no getter, instead of one that
+  does not compile (#1367).
 - Swift: a map field, an optional list or another field that crosses the bridge as JSON no longer removes the type's
   Rust-bridge initializers and `new_with_fields`; the constructor takes such a field as a JSON string and panics on
   invalid JSON. A field whose decode cannot be shown to compile (one naming a user type, `bytes`, a sanitized type, a

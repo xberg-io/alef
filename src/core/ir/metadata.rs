@@ -439,6 +439,10 @@ pub struct SerdeDeserializationPolicy {
     /// through.
     #[serde(default, skip_serializing_if = "std::collections::BTreeSet::is_empty")]
     pub opaque_fields: std::collections::BTreeSet<String>,
+    /// Fields that keep a value behind a pointer or another wrapper, possibly inside a container.
+    /// A newtype cannot be re-wrapped around such a value through its containers alone.
+    #[serde(default, skip_serializing_if = "std::collections::BTreeSet::is_empty")]
+    pub wrapped_value_fields: std::collections::BTreeSet<String>,
 }
 
 impl SerdeDeserializationPolicy {
@@ -450,6 +454,7 @@ impl SerdeDeserializationPolicy {
             && self.static_borrow_fields.is_empty()
             && self.unassignable_fields.is_empty()
             && self.opaque_fields.is_empty()
+            && self.wrapped_value_fields.is_empty()
     }
 }
 
@@ -509,6 +514,7 @@ mod deserialization_policy_tests {
                 static_borrow_fields: std::collections::BTreeSet::from(["label".to_string()]),
                 unassignable_fields: std::collections::BTreeSet::from(["grid".to_string()]),
                 opaque_fields: std::collections::BTreeSet::from(["state".to_string()]),
+                wrapped_value_fields: std::collections::BTreeSet::from(["rows".to_string()]),
             },
             ..Default::default()
         };

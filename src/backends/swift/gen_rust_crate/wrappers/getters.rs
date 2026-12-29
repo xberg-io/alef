@@ -7,7 +7,7 @@
 //!
 //! Enum wrappers live in `enums.rs`.
 
-use super::shaped_getters::shaped_getter_expr;
+use super::shaped_getters::{shaped_getter_expr, shared_newtype_clone};
 use crate::backends::swift::gen_rust_crate::type_bridge::{
     bridge_type_enum_aware_ref, field_needs_json_bridge, is_enum_named, is_vec_of_enum, needs_json_bridge,
     text_projected_getter_type,
@@ -28,7 +28,7 @@ use std::collections::{HashMap, HashSet};
 /// these in lockstep means the swift-bridge surface never contains a callable
 /// function with no valid bridge implementation.
 ///
-/// Five cases qualify:
+/// Six cases qualify:
 /// 1. Explicitly excluded fields (`[swift].exclude_fields` config).
 /// 2. Fields whose `#[cfg(...)]` condition is not satisfied by the configured features.
 /// 3. JSON-bridged container with inner Named that is excluded from codegen
@@ -51,6 +51,17 @@ pub(crate) fn is_unbridgeable_getter(
     let name = field.name.to_snake_case();
     let field_key = format!("{}.{}", ty.name, name);
     if field.binding_excluded || exclude_fields.contains(&field_key) {
+        return true;
+    }
+    let locked = matches!(field.core_wrapper, CoreWrapper::ArcMutex)
+        || ty.serde_deserialization.opaque_fields.contains(&field.name);
+    let leaf = match &field.ty {
+        TypeRef::Vec(element) => element.as_ref(),
+        other => other,
+    };
+    // Only text and a whole-value JSON getter read through a lock.
+    if locked && !field_needs_json_bridge(&field.ty, field.optional) && !matches!(leaf, TypeRef::String | TypeRef::Json)
+    {
         return true;
     }
     if needs_json_bridge(&field.ty) {
@@ -162,7 +173,7 @@ pub(super) fn emit_getters(
                     expr => expr,
                 },
             ));
-        } else if let Some(rendered) = newtype_field_getter(field, &ctx) {
+        } else if let Some(rendered) = newtype_field_getter(ty, field, &ctx) {
             out.push_str(&rendered);
         } else if field_needs_json_bridge(&field.ty, field.optional) {
             out.push_str(&crate::backends::swift::template_env::render(
@@ -217,10 +228,11 @@ pub(super) fn emit_getters(
 /// Returns `None` for a field with no newtype metadata and for a legacy scalar wrapper that still
 /// crosses as JSON, so the caller falls through to its ordinary getter. Keeping both newtype
 /// shapes in one branch leaves the getter dispatch's decision count unchanged. ~keep
-fn newtype_field_getter(field: &FieldDef, ctx: &GetterCtx) -> Option<String> {
+fn newtype_field_getter(ty: &TypeDef, field: &FieldDef, ctx: &GetterCtx) -> Option<String> {
     let wrapper = field.newtype_wrapper.as_deref()?;
     if is_explicit_newtype(wrapper) {
-        let core_expr = format!("self.0.{}.clone()", ctx.name);
+        let core_expr = shared_newtype_clone(ty, field, wrapper, &ctx.name)
+            .unwrap_or_else(|| format!("self.0.{}.clone()", ctx.name));
         let converted =
             apply_explicit_field_newtype_from_core(&core_expr, field).expect("explicit newtype metadata checked above");
         let return_expr = if field_needs_json_bridge(&field.ty, field.optional) {
@@ -707,6 +719,7 @@ fn emit_string_like_getter(ty: &TypeDef, field: &crate::core::ir::FieldDef, ctx:
     } else if matches!(field.ty, TypeRef::String)
         && !field.sanitized
         && matches!(field.core_wrapper, crate::core::ir::CoreWrapper::None)
+        && !ty.serde_deserialization.opaque_fields.contains(&field.name)
     {
         out.push_str(&crate::backends::swift::template_env::render(
             "getter_simple_clone.jinja",
