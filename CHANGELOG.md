@@ -82,6 +82,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `Arc` gets no initializer unless it converts them; `Vec<Arc<Newtype>>` over a number is converted (#1325).
 - Swift: a string or path argument such as `"123"`, `"null"` or quoted text reaches its field as written instead of
   being parsed as JSON and dropped or unquoted (#1325).
+- Swift: an initializer decodes the JSON that the getter of a locked string behind `Box` returns instead of
+  storing its quotes (#1325).
 - Swift: a `Vec<Duration>` or `Vec<serde_json::Value>` initializer and getter of a serde type keep their elements
   instead of returning or assigning an empty list. A getter of an `Arc` transparent string compiles (#1367).
 - Swift: a field behind a `Mutex`, `RwLock` or `Result` whose value is not text has no getter, instead of one that

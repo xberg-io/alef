@@ -101,6 +101,15 @@ pub(super) fn is_native_string(field: &FieldDef) -> bool {
         && field.newtype_wrapper.is_none()
 }
 
+/// Whether the argument for a string-like field is the value itself rather than JSON.
+///
+/// A sanitized field and a locked string have getters that return JSON. A locked path has no getter.
+fn argument_is_text(ty: &TypeDef, field: &FieldDef) -> bool {
+    let locked_string =
+        matches!(field.ty, TypeRef::String) && ty.serde_deserialization.opaque_fields.contains(&field.name);
+    !field.sanitized && !matches!(field.ty, TypeRef::Json) && !locked_string
+}
+
 /// Emit the body of a `new()` constructor that routes through `Default` + field assignment.
 ///
 /// Returns the lines that go inside the `fn new(…)` body, *not* including the opening/
@@ -364,12 +373,12 @@ pub(crate) fn emit_default_construction_body(
             } else if f.optional {
                 out.push_str(&crate::backends::swift::template_env::render(
                     "default_field_string_like_optional_serde.jinja",
-                    crate::alef_context! { param => &param, name => &name, text => !f.sanitized && !matches!(f.ty, TypeRef::Json) },
+                    crate::alef_context! { param => &param, name => &name, text => argument_is_text(ty, f) },
                 ));
             } else {
                 out.push_str(&crate::backends::swift::template_env::render(
                     "default_field_string_like_serde.jinja",
-                    crate::alef_context! { param => &param, name => &name, text => !f.sanitized && !matches!(f.ty, TypeRef::Json) },
+                    crate::alef_context! { param => &param, name => &name, text => argument_is_text(ty, f) },
                 ));
             }
         } else if matches!(f.ty, TypeRef::Bytes) {

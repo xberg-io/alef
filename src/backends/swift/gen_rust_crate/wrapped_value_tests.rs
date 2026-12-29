@@ -165,6 +165,16 @@ fn a_text_argument_that_reads_as_json_is_kept() {
     }
 }
 
+/// A locked path has no getter, so its argument is never JSON.
+#[test]
+fn a_locked_path_argument_that_reads_as_json_is_kept() {
+    run(
+        &locked_config("Box<std::sync::Mutex<std::path::PathBuf>>"),
+        "let config = Config::new(\"123\".to_string());\n    \
+         assert_eq!(*config.0.value.lock().unwrap(), std::path::PathBuf::from(\"123\"));",
+    );
+}
+
 /// A sanitized field's getter returns JSON, so its initializer has to decode that JSON again.
 #[test]
 fn a_sanitized_getter_value_round_trips_through_the_initializer() {
@@ -184,6 +194,44 @@ fn a_sanitized_getter_value_round_trips_through_the_initializer() {
             &format!(
                 "let original = Config(sample_core::Config {{ value: {value} }});\n    \
                  let copy = Config::new(original.value());\n    assert_eq!(copy.0.value, original.0.value);"
+            ),
+        );
+    }
+}
+
+/// A config that cannot derive `Clone`, as a lock is not `Clone`.
+fn locked_config(declared: &str) -> String {
+    format!("#[derive(Default{SERDE})]\npub struct Config {{\n    pub value: {declared},\n}}\n")
+}
+
+/// The getter of a locked string behind a pointer returns JSON, so its initializer has to decode it.
+#[test]
+fn a_boxed_locked_string_getter_value_round_trips_through_the_initializer() {
+    for (declared, value, locked) in [
+        (
+            "Box<std::sync::Mutex<String>>",
+            r#"Box::new("a".to_string().into())"#,
+            "value.lock()",
+        ),
+        (
+            "Box<std::sync::RwLock<String>>",
+            r#"Box::new("a".to_string().into())"#,
+            "value.read()",
+        ),
+        (
+            "Option<Box<std::sync::Mutex<String>>>",
+            r#"Some(Box::new("a".to_string().into()))"#,
+            "value.as_ref().unwrap().lock()",
+        ),
+    ] {
+        let read = |config: &str| format!("*{config}.0.{locked}.unwrap()");
+
+        run(
+            &locked_config(declared),
+            &format!(
+                "let original = Config(sample_core::Config {{ value: {value} }});\n    \
+                 let copy = Config::new(original.value());\n    assert_eq!({}, \"a\");",
+                read("copy")
             ),
         );
     }
