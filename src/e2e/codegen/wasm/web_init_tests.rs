@@ -73,8 +73,31 @@ fn a_web_entry_is_initialized_once_before_the_arguments_are_built() {
 }
 
 #[test]
-fn a_package_whose_import_entry_is_the_nodejs_build_has_no_initializer_to_call() {
-    for targets in ["", "targets = [\"nodejs\", \"web\"]", "targets = [\"bundler\"]"] {
+fn a_browser_only_web_build_is_initialized_when_it_is_the_one_resolved() {
+    for targets in [
+        "",
+        "targets = [\"nodejs\", \"web\"]",
+        "targets = [\"bundler\", \"web\"]",
+    ] {
+        let body = snippet(&super::WasmCodegen, targets);
+        let expected = concat!(
+            "import { WasmExtractInput, extract } from \"sample-wasm\";\n",
+            "import * as bindings from \"sample-wasm\";\n",
+            "\n",
+            "// Only the browser build has an initializer to await.\n",
+            "const init = (bindings as Record<string, unknown>)[\"default\"];\n",
+            "if (typeof init === \"function\") {\n",
+            "  await init();\n",
+            "}\n",
+        );
+        assert!(body.starts_with(expected), "{targets}: {body}");
+        assert_eq!(body.matches("await init();").count(), 1, "{body}");
+    }
+}
+
+#[test]
+fn a_package_without_a_web_build_has_no_initializer_to_call() {
+    for targets in ["targets = [\"nodejs\"]", "targets = [\"bundler\"]"] {
         let body = snippet(&super::WasmCodegen, targets);
         assert!(!body.contains("init"), "{targets}: {body}");
     }

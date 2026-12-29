@@ -49,6 +49,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   written in a form that compiles (#1338).
 - e2e (PHP): the generated `install.sh` suppresses startup diagnostics when asking PHP for its ini file and extension
   directory, so a warning cannot be read as a path (#1330).
+- e2e (WASM): when a package ships a `web` build that only browsers resolve to (next to `nodejs`, or listed after
+  another target), documentation snippets await the default export if the resolved build has one (#1328).
 
 ## [1.5.0] - 2026-12-29
 

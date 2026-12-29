@@ -371,8 +371,7 @@ pub(crate) fn render_in_session(
         "typescript/snippet_body.jinja",
         crate::alef_context! {
             imports => imports.into_iter().collect::<Vec<_>>(), module => module,
-            // A web build instantiates nothing until its default export is awaited.
-            web_init => lang == "wasm" && config.wasm_default_entry_target() == "web",
+            web_init => web_init(lang, config),
             setup_lines => setup_lines, client_setup => client_setup, call_expr => call_expr,
             result_var => call.effective_result_var(),
             is_async => await_call || needs_async_setup,
@@ -481,6 +480,19 @@ fn infer_enum_fields(
                 pending.push(named.to_string());
             }
         }
+    }
+}
+
+/// How a WASM snippet instantiates the web build, which does nothing until its default export is
+/// awaited: `"import"` when that build is the package's own entry, `"detect"` when only a browser
+/// resolves to it and another host gets a build with no initializer, else `""`. ~keep
+fn web_init(lang: &str, config: &crate::core::config::ResolvedCrateConfig) -> &'static str {
+    if lang != "wasm" || !config.wasm_targets().iter().any(|target| target == "web") {
+        ""
+    } else if config.wasm_default_entry_target() == "web" {
+        "import"
+    } else {
+        "detect"
     }
 }
 
