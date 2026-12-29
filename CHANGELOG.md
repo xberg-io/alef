@@ -37,6 +37,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Every Rust binding: `&[&String]` and `&[&char]` parameters, their `Option` and `&Vec` forms, compile (#1368).
 - PHP: a `&Vec<Struct>` parameter compiles (#1368).
+- PHP: a function returning a unit enum that derives serde no longer requires `Debug` (#1381). Free functions,
+  associated functions and methods of non-opaque types now return the serde wire value, as opaque methods and the
+  class constants already did: a variant renamed by `serde(rename_all)` reads `"second"` where it read `"Second"`. A
+  unit enum without serde is unchanged.
 - Node, WebAssembly, Elixir, R, Ruby and Python: functions and methods taking `&Struct`, `&[Struct]` or an `Option`
   of either delegate and compile (#1359).
 - Every Rust binding: a `&[char]` parameter is converted from the strings the binding receives, taking the first

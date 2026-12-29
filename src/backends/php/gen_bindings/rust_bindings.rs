@@ -64,12 +64,20 @@ pub(super) fn generate_bindings(api: &ApiSurface, config: &ResolvedCrateConfig) 
         .cloned()
         .collect();
 
+    let debug_enum_names: AHashSet<String> = api
+        .enums
+        .iter()
+        .filter(|e| !e.has_serde && all_string_enums.contains(&e.name))
+        .map(|e| e.name.clone())
+        .collect();
+
     let enum_names = all_string_enums;
     let mapper = PhpMapper {
         enum_names: enum_names.clone(),
         data_enum_names: data_enum_names.clone(),
         untagged_data_enum_names: untagged_data_enum_names.clone(),
         json_string_enum_names: json_string_enum_names.clone(),
+        debug_enum_names,
     };
     let default_types: AHashSet<String> = api
         .types

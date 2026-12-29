@@ -22,6 +22,7 @@ pub(crate) struct PhpParamTypeSets<'a> {
 pub(crate) struct PhpEnumReturnSets<'a> {
     pub(crate) string_enum_names: &'a AHashSet<String>,
     pub(crate) json_string_enum_names: &'a AHashSet<String>,
+    pub(crate) debug_enum_names: &'a AHashSet<String>,
 }
 
 /// Format the `-> ReturnType` part of a function signature.

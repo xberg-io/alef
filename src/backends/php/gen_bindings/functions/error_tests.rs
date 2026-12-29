@@ -13,6 +13,7 @@ fn should_route_php_free_function_failures_through_the_typed_converter() {
         data_enum_names: empty.clone(),
         untagged_data_enum_names: empty.clone(),
         json_string_enum_names: empty.clone(),
+        debug_enum_names: Default::default(),
     };
     let mut function = FunctionDef {
         name: "request".into(),
@@ -71,6 +72,7 @@ fn should_refuse_invalid_json_in_php_free_function_params() {
         data_enum_names: empty.clone(),
         untagged_data_enum_names: empty.clone(),
         json_string_enum_names: empty.clone(),
+        debug_enum_names: Default::default(),
     };
     for optional in [false, true] {
         let function = FunctionDef {
@@ -131,6 +133,7 @@ fn should_refuse_invalid_json_in_php_static_method_params() {
         data_enum_names: empty.clone(),
         untagged_data_enum_names: empty.clone(),
         json_string_enum_names: empty.clone(),
+        debug_enum_names: Default::default(),
     };
     let typ = TypeDef {
         name: "Sample".into(),
@@ -173,6 +176,7 @@ fn an_enum_beside_a_borrowed_struct_is_decoded_instead_of_converted() {
         data_enum_names: empty.clone(),
         untagged_data_enum_names: empty.clone(),
         json_string_enum_names: empty.clone(),
+        debug_enum_names: Default::default(),
     };
     let role = |name: &str, optional: bool, is_ref: bool| ParamDef {
         name: name.into(),

@@ -33,12 +33,13 @@ pub(crate) fn gen_async_function_as_static_method(
     let enum_returns = PhpEnumReturnSets {
         string_enum_names: &mapper.enum_names,
         json_string_enum_names: &mapper.json_string_enum_names,
+        debug_enum_names: &mapper.debug_enum_names,
     };
     let body = gen_async_function_body(
         func,
         &type_sets,
         target,
-        &mapper.enum_names,
+        &mapper.debug_enum_names,
         bridges,
         mutex_types,
         &enum_returns,

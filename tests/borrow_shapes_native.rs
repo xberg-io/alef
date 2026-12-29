@@ -1,5 +1,5 @@
 //! Compile the binding crate each backend generates for functions and methods taking `&[&String]`,
-//! `&[&char]`, `&Vec<Struct>` and their `Option` and `&Vec` forms.
+//! `&[&char]`, `&Vec<Struct>` and their `Option` and `&Vec` forms, and the PHP binding of unit enum returns.
 
 use alef::backends::extendr::ExtendrBackend;
 use alef::backends::magnus::MagnusBackend;
@@ -14,6 +14,7 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 
 const CORE: &str = include_str!("fixtures/borrow_shapes/core.rs");
+const UNIT_ENUMS: &str = include_str!("fixtures/borrow_shapes/unit_enums.rs");
 
 fn write(path: &Path, content: &str) {
     std::fs::create_dir_all(path.parent().expect("parent")).expect("fixture directories");
@@ -106,4 +107,19 @@ compiles! {
     wasm, Wasm, WasmBackend, Some("wasm32-unknown-unknown");
     r, R, ExtendrBackend, None;
     elixir, Elixir, RustlerBackend, None;
+}
+
+#[test]
+#[ignore = "requires PHP with development headers"]
+fn php_unit_enum_returns() {
+    compile(Language::Php, &PhpBackend, UNIT_ENUMS, None);
+}
+
+#[test]
+fn php_returns_a_serde_unit_enum_without_requiring_debug() {
+    let root = tempfile::tempdir().expect("tempdir");
+    let manifest = generate(root.path(), Language::Php, &PhpBackend, UNIT_ENUMS);
+    let binding = std::fs::read_to_string(manifest.with_file_name("src").join("lib.rs")).expect("binding source");
+    assert!(binding.contains("serde_json::to_value"), "{binding}");
+    assert!(!binding.contains("{:?}"), "{binding}");
 }

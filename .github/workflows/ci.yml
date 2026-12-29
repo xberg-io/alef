@@ -549,7 +549,7 @@ jobs:
         run: >-
           mise run test:run -- --test opaque_borrow_native --
           --ignored --exact should_compile_the_php_binding_when_functions_borrow_opaque_handles --nocapture
-      - name: Borrowed parameter shapes compile in the PHP binding
+      - name: Borrowed parameter shapes and unit enum returns compile in the PHP binding
         run: mise run test:run -- --test borrow_shapes_native -- --ignored php --test-threads=1 --nocapture
 
   # The `#[ignore]`d Dart fixtures run flutter_rust_bridge codegen over alef's bridge, compile it

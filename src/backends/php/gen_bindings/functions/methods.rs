@@ -342,7 +342,8 @@ pub(crate) fn gen_instance_method_non_opaque(
             string_enum_names,
         );
 
-        let is_enum_return = matches!(&method.return_type, TypeRef::Named(n) if mapper.enum_names.contains(n.as_str()));
+        let is_enum_return =
+            matches!(&method.return_type, TypeRef::Named(n) if mapper.debug_enum_names.contains(n.as_str()));
 
         if method.error_type.is_some() {
             if is_enum_return {
@@ -493,7 +494,8 @@ pub(crate) fn gen_static_method(
             mutex_types,
             None,
         );
-        let is_enum_return = matches!(&method.return_type, TypeRef::Named(n) if mapper.enum_names.contains(n.as_str()));
+        let is_enum_return =
+            matches!(&method.return_type, TypeRef::Named(n) if mapper.debug_enum_names.contains(n.as_str()));
         if method.error_type.is_some() {
             if is_enum_return {
                 format!("{core_call}.map(|val| format!(\"{{:?}}\", val)).map_err(alef_php_err)")
@@ -599,6 +601,7 @@ pub(crate) fn gen_function_as_static_method(
         &PhpEnumReturnSets {
             string_enum_names: &mapper.enum_names,
             json_string_enum_names: &mapper.json_string_enum_names,
+            debug_enum_names: &mapper.debug_enum_names,
         },
         bridges,
         has_serde,
@@ -728,7 +731,7 @@ fn gen_function_body(
             None,
         );
         let is_enum_return =
-            matches!(&func.return_type, TypeRef::Named(n) if enum_returns.string_enum_names.contains(n.as_str()));
+            matches!(&func.return_type, TypeRef::Named(n) if enum_returns.debug_enum_names.contains(n.as_str()));
         // Note: `can_delegate` (this branch's guard) is never true when `writeback_var` is
         // `Some` -- `writeback_param` only selects `is_ref && is_mut` Named DTO params, and any
         // `is_ref` Named DTO param already makes `can_auto_delegate_function` return false (see
