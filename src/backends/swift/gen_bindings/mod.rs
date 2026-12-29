@@ -16,6 +16,7 @@ pub(super) mod boxes;
 pub(crate) mod bridge_artifacts;
 mod bridged_call;
 pub(crate) mod bytes_wire;
+pub(crate) mod callback_signature;
 mod client;
 mod components;
 mod constructors;

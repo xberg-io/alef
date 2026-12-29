@@ -737,16 +737,22 @@ fn convenience_name_shadows_bridge(func: &FunctionDef) -> bool {
 }
 
 fn swift_protocol_params(method: &MethodDef, exclude_types: &HashSet<String>) -> String {
-    let params: Vec<String> = method
+    let params: Vec<String> = swift_protocol_param_list(method, exclude_types)
+        .into_iter()
+        .map(|(name, ty)| format!("_ {name}: {ty}"))
+        .collect();
+    params.join(", ")
+}
+
+pub(super) fn swift_protocol_param_list(method: &MethodDef, exclude_types: &HashSet<String>) -> Vec<(String, String)> {
+    method
         .params
         .iter()
         .map(|p| {
-            let name = p.name.to_lower_camel_case();
             let ty = swift_inbound_type(&p.ty, p.optional, exclude_types);
-            format!("_ {name}: {ty}")
+            (p.name.to_lower_camel_case(), ty)
         })
-        .collect();
-    params.join(", ")
+        .collect()
 }
 
 fn swift_protocol_underscore_params(method: &MethodDef, exclude_types: &HashSet<String>) -> String {

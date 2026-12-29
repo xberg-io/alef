@@ -22,6 +22,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Elixir: a function or method taking `&[String]` or `&[&str]` is delegated even without a configuration or
   named-vector parameter beside it, instead of raising `Not implemented` or failing the build, and
   `Option<&[&str]>` is lent as borrowed strings (#1346).
+- Docs: the Swift reference documents trait bridge methods as the generated protocols declare them -- their argument
+  labels, marshalled types and `throws` -- in signatures, examples and parameter tables (#1344, #1348).
 - Java: a fenced code example in Rust documentation is rendered as an escaped `<pre><code>` block, and the
   documentation of generated exception classes is escaped like every other Javadoc comment, so `javadoc` with
   doclint accepts them (#1335).

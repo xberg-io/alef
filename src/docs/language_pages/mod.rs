@@ -3,6 +3,7 @@ mod error_render;
 pub(crate) mod excludes;
 mod function_render;
 mod streaming;
+mod swift_callback;
 mod trait_bridge_render;
 mod type_render;
 

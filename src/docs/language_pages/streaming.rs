@@ -576,20 +576,23 @@ pub(super) fn render_method(
     crate_name: &str,
     api: &ApiSurface,
 ) -> String {
-    // Swift's generated trait protocols use synchronous callbacks even when the Rust
-    // implementation is async. Keep the Rust method intact for every other surface,
-    // including ordinary Swift methods and async entry points. ~keep
-    let swift_callback = (lang == Language::Swift
-        && method.is_async
-        && config
-            .trait_bridges_for(lang)
-            .any(|bridge| bridge.trait_name == type_name_str))
-    .then(|| {
-        let mut callback = method.clone();
-        callback.is_async = false;
-        callback
-    });
-    let method = swift_callback.as_ref().unwrap_or(method);
+    if lang == Language::Swift
+        && let Some(callback) = crate::backends::swift::gen_bindings::callback_signature::swift_bridge_callback(
+            api,
+            config,
+            type_name_str,
+            method,
+        )
+    {
+        return super::swift_callback::render_swift_callback(
+            method,
+            type_name_str,
+            &callback,
+            api,
+            ffi_prefix,
+            crate_name,
+        );
+    }
     let mut out = String::new();
     let docs_override = streaming_method_docs_override(config, method, type_name_str, lang, ffi_prefix, crate_name);
     let mname = docs_override
@@ -718,9 +721,9 @@ mod tests {
             (
                 &embed,
                 "EmbeddingBackend",
-                "public func embed(texts: [String]) throws -> String",
+                "func embed(texts: [String]) throws -> String",
             ),
-            (&rerank, "RerankerBackend", "public func rerank() throws -> String"),
+            (&rerank, "RerankerBackend", "func rerank() throws -> String"),
         ] {
             let doc = render(method, owner, Language::Swift);
             assert!(doc.contains(signature), "{doc}");

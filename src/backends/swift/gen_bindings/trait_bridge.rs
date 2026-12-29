@@ -121,7 +121,7 @@ pub fn excluded_named_type_bridge_policy(trait_def: &TypeDef, excluded_types: &H
 }
 
 /// Swift protocol return type for a trait method.
-fn protocol_method_return_type(
+pub(super) fn protocol_method_return_type(
     method: &crate::core::ir::MethodDef,
     exclude_types: &HashSet<String>,
     opaque_types: &HashSet<String>,
@@ -393,20 +393,26 @@ fn swift_method_params_native(params: &[crate::core::ir::ParamDef], exclude_type
 /// Adapter methods marshal excluded types as JSON strings for the C boundary.
 /// Uses camelCase labels to match Swift naming conventions.
 fn swift_method_params(params: &[crate::core::ir::ParamDef], exclude_types: &HashSet<String>) -> String {
-    if params.is_empty() {
-        return String::new();
-    }
+    swift_method_param_list(params, exclude_types)
+        .into_iter()
+        .map(|(name, ty)| format!("{name}: {ty}"))
+        .collect::<Vec<_>>()
+        .join(", ")
+}
 
+/// The camelCase name and marshalled type of every method parameter.
+pub(super) fn swift_method_param_list(
+    params: &[crate::core::ir::ParamDef],
+    exclude_types: &HashSet<String>,
+) -> Vec<(String, String)> {
     params
         .iter()
         .map(|p| {
-            let name = p.name.to_lower_camel_case();
             let ty = swift_type_name(&p.ty, exclude_types);
             let ty = if p.optional { format!("{ty}?") } else { ty };
-            format!("{}: {}", name, ty)
+            (p.name.to_lower_camel_case(), ty)
         })
-        .collect::<Vec<_>>()
-        .join(", ")
+        .collect()
 }
 
 /// Get the Swift type name for a TypeRef.
