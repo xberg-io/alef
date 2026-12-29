@@ -16,6 +16,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   Dart emit a list of the binding's numeric type instead of importing or deserializing a class named `u32` (#1338).
 - e2e (C#): fixture byte arrays that reach the suite as JSON are written as Base64, which every generated `byte[]`
   property reads, and a `bytes` argument written as an array becomes `new byte[] { ... }` (#1337).
+- e2e: the default call's `options_type` no longer reaches a named call that names its own config type, on the
+  argument's `element_type` or as the call's `options_type` (Ruby, Python, Node, Java, Kotlin, C#, PHP, Elixir)
+  (#1332).
 
 ## [1.5.0] - 2026-12-29
 

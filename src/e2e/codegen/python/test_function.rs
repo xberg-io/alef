@@ -173,10 +173,10 @@ fn render_call_function(
         .overrides
         .get("python")
         .and_then(|o| o.options_type.as_deref());
-    let effective_options_type = python_override
-        .and_then(|o| o.options_type.as_deref())
-        .or(top_level_options_type)
-        .or(options_type);
+    let effective_options_type = python_override.and_then(|o| o.options_type.as_deref()).or_else(|| {
+        let default = top_level_options_type.or(options_type);
+        crate::e2e::codegen::recipe::inherited_options_type(call_config, fixture.resolved_args(call_config), default)
+    });
 
     // options_via: prefer per-call override, fall back to file-level python override, then call parameter.
     let top_level_options_via = e2e_config

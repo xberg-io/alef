@@ -381,9 +381,10 @@ fn render_call(
     // This ensures that functions like list_document_extractors with args=[] stay empty,
     // instead of falling back to the global [crates.e2e.call] args which are meant for extract_file.
     let resolved_args = fixture.resolved_args(call_config);
-    let resolved_options_type = co
-        .and_then(|o| o.options_type.clone())
-        .or_else(|| options_type.map(|s| s.to_string()));
+    let resolved_options_type = co.and_then(|o| o.options_type.clone()).or_else(|| {
+        crate::e2e::codegen::recipe::inherited_options_type(call_config, resolved_args, options_type)
+            .map(str::to_string)
+    });
     let resolved_options_default_fn = co
         .and_then(|o| o.options_via.clone())
         .or_else(|| options_default_fn.map(|s| s.to_string()));

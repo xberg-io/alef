@@ -231,7 +231,14 @@ fn render_call(
     let per_call_override = recipe.override_config;
     let effective_options_type: Option<String> = per_call_override
         .and_then(|o| o.options_type.clone())
-        .or_else(|| options_type.map(|s| s.to_string()))
+        .or_else(|| {
+            crate::e2e::codegen::recipe::inherited_options_type(
+                call_config,
+                fixture.resolved_args(call_config),
+                options_type,
+            )
+            .map(str::to_string)
+        })
         .map(|type_name| canonical_ts_type_name(lang, &type_name, config));
     let mut effective_nested_types: std::collections::HashMap<String, String> = nested_types.clone();
     if let Some(o) = per_call_override {

@@ -93,6 +93,9 @@ pub(super) fn render_test_file(
         {
             all_options_types.insert(t.clone());
         }
+        if let Some(t) = &call_cfg.options_type {
+            all_options_types.insert(t.clone());
+        }
         // Auto-fallback: when the Java override does not declare an options_type
         // but another non-prefixed binding (csharp/c/go/php/python) does, mirror
         // that name into the import set so the auto-emitted `Type.fromJson(json)`

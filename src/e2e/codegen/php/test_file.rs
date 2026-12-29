@@ -54,16 +54,14 @@ pub(super) fn render_test_file(
                 &f.input,
             );
             let php_override = call.overrides.get(lang);
-            let opt_type = php_override
-                .and_then(|o| o.options_type.as_deref())
-                .or_else(|| {
-                    e2e_config
-                        .call
-                        .overrides
-                        .get(lang)
-                        .and_then(|o| o.options_type.as_deref())
-                })
-                .or(call.options_type.as_deref());
+            let opt_type = php_override.and_then(|o| o.options_type.as_deref()).or_else(|| {
+                let default = e2e_config
+                    .call
+                    .overrides
+                    .get(lang)
+                    .and_then(|o| o.options_type.as_deref());
+                crate::e2e::codegen::recipe::inherited_options_type(call, &call.args, default)
+            });
             let element_types: Vec<String> = call
                 .args
                 .iter()

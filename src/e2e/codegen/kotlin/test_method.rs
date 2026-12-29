@@ -211,7 +211,9 @@ fn render_one_method(
     };
     let fixture_options_type: Option<String> = call_overrides
         .and_then(|o| o.options_type.clone())
-        .or_else(|| options_type.map(str::to_string))
+        .or_else(|| {
+            crate::e2e::codegen::recipe::inherited_options_type(call_config, args, options_type).map(str::to_string)
+        })
         .or_else(|| {
             recipe
                 .compatible_options_type(compatible_options_languages)

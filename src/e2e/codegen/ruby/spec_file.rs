@@ -142,7 +142,7 @@ pub(super) fn render_spec_file(
         };
         let fixture_options_type = fixture_call_overrides
             .and_then(|o| o.options_type.as_deref())
-            .or(options_type);
+            .or_else(|| crate::e2e::codegen::recipe::inherited_options_type(fixture_call, fixture_args, options_type));
 
         let fixture_extra_args: Vec<String> = fixture_call_overrides.map(|o| o.extra_args.clone()).unwrap_or_default();
         // Use per-fixture-call result_is_simple so per-call overrides like

@@ -281,7 +281,10 @@ pub(super) fn render_test_file_inner(
         let call_overrides = android_overrides.or_else(|| cc.overrides.get("kotlin"));
         let effective_opts: Option<String> = call_overrides
             .and_then(|o| o.options_type.clone())
-            .or_else(|| options_type.map(|s| s.to_string()))
+            .or_else(|| {
+                crate::e2e::codegen::recipe::inherited_options_type(cc, f.resolved_args(cc), options_type)
+                    .map(str::to_string)
+            })
             .or_else(|| {
                 for cand in ["kotlin", "csharp", "c", "go", "php", "python"] {
                     if let Some(o) = cc.overrides.get(cand)

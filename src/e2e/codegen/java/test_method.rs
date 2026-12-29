@@ -195,7 +195,9 @@ pub(super) fn render_test_method(
     let effective_options_type: Option<String> = recipe
         .options_type
         .map(str::to_string)
-        .or_else(|| options_type.map(str::to_string))
+        .or_else(|| {
+            crate::e2e::codegen::recipe::inherited_options_type(call_config, args, options_type).map(str::to_string)
+        })
         .or_else(|| {
             recipe
                 .compatible_options_type(&["csharp", "c", "go", "php", "python"])

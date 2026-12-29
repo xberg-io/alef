@@ -608,7 +608,9 @@ fn render_test_method(
         .overrides
         .get("csharp")
         .and_then(|o| o.options_type.as_deref());
-    let effective_options_type = recipe.options_type.or(top_level_options_type);
+    let effective_options_type = recipe.options_type.or_else(|| {
+        crate::e2e::codegen::recipe::inherited_options_type(call_config, recipe.args, top_level_options_type)
+    });
 
     // options_via: how to construct the options object. Supported values:
     //   "kwargs" (default) — emit a C# object initializer (`new T { ... }`).
