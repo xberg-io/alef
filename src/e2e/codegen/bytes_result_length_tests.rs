@@ -78,10 +78,33 @@ fn csharp_measures_a_byte_array_with_its_length_property() {
 }
 
 #[test]
-fn kotlin_measures_a_byte_array_with_its_size() {
+fn kotlin_counts_a_byte_array() {
     for (config, functions) in cases("kotlin") {
         let out = generate_from_toml(&super::kotlin::KotlinE2eCodegen, &config, &[fixture()], &[], &functions);
-        assert!(out.contains("result.size >= 4"), "{out}");
-        assert!(out.contains("result.size <= 90"), "{out}");
+        assert!(
+            out.contains("assertTrue(result.count() >= 4, \"expected length >= 4\")"),
+            "{out}"
+        );
+        assert!(
+            out.contains("assertTrue(result.count() <= 90, \"expected length <= 90\")"),
+            "{out}"
+        );
     }
+}
+
+/// GH#1351: `String` has no `.size`.
+#[test]
+fn kotlin_counts_a_simple_string_result() {
+    let functions = [FunctionDef {
+        name: "render".to_string(),
+        return_type: TypeRef::String,
+        ..Default::default()
+    }];
+    let config = config("result_is_simple = true");
+    let out = generate_from_toml(&super::kotlin::KotlinE2eCodegen, &config, &[fixture()], &[], &functions);
+    assert!(
+        out.contains("assertTrue(result.count() >= 4, \"expected length >= 4\")"),
+        "{out}"
+    );
+    assert!(!out.contains("result.size"), "{out}");
 }

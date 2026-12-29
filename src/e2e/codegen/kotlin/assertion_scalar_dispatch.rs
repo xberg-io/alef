@@ -583,7 +583,12 @@ fn render_ends_with_arm(out: &mut String, assertion: &Assertion, string_expr: &s
     }
 }
 
-/// For simple result types (ByteArray), use .size; for String use .length
+/// A simple result may be a `String`, a `ByteArray` or a list; `count()` measures all three,
+/// where `.size` and `.length` each exist on only some of them.
+fn simple_result_length(is_simple_result: bool) -> &'static str {
+    if is_simple_result { "count()" } else { "length" }
+}
+
 fn render_min_length_arm(
     out: &mut String,
     assertion: &Assertion,
@@ -595,19 +600,14 @@ fn render_min_length_arm(
     if let Some(val) = &assertion.value
         && let Some(n) = val.as_u64()
     {
-        let length_accessor = if result_is_simple && field_expr == result_var {
-            "size"
-        } else {
-            "length"
-        };
+        let length = simple_result_length(result_is_simple && field_expr == result_var);
         let _ = writeln!(
             out,
-            "        assertTrue({string_field_expr}.{length_accessor} >= {n}, \"expected {length_accessor} >= {n}\")"
+            "        assertTrue({string_field_expr}.{length} >= {n}, \"expected length >= {n}\")"
         );
     }
 }
 
-/// For simple result types (ByteArray), use .size; for String use .length
 fn render_max_length_arm(
     out: &mut String,
     assertion: &Assertion,
@@ -619,14 +619,10 @@ fn render_max_length_arm(
     if let Some(val) = &assertion.value
         && let Some(n) = val.as_u64()
     {
-        let length_accessor = if result_is_simple && field_expr == result_var {
-            "size"
-        } else {
-            "length"
-        };
+        let length = simple_result_length(result_is_simple && field_expr == result_var);
         let _ = writeln!(
             out,
-            "        assertTrue({string_field_expr}.{length_accessor} <= {n}, \"expected {length_accessor} <= {n}\")"
+            "        assertTrue({string_field_expr}.{length} <= {n}, \"expected length <= {n}\")"
         );
     }
 }
