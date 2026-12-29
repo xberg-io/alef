@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed (BREAKING)
+
+- **Breaking** (Node): a tagged-union member declares an `Option` field and a bare `#[serde(default)]` field as
+  optional (#1329). A consumer that reads such a key from a returned value now sees `T | undefined` under strict
+  checks. Migration: handle the missing case, for example `value.additionalFiles ?? []`. A field with
+  `#[serde(default = "path")]` stays required.
+
 ### Fixed
 
 - Java: a fenced code example in Rust documentation is rendered as an escaped `<pre><code>` block, and the

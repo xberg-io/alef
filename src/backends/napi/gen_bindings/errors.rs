@@ -397,7 +397,7 @@ pub(super) fn gen_dts(
                                 to_node_name(&field.name)
                             };
                             let ts_ty = dts_type(&field.ty);
-                            if matches!(field.ty, TypeRef::Optional(_)) {
+                            if enums::tagged_enum_field_is_omittable(field) {
                                 obj_fields.push(format!("{js_name}?: {ts_ty}"));
                             } else {
                                 obj_fields.push(format!("{js_name}: {ts_ty}"));
@@ -885,7 +885,7 @@ pub(crate) fn internal_tagged_union_dts_lines(e: &EnumDef, ts_name: &str, types:
         for field in fields {
             let js_name = enums::tagged_enum_field_js_name(variant, field);
             let ts_ty = dts_type(&field.ty);
-            if matches!(field.ty, TypeRef::Optional(_)) {
+            if enums::tagged_enum_field_is_omittable(field) {
                 obj_fields.push(format!("{js_name}?: {ts_ty}"));
             } else {
                 obj_fields.push(format!("{js_name}: {ts_ty}"));
