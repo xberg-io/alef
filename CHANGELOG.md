@@ -35,7 +35,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   the input in the error, panic or log it produces; the message names the type and, for JSON, the line and column. A
   field sanitized from a secret-bearing type counts. Covers `from_json`, parameters, callback replies and C#'s
   `FromJson` (xberg-io/crawlberg#835). Not covered: Java trait-bridge and return-value decodes, and Kotlin and Kotlin
-  Android Jackson decodes (#1376).
+  Android Jackson decodes, and `JsonUtil.fromJson` into a container target such as `List` or `Map` (#1376).
 - WebAssembly required tagged-enum fields, R config constructors, Node service handler replies, and Java's
   `JsonUtil.fromJson` and untagged-union `fromJson` no longer quote the input for secret-bearing types; Java also drops
   the parser exception as the cause.
