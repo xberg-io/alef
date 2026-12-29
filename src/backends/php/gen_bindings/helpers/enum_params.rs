@@ -53,7 +53,8 @@ pub(crate) fn required_enum_expr(name: &str, php_name: &str) -> String {
     format!(
         "serde_json::from_str(&serde_json::to_string(&{php_name}).unwrap_or_default())\
          .or_else(|_| serde_json::from_str(&{php_name}))\
-         .unwrap_or_else(|e| panic!(\"invalid `{php_name}`: {{e}}\"))"
+         .unwrap_or_else({})",
+        invalid_enum_closure(name, php_name)
     )
 }
 
@@ -63,8 +64,18 @@ pub(crate) fn optional_enum_expr(name: &str, php_name: &str) -> String {
     format!(
         "{php_name}.as_deref().map(|s| serde_json::from_str(&serde_json::to_string(s).unwrap_or_default())\
          .or_else(|_| serde_json::from_str(s))\
-         .unwrap_or_else(|e| panic!(\"invalid `{php_name}`: {{e}}\")))"
+         .unwrap_or_else({}))",
+        invalid_enum_closure(name, php_name)
     )
+}
+
+/// The closure that refuses text which is not the enum `name`, quoting it only for an enum that
+/// holds no secret.
+fn invalid_enum_closure(name: &str, php_name: &str) -> String {
+    if super::is_secret_bearing(name) {
+        return format!("|_| panic!(\"invalid `{php_name}`\")");
+    }
+    format!("|e| panic!(\"invalid `{php_name}`: {{e}}\")")
 }
 
 fn require_serde(name: &str, php_name: &str) {

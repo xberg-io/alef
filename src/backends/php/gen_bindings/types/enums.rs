@@ -639,6 +639,8 @@ pub(crate) fn gen_flat_data_enum_methods(
             enum_name => &enum_def.name,
             tag_field => tag_field,
             allowed_tags => allowed_tags,
+            json_error => crate::backends::php::gen_bindings::helpers::json_error_closure(&enum_def.name),
+            secret_bearing => crate::backends::php::gen_bindings::helpers::is_secret_bearing(&enum_def.name),
         },
     );
     impl_builder.add_method(&from_json);

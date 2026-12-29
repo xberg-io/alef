@@ -17,6 +17,8 @@ mod php_types;
 mod public_api;
 mod rust_bindings;
 mod rust_items;
+#[cfg(test)]
+mod secret_error_tests;
 mod serde_defaults;
 pub mod service_api;
 #[cfg(test)]
@@ -65,6 +67,7 @@ impl Backend for PhpBackend {
         let api = &sorted_api;
         crate::codegen::config_gen::validate_rust_default_functions(api)?;
         let _enums = helpers::record_enums_without_serde(&api.enums);
+        let _secrets = helpers::record_secret_bearing_types(api);
         let _class_names = crate::codegen::error_gen::reserve_php_class_names(config, &api.types, &api.enums);
         let files = rust_bindings::generate_bindings(api, config)?;
         helpers::ensure_enum_params_decodable()?;
