@@ -19,6 +19,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - e2e: the default call's `options_type` no longer reaches a named call that names its own config type, on the
   argument's `element_type` or as the call's `options_type` (Ruby, Python, Node, Java, Kotlin, C#, PHP, Elixir)
   (#1332).
+- e2e (Dart): cases that clear a native plugin registry (a bridge's `clear_fn`, or a registration cleared in
+  `tearDownAll`) are generated into `test/<category>_isolated.dart` and run by `<category>_isolated_test.dart` in a
+  `dart test` process of their own, so later suites keep the built-in plugins (#1336).
 
 ## [1.5.0] - 2026-12-29
 

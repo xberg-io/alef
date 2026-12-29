@@ -132,28 +132,49 @@ impl E2eCodegen for DartE2eCodegen {
                 continue;
             }
 
-            let filename = format!("{}_test.dart", sanitize_filename(&group.category));
-            let content = test_file::render_test_file(
-                &group.category,
-                &active,
-                e2e_config,
-                lang,
-                &pkg_name,
-                &frb_module_name,
-                &bridge_class,
-                &dart_first_class_map,
-                &config.adapters,
-                config,
-                type_defs,
-                enums,
-                functions,
-                errors,
-            );
-            files.push(GeneratedFile {
-                path: test_base.join(filename),
-                content,
-                generated_header: true,
-            });
+            let category = sanitize_filename(&group.category);
+            let (isolated, shared): (Vec<&Fixture>, Vec<&Fixture>) = active
+                .into_iter()
+                .partition(|f| registry_isolation::clears_a_registry(f, e2e_config, config));
+            let render = |fixtures: &[&Fixture]| {
+                test_file::render_test_file(
+                    &group.category,
+                    fixtures,
+                    e2e_config,
+                    lang,
+                    &pkg_name,
+                    &frb_module_name,
+                    &bridge_class,
+                    &dart_first_class_map,
+                    &config.adapters,
+                    config,
+                    type_defs,
+                    enums,
+                    functions,
+                    errors,
+                )
+            };
+            if !shared.is_empty() {
+                files.push(GeneratedFile {
+                    path: test_base.join(format!("{category}_test.dart")),
+                    content: render(&shared),
+                    generated_header: true,
+                });
+            }
+            if !isolated.is_empty() {
+                // Not `*_test.dart`: only the runner below may load it.
+                let isolated_name = format!("{category}_isolated.dart");
+                files.push(GeneratedFile {
+                    path: test_base.join(&isolated_name),
+                    content: render(&isolated),
+                    generated_header: true,
+                });
+                files.push(GeneratedFile {
+                    path: test_base.join(format!("{category}_isolated_test.dart")),
+                    content: registry_isolation::render_runner(&category, &isolated_name),
+                    generated_header: true,
+                });
+            }
         }
 
         // Shared standalone-mock-server spawn + repo-root-relative path resolution,
@@ -208,6 +229,9 @@ mod error_assertions;
 mod error_render_tests;
 mod http;
 mod project;
+mod registry_isolation;
+#[cfg(test)]
+mod registry_isolation_tests;
 mod snippet;
 mod stubs;
 mod test_case;
