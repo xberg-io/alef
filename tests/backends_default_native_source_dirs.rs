@@ -28,7 +28,10 @@ fn paths(backend: &dyn Backend, config: &ResolvedCrateConfig) -> Vec<String> {
     };
     let mut files = backend.generate_bindings(&api, config).expect("bindings");
     files.extend(backend.generate_public_api(&api, config).expect("public API"));
-    files.iter().map(|file| file.path.display().to_string()).collect()
+    files
+        .iter()
+        .map(|file| file.path.display().to_string().replace('\\', "/"))
+        .collect()
 }
 
 fn assert_contains(paths: &[String], expected: &str) {
