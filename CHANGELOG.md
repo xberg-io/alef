@@ -14,6 +14,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   doclint accepts them (#1335).
 - PHP: a documentation snippet builds a `json_object` argument with the DTO the core signature declares when the
   call configures no `options_type`, instead of passing an array the facade rejects with a `TypeError` (#1333).
+- Dart: the FRB DTOs compare and hash their list, typed list, map and set fields by value, so two decodings of
+  the same value are equal (#1331).
 
 ## [1.5.0] - 2026-12-29
 

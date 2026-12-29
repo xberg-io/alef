@@ -47,7 +47,8 @@ pub enum PostProcessor {
     /// Stores the set of function names to exclude.
     FrbDartExcludeFunctions(Vec<String>),
     /// Make struct constructor fields optional for types with Rust defaults.
-    /// This handles Dart types that have #[serde(default)] fields in Rust.
+    /// This handles Dart types that have #[serde(default)] fields in Rust. It also compares and
+    /// hashes the collection fields of every class by value.
     FrbDartOptionalFieldsWithDefaults,
     /// Fix FRB-generated Dart code that incorrectly calls executeSync/executeNormal
     /// on callback function parameters.

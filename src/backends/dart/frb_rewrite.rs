@@ -50,6 +50,8 @@ mod tests;
 mod text_transformations;
 #[path = "frb_rewrite/unsigned.rs"]
 mod unsigned;
+#[path = "frb_rewrite/value_equality.rs"]
+mod value_equality;
 
 pub(crate) use callback_errors::validate_callback_serialization;
 
@@ -62,3 +64,4 @@ pub use text_transformations::{
     filter_excluded_functions, fix_handler_executor_calls, inject_display_as_text_methods,
     make_struct_fields_with_defaults_optional, strip_trailing_whitespace,
 };
+pub(crate) use value_equality::compare_collection_fields_by_value;

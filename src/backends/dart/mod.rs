@@ -26,7 +26,6 @@ pub(crate) mod type_map;
 #[cfg(test)]
 mod plugin_trait_stubs_test;
 
-pub(crate) use frb_rewrite::validate_callback_serialization;
 pub use frb_rewrite::{
     carry_lib_rs_cfg_gates_into_frb_generated, cfg_gated_free_functions, filter_excluded_functions,
     fix_handler_executor_calls, inject_display_as_text_methods, inject_frb_cfg_gates,
@@ -34,5 +33,6 @@ pub use frb_rewrite::{
     repair_optional_dart_fn_callbacks, repair_single_variant_copy_with, repair_undefined_dart_fn_decoders,
     rewrite_frb_sealed_variants, strip_trailing_whitespace, undeclared_gate_features,
 };
+pub(crate) use frb_rewrite::{compare_collection_fields_by_value, validate_callback_serialization};
 pub use gen_bindings::DartBackend;
 pub(crate) use gen_bindings::{config_param_is_named_optional, frb_dart_bridge_path, frb_rust_facade_paths};
