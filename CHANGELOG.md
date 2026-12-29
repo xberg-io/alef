@@ -7,6 +7,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+
 ### Added
 
 - `alef test --e2e --coverage` instruments the project's own `e2e` commands for Python (pytest-cov), Ruby (`Coverage`),
@@ -78,6 +81,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   time with the fixture's mock server URL (#1349).
 - e2e (Go, Java, Python, Node, Ruby, C#): a case that clears a process-global plugin registry runs in a process of its
   own, so it no longer removes the built-ins later cases expect (#1350).
+- e2e: the runners for registry-clearing cases start their child from the project directory (the Ruby one failed
+  whenever `spec_helper` changed directory), report a skipped case as skipped (Go, Python, Ruby, Dart), and the C#
+  guard uses names a test body cannot collide with (#1350, #1336).
 
 ## [1.5.0] - 2026-12-29
 

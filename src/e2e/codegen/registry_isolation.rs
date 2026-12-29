@@ -66,10 +66,14 @@ pub(crate) fn isolate_go_test(rendered: &str) -> String {
          \t\tif err != nil {{\n\
          \t\t\tt.Fatalf(\"cannot find the test binary: %v\", err)\n\
          \t\t}}\n\
-         \t\tchild := exec.Command(self, \"-test.run=^\"+t.Name()+\"$\")\n\
+         \t\tchild := exec.Command(self, \"-test.run=^\"+t.Name()+\"$\", \"-test.v\")\n\
          \t\tchild.Env = append(os.Environ(), \"{ISOLATED_TEST_ENV}=\"+t.Name())\n\
-         \t\tif output, err := child.CombinedOutput(); err != nil {{\n\
+         \t\toutput, err := child.CombinedOutput()\n\
+         \t\tif err != nil {{\n\
          \t\t\tt.Fatalf(\"isolated run failed: %v\\n%s\", err, output)\n\
+         \t\t}}\n\
+         \t\tif strings.Contains(string(output), \"--- SKIP: \"+t.Name()) {{\n\
+         \t\t\tt.Skip(string(output))\n\
          \t\t}}\n\
          \t\treturn\n\
          \t}}\n"
@@ -90,55 +94,69 @@ pub(crate) fn isolate_csharp_test(rendered: &str) -> String {
         "        // Clears a process-global plugin registry, so it runs in a process of its own.\n        \
          if (Environment.GetEnvironmentVariable(\"{ISOLATED_TEST_ENV}\") != \"{name}\")\n        \
          {{\n            \
-         var start = new System.Diagnostics.ProcessStartInfo(\"dotnet\") {{ RedirectStandardOutput = true }};\n            \
-         start.ArgumentList.Add(\"test\");\n            \
-         start.ArgumentList.Add(GetType().Assembly.Location);\n            \
-         start.ArgumentList.Add(\"--filter\");\n            \
-         start.ArgumentList.Add($\"FullyQualifiedName={{GetType().FullName}}.{name}\");\n            \
-         start.Environment[\"{ISOLATED_TEST_ENV}\"] = \"{name}\";\n            \
-         start.Environment[\"DOTNET_CLI_UI_LANGUAGE\"] = \"en\";\n            \
-         using var child = System.Diagnostics.Process.Start(start)!;\n            \
-         var output = child.StandardOutput.ReadToEnd();\n            \
-         child.WaitForExit();\n            \
-         Assert.True(child.ExitCode == 0 && !output.Contains(\"No test matches\"), output);\n            \
+         var alefStart = new System.Diagnostics.ProcessStartInfo(\"dotnet\") {{ RedirectStandardOutput = true }};\n            \
+         alefStart.ArgumentList.Add(\"test\");\n            \
+         alefStart.ArgumentList.Add(GetType().Assembly.Location);\n            \
+         alefStart.ArgumentList.Add(\"--filter\");\n            \
+         alefStart.ArgumentList.Add($\"FullyQualifiedName={{GetType().FullName}}.{name}\");\n            \
+         alefStart.Environment[\"{ISOLATED_TEST_ENV}\"] = \"{name}\";\n            \
+         alefStart.Environment[\"DOTNET_CLI_UI_LANGUAGE\"] = \"en\";\n            \
+         using var alefChild = System.Diagnostics.Process.Start(alefStart)!;\n            \
+         var alefOutput = alefChild.StandardOutput.ReadToEnd();\n            \
+         alefChild.WaitForExit();\n            \
+         Assert.True(alefChild.ExitCode == 0 && !alefOutput.Contains(\"No test matches\"), alefOutput);\n            \
          return;\n        \
          }}\n"
     );
     open_with(rendered, &format!(" {name}("), &guard)
 }
 
-/// The `test_*.py` file that runs `isolated_name` in a process of its own.
+/// The `test_*.py` file that runs `isolated_name` in a process of its own. A skip in the child
+/// is reported as a skip, not as a pass.
 pub(crate) fn python_runner(category: &str, isolated_name: &str) -> String {
     let header = hash::e2e_header(CommentStyle::Hash);
     format!(
         "{header}\"\"\"Registry-clearing cases of category {category}, in their own process.\"\"\"\n\
          \n\
+         import re\n\
          import subprocess\n\
          import sys\n\
          from pathlib import Path\n\
          \n\
+         import pytest\n\
+         \n\
          \n\
          def test_{category}_registry_clearing_cases() -> None:\n    \
-         cases = Path(__file__).with_name(\"{isolated_name}\")\n    \
+         cases = Path(__file__).resolve().with_name(\"{isolated_name}\")\n    \
          result = subprocess.run(\n        \
-         [sys.executable, \"-m\", \"pytest\", str(cases)], capture_output=True, text=True, check=False\n    \
+         [sys.executable, \"-m\", \"pytest\", \"-rs\", str(cases)],\n        \
+         cwd=cases.parent.parent,\n        \
+         capture_output=True,\n        \
+         text=True,\n        \
+         check=False,\n    \
          )\n    \
-         assert result.returncode == 0, result.stdout + result.stderr\n"
+         assert result.returncode == 0, result.stdout + result.stderr\n    \
+         if re.search(r\"\\b\\d+ skipped\\b\", result.stdout.strip().splitlines()[-1]):\n        \
+         pytest.skip(result.stdout)\n"
     )
 }
 
-/// The `*_spec.rb` file that runs `isolated_name` in a process of its own.
+/// The `*_spec.rb` file that runs `isolated_name` in a process of its own, from the project
+/// directory: `spec_helper` may have left this process in the fixture documents directory.
 pub(crate) fn ruby_runner(category: &str, isolated_name: &str) -> String {
     let header = hash::e2e_header(CommentStyle::Hash);
     format!(
         "{header}# frozen_string_literal: true\n\
          \n\
+         require 'open3'\n\
          require 'rbconfig'\n\
          \n\
          RSpec.describe '{category}: registry-clearing cases' do\n  \
          it 'passes in a process of its own' do\n    \
          cases = File.join(__dir__, '{isolated_name}')\n    \
-         expect(system(RbConfig.ruby, '-S', 'rspec', cases)).to be(true)\n  \
+         output, status = Open3.capture2e(RbConfig.ruby, '-S', 'rspec', cases, chdir: File.dirname(__dir__))\n    \
+         expect(status.success?).to be(true), output\n    \
+         skip(output) if output.match?(/[1-9]\\d* pending/)\n  \
          end\n\
          end\n"
     )
