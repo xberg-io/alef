@@ -36,6 +36,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - e2e (Elixir): a documentation snippet calls the function the package exports (`_async` only for `client_factory`
   methods), passes keyword arguments to a `keyword_args` facade, and matches `{:ok, result}` / `{:error, reason}` on a
   tagged result (#1326).
+- e2e (Zig): a `$mock_url` placeholder inside a `config` or handle JSON argument is replaced with the fixture's mock
+  server URL instead of being emitted literally (#1340).
 
 ## [1.5.0] - 2026-12-29
 
