@@ -766,13 +766,10 @@ mod composer_json_tests {
     fn registry_install_sh_enables_extension_in_php_ini() {
         let content = render_install_sh("test/pkg", "my_ext", "1.0.0");
         // After PIE install, script must locate php.ini and enable the extension.
+        // PHP names its own file: `php --ini` quotes the path from 8.6 on.
         assert!(
-            content.contains("php --ini"),
-            "install.sh must locate php.ini using 'php --ini', got:\n{content}"
-        );
-        assert!(
-            content.contains("Loaded Configuration File:"),
-            "install.sh must grep for 'Loaded Configuration File:' from php --ini, got:\n{content}"
+            content.contains("PHP_INI=\"$(php -r 'echo php_ini_loaded_file();')\""),
+            "install.sh must ask PHP for its loaded php.ini, got:\n{content}"
         );
         // Script must append the extension line (idempotently).
         assert!(

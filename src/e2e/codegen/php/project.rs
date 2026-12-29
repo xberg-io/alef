@@ -229,7 +229,7 @@ test -f "$EXT_DIR/$EXTENSION_NAME.so" || test -f "$EXT_DIR/$EXTENSION_NAME.dylib
 
 # Enable the extension in php.ini (PIE with --skip-enable-extension doesn't do this automatically).
 # Find the loaded php.ini, check if already enabled, and append if missing.
-PHP_INI="$(php --ini 2>&1 | grep -m1 'Loaded Configuration File:' | awk '{{print $NF}}')"
+PHP_INI="$(php -r 'echo php_ini_loaded_file();')"
 if [[ -z "$PHP_INI" ]]; then
   echo "::warning::Could not locate php.ini; extension may not be auto-loaded by default" >&2
 else
@@ -598,31 +598,19 @@ if (!file_exists($extPath)) {
 // preflight check and PHPUnit under a config where only this build's own
 // `-d extension=` can register the extension, instead of racing an ambient
 // php.ini entry that would otherwise register it first. ~keep
-function alef_build_isolated_ini(string $php, string $extensionName): string {
-    $iniInfo = [];
-    exec(escapeshellarg($php) . ' --ini 2>&1', $iniInfo);
-
-    $mainIni = null;
-    $scanDir = null;
-    foreach ($iniInfo as $line) {
-        if (preg_match('/^Loaded Configuration File:\s*(.+)$/', $line, $m)) {
-            $value = trim($m[1]);
-            $mainIni = ($value !== '' && $value !== '(none)') ? $value : null;
-        }
-        if (preg_match('/^Scan for additional \.ini files in:\s*(.+)$/', $line, $m)) {
-            $value = trim($m[1]);
-            $scanDir = ($value !== '' && $value !== '(none)') ? $value : null;
-        }
-    }
-
+function alef_build_isolated_ini(string $extensionName): string {
+    // Ask PHP which files it loaded rather than parsing `php --ini`: the scan setting may list
+    // several directories, and PHP 8.6 quotes the paths it prints. ~keep
     $sourceFiles = [];
-    if ($mainIni !== null && is_file($mainIni)) {
+    $mainIni = php_ini_loaded_file();
+    if ($mainIni !== false) {
         $sourceFiles[] = $mainIni;
     }
-    if ($scanDir !== null && is_dir($scanDir)) {
-        $confFiles = glob($scanDir . '/*.ini') ?: [];
-        sort($confFiles);
-        $sourceFiles = array_merge($sourceFiles, $confFiles);
+    $scanned = php_ini_scanned_files();
+    if ($scanned !== false) {
+        foreach (preg_split('/,\R/', trim($scanned)) as $file) {
+            $sourceFiles[] = trim($file);
+        }
     }
 
     $extensionPattern = '/^\s*(?:zend_)?extension\s*=\s*(.+?)\s*$/i';
@@ -657,7 +645,7 @@ function alef_indent_lines(string $text): string {
 }
 
 $php = PHP_BINARY;
-$isolatedIni = alef_build_isolated_ini($php, '__EXTENSION_NAME__');
+$isolatedIni = alef_build_isolated_ini('__EXTENSION_NAME__');
 register_shutdown_function(static function () use ($isolatedIni): void {
     if (is_file($isolatedIni)) {
         unlink($isolatedIni);

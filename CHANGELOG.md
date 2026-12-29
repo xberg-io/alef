@@ -22,6 +22,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - e2e (Dart): cases that clear a native plugin registry (a bridge's `clear_fn`, or a registration cleared in
   `tearDownAll`) are generated into `test/<category>_isolated.dart` and run by `<category>_isolated_test.dart` in a
   `dart test` process of their own, so later suites keep the built-in plugins (#1336).
+- e2e (PHP): `run_tests.php` builds its isolated `php.ini` from the files PHP reports it loaded, keeping every
+  directory of `PHP_INI_SCAN_DIR` and working with the quoted paths of PHP 8.6; `install.sh` asks PHP for its
+  `php.ini` the same way (#1330).
 
 ## [1.5.0] - 2026-12-29
 
