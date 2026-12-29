@@ -1134,3 +1134,28 @@ fn borrowed_enum_argument_to_an_opaque_return_needs_a_lossless_owned_value() {
     );
     assert_eq!(rejected(&[Language::Python, Language::Node]).len(), 5);
 }
+
+#[test]
+fn a_string_slice_argument_to_an_opaque_return_is_accepted_for_every_language() {
+    let detector = TypeDef {
+        name: "Detector".to_string(),
+        rust_path: "sample_lib::Detector".to_string(),
+        is_opaque: true,
+        ..TypeDef::default()
+    };
+    for (element, optional) in [
+        (TypeRef::String, false),
+        (TypeRef::String, true),
+        (TypeRef::Char, false),
+    ] {
+        let names = ParamDef {
+            name: "names".to_string(),
+            ty: TypeRef::Vec(Box::new(element)),
+            optional,
+            is_ref: true,
+            ..ParamDef::default()
+        };
+        let api = borrowing_constructor_api(names, detector.clone());
+        assert!(!rejects_borrowing_constructor(&api, None));
+    }
+}
