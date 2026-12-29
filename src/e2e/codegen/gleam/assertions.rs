@@ -275,6 +275,25 @@ pub(super) fn render_assertion(
         return;
     }
 
+    if crate::e2e::codegen::string_list::try_render(
+        out,
+        assertion,
+        field_resolver,
+        |value| {
+            format!(
+                "list.contains({result_var}, \"{}\")",
+                crate::e2e::escape::escape_gleam(value)
+            )
+        },
+        " || ",
+        |expected, check| {
+            let expected = if expected { "True" } else { "False" };
+            format!("  {{ {check} }} |> should.equal({expected})")
+        },
+    ) {
+        return;
+    }
+
     if let Some(f) = &assertion.field
         && !f.is_empty()
         && !field_resolver.is_valid_for_result(f)

@@ -29,6 +29,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- e2e: `contains`, `contains_all`, `contains_any` and `not_contains` on a call that returns `Vec<String>` test
+  membership of a whole element (#1369). Rust and Go tests of such a call compile again, and `markdown_extra` no
+  longer satisfies `markdown` in Rust, Go, C#, Ruby, Elixir, R, C and Zig. PHP and Gleam use their list
+  membership functions, and R no longer parses the character vector as JSON.
+
 - Node, WebAssembly, Elixir, R, Ruby and Python: functions and methods taking `&Struct`, `&[Struct]` or an `Option`
   of either delegate and compile (#1359). Other borrows of them (`&[&Struct]`, `Option<&Vec<Struct>>`, `&Box<Struct>`,
   `&Arc<Struct>`, `'static`) are not covered.

@@ -284,6 +284,15 @@ pub(crate) fn declared_result_list_depth(call: &CallConfig, lang: &str, ir: Call
         .map_or(0, |signature| depth(signature.return_type))
 }
 
+/// Whether the core IR declares this call's success value to be `Vec<String>`. An optional list is
+/// not one: each backend unwraps it differently.
+pub(crate) fn declared_result_is_string_list(call: &CallConfig, lang: &str, ir: CallIr<'_>) -> bool {
+    use crate::core::ir::TypeRef;
+    call.core_lookup_name(lang)
+        .and_then(|name| ir.signature(&name))
+        .is_some_and(|signature| matches!(signature.return_type, TypeRef::Vec(element) if **element == TypeRef::String))
+}
+
 /// Whether the core IR declares this call's success value to be the unit type `()`.
 ///
 /// ~keep Deliberately NOT answerable from [`resolve_declared_result_type`]: that returns `None`

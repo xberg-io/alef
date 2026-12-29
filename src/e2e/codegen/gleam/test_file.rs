@@ -91,14 +91,7 @@ pub(super) fn render_test_file(
             e2e_config.effective_fields_array(call_config),
             e2e_config.effective_fields_method_calls(call_config),
         )
-        .with_list_result(
-            call_config,
-            "gleam",
-            crate::e2e::codegen::call_ir::CallIr {
-                functions: &[],
-                type_defs: &[],
-            },
-        );
+        .with_list_result(call_config, "gleam", ir);
         let field_resolver = &call_field_resolver;
         if fixture.client_options.is_some() {
             needed_modules.insert("json");
@@ -163,6 +156,10 @@ pub(super) fn render_test_file(
                 && field_resolver.is_optional(field_resolver.resolve(f))
             {
                 needed_modules.insert("option");
+            }
+            if crate::e2e::codegen::string_list::string_list_values(assertion, field_resolver).is_some() {
+                needed_modules.insert("list");
+                continue;
             }
             match assertion.assertion_type.as_str() {
                 "contains_any" => {

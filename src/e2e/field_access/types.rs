@@ -222,6 +222,8 @@ pub struct FieldResolver {
     pub(super) result_is_byte_payload: bool,
     /// How many `Vec` layers the call's result has, so `[0]` paths can address its elements.
     pub(super) list_result_depth: usize,
+    /// Whether the IR declares the call's success value to be `Vec<String>`.
+    pub(super) returns_string_list: bool,
     /// Per-type Python `TypedDict`-vs-attribute-access classification, populated by the Python
     /// e2e codegen. When empty, [`PythonTypedDictMap::is_typeddict`] answers `false` for every
     /// type, which is exactly the pre-existing behaviour (attribute access everywhere) for any

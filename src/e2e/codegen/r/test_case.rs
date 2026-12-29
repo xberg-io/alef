@@ -55,6 +55,7 @@ pub(super) fn render_test_case(
     config: &ResolvedCrateConfig,
     type_defs: &[crate::core::ir::TypeDef],
     errors: &[crate::core::ir::ErrorDef],
+    functions: &[crate::core::ir::FunctionDef],
 ) {
     let test_name = sanitize_ident(&fixture.id);
     let description = fixture.description.replace('"', "\\\"");
@@ -69,6 +70,7 @@ pub(super) fn render_test_case(
         config,
         type_defs,
         errors,
+        functions,
     );
     for step in fixture.follow_up_fixtures() {
         let mut body = String::new();
@@ -81,6 +83,7 @@ pub(super) fn render_test_case(
             config,
             type_defs,
             errors,
+            functions,
         ));
         crate::e2e::codegen::error_path_assertions::emit_runtime(&mut body, &step, "  # ", "r");
         // ~keep `local` gives the step its own variables, inside the same test.
@@ -112,6 +115,7 @@ fn render_call(
     config: &ResolvedCrateConfig,
     type_defs: &[crate::core::ir::TypeDef],
     errors: &[crate::core::ir::ErrorDef],
+    functions: &[crate::core::ir::FunctionDef],
 ) -> String {
     let call_config = e2e_config.resolve_call_for_fixture(
         fixture.call.as_deref(),
@@ -131,10 +135,7 @@ fn render_call(
     .with_list_result(
         call_config,
         "r",
-        crate::e2e::codegen::call_ir::CallIr {
-            functions: &[],
-            type_defs,
-        },
+        crate::e2e::codegen::call_ir::CallIr { functions, type_defs },
     )
     .with_ir_fields(ir_reachable_fields, ir_known_excluded_fields, ir_optional_fields);
     let field_resolver = &call_field_resolver;
@@ -307,7 +308,8 @@ fn render_call(
         let _ = writeln!(out, "  expect_no_error({function_name}({final_args}))");
     } else if call_config.returns_void {
         let _ = writeln!(out, "  invisible({function_name}({final_args}))");
-    } else if result_is_simple || result_is_r_list {
+    } else if result_is_simple || result_is_r_list || field_resolver.returns_string_list() {
+        // A string list arrives as a character vector, which `fromJSON` cannot parse. ~keep
         if option_not_error {
             let _ = writeln!(out, "  {result_var} <- expect_no_error({function_name}({final_args}))");
         } else {
@@ -539,7 +541,7 @@ mod vacuous_assertion_fallback_tests {
         };
 
         let mut out = String::new();
-        render_test_case(&mut out, &fixture, &e2e_config, false, false, &config, &[], &[]);
+        render_test_case(&mut out, &fixture, &e2e_config, false, false, &config, &[], &[], &[]);
 
         assert!(
             out.contains("# skipped: field 'nonexistent_field' not available on result type"),
@@ -573,7 +575,7 @@ mod vacuous_assertion_fallback_tests {
         };
 
         let mut out = String::new();
-        render_test_case(&mut out, &fixture, &e2e_config, false, false, &config, &[], &[]);
+        render_test_case(&mut out, &fixture, &e2e_config, false, false, &config, &[], &[], &[]);
 
         assert!(
             !out.contains("expect_true(!is.null(result))"),
@@ -609,7 +611,7 @@ mod vacuous_assertion_fallback_tests {
         };
 
         let mut out = String::new();
-        render_test_case(&mut out, &fixture, &e2e_config, false, false, &config, &[], &[]);
+        render_test_case(&mut out, &fixture, &e2e_config, false, false, &config, &[], &[], &[]);
 
         assert!(
             out.contains("expect_no_error(prefetch_languages())"),
@@ -657,7 +659,7 @@ mod vacuous_assertion_fallback_tests {
         };
 
         let mut out = String::new();
-        render_test_case(&mut out, &fixture, &e2e_config, false, false, &config, &[], &[]);
+        render_test_case(&mut out, &fixture, &e2e_config, false, false, &config, &[], &[], &[]);
 
         assert!(
             out.contains(
@@ -698,7 +700,7 @@ mod vacuous_assertion_fallback_tests {
         };
 
         let mut out = String::new();
-        render_test_case(&mut out, &fixture, &e2e_config, false, false, &config, &[], &[]);
+        render_test_case(&mut out, &fixture, &e2e_config, false, false, &config, &[], &[], &[]);
 
         assert!(
             out.contains("invisible(prefetch_languages())"),

@@ -15,6 +15,7 @@ pub(super) struct TestFileContext<'a> {
     pub(super) config: &'a ResolvedCrateConfig,
     pub(super) type_defs: &'a [crate::core::ir::TypeDef],
     pub(super) errors: &'a [crate::core::ir::ErrorDef],
+    pub(super) functions: &'a [crate::core::ir::FunctionDef],
 }
 
 pub(super) fn render_test_file(
@@ -39,6 +40,7 @@ pub(super) fn render_test_file(
             context.config,
             context.type_defs,
             context.errors,
+            context.functions,
         );
         // ~keep R's error path renders `expect_error(...)` and returns, so every other assertion
         // on an error fixture — most often an `equals` against `error.status_code` — leaves no
@@ -110,6 +112,7 @@ mod error_path_marker_tests {
                 config: &ResolvedCrateConfig::default(),
                 type_defs: &[],
                 errors,
+                functions: &[],
             },
         )
     }
