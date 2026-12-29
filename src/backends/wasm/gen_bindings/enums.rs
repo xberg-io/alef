@@ -734,27 +734,30 @@ fn declared_wrapper_variants<'a>(
         .collect()
 }
 
-/// The wrapper's default value: the core's default variant, or the first. A variant declared for a
-/// feature this build does not configure is the default only when that feature is compiled in.
+/// The wrapper's default value: the core's default variant, or the first. A host-owned feature-gated
+/// default holds only where `--features` compiles it, whatever this build configures, so the other
+/// builds take an ungated variant. A foreign gate names no feature of this crate. ~keep
 fn default_expression(
     variants: &[&EnumVariant],
+    is_host_enum: bool,
     configured_features: &std::collections::HashSet<&str>,
 ) -> Option<String> {
-    let compiled =
-        |variant: &&&EnumVariant| crate::core::ir::cfg_feature_satisfied(variant.cfg.as_deref(), configured_features);
     let default = variants.iter().find(|v| v.is_default).or_else(|| variants.first())?;
-    if compiled(&default) {
-        return Some(format!("Self::{}", default.name));
-    }
-    let Some(fallback) = variants.iter().find(compiled) else {
-        return Some(format!("Self::{}", default.name));
+    let unconditional = format!("Self::{}", default.name);
+    let Some(cfg) = default.cfg.as_deref().filter(|_| is_host_enum) else {
+        return Some(unconditional);
     };
-    Some(match default.cfg.as_deref().filter(|_| default.is_default) {
-        Some(cfg) => format!(
-            "if cfg!({cfg}) {{ Self::{} }} else {{ Self::{} }}",
-            default.name, fallback.name
+    let fallback = variants.iter().find(|v| v.cfg.is_none()).or_else(|| {
+        variants.iter().find(|v| {
+            v.name != default.name && crate::core::ir::cfg_feature_satisfied(v.cfg.as_deref(), configured_features)
+        })
+    });
+    Some(match fallback {
+        Some(fallback) => format!(
+            "if cfg!({cfg}) {{ {unconditional} }} else {{ Self::{} }}",
+            fallback.name
         ),
-        None => format!("Self::{}", fallback.name),
+        None => unconditional,
     })
 }
 
@@ -769,9 +772,12 @@ fn default_expression(
 /// drops the variant, producing `E0599: no variant ... found` pointing AT the declaration that
 /// still, syntactically, names it. See rustwasm/wasm-bindgen#2058 and
 /// `codegen::conversions::enum_variant_declaration_without_cfg_attribute`'s doc comment for the
-/// confirmation trail. This backend must therefore decide, at generation time, whether a
-/// cfg-gated variant exists AT ALL for this binding and emit it fully present or fully absent --
-/// never a `#[cfg(...)]` attribute on the variant itself. ~keep
+/// confirmation trail. No variant therefore carries `#[cfg(...)]`: a variant gated on a feature is
+/// declared in every build, because the wrapper forwards the feature, and the conversions gate their
+/// own arms. Any other host-owned gate is decided against `configured_features` at generation time.
+///
+/// The explicit numbers are the JavaScript ABI: variants the configured build compiles are numbered
+/// first, and the rest follow, so declaring them does not renumber the others. ~keep
 pub(crate) fn gen_enum(
     enum_def: &EnumDef,
     mapper: &WasmMapper,
@@ -803,7 +809,13 @@ pub(crate) fn gen_enum(
     // keeping this declaration, the `to_api_str`/`from_api_str` matches below, and the `From`
     // impls' match arms from ever disagreeing about which variants exist. ~keep
     let is_host_enum = is_host_owned_rust_path(core_import, &enum_def.rust_path);
-    let declared_variants = declared_wrapper_variants(enum_def, is_host_enum, configured_features);
+    let mut declared_variants = declared_wrapper_variants(enum_def, is_host_enum, configured_features);
+    if is_host_enum {
+        // Stable, so each group keeps its source order. ~keep
+        declared_variants.sort_by_key(|variant| {
+            !crate::core::ir::cfg_feature_satisfied(variant.cfg.as_deref(), configured_features)
+        });
+    }
 
     for (idx, variant) in declared_variants.iter().enumerate() {
         lines.push(format!("    {} = {},", variant.name, idx));
@@ -811,7 +823,7 @@ pub(crate) fn gen_enum(
 
     lines.push("}".to_string());
 
-    if let Some(default) = default_expression(&declared_variants, configured_features) {
+    if let Some(default) = default_expression(&declared_variants, is_host_enum, configured_features) {
         lines.push(String::new());
         lines.push("#[allow(clippy::derivable_impls)]".to_string());
         lines.push(format!("impl Default for {} {{", js_name));

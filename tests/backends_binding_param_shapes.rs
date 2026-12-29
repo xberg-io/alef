@@ -42,12 +42,17 @@ pub fn start(engine: Engine) -> Engine { engine }
 "#;
 
 fn generate(backend: &dyn Backend, language: &str) -> String {
+    generate_from(SOURCE, backend, language, "")
+}
+
+fn generate_from(code: &str, backend: &dyn Backend, language: &str, language_config: &str) -> String {
     let directory = tempfile::tempdir().expect("temporary directory");
     let source = directory.path().join("lib.rs");
-    std::fs::write(&source, SOURCE).expect("source");
+    std::fs::write(&source, code).expect("source");
     let api = alef::extract::extractor::extract(&[source.as_path()], "sample", "0.1.0", None).expect("extract");
     let config: NewAlefConfig = toml::from_str(&format!(
-        "[workspace]\nlanguages = [\"{language}\"]\n\n[[crates]]\nname = \"sample\"\nsources = [\"src/lib.rs\"]\n"
+        "[workspace]\nlanguages = [\"{language}\"]\n\n[[crates]]\nname = \"sample\"\nsources = [\"src/lib.rs\"]\n\n\
+         [crates.{language}]\n{language_config}"
     ))
     .expect("config");
     let config = config.resolve().expect("resolved config").remove(0);
@@ -117,4 +122,40 @@ fn wasm_declares_every_forwarded_variant_its_conversions_name() {
         default.contains("if cfg!(feature = \"gpu\") { Self::Gpu } else { Self::Plain }"),
         "{default}"
     );
+}
+
+const GATED_FIRST: &str = r#"
+pub enum Device {
+    #[cfg(feature = "gpu")]
+    #[default]
+    Gpu,
+    Cpu,
+    Npu,
+}
+
+pub fn pick(device: Device) -> Device { device }
+"#;
+
+#[test]
+fn wasm_keeps_the_numbers_of_the_default_build_when_a_gated_variant_comes_first() {
+    let code = generate_from(GATED_FIRST, &WasmBackend, "wasm", "");
+
+    let declaration = item(&code, "pub enum WasmDevice {");
+    assert!(
+        declaration.contains("Cpu = 0,\n    Npu = 1,\n    Gpu = 2,"),
+        "{declaration}"
+    );
+}
+
+#[test]
+fn wasm_gates_a_feature_gated_default_whether_or_not_the_feature_is_configured() {
+    for language_config in ["", "features = [\"gpu\"]\n"] {
+        let code = generate_from(GATED_FIRST, &WasmBackend, "wasm", language_config);
+
+        let default = item(&code, "impl Default for WasmDevice {");
+        assert!(
+            default.contains("if cfg!(feature = \"gpu\") { Self::Gpu } else { Self::Cpu }"),
+            "{language_config}: {default}"
+        );
+    }
 }

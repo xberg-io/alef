@@ -15,6 +15,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed (BREAKING)
 
+- **Breaking** (WebAssembly): an enum declares every variant gated on a feature the crate forwards, so a build with
+  `--features` compiles (#1363). A build without the feature now lists the variant too, and accepts its wire string
+  where it used to reject it: `from_api_str` and the `Vec<String>` setters take it, and passing the value to the core
+  panics with a message naming the enum. The numbers of the other variants do not change; the added ones follow them.
+  A gated `#[default]` applies only where its feature is compiled in.
 - **Breaking** (Node): a tagged-union member declares an `Option` field and a bare `#[serde(default)]` field as
   optional (#1329). A consumer that reads such a key from a returned value now sees `T | undefined` under strict
   checks. Migration: handle the missing case, for example `value.additionalFiles ?? []`. A field with
@@ -31,9 +36,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - PHP: an async free function taking `&Struct`, `&[Struct]` or an `Option` of the slice delegates to the core function
   instead of failing the build with `compile_error!` or raising `Not implemented` (#1362).
-- WebAssembly: an enum declares every variant gated on a feature the crate forwards, so a build with `--features`
-  compiles. A build without the feature now lists the variant too; passing it to the core panics with a message naming
-  the enum, and a gated `#[default]` moves to a variant the build has (#1363).
 - PHP: the factory of a data variant gated on a feature compiles with that feature off and throws (#1364).
 - Node, WebAssembly, Elixir, R, Ruby and Python: functions and methods taking `&Struct`, `&[Struct]` or an `Option`
   of either delegate and compile (#1359). Other borrows of them (`&[&Struct]`, `Option<&Vec<Struct>>`, `&Box<Struct>`,
