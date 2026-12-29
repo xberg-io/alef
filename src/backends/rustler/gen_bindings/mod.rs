@@ -55,6 +55,7 @@ impl Backend for RustlerBackend {
     }
 
     fn generate_bindings(&self, api: &ApiSurface, config: &ResolvedCrateConfig) -> anyhow::Result<Vec<GeneratedFile>> {
+        let _secrets = crate::codegen::secret_errors::record_secret_bearing_types(api);
         crate::codegen::config_gen::validate_rust_default_functions(api)?;
         native::generate_bindings(&binding_surface(api, config), config)
     }
@@ -64,6 +65,7 @@ impl Backend for RustlerBackend {
         api: &ApiSurface,
         config: &ResolvedCrateConfig,
     ) -> anyhow::Result<Vec<GeneratedFile>> {
+        let _secrets = crate::codegen::secret_errors::record_secret_bearing_types(api);
         public_api::generate_public_api(&binding_surface(api, config), config)
     }
 
@@ -72,6 +74,7 @@ impl Backend for RustlerBackend {
         api: &ApiSurface,
         config: &ResolvedCrateConfig,
     ) -> anyhow::Result<Vec<GeneratedFile>> {
+        let _secrets = crate::codegen::secret_errors::record_secret_bearing_types(api);
         service_api::generate(&crate::backends::ir_order::with_sorted_items(api), config)
     }
 

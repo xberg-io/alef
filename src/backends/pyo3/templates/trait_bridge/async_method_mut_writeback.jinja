@@ -40,11 +40,11 @@ let __alef_updated: Option<{{ mut_core_ty }}> = tokio::task::spawn_blocking(move
         let mut json_value: serde_json::Value =
             serde_json::from_str(&json_val).map_err(|e| {{ deserialize_error_expr }})?;
         __alef_apply_aliases(&mut json_value, {{ wire_schema_const }});
-        serde_json::from_value::<{{ mut_core_ty }}>(json_value)
+        serde_json::from_value::<{{ mut_core_ty }}>(json_value){{ mut_core_ty|redact_value }}
             .map(Some)
             .map_err(|e| {{ deserialize_error_expr }})
 {% else %}
-        serde_json::from_str::<{{ mut_core_ty }}>(&json_val)
+        serde_json::from_str::<{{ mut_core_ty }}>(&json_val){{ mut_core_ty|redact_json }}
             .map(Some)
             .map_err(|e| {{ deserialize_error_expr }})
 {% endif %}

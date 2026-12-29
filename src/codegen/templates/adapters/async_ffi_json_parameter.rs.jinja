@@ -1,7 +1,7 @@
 let {{ name }}_str = unsafe { std::ffi::CStr::from_ptr({{ name }}_json) }
         .to_str()
         .unwrap_or_default();
-    let {{ name }}: {{ ty }} = match serde_json::from_str({{ name }}_str) {
+    let {{ name }}: {{ ty }} = match serde_json::from_str({{ name }}_str){{ ty|redact_serde }} {
         Ok(v) => v,
         Err(e) => {
             update_last_error(e);

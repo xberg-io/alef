@@ -291,6 +291,7 @@ pub(super) fn gen_php_serde_let_bindings(
                             "php_let_binding_sanitized_vec_string_optional.jinja",
                             crate::alef_context! {
                                 pname => &php_param_name,
+                                original_type => &p.original_type,
                             },
                         ));
                     } else {
@@ -298,6 +299,7 @@ pub(super) fn gen_php_serde_let_bindings(
                             "php_let_binding_sanitized_vec_string.jinja",
                             crate::alef_context! {
                                 pname => &php_param_name,
+                                original_type => &p.original_type,
                             },
                         ));
                     }

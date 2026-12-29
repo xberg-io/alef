@@ -20,7 +20,7 @@ clear_last_error();
         }
     };
 
-    let request: {{ request_type }} = match serde_json::from_str(json_str) {
+    let request: {{ request_type }} = match serde_json::from_str(json_str){{ request_type|redact_serde }} {
         Ok(r) => r,
         Err(e) => {
             set_last_error(99, &format!("{{ prefix }}_{{ name }}: failed to parse request JSON: {e}"));

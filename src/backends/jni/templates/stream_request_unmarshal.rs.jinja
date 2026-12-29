@@ -1,4 +1,4 @@
-    let request: core_crate::{{ param_type }} = match serde_json::from_str(&req_str) {
+    let request: core_crate::{{ param_type }} = match serde_json::from_str(&req_str){{ param_type|redact_json }} {
         Ok(v) => v,
         Err(e) => { throw_jni_error(env, &e.to_string()); return 0; }
     };

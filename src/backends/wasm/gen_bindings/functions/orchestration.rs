@@ -412,6 +412,7 @@ pub(in crate::backends::wasm::gen_bindings) fn gen_function_with_emitted_dtos_an
                             "serde_vec_tuple_optional",
                             crate::alef_context! {
                                 param_name => &p.name,
+                                original_type => &p.original_type,
                                 err_conv => &err_conv,
                             },
                         ));
@@ -421,6 +422,7 @@ pub(in crate::backends::wasm::gen_bindings) fn gen_function_with_emitted_dtos_an
                             "serde_vec_tuple_required",
                             crate::alef_context! {
                                 param_name => &p.name,
+                                original_type => &p.original_type,
                                 err_conv => &err_conv,
                             },
                         ));

@@ -214,6 +214,21 @@ fn __alef_py_to_json_ready<'py>(
     walk(py, value, &mut seen, 0)
 }"#;
 
+/// [`PYO3_DTO_COERCE_HELPER`] as the module being generated needs it. The helpers are generic over
+/// the target type, so one secret-bearing type anywhere in the surface makes every refusal omit the
+/// input.
+pub(crate) fn pyo3_dto_coerce_helper() -> String {
+    if !crate::codegen::secret_errors::has_secret_bearing_types() {
+        return PYO3_DTO_COERCE_HELPER.to_string();
+    }
+    let message =
+        crate::codegen::secret_errors::json_message("{}").replacen("\",", "\", std::any::type_name::<T>(),", 1);
+    PYO3_DTO_COERCE_HELPER.replace(
+        "PyValueError::new_err(e.to_string())",
+        &format!("PyValueError::new_err({message})"),
+    )
+}
+
 /// The alias-schema half of [`PYO3_DTO_COERCE_HELPER`] — the `__AlefAlias`/`__AlefKind` types and
 /// `__alef_apply_aliases` — for standalone trait bridges that apply a rename schema without any
 /// data-enum DTO coercion call sites. Sliced from the full helper so the two cannot drift.

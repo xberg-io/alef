@@ -129,7 +129,11 @@ impl RustlerBridgeGenerator {
             .error_constructor
             .replace("{msg}", "\"Channel closed before reply received\".to_string()");
 
+        let return_type =
+            crate::codegen::generators::trait_bridge::format_type_ref(&method.return_type, &spec.type_paths);
+
         crate::alef_context! {
+            return_type => return_type,
             wrapper => spec.wrapper_name(),
             native_args => native_args,
             method_name => method.name,

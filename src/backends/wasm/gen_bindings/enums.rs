@@ -268,16 +268,17 @@ fn tagged_enum_binding_to_core_expr(
 ) -> String {
     if complex_newtype_field_uses_jsvalue(field) {
         let core_ty = typeref_to_core_type_str(&field.ty, core_import, source_crate_remaps, type_paths);
+        let redact = crate::codegen::secret_errors::redact_value(&core_ty);
         let decoded = if field.optional {
             format!(
                 "val.{field_ident}.clone().map(|value| \
-                 serde_wasm_bindgen::from_value::<{core_ty}>(value).unwrap_or_else(|error| \
+                 serde_wasm_bindgen::from_value::<{core_ty}>(value){redact}.unwrap_or_else(|error| \
                  wasm_bindgen::throw_val(wasm_bindgen::JsValue::from_str(&error.to_string()))))"
             )
         } else {
             format!(
                 "serde_wasm_bindgen::from_value::<{core_ty}>(val.{field_ident}.clone().unwrap_or_else(|| \
-                 wasm_bindgen::throw_str(\"missing enum field {field_ident}\"))).unwrap_or_else(|error| \
+                 wasm_bindgen::throw_str(\"missing enum field {field_ident}\"))){redact}.unwrap_or_else(|error| \
                  wasm_bindgen::throw_val(wasm_bindgen::JsValue::from_str(&error.to_string())))"
             )
         };

@@ -55,9 +55,9 @@ let {{ result_var }} = match func.apply(&self.inner, &args) {
 {% if writeback_param %}
 let __alef_writeback_value: {{ writeback_ty }} = if let Some(__alef_json) = {{ result_var }}.as_string() {
 {% if has_error %}
-    serde_json::from_str::<{{ writeback_ty }}>(&__alef_json).map_err(|e| {{ error_deser }})?
+    serde_json::from_str::<{{ writeback_ty }}>(&__alef_json){{ writeback_ty|redact_json }}.map_err(|e| {{ error_deser }})?
 {% else %}
-    match serde_json::from_str::<{{ writeback_ty }}>(&__alef_json) {
+    match serde_json::from_str::<{{ writeback_ty }}>(&__alef_json){{ writeback_ty|redact_json }} {
         Ok(v) => v,
         Err(e) => {
             tracing::warn!(wrapper = "{{ wrapper }}", method = "{{ js_name }}", error = %e, "host returned an unparseable value; returning default");
@@ -67,9 +67,9 @@ let __alef_writeback_value: {{ writeback_ty }} = if let Some(__alef_json) = {{ r
 {% endif %}
 } else if {{ result_var }}.is_null() || {{ result_var }}.is_undefined() {
 {% if has_error %}
-    serde_wasm_bindgen::from_value::<{{ writeback_ty }}>(args.get({{ writeback_arg_index }})).map_err(|e| {{ error_deser }})?
+    serde_wasm_bindgen::from_value::<{{ writeback_ty }}>(args.get({{ writeback_arg_index }})){{ writeback_ty|redact_value }}.map_err(|e| {{ error_deser }})?
 {% else %}
-    match serde_wasm_bindgen::from_value::<{{ writeback_ty }}>(args.get({{ writeback_arg_index }})) {
+    match serde_wasm_bindgen::from_value::<{{ writeback_ty }}>(args.get({{ writeback_arg_index }})){{ writeback_ty|redact_value }} {
         Ok(v) => v,
         Err(e) => {
             tracing::warn!(wrapper = "{{ wrapper }}", method = "{{ js_name }}", error = %e, "host returned an unconvertible document; returning default");
@@ -79,9 +79,9 @@ let __alef_writeback_value: {{ writeback_ty }} = if let Some(__alef_json) = {{ r
 {% endif %}
 } else {
 {% if has_error %}
-    serde_wasm_bindgen::from_value::<{{ writeback_ty }}>({{ result_var }}).map_err(|e| {{ error_deser }})?
+    serde_wasm_bindgen::from_value::<{{ writeback_ty }}>({{ result_var }}){{ writeback_ty|redact_value }}.map_err(|e| {{ error_deser }})?
 {% else %}
-    match serde_wasm_bindgen::from_value::<{{ writeback_ty }}>({{ result_var }}) {
+    match serde_wasm_bindgen::from_value::<{{ writeback_ty }}>({{ result_var }}){{ writeback_ty|redact_value }} {
         Ok(v) => v,
         Err(e) => {
             tracing::warn!(wrapper = "{{ wrapper }}", method = "{{ js_name }}", error = %e, "host returned an unconvertible document; returning default");
@@ -131,16 +131,16 @@ Ok(())
 {% if has_error %}
 {{ result_var }}.as_string()
     .ok_or_else(|| {{ error_result_conv }})
-    .and_then(|s| serde_json::from_str::<{{ ret_ty }}>(&format!("\"{}\"", s)).map_err(|e| {{ error_deser }}))
+    .and_then(|s| serde_json::from_str::<{{ ret_ty }}>(&format!("\"{}\"", s)){{ ret_ty|redact_json }}.map_err(|e| {{ error_deser }}))
 {% else %}
-{{ result_var }}.as_string().and_then(|s| serde_json::from_str::<{{ ret_ty }}>(&format!("\"{}\"", s)).ok()).unwrap_or_default()
+{{ result_var }}.as_string().and_then(|s| serde_json::from_str::<{{ ret_ty }}>(&format!("\"{}\"", s)){{ ret_ty|redact_json }}.ok()).unwrap_or_default()
 {% endif %}
 {% else %}
 {% if has_error %}
 {{ result_var }}.as_string()
     .ok_or_else(|| {{ error_result_conv }})
-    .and_then(|s| serde_json::from_str::<{{ ret_ty }}>(&s).map_err(|e| {{ error_deser }}))
+    .and_then(|s| serde_json::from_str::<{{ ret_ty }}>(&s){{ ret_ty|redact_json }}.map_err(|e| {{ error_deser }}))
 {% else %}
-{{ result_var }}.as_string().and_then(|s| serde_json::from_str::<{{ ret_ty }}>(&s).ok()).unwrap_or_default()
+{{ result_var }}.as_string().and_then(|s| serde_json::from_str::<{{ ret_ty }}>(&s){{ ret_ty|redact_json }}.ok()).unwrap_or_default()
 {% endif %}
 {% endif %}

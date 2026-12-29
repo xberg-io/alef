@@ -1,6 +1,7 @@
 //! Fallible NAPI input coercions, kept outside shared conversion policy.
 
 use super::containers::ContainerContext;
+use crate::codegen::secret_errors::{secret_type_in, value_message};
 use crate::core::ir::{ParamDef, TypeRef};
 use quote::ToTokens;
 use syn::parse::Parser;
@@ -19,7 +20,20 @@ pub(super) fn invalid_serde_arg(core: &str) -> String {
     invalid_arg_with_error(core, "error: serde_json::Error")
 }
 
+/// [`INVALID_ARG`] for an input that decodes into `core`.
+pub(in crate::backends::napi) fn invalid_input(core: &str) -> String {
+    match secret_type_in(core) {
+        Some(_) => invalid_arg(core),
+        None => INVALID_ARG.to_string(),
+    }
+}
+
 fn invalid_arg_with_error(core: &str, error: &str) -> String {
+    if secret_type_in(core).is_some() {
+        let message = value_message(core);
+        let binder = error.replacen("error", "_", 1);
+        return format!(".map_err(|{binder}| napi::Error::new(napi::Status::InvalidArg, {message:?}))");
+    }
     let message = format!("invalid JSON for {core}: {{error}}");
     format!(".map_err(|{error}| napi::Error::new(napi::Status::InvalidArg, format!({message:?})))")
 }

@@ -21,7 +21,7 @@ pub unsafe extern "C" fn {{ prefix }}_{{ type_snake }}_from_json(json: *const c_
             return 0;
         }
     };
-    match serde_json::from_str::<{{ qualified }}>(c_str) {
+    match serde_json::from_str::<{{ qualified }}>(c_str){{ qualified|redact_json }} {
         Ok(val) => match {% if serialized_handle %}insert_serialized_handle(&val){% else %}insert_handle(val){% endif %} {
             Ok(handle) => handle,
 {% if serialized_handle %}

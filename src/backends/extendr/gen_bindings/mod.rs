@@ -49,6 +49,7 @@ impl Backend for ExtendrBackend {
     }
 
     fn generate_bindings(&self, api: &ApiSurface, config: &ResolvedCrateConfig) -> anyhow::Result<Vec<GeneratedFile>> {
+        let _secrets = crate::codegen::secret_errors::record_secret_bearing_types(api);
         let deduped_api = crate::backends::ir_order::with_sorted_items(api)
             .with_deduped_functions()
             .with_private_accessor_fields();
@@ -430,10 +431,11 @@ impl Backend for ExtendrBackend {
                     {
                         let type_name = &struct_typ.name;
                         let core_path = struct_typ.rust_path.replace('-', "_");
+                        let redact = crate::codegen::secret_errors::redact_json(type_name);
                         // #[serde(default)] on all fields, etc.) applies. The binding has
                         format!(
                             "    pub fn from_json(json: String) -> extendr_api::Result<{type_name}> {{\n        \
-                             let core: {core_path} = serde_json::from_str(&json)\n            \
+                             let core: {core_path} = serde_json::from_str(&json){redact}\n            \
                              .map_err(|e| extendr_api::Error::Other(e.to_string()))?;\n        \
                              Ok(core.into())\n    \
                              }}\n"
@@ -852,6 +854,7 @@ impl Backend for ExtendrBackend {
         api: &ApiSurface,
         config: &ResolvedCrateConfig,
     ) -> anyhow::Result<Vec<GeneratedFile>> {
+        let _secrets = crate::codegen::secret_errors::record_secret_bearing_types(api);
         r_package::generate_public_api(
             &crate::backends::ir_order::with_sorted_items(api).with_private_accessor_fields(),
             config,
@@ -863,6 +866,7 @@ impl Backend for ExtendrBackend {
         api: &ApiSurface,
         config: &ResolvedCrateConfig,
     ) -> anyhow::Result<Vec<GeneratedFile>> {
+        let _secrets = crate::codegen::secret_errors::record_secret_bearing_types(api);
         service_api::generate(&crate::backends::ir_order::with_sorted_items(api), config)
     }
 

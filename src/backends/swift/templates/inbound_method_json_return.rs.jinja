@@ -1,6 +1,6 @@
         let json = {{ call_expr }};
 {% if has_default_fallback %}
-        match ::serde_json::from_str::<{{ native_ty }}>(&json) {
+        match ::serde_json::from_str::<{{ native_ty }}>(&json){{ native_ty|redact_json }} {
             Ok(value) => value,
             Err(e) => {
                 tracing::warn!(
@@ -13,6 +13,6 @@
             }
         }
 {% else %}
-        ::serde_json::from_str::<{{ native_ty }}>(&json)
+        ::serde_json::from_str::<{{ native_ty }}>(&json){{ native_ty|redact_json }}
             .expect("swift {{ trait_snake }}.{{ method_snake }} returned invalid JSON")
 {% endif %}

@@ -1,3 +1,3 @@
 let {{ mut_kw }}{{ name }}_core: Option<Vec<{{ ty }}>> = {{ name }}.as_deref()
-        .map(|s| serde_json::from_str(s){{ err_map }})
+        .map(|s| serde_json::from_str(s){{ ty|redact_json }}{{ err_map }})
         .transpose()?;

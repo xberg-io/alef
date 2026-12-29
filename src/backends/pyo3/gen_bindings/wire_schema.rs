@@ -13,8 +13,8 @@
 use super::errors::is_dataclass_backed_config;
 use crate::codegen::cfg::is_host_owned_rust_path;
 use crate::codegen::generators::{
-    PYO3_DTO_COERCE_HELPER, coercible_payload, collect_pyo3_variant_constructors, data_enum_needs_dto_coercion,
-    enum_has_data_variants, pyo3_wire_schema_const_name, variant_constructor_is_reachable,
+    coercible_payload, collect_pyo3_variant_constructors, data_enum_needs_dto_coercion, enum_has_data_variants,
+    pyo3_wire_schema_const_name, variant_constructor_is_reachable,
 };
 use crate::codegen::naming::wire_field_name;
 use crate::codegen::shared::binding_fields;
@@ -159,9 +159,12 @@ pub(super) fn emit_dto_coercion_section<'a>(
         gen_wire_schema_consts(api, coercible, core_import)
     };
     if schema_consts.is_empty() {
-        PYO3_DTO_COERCE_HELPER.to_string()
+        crate::codegen::generators::dto_coercion::pyo3_dto_coerce_helper()
     } else {
-        format!("{PYO3_DTO_COERCE_HELPER}\n\n{schema_consts}")
+        format!(
+            "{}\n\n{schema_consts}",
+            crate::codegen::generators::dto_coercion::pyo3_dto_coerce_helper()
+        )
     }
 }
 

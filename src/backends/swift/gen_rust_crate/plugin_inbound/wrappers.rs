@@ -344,6 +344,7 @@ pub(crate) fn emit_plugin_error_helper(source_crate: &str, error_type: &str, err
             error_type_path => &error_type_path,
             plugin_error_constructor => &plugin_error_constructor,
             uses_trait_name => error_constructor.contains("{trait}"),
+            redact_envelope => crate::codegen::secret_errors::has_secret_bearing_types(),
         },
     )
 }

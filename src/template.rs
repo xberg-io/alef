@@ -26,6 +26,7 @@ pub fn configure_env(env: &mut Environment<'_>) {
         .build()
         .expect("the default block-trimming syntax config is valid");
     env.set_syntax(syntax);
+    crate::codegen::secret_errors::add_filters(env);
 }
 
 /// Build a minijinja context from `key` / `key => value` pairs, serializing each value by

@@ -1,0 +1,287 @@
+//! Cross-backend guard: no generated decode of JSON or host values into a type that holds a secret
+//! may hand the parser's message on, because that message quotes the refused value.
+
+use crate::backends::csharp::CsharpBackend;
+use crate::backends::dart::DartBackend;
+use crate::backends::extendr::ExtendrBackend;
+use crate::backends::ffi::FfiBackend;
+use crate::backends::jni::JniBackend;
+use crate::backends::magnus::MagnusBackend;
+use crate::backends::napi::NapiBackend;
+use crate::backends::php::PhpBackend;
+use crate::backends::pyo3::Pyo3Backend;
+use crate::backends::rustler::RustlerBackend;
+use crate::backends::swift::SwiftBackend;
+use crate::backends::wasm::WasmBackend;
+use crate::core::backend::Backend;
+use crate::core::config::{NewAlefConfig, ResolvedCrateConfig};
+use crate::core::ir::{ApiSurface, EnumDef, EnumVariant, FieldDef, FunctionDef, MethodDef, ParamDef, TypeDef, TypeRef};
+
+const SECRET_TYPES: [&str; 3] = ["BrowserConfig", "CrawlConfig", "AuthConfig"];
+const REDACTED: &str = "details omitted";
+
+fn field(name: &str, ty: TypeRef, sensitive: bool) -> FieldDef {
+    FieldDef {
+        name: name.to_string(),
+        ty,
+        sensitive,
+        ..Default::default()
+    }
+}
+
+fn struct_def(name: &str, field: FieldDef) -> TypeDef {
+    TypeDef {
+        name: name.to_string(),
+        rust_path: format!("test_lib::{name}"),
+        fields: vec![field],
+        has_default: true,
+        has_serde: true,
+        is_clone: true,
+        ..Default::default()
+    }
+}
+
+fn param(name: &str, ty: TypeRef) -> ParamDef {
+    ParamDef {
+        name: name.to_string(),
+        ty,
+        ..Default::default()
+    }
+}
+
+fn function(name: &str, params: Vec<ParamDef>) -> FunctionDef {
+    FunctionDef {
+        name: name.to_string(),
+        rust_path: format!("test_lib::{name}"),
+        params,
+        return_type: TypeRef::String,
+        error_type: Some("Error".to_string()),
+        ..Default::default()
+    }
+}
+
+fn api() -> ApiSurface {
+    let named = |name: &str| TypeRef::Named(name.to_string());
+    ApiSurface {
+        crate_name: "test-lib".to_string(),
+        version: "0.1.0".to_string(),
+        types: vec![
+            struct_def(
+                "BrowserConfig",
+                field("endpoint_headers", TypeRef::Vec(Box::new(TypeRef::String)), true),
+            ),
+            struct_def(
+                "CrawlConfig",
+                field("browser", TypeRef::Optional(Box::new(named("BrowserConfig"))), false),
+            ),
+            struct_def("PlainConfig", field("name", TypeRef::String, false)),
+            TypeDef {
+                name: "Crawler".to_string(),
+                rust_path: "test_lib::Crawler".to_string(),
+                is_trait: true,
+                is_opaque: true,
+                methods: [
+                    ("configure", named("CrawlConfig")),
+                    (
+                        "profiles",
+                        TypeRef::Map(Box::new(TypeRef::String), Box::new(named("CrawlConfig"))),
+                    ),
+                ]
+                .into_iter()
+                .map(|(name, return_type)| MethodDef {
+                    name: name.to_string(),
+                    params: vec![param("seed", named("PlainConfig"))],
+                    return_type,
+                    error_type: Some("Error".to_string()),
+                    ..Default::default()
+                })
+                .collect(),
+                ..Default::default()
+            },
+        ],
+        functions: vec![
+            function("crawl", vec![param("config", named("CrawlConfig"))]),
+            function(
+                "crawl_all",
+                vec![param("configs", TypeRef::Vec(Box::new(named("CrawlConfig"))))],
+            ),
+            function("plain", vec![param("config", named("PlainConfig"))]),
+            FunctionDef {
+                sanitized: true,
+                ..function(
+                    "connect",
+                    vec![ParamDef {
+                        sanitized: true,
+                        original_type: Some("Vec<(BrowserConfig, String)>".to_string()),
+                        ..param("pairs", TypeRef::Vec(Box::new(TypeRef::String)))
+                    }],
+                )
+            },
+        ],
+        enums: vec![EnumDef {
+            name: "AuthConfig".to_string(),
+            rust_path: "test_lib::AuthConfig".to_string(),
+            variants: vec![EnumVariant {
+                name: "Bearer".to_string(),
+                fields: vec![field("token", TypeRef::String, true)],
+                ..Default::default()
+            }],
+            serde_tag: Some("type".to_string()),
+            has_serde: true,
+            ..Default::default()
+        }],
+        ..Default::default()
+    }
+}
+
+fn config(language: &str) -> ResolvedCrateConfig {
+    let languages = match language {
+        "jni" => "\"jni\", \"kotlin_android\"".to_string(),
+        _ => format!("\"{language}\""),
+    };
+    let toml = format!(
+        "[workspace]\nlanguages = [{languages}]\n[[crates]]\nname = \"test-lib\"\n\
+         sources = [\"src/lib.rs\"]\n[[crates.trait_bridges]]\ntrait_name = \"Crawler\"\n\
+         register_fn = \"register_crawler\"\nregistry_getter = \"test_lib::registry\"\n"
+    );
+    // PHP refuses a callback bridge, so its surface is configured without one. ~keep
+    let toml = match language {
+        "php" => toml
+            .split("[[crates.trait_bridges]]")
+            .next()
+            .unwrap_or_default()
+            .to_string(),
+        _ => toml,
+    };
+    let config: NewAlefConfig = toml::from_str(&toml).expect("valid config");
+    config.resolve().expect("config resolves").remove(0)
+}
+
+/// The statement that starts at a decode call: up to the `;` that ends it, or to the end of the
+/// block around it.
+fn statement_at(source: &str) -> &str {
+    let mut depth = 0_i32;
+    for (index, c) in source.char_indices() {
+        match c {
+            '(' | '{' | '[' => depth += 1,
+            ')' | '}' | ']' => depth -= 1,
+            ';' if depth <= 0 => return &source[..index],
+            _ => {}
+        }
+        if depth < -1 {
+            return &source[..index];
+        }
+    }
+    source
+}
+
+/// Every decode of the generated Rust into a secret-bearing type that reports its failure.
+fn reporting_decodes(source: &str) -> Vec<&str> {
+    [
+        "serde_json::from_str",
+        "serde_json::from_value",
+        "serde_wasm_bindgen::from_value",
+    ]
+    .iter()
+    .flat_map(|call| source.match_indices(call))
+    .filter_map(|(start, _)| {
+        let line_start = source[..start].rfind('\n').map_or(0, |newline| newline + 1);
+        let statement = statement_at(&source[start..]);
+        let declared = &source[line_start..start];
+        let names_a_secret = SECRET_TYPES.iter().any(|name| {
+            declared.contains(name)
+                || statement
+                    .split(['(', '{'])
+                    .next()
+                    .is_some_and(|head| head.contains(name))
+        });
+        let reports = !statement
+            .trim_end()
+            .trim_end_matches(['}', ' ', '\n'])
+            .ends_with(".map_err(|_| error)")
+            && ["map_err", "unwrap_or_else", "expect(", ")?", "Err("]
+                .iter()
+                .any(|report| statement.contains(report));
+        (names_a_secret && reports).then_some(statement)
+    })
+    .collect()
+}
+
+fn assert_redacts(backend: &dyn Backend, language: &str) {
+    let files = backend
+        .generate_bindings(&api(), &config(language))
+        .unwrap_or_else(|error| panic!("{language} bindings: {error:#}"));
+    let rust_files = files
+        .iter()
+        .filter(|file| file.path.extension().is_some_and(|extension| extension == "rs"));
+    for file in rust_files.clone() {
+        if let Err(error) = syn::parse_file(&file.content) {
+            panic!("{language} emits unparsable {}: {error}", file.path.display());
+        }
+    }
+    let rust: String = rust_files
+        .map(|file| file.content.as_str())
+        .collect::<Vec<_>>()
+        .join("\n");
+
+    let leaks: Vec<&str> = reporting_decodes(&rust)
+        .into_iter()
+        .filter(|statement| !statement.contains(REDACTED))
+        .collect();
+    assert!(
+        leaks.is_empty(),
+        "{language} quotes the input:\n{}",
+        leaks.join("\n---\n")
+    );
+    assert!(
+        rust.contains(REDACTED),
+        "{language} generated no redacted decode:\n{rust}"
+    );
+    assert!(
+        !rust.contains("invalid JSON for PlainConfig"),
+        "{language} redacts a type without a secret"
+    );
+}
+
+#[test]
+fn csharp_from_json_omits_the_parser_message_for_a_secret_bearing_record() {
+    let files = CsharpBackend
+        .generate_bindings(&api(), &config("csharp"))
+        .expect("C# bindings");
+    let source = |name: &str| {
+        &files
+            .iter()
+            .find(|file| file.path.file_name().is_some_and(|file_name| file_name == name))
+            .unwrap_or_else(|| panic!("no {name}"))
+            .content
+    };
+
+    assert!(source("CrawlConfig.cs").contains(REDACTED));
+    assert!(!source("CrawlConfig.cs").contains("e.Message"));
+    assert!(source("PlainConfig.cs").contains("e.Message"));
+}
+
+macro_rules! redaction_tests {
+    ($($test:ident: $backend:expr, $language:literal;)*) => {
+        $(
+            #[test]
+            fn $test() {
+                assert_redacts(&$backend, $language);
+            }
+        )*
+    };
+}
+
+redaction_tests! {
+    python_redacts: Pyo3Backend, "python";
+    node_redacts: NapiBackend, "node";
+    wasm_redacts: WasmBackend, "wasm";
+    php_redacts: PhpBackend, "php";
+    ruby_redacts: MagnusBackend, "ruby";
+    r_redacts: ExtendrBackend, "r";
+    elixir_redacts: RustlerBackend, "elixir";
+    ffi_redacts: FfiBackend, "ffi";
+    dart_redacts: DartBackend, "dart";
+    swift_redacts: SwiftBackend, "swift";
+    jni_redacts: JniBackend, "jni";
+}

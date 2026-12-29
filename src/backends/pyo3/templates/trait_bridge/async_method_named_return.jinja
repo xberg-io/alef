@@ -43,7 +43,7 @@ tokio::task::spawn_blocking(move || {
         // Accept either the bare variant name (e.g. "Early", the natural thing for a host to
         // return from a plain Python string) or the JSON-quoted form (e.g. "\"Early\"").
         serde_json::from_str::<{{ return_type }}>(&__alef_text)
-            .or_else(|_| serde_json::from_value(serde_json::Value::String(__alef_text.clone())))
+            .or_else(|_| serde_json::from_value(serde_json::Value::String(__alef_text.clone()))){{ return_type|redact_json }}
             .map_err(|e| {{ deserialize_error_expr }})
 {%- else %}
         let json_val: String = (|| -> pyo3::PyResult<String> {
@@ -68,9 +68,9 @@ tokio::task::spawn_blocking(move || {
         let mut json_value: serde_json::Value =
             serde_json::from_str(&json_val).map_err(|e| {{ deserialize_error_expr }})?;
         __alef_apply_aliases(&mut json_value, {{ wire_schema_const }});
-        serde_json::from_value::<{{ return_type }}>(json_value).map_err(|e| {{ deserialize_error_expr }})
+        serde_json::from_value::<{{ return_type }}>(json_value){{ return_type|redact_value }}.map_err(|e| {{ deserialize_error_expr }})
 {%- else %}
-        serde_json::from_str::<{{ return_type }}>(&json_val).map_err(|e| {{ deserialize_error_expr }})
+        serde_json::from_str::<{{ return_type }}>(&json_val){{ return_type|redact_json }}.map_err(|e| {{ deserialize_error_expr }})
 {%- endif %}
 {%- endif %}
     })

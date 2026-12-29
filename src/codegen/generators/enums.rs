@@ -303,12 +303,13 @@ pub(crate) fn variant_constructor_is_reachable(variant: &EnumVariant, is_host_en
 /// instead of silently becoming `serde_json::Value::Null`. Shared by pyo3 (via this module) and
 /// extendr (`variant_field_init` is called directly from `backends::extendr`); the expression
 /// shape stays a plain value (no signature change), so both callers keep compiling unchanged. ~keep
-fn json_field_parse_or_warn(access: &str, field_name: &str) -> String {
+fn json_field_parse_or_warn(access: &str, field_name: &str, secret: bool) -> String {
     let context = format!("field = \"{field_name}\"");
     crate::codegen::template_env::render(
         "conversions/sanitized_json_parse_or_warn",
         crate::alef_context! {
             access => access,
+            secret => secret,
             context => context,
             message => "constructor argument was not valid JSON; substituting default",
         },
@@ -373,7 +374,9 @@ pub(crate) fn variant_field_init(
     match &param.ty {
         TypeRef::Named(_) if is_boxed => format!("Box::new({base}.into())"),
         TypeRef::Named(_) | TypeRef::Path => format!("{base}.into()"),
-        TypeRef::Json => json_field_parse_or_warn(&base, name),
+        TypeRef::Json => {
+            json_field_parse_or_warn(&base, name, crate::codegen::secret_errors::has_secret_bearing_types())
+        }
         TypeRef::Char => format!("{base}.chars().next().unwrap_or('*')"),
         TypeRef::Duration => format!("std::time::Duration::from_millis({base})"),
         TypeRef::Bytes => format!("{base}.to_vec().into()"),

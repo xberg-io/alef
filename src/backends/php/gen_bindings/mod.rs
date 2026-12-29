@@ -58,6 +58,7 @@ impl Backend for PhpBackend {
     }
 
     fn generate_bindings(&self, api: &ApiSurface, config: &ResolvedCrateConfig) -> anyhow::Result<Vec<GeneratedFile>> {
+        let _secrets = crate::codegen::secret_errors::record_secret_bearing_types(api);
         crate::backends::php::trait_bridge::reject_unsafe_bridges(config)?;
         let visitor_filtered = crate::backends::php::without_excluded_visitor_types(api, config);
         let api = visitor_filtered.as_ref().unwrap_or(api);
@@ -67,7 +68,6 @@ impl Backend for PhpBackend {
         let api = &sorted_api;
         crate::codegen::config_gen::validate_rust_default_functions(api)?;
         let _enums = helpers::record_enums_without_serde(&api.enums);
-        let _secrets = helpers::record_secret_bearing_types(api);
         let _class_names = crate::codegen::error_gen::reserve_php_class_names(config, &api.types, &api.enums);
         let files = rust_bindings::generate_bindings(api, config)?;
         helpers::ensure_enum_params_decodable()?;
@@ -79,6 +79,7 @@ impl Backend for PhpBackend {
         api: &ApiSurface,
         config: &ResolvedCrateConfig,
     ) -> anyhow::Result<Vec<GeneratedFile>> {
+        let _secrets = crate::codegen::secret_errors::record_secret_bearing_types(api);
         crate::backends::php::trait_bridge::reject_unsafe_bridges(config)?;
         let visitor_filtered = crate::backends::php::without_excluded_visitor_types(api, config);
         let api = visitor_filtered.as_ref().unwrap_or(api);
@@ -111,6 +112,7 @@ impl Backend for PhpBackend {
         api: &ApiSurface,
         config: &ResolvedCrateConfig,
     ) -> anyhow::Result<Vec<GeneratedFile>> {
+        let _secrets = crate::codegen::secret_errors::record_secret_bearing_types(api);
         crate::backends::php::trait_bridge::reject_unsafe_bridges(config)?;
         let allow_service_handler_callbacks = config
             .php

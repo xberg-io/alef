@@ -569,10 +569,11 @@ impl ReturnDecode {
                 format!("let __result = __decoded.into_iter().map({core_path}::from).collect();")
             }
             Self::Json { target_ty } => format!(
-                "let __result = match serde_json::from_value::<{target_ty}>(__decoded) {{ \
+                "let __result = match serde_json::from_value::<{target_ty}>(__decoded){redact} {{ \
                  Ok(v) => v, \
                  Err(e) => {{ {fail_stmt} }} \
-                 }};"
+                 }};",
+                redact = crate::codegen::secret_errors::redact_value(target_ty)
             ),
         }
     }

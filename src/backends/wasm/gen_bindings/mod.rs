@@ -76,6 +76,7 @@ impl Backend for WasmBackend {
     }
 
     fn generate_bindings(&self, api: &ApiSurface, config: &ResolvedCrateConfig) -> anyhow::Result<Vec<GeneratedFile>> {
+        let _secrets = crate::codegen::secret_errors::record_secret_bearing_types(api);
         crate::codegen::config_gen::validate_rust_default_functions(api)?;
         // Must run before dedup -- see `cfg::drop_cfg_disabled_functions`. ~keep
         let enabled_features = enabled_features_for_language(config, Language::Wasm);
@@ -925,6 +926,7 @@ impl Backend for WasmBackend {
         api: &ApiSurface,
         config: &ResolvedCrateConfig,
     ) -> anyhow::Result<Vec<GeneratedFile>> {
+        let _secrets = crate::codegen::secret_errors::record_secret_bearing_types(api);
         let sorted_api = crate::backends::ir_order::with_sorted_items(api);
         Ok(service_api::gen_service_files(&sorted_api, config))
     }

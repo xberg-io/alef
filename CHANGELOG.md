@@ -31,8 +31,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - e2e (Dart): `dart_test.yaml` sets a 90 s test timeout, above the 30 s default request timeout, so a slow request
   fails with its own error instead of the runner's (xberg-io/crawlberg#841).
-- PHP: `from_json` no longer quotes the input in its exception for a type that holds an `alef(sensitive)` field, at
-  any depth; the message names the type, line and column (xberg-io/crawlberg#835).
+- Every binding: a refused decode into a type that holds an `alef(sensitive)` field, at any depth, no longer quotes
+  the input in the error, panic or log it produces; the message names the type and, for JSON, the line and column. A
+  field sanitized from a secret-bearing type counts. Covers `from_json`, parameters, callback replies and C#'s
+  `FromJson` (xberg-io/crawlberg#835).
+- PHP: a function with a sanitized `Vec<String>` parameter generates compilable Rust.
 - Node, WebAssembly, Elixir, R, Ruby and Python: functions and methods taking `&Struct`, `&[Struct]` or an `Option`
   of either delegate and compile (#1359). Other borrows of them (`&[&Struct]`, `Option<&Vec<Struct>>`, `&Box<Struct>`,
   `&Arc<Struct>`, `'static`) are not covered.

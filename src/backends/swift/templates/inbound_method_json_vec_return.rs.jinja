@@ -2,7 +2,7 @@
 {% if has_default_fallback %}
         let __decoded: ::std::result::Result<{{ native_ty }}, _> = __strings
             .into_iter()
-            .map(|s| ::serde_json::from_str::<{{ elem_native_ty }}>(&s))
+            .map(|s| ::serde_json::from_str::<{{ elem_native_ty }}>(&s){{ elem_native_ty|redact_json }})
             .collect();
         match __decoded {
             Ok(values) => values,
@@ -19,6 +19,6 @@
 {% else %}
         __strings
             .into_iter()
-            .map(|s| ::serde_json::from_str::<{{ elem_native_ty }}>(&s).expect("swift {{ trait_snake }}.{{ method_snake }} returned invalid JSON"))
+            .map(|s| ::serde_json::from_str::<{{ elem_native_ty }}>(&s){{ elem_native_ty|redact_json }}.expect("swift {{ trait_snake }}.{{ method_snake }} returned invalid JSON"))
             .collect::<{{ native_ty }}>()
 {% endif %}

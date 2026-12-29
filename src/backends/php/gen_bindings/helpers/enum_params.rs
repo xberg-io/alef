@@ -72,7 +72,7 @@ pub(crate) fn optional_enum_expr(name: &str, php_name: &str) -> String {
 /// The closure that refuses text which is not the enum `name`, quoting it only for an enum that
 /// holds no secret.
 fn invalid_enum_closure(name: &str, php_name: &str) -> String {
-    if super::is_secret_bearing(name) {
+    if crate::codegen::secret_errors::is_secret_bearing(name) {
         return format!("|_| panic!(\"invalid `{php_name}`\")");
     }
     format!("|e| panic!(\"invalid `{php_name}`: {{e}}\")")

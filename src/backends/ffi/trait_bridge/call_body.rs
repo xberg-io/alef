@@ -653,8 +653,9 @@ impl FfiBridgeGenerator {
         out.push_str("        // SAFETY: free_fn is the vtable-provided destructor for callback strings.\n");
         out.push_str(&format!("        unsafe {{ free_fn(_out_{name}) }};\n"));
         out.push_str("    }\n");
+        let redact = crate::codegen::secret_errors::redact_json(&core_ty);
         out.push_str(&format!(
-            "    match serde_json::from_str::<{core_ty}>(&__alef_wb_json) {{\n        Ok(__alef_wb_value) => *{target_expr} = __alef_wb_value,\n        Err(e) => {{\n"
+            "    match serde_json::from_str::<{core_ty}>(&__alef_wb_json){redact} {{\n        Ok(__alef_wb_value) => *{target_expr} = __alef_wb_value,\n        Err(e) => {{\n"
         ));
         if method.error_type.is_some() {
             let err = spec.make_error(&format!(

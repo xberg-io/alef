@@ -38,7 +38,7 @@ crate::alef_run_off_worker(|| Python::attach(|py| {
             // Accept either the bare variant name (e.g. "Early", the natural thing for a host
             // to return from a plain Python string) or the JSON-quoted form (e.g. "\"Early\"").
             serde_json::from_str::<{{ extract_ty }}>(&__alef_text)
-                .or_else(|_| serde_json::from_value(serde_json::Value::String(__alef_text.clone())))
+                .or_else(|_| serde_json::from_value(serde_json::Value::String(__alef_text.clone()))){{ extract_ty|redact_json }}
                 .map_err(|e| {{ deserialize_error_expr }})
         })
 {% elif native_return_binding or is_named %}
@@ -70,10 +70,10 @@ crate::alef_run_off_worker(|| Python::attach(|py| {
             let mut json_value: serde_json::Value =
                 serde_json::from_str(&json_text).map_err(|e| {{ deserialize_error_expr }})?;
             __alef_apply_aliases(&mut json_value, {{ wire_schema_const }});
-            serde_json::from_value::<{{ extract_ty }}>(json_value)
+            serde_json::from_value::<{{ extract_ty }}>(json_value){{ extract_ty|redact_value }}
                 .map_err(|e| {{ deserialize_error_expr }})
 {% else %}
-            serde_json::from_str::<{{ extract_ty }}>(&json_text).map_err(|e| {{ deserialize_error_expr }})
+            serde_json::from_str::<{{ extract_ty }}>(&json_text){{ extract_ty|redact_json }}.map_err(|e| {{ deserialize_error_expr }})
 {% endif %}
         })
 {% else %}

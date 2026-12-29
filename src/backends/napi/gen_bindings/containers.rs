@@ -176,7 +176,10 @@ impl ContainerContext {
         if !self.is_fallible(&ty) {
             return converted.into_value();
         }
-        let core = self.input_error_context(&parameter.ty);
+        // Name the type that holds a secret, so that the error omits the input. ~keep
+        let core =
+            crate::codegen::secret_errors::secret_type_in(&crate::codegen::secret_errors::named_in(&parameter.ty))
+                .unwrap_or_else(|| self.input_error_context(&parameter.ty));
         match converted {
             ConversionExpression::SerdeResult(result) => {
                 format!("{result}{}?", super::inputs::invalid_serde_arg(&core))

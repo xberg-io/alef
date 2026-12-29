@@ -164,6 +164,7 @@ pub fn gen_bridge_function(
             let named_type = named_type_name(&p.ty).unwrap_or_default().to_string();
             let core_path = format!("{core_import}::{named_type}");
             let is_dt = default_types.contains(named_type.as_str());
+            let redact = crate::codegen::secret_errors::redact_json(&core_path);
             if is_dt {
                 if p.optional || matches!(&p.ty, TypeRef::Optional(_)) {
                     format!("let {name}_core: Option<{core_path}> = {name}.map(Into::into);\n    ")
@@ -172,11 +173,11 @@ pub fn gen_bridge_function(
                 }
             } else if p.optional || matches!(&p.ty, TypeRef::Optional(_)) {
                 format!(
-                    "let {name}_core: Option<{core_path}> = {name}.as_deref().filter(|s| *s != \"nil\").map(|s| serde_json::from_str(s){err_conv}).transpose()?;\n    "
+                    "let {name}_core: Option<{core_path}> = {name}.as_deref().filter(|s| *s != \"nil\").map(|s| serde_json::from_str(s){redact}{err_conv}).transpose()?;\n    "
                 )
             } else {
                 format!(
-                    "let {name}_core: {core_path} = serde_json::from_str(&{name}){err_conv}?;\n    "
+                    "let {name}_core: {core_path} = serde_json::from_str(&{name}){redact}{err_conv}?;\n    "
                 )
             }
         })

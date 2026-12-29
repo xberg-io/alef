@@ -190,7 +190,7 @@ pub fn gen_options_field_bridge_function(
             has_error => func.error_type.is_some(),
             fallible_options => input_context.is_fallible(&TypeRef::Named(options_type.to_string())),
             fallible_inputs => fallible_inputs,
-            input_err_conv => crate::backends::napi::gen_bindings::inputs::INVALID_ARG,
+            input_err_conv => crate::backends::napi::gen_bindings::inputs::invalid_input(options_type),
             maps_return => return_wrap != "val",
             visitor_kwarg => visitor_kwarg,
             handle_path => handle_path,

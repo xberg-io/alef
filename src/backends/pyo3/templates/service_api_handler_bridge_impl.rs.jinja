@@ -53,8 +53,14 @@ impl {{ core_import }}::{{ trait_name }} for {{ bridge_name }} {
                 };
 
                 // Deserialize the JSON result back into the wire response DTO.
+{% if resp_path|redact_json %}
+                let response: {{ resp_path }} = serde_json::from_str(&raw_result)
+                    {{ resp_path|redact_json }}
+                    .map_err(<{{ box_err }}>::from)?;
+{% else %}
                 let response: {{ resp_path }} = serde_json::from_str(&raw_result)
                     .map_err(|e| Box::new(e) as {{ box_err }})?;
+{% endif %}
                 Ok(response)
             }
             .await;
