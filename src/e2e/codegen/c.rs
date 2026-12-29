@@ -1061,6 +1061,8 @@ fn c_visitor_fixture_has_typed_call(fixture: &Fixture, e2e_config: &E2eConfig, i
     has_function && !info.options_type_name.is_empty()
 }
 
+#[cfg(test)]
+mod allocation_check_tests;
 mod assertion_mock_capture;
 mod assertions;
 mod bytes_arg;

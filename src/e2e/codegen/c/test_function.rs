@@ -162,45 +162,80 @@ fn is_expected_result_assertion(line: &str, result_var: &str) -> bool {
     line.trim_start().starts_with("assert(") && line.contains(result_var) && line.contains("expected call to fail")
 }
 
-/// Check each handle right after it is allocated, releasing the ones allocated before it.
+/// Check each handle right after it is allocated, and release everything still allocated on
+/// every early return.
 ///
-/// A handle is a top-level declaration of the client, the result or a `*_handle` argument that
-/// the body later frees. A null result is left alone when `check_result` is false. ~keep
+/// A handle is a top-level declaration of the client, the engine, the result or a `*_handle`
+/// argument that the body later releases. A null result is left alone when `check_result` is
+/// false. ~keep
 fn guard_handles(lines: Vec<String>, result_var: &str, check_result: bool) -> Vec<String> {
-    let releases: HashMap<&str, &String> = lines
+    let releases: HashMap<&str, &str> = lines
         .iter()
-        .filter_map(|line| Some((released_variable(line)?, line)))
+        .filter_map(|line| Some((released_variable(line)?, line.as_str())))
         .collect();
-    let mut allocated: Vec<&String> = Vec::new();
+    let mut live: Vec<(&str, &str)> = Vec::new();
+    let mut checked: Vec<String> = Vec::new();
     let mut guarded = Vec::with_capacity(lines.len());
     for line in &lines {
-        guarded.push(line.clone());
+        if let Some(name) = released_variable(line) {
+            live.retain(|(allocated, _)| *allocated != name);
+        }
+        // The guard at the declaration already answers the handle's success assertion.
+        if checked.contains(line) {
+            continue;
+        }
+        guarded.push(release_before_return(line, &live));
         let Some(name) = declared_variable(line).filter(|_| !line.starts_with(' ')) else {
             continue;
         };
-        let is_handle = name == result_var || name == "client" || name.ends_with("_handle");
-        let Some(&release) = releases.get(name).filter(|_| is_handle) else {
+        let Some(&release) = releases.get(name) else {
             continue;
         };
-        if name != result_var || check_result {
+        let is_handle = name == result_var || name == "client" || name == "engine" || name.ends_with("_handle");
+        if is_handle && (name != result_var || check_result) {
             let pointer = line
                 .split_once('=')
                 .is_some_and(|(declarator, _)| declarator.contains('*'));
-            guarded.push(format!("if ({name} == {}) {{", if pointer { "NULL" } else { "0" }));
-            guarded.extend(allocated.iter().rev().map(|release| format!("    {release}")));
+            let null = if pointer { "NULL" } else { "0" };
+            guarded.push(format!("if ({name} == {null}) {{"));
+            guarded.extend(live.iter().rev().map(|(_, release)| format!("    {release}")));
             guarded.push("    return EXIT_FAILURE;".to_string());
             guarded.push("}".to_string());
+            checked.push(format!("if ({name} == {null}) {{ return EXIT_FAILURE; }}"));
         }
-        allocated.push(release);
+        live.push((name, release));
     }
     guarded
 }
 
-/// The variable a top-level `..._free(name);` statement releases.
+/// Put the releases of everything still allocated in front of the `return EXIT_FAILURE;` on
+/// `line`, bracing an unbraced `if` so they stay conditional.
+fn release_before_return(line: &str, live: &[(&str, &str)]) -> String {
+    const RETURN: &str = "return EXIT_FAILURE;";
+    let releases: String = live
+        .iter()
+        .rev()
+        .filter(|(name, release)| !line.contains(release) && !line.starts_with(&format!("if ({name} == NULL)")))
+        .map(|(_, release)| format!("{release} "))
+        .collect();
+    if releases.is_empty() || !line.contains(RETURN) {
+        return line.to_string();
+    }
+    if line.starts_with("if ") && !line.contains('{') {
+        line.replace(RETURN, &format!("{{ {releases}{RETURN} }}"))
+    } else {
+        line.replace(RETURN, &format!("{releases}{RETURN}"))
+    }
+}
+
+/// The variable a top-level `free(name);`, `fclose(name);` or `..._free(name);` statement releases.
 fn released_variable(line: &str) -> Option<&str> {
-    let (function, name) = line.strip_suffix(");")?.split_once('(')?;
-    let releases = !line.starts_with(' ') && (function.ends_with("_free") || function.ends_with("_free_string"));
-    releases.then_some(name)
+    let (function, argument) = line.strip_suffix(");")?.split_once('(')?;
+    let name = argument.strip_prefix("(void *)").unwrap_or(argument);
+    let releases = !line.starts_with([' ', 'i'])
+        && (matches!(function, "free" | "fclose") || function.ends_with("_free") || function.ends_with("_free_string"));
+    let is_identifier = name.chars().all(|c| c.is_ascii_alphanumeric() || c == '_');
+    (releases && is_identifier).then_some(name)
 }
 
 /// The early return that stands in for a top-level success assertion.
@@ -590,6 +625,16 @@ pub(super) fn render_snippet_body(context: SnippetContext<'_>) -> anyhow::Result
     ))
 }
 
+/// `{type}_handle`, or `{arg}_handle` when an earlier argument of the same type took it.
+fn unused_handle_name(taken: &[(String, String)], type_snake: &str, arg_name: &str) -> String {
+    let by_type = format!("{type_snake}_handle");
+    if taken.iter().any(|(_, name)| *name == by_type) {
+        format!("{}_handle", sanitize_ident(arg_name))
+    } else {
+        by_type
+    }
+}
+
 #[allow(clippy::too_many_arguments)]
 pub(super) fn render_test_function_impl(
     out: &mut String,
@@ -801,6 +846,7 @@ pub(super) fn render_test_function_impl(
             result_type_name.require_owned_handle()?,
             config_type,
             expects_error,
+            documentation_snippet && !result_is_option,
             raw_c_result_type,
             type_defs,
             config_sources,
@@ -892,7 +938,7 @@ pub(super) fn render_test_function_impl(
         // its result is a bare scalar or a raw byte buffer has said the result is not a handle,
         // and freeing it as one is a heap bug, not a naming slip. ~keep
         let result_type_name = result_type_name.require_owned_handle()?;
-        let mut request_handle_vars: Vec<(String, String)> = Vec::new(); // (arg_name, var_name)
+        let mut request_handle_vars: Vec<(String, String)> = Vec::new(); // (type_snake, var_name)
         // Inline argument expressions appended after request handles in the
         // method call (e.g. literal C strings for `string` args, `NULL` for
         // optional pointer args). Order matches the position in `args`.
@@ -908,10 +954,10 @@ pub(super) fn render_test_function_impl(
                 && let Some(type_name) = required_default_type(target_params, config, type_defs, &arg.name, index)
             {
                 let type_snake = type_name.to_snake_case();
-                let var_name = format!("{type_snake}_handle");
+                let var_name = unused_handle_name(&request_handle_vars, &type_snake, &arg.name);
                 let _ = writeln!(out, "    {handle_ty} {var_name} = {prefix}_{type_snake}_default();");
                 inline_method_args.push(var_name.clone());
-                request_handle_vars.push((arg.name.clone(), var_name));
+                request_handle_vars.push((type_snake, var_name));
             } else if let Some(discriminant) = enum_argument(target_params, enums, arg, index, value) {
                 inline_method_args.push(discriminant);
             } else if arg.arg_type == "json_object"
@@ -933,7 +979,7 @@ pub(super) fn render_test_function_impl(
                     format!("{result_type_name}Request")
                 };
                 let request_type_snake = request_type_pascal.to_snake_case();
-                let var_name = format!("{request_type_snake}_handle");
+                let var_name = unused_handle_name(&request_handle_vars, &request_type_snake, &arg.name);
 
                 let json_val = fixture.resolve_field(&arg.field);
 
@@ -969,7 +1015,7 @@ pub(super) fn render_test_function_impl(
                         let _ = writeln!(out, "    assert({var_name} != 0 && \"failed to build request\");");
                     }
                     inline_method_args.push(var_name.clone());
-                    request_handle_vars.push((arg.name.clone(), var_name));
+                    request_handle_vars.push((request_type_snake, var_name));
                 }
             // ~keep A `mock_url` arg joins the string branch ONLY when the fixture opted
             // into verbatim URLs and a string actually resolved. Admitting every
@@ -1071,8 +1117,7 @@ pub(super) fn render_test_function_impl(
             // between would leave the epilogue reading a wiped — and freed — buffer.
             let _ = writeln!(out, "    assert({result_var} == 0 && \"expected call to fail\");");
             emit_c_error_epilogue(out, prefix, fixture, errors, documentation_snippet);
-            for (_, var_name) in &request_handle_vars {
-                let req_snake = var_name.strip_suffix("_handle").unwrap_or(var_name);
+            for (req_snake, var_name) in &request_handle_vars {
                 let _ = writeln!(out, "    {prefix}_{req_snake}_free({var_name});");
             }
             let _ = writeln!(out, "    {prefix}_default_client_free(client);");
@@ -1241,8 +1286,7 @@ pub(super) fn render_test_function_impl(
         }
         let result_type_snake = result_type_name.to_snake_case();
         let _ = writeln!(out, "    {prefix}_{result_type_snake}_free({result_var});");
-        for (_, var_name) in &request_handle_vars {
-            let req_snake = var_name.strip_suffix("_handle").unwrap_or(var_name);
+        for (req_snake, var_name) in &request_handle_vars {
             let _ = writeln!(out, "    {prefix}_{req_snake}_free({var_name});");
         }
         let _ = writeln!(out, "    {prefix}_default_client_free(client);");
@@ -1343,6 +1387,14 @@ pub(super) fn render_test_function_impl(
 
         // Declare result variable.
         let _ = writeln!(out, "    {raw_type} {result_var} = {call};");
+        // A documentation snippet has no assertions; a returned scalar says nothing by itself
+        // about failure, and a null `Option` string is an answer unless an error was recorded. ~keep
+        if documentation_snippet && !expects_error && (raw_type != "char*" || result_is_option) {
+            let _ = writeln!(
+                out,
+                "    if ({prefix}_last_error_code() != 0) {{ return EXIT_FAILURE; }}"
+            );
+        }
 
         for line in &arg_cleanup {
             let _ = writeln!(out, "    {line}");

@@ -35,6 +35,8 @@ pub(super) fn render_engine_factory_test_function(
     result_type_name: &str,
     config_type: &str,
     expects_error: bool,
+    // A published snippet releases the result unconditionally, after its own failure check. ~keep
+    checked_result: bool,
     raw_c_result_type: Option<&str>,
     type_defs: &[crate::core::ir::TypeDef],
     config_sources: &FieldConfigSources,
@@ -217,7 +219,11 @@ pub(super) fn render_engine_factory_test_function(
                 out,
                 "    char* {result_var} = {prefix}_{function_name}(engine, url{extra_call_args});"
             );
-            let _ = writeln!(out, "    if ({result_var} != NULL) {prefix}_free_string({result_var});");
+            if checked_result {
+                let _ = writeln!(out, "    {prefix}_free_string({result_var});");
+            } else {
+                let _ = writeln!(out, "    if ({result_var} != NULL) {prefix}_free_string({result_var});");
+            }
             let _ = writeln!(out, "    {prefix}_crawl_engine_handle_free(engine);");
             let _ = writeln!(out, "}}");
             return Ok(());
@@ -229,10 +235,12 @@ pub(super) fn render_engine_factory_test_function(
                 out,
                 "    {handle_ty} {result_var} = {prefix}_{function_name}(engine, url{extra_call_args});"
             );
-            let _ = writeln!(
-                out,
-                "    if ({result_var} != 0) {prefix}_{raw_snake}_free({result_var});"
-            );
+            let release = format!("{prefix}_{raw_snake}_free({result_var});");
+            if checked_result {
+                let _ = writeln!(out, "    {release}");
+            } else {
+                let _ = writeln!(out, "    if ({result_var} != 0) {release}");
+            }
             let _ = writeln!(out, "    {prefix}_crawl_engine_handle_free(engine);");
             let _ = writeln!(out, "}}");
             return Ok(());
@@ -248,10 +256,12 @@ pub(super) fn render_engine_factory_test_function(
     // null-guard so the test is a no-op rather than aborting on a NULL result.
     if !has_active_assertions {
         let result_type_snake = result_type_name.to_snake_case();
-        let _ = writeln!(
-            out,
-            "    if ({result_var} != 0) {prefix}_{result_type_snake}_free({result_var});"
-        );
+        let release = format!("{prefix}_{result_type_snake}_free({result_var});");
+        if checked_result {
+            let _ = writeln!(out, "    {release}");
+        } else {
+            let _ = writeln!(out, "    if ({result_var} != 0) {release}");
+        }
         let _ = writeln!(out, "    {prefix}_crawl_engine_handle_free(engine);");
         let _ = writeln!(out, "}}");
         return Ok(());

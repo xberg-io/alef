@@ -42,6 +42,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   once, and napi object types are imported as `type` (#1343).
 - e2e (C): documentation snippets check each input, config, client and result handle after allocating it, and on
   failure free the ones already allocated before returning `EXIT_FAILURE` (#1342).
+- e2e (C): documentation snippets built on an engine factory check the config, the engine and the result; scalar
+  results are checked through `last_error_code`; every early return releases the handles, buffers and files still
+  allocated; each result is checked once, and two omitted parameters of one type get distinct handles (#1327, #1342).
 
 ## [1.5.0] - 2026-12-29
 
