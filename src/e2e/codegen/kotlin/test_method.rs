@@ -211,7 +211,9 @@ fn render_one_method(
     };
     let fixture_options_type: Option<String> = call_overrides
         .and_then(|o| o.options_type.clone())
-        .or_else(|| options_type.map(str::to_string))
+        .or_else(|| {
+            crate::e2e::codegen::recipe::inherited_options_type(call_config, args, options_type).map(str::to_string)
+        })
         .or_else(|| {
             recipe
                 .compatible_options_type(compatible_options_languages)
@@ -226,6 +228,12 @@ fn render_one_method(
     let effective_result_is_simple = call_overrides.is_some_and(|o| o.result_is_simple)
         || call_config.result_is_simple
         || result_is_simple
+        // A byte array has no members, and measures itself with `.size`.
+        || crate::e2e::codegen::call_ir::call_returns_bytes(
+            call_config,
+            lang,
+            crate::e2e::codegen::call_ir::CallIr { functions, type_defs },
+        )
         || ["java", "csharp", "go"]
             .iter()
             .any(|cand| call_config.overrides.get(*cand).is_some_and(|o| o.result_is_simple));

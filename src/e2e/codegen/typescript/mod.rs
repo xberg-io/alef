@@ -262,30 +262,48 @@ impl E2eCodegen for TypeScriptCodegen {
                 continue;
             }
 
-            let filename = format!("{}.test.ts", crate::e2e::escape::sanitize_filename(&group.category));
-            let content = render_test_file(
-                "node",
-                &group.category,
-                &active,
-                &module_path,
-                &pkg_name,
-                &function_name,
-                &e2e_config.call.args,
-                options_type.as_deref(),
-                client_factory,
-                e2e_config,
-                type_defs,
-                enums,
-                functions,
-                "",
-                config,
-                errors,
-            );
-            files.push(GeneratedFile {
-                path: tests_base.join(filename),
-                content,
-                generated_header: true,
+            let category = crate::e2e::escape::sanitize_filename(&group.category);
+            // Vitest runs each file in a process of its own, so a file is enough to isolate.
+            let (isolated, shared): (Vec<_>, Vec<_>) = active.into_iter().partition(|fixture| {
+                crate::e2e::codegen::registry_isolation::clears_a_registry(
+                    fixture,
+                    e2e_config,
+                    config,
+                    crate::core::config::Language::Node,
+                    "node",
+                )
             });
+            for (filename, fixtures) in [
+                (format!("{category}.test.ts"), shared),
+                (format!("{category}_isolated.test.ts"), isolated),
+            ] {
+                if fixtures.is_empty() {
+                    continue;
+                }
+                let content = render_test_file(
+                    "node",
+                    &group.category,
+                    &fixtures,
+                    &module_path,
+                    &pkg_name,
+                    &function_name,
+                    &e2e_config.call.args,
+                    options_type.as_deref(),
+                    client_factory,
+                    e2e_config,
+                    type_defs,
+                    enums,
+                    functions,
+                    "",
+                    config,
+                    errors,
+                );
+                files.push(GeneratedFile {
+                    path: tests_base.join(filename),
+                    content,
+                    generated_header: true,
+                });
+            }
         }
 
         Ok(files)

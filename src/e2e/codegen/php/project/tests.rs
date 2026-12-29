@@ -351,12 +351,12 @@ fn test_render_run_tests_php_builds_isolated_ini_before_loading_extension() {
     .expect("bare version renders");
 
     assert!(
-        result.contains("function alef_build_isolated_ini(string $php, string $extensionName): string {"),
+        result.contains("function alef_build_isolated_ini(string $extensionName): string {"),
         "generated run_tests.php should define a helper that filters the ambient php.ini \
              instead of trusting `-d extension=` alone to win, got:\n{result}"
     );
     assert!(
-        result.contains("$isolatedIni = alef_build_isolated_ini($php, 'sample_ext');"),
+        result.contains("$isolatedIni = alef_build_isolated_ini('sample_ext');"),
         "the isolated ini must be built for this generated extension's own name, got:\n{result}"
     );
     assert!(
@@ -580,5 +580,72 @@ fn run_tests_php_resolution_snippet_finds_the_extension_across_processes() {
         format!("{}/{extension_name}.so", ext_dir.display()),
         "the snippet must resolve the PIE-installed .so via ini_get('extension_dir') alone, \
              with PIE_INSTALLED_EXTENSION_PATH unset and no local build artifact present"
+    );
+}
+
+/// GH#1330: the isolated ini is built from the files PHP itself loaded, so several scan
+/// directories, and the quoted paths PHP 8.6 prints in `php --ini`, lose nothing.
+#[test]
+#[allow(clippy::print_stderr)] // narrow: reports a toolchain skip on a developer machine without PHP ~keep
+fn the_isolated_ini_keeps_every_scanned_file_of_every_scan_directory_in_order() {
+    if !std::process::Command::new("php")
+        .arg("--version")
+        .output()
+        .is_ok_and(|output| output.status.success())
+    {
+        eprintln!("skipping: no `php` interpreter on PATH");
+        return;
+    }
+    let root = tempfile::tempdir().expect("tempdir");
+    let first = root.path().join("first");
+    let second = root.path().join("second");
+    std::fs::create_dir_all(&first).expect("first scan dir");
+    std::fs::create_dir_all(&second).expect("second scan dir");
+    std::fs::write(first.join("a.ini"), "precision=17\nextension=sample_ext\n").expect("first ini");
+    std::fs::write(second.join("b.ini"), "serialize_precision=13\n").expect("second ini");
+
+    let run_tests = render_run_tests_php(
+        "sample_ext",
+        "sample-php",
+        "crates/sample-php",
+        "0.1.0",
+        DependencyMode::Local,
+    )
+    .expect("run_tests renders");
+    let start = run_tests
+        .find("function alef_build_isolated_ini")
+        .expect("helper present");
+    let end = start + run_tests[start..].find("\n}\n").expect("helper closes") + 3;
+    let script = root.path().join("probe.php");
+    std::fs::write(
+        &script,
+        format!(
+            "<?php\n{}$ini = alef_build_isolated_ini('sample_ext');\necho \"--ini--\\n\", file_get_contents($ini);\nunlink($ini);\n",
+            &run_tests[start..end]
+        ),
+    )
+    .expect("probe script");
+    let scan_dirs = std::env::join_paths([&first, &second]).expect("scan dir list");
+
+    let output = std::process::Command::new("php")
+        .arg(&script)
+        .env("PHP_INI_SCAN_DIR", scan_dirs)
+        .env("PHPRC", root.path())
+        .output()
+        .expect("run probe");
+
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    let ini = stdout.split("--ini--\n").nth(1).unwrap_or_else(|| {
+        panic!(
+            "probe printed no ini:\n{stdout}\n{}",
+            String::from_utf8_lossy(&output.stderr)
+        )
+    });
+    let precision = ini.find("precision=17").expect("first directory kept");
+    let serialize = ini.find("serialize_precision=13").expect("second directory kept");
+    assert!(precision < serialize, "load order lost:\n{ini}");
+    assert!(
+        !ini.contains("extension=sample_ext"),
+        "ambient registration kept:\n{ini}"
     );
 }

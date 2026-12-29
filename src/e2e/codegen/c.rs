@@ -80,7 +80,10 @@ fn enum_fields_from_ir(
 /// for the scalar `AlefHandle` handle representation, `NULL` for a real pointer. See
 /// `c::optional_arg` for the full rationale; re-exported here (rather than imported at every
 /// use site) so the submodules keep naming it `super::c_optional_sentinel`. ~keep
-use optional_arg::{c_optional_sentinel, enum_argument, ir_declares_a_json_string_param, resolve_optional_sentinel};
+use optional_arg::{
+    c_optional_sentinel, enum_argument, ir_declares_a_json_string_param, required_default_type,
+    resolve_optional_sentinel,
+};
 
 /// Infer the opaque-handle PascalCase return type for a bare-field accessor.
 ///
@@ -1058,6 +1061,8 @@ fn c_visitor_fixture_has_typed_call(fixture: &Fixture, e2e_config: &E2eConfig, i
     has_function && !info.options_type_name.is_empty()
 }
 
+#[cfg(test)]
+mod allocation_check_tests;
 mod assertion_mock_capture;
 mod assertions;
 mod bytes_arg;
@@ -1070,6 +1075,8 @@ mod client_factory_optional_arg_tests;
 #[cfg(test)]
 mod collection_empty_assertion_tests;
 mod collection_wildcard;
+#[cfg(test)]
+mod default_handle_tests;
 mod docs_input;
 mod enum_field_inference;
 #[cfg(test)]

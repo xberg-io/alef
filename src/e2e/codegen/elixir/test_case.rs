@@ -140,6 +140,21 @@ fn emit_stream_error_assertion(
     out.push_str(&error_field_checks(indent, fixture, errors));
 }
 
+/// The name the package exports for `base_fn`. Only a `client_factory` binding's async methods
+/// carry an `_async` suffix; a free async function is exported under its own name. Streaming
+/// entry points (e.g. `chat_stream`) drive the FFI iterator handle and keep theirs.
+pub(super) fn exported_function_name(
+    base_fn: String,
+    call: &crate::e2e::config::CallConfig,
+    has_client_factory: bool,
+) -> String {
+    if call.r#async && has_client_factory && !base_fn.ends_with("_async") && !base_fn.ends_with("_stream") {
+        format!("{base_fn}_async")
+    } else {
+        base_fn
+    }
+}
+
 #[allow(clippy::too_many_arguments)]
 pub(super) fn render_test_case(
     out: &mut String,
@@ -381,9 +396,10 @@ fn render_call(
     // This ensures that functions like list_document_extractors with args=[] stay empty,
     // instead of falling back to the global [crates.e2e.call] args which are meant for extract_file.
     let resolved_args = fixture.resolved_args(call_config);
-    let resolved_options_type = co
-        .and_then(|o| o.options_type.clone())
-        .or_else(|| options_type.map(|s| s.to_string()));
+    let resolved_options_type = co.and_then(|o| o.options_type.clone()).or_else(|| {
+        crate::e2e::codegen::recipe::inherited_options_type(call_config, resolved_args, options_type)
+            .map(str::to_string)
+    });
     let resolved_options_default_fn = co
         .and_then(|o| o.options_via.clone())
         .or_else(|| options_default_fn.map(|s| s.to_string()));
@@ -464,18 +480,7 @@ fn render_call(
             .get("elixir")
             .and_then(|o| o.client_factory.as_deref())
     });
-    // Streaming entry points (e.g. `chat_stream`) drive the FFI iterator handle and are not
-    // async-callable in the OpenAI sense — the binding exposes them under their base name, so the
-    // e2e must not append `_async`. Mirrors the guard at src/e2e/codegen/elixir.rs.
-    let function_name = if call_config.r#async
-        && client_factory.is_some()
-        && !base_fn.ends_with("_async")
-        && !base_fn.ends_with("_stream")
-    {
-        format!("{base_fn}_async")
-    } else {
-        base_fn
-    };
+    let function_name = exported_function_name(base_fn, call_config, client_factory.is_some());
 
     // Append per-call extra_args (e.g. trailing `nil` for `list_files(client, query)`)
     // so Elixir matches the binding's positional arity. Mirrors the same override the

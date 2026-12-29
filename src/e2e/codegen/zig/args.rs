@@ -62,11 +62,16 @@ pub(super) fn build_args_and_setup(
         // Handle args (engine handle): serialize config to JSON string literal, or null.
         // The Zig binding accepts ?[]const u8 for engine params (creates handle internally).
         if arg.arg_type == "handle" {
-            let json_str = match fixture.resolve_field_opt(&arg.field) {
-                Some(serde_json::Value::Null) | None => "null".to_string(),
-                Some(v) => format!("\"{}\"", escape_zig(&serde_json::to_string(v).unwrap_or_default())),
-            };
-            parts.push(json_str);
+            match fixture.resolve_field_opt(&arg.field) {
+                Some(serde_json::Value::Null) | None => parts.push("null".to_string()),
+                Some(v) => parts.push(json_literal(
+                    &arg.name,
+                    v,
+                    fixture_id,
+                    &mut setup_lines,
+                    &mut setup_needs_gpa,
+                )),
+            }
             continue;
         }
 
@@ -109,18 +114,16 @@ pub(super) fn build_args_and_setup(
             );
         }
 
-        // The Zig wrapper accepts struct parameters
-        // as JSON `[]const u8`, converting them to opaque FFI handles via the
-        // `<prefix>_<snake>_from_json` helper at the binding layer. Emit the
-        // fixture's configuration value as a JSON string literal, falling back
-        // to `"{}"` when the fixture omits a config so callers exercise the
-        // default path.
-        if arg.name == "config" && arg.arg_type == "json_object" {
-            let json_str = match fixture.resolve_field_opt(&arg.field) {
-                Some(serde_json::Value::Null) | None => "{}".to_string(),
-                Some(v) => serde_json::to_string(v).unwrap_or_else(|_| "{}".to_string()),
-            };
-            parts.push(format!("\"{}\"", escape_zig(&json_str)));
+        // The Zig wrapper accepts struct parameters as JSON `[]const u8`, and an omitted
+        // `config` is `"{}"` so callers exercise the default path.
+        if arg.name == "config"
+            && arg.arg_type == "json_object"
+            && matches!(
+                fixture.resolve_field_opt(&arg.field),
+                None | Some(serde_json::Value::Null)
+            )
+        {
+            parts.push("\"{}\"".to_string());
             continue;
         }
 
@@ -166,26 +169,13 @@ pub(super) fn build_args_and_setup(
                         setup_needs_gpa = true;
                         continue;
                     }
-                    let json_str = serde_json::to_string(v).unwrap_or_default();
-                    if crate::e2e::codegen::value_contains_mock_url_placeholder(v) {
-                        let env_key = crate::e2e::codegen::mock_url_env_key(fixture_id);
-                        let base_var = format!("{}_mock_base_url", arg.name);
-                        let json_var = format!("{}_json", arg.name);
-                        setup_lines.push(format!(
-                            "const {base_var} = if (std.c.getenv(\"{env_key}\")) |_pf| try std.fmt.allocPrint(allocator, \"{{s}}\", .{{std.mem.span(_pf)}}) else try std.fmt.allocPrint(allocator, \"{{s}}/fixtures/{fixture_id}\", .{{if (std.c.getenv(\"MOCK_SERVER_URL\")) |url| std.mem.span(url) else \"http://localhost:8080\"}});"
-                        ));
-                        setup_lines.push(format!("defer allocator.free({base_var});"));
-                        setup_lines.push(format!(
-                            "const {json_var} = try std.mem.replaceOwned(u8, allocator, \"{}\", \"{}\", {base_var});",
-                            escape_zig(&json_str),
-                            crate::e2e::codegen::MOCK_URL_PLACEHOLDER
-                        ));
-                        setup_lines.push(format!("defer allocator.free({json_var});"));
-                        parts.push(json_var);
-                        setup_needs_gpa = true;
-                    } else {
-                        parts.push(format!("\"{}\"", escape_zig(&json_str)));
-                    }
+                    parts.push(json_literal(
+                        &arg.name,
+                        v,
+                        fixture_id,
+                        &mut setup_lines,
+                        &mut setup_needs_gpa,
+                    ));
                 } else if arg.arg_type == "bytes" {
                     if let serde_json::Value::String(path) = v {
                         let var_name = format!("{}_bytes", arg.name);
@@ -213,6 +203,36 @@ pub(super) fn build_args_and_setup(
     }
 
     (setup_lines, parts.join(", "), setup_needs_gpa)
+}
+
+/// The expression for a JSON argument: a string literal, or a runtime copy of it with each mock
+/// URL placeholder replaced by this fixture's mock server.
+fn json_literal(
+    name: &str,
+    value: &serde_json::Value,
+    fixture_id: &str,
+    setup_lines: &mut Vec<String>,
+    setup_needs_gpa: &mut bool,
+) -> String {
+    let json_str = serde_json::to_string(value).unwrap_or_default();
+    if !crate::e2e::codegen::value_contains_mock_url_placeholder(value) {
+        return format!("\"{}\"", escape_zig(&json_str));
+    }
+    let env_key = crate::e2e::codegen::mock_url_env_key(fixture_id);
+    let base_var = format!("{name}_mock_base_url");
+    let json_var = format!("{name}_json");
+    setup_lines.push(format!(
+        "const {base_var} = if (std.c.getenv(\"{env_key}\")) |_pf| try std.fmt.allocPrint(allocator, \"{{s}}\", .{{std.mem.span(_pf)}}) else try std.fmt.allocPrint(allocator, \"{{s}}/fixtures/{fixture_id}\", .{{if (std.c.getenv(\"MOCK_SERVER_URL\")) |url| std.mem.span(url) else \"http://localhost:8080\"}});"
+    ));
+    setup_lines.push(format!("defer allocator.free({base_var});"));
+    setup_lines.push(format!(
+        "const {json_var} = try std.mem.replaceOwned(u8, allocator, \"{}\", \"{}\", {base_var});",
+        escape_zig(&json_str),
+        crate::e2e::codegen::MOCK_URL_PLACEHOLDER
+    ));
+    setup_lines.push(format!("defer allocator.free({json_var});"));
+    *setup_needs_gpa = true;
+    json_var
 }
 
 /// `.member` for a fixture value naming a variant of the fieldless enum the argument fills.
@@ -352,5 +372,67 @@ pub fn main(init: std.process.Init) !void {
             .output()
             .expect("run Zig compiler");
         assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+    }
+}
+
+/// GH#1340: a `$mock_url` placeholder inside a JSON argument is substituted at run time, for the
+/// `config` argument and for a handle's JSON as for any other.
+#[cfg(test)]
+mod mock_url_placeholder_tests {
+    use super::build_args_and_setup;
+    use crate::e2e::codegen::call_ir::TargetParams;
+    use crate::e2e::fixture::Fixture;
+
+    fn render(arg_type: &str, input: serde_json::Value) -> (String, String) {
+        let fixture = Fixture {
+            id: "classify".into(),
+            input: input.clone(),
+            ..Fixture::default()
+        };
+        let arg = crate::e2e::config::ArgMapping {
+            name: "config".into(),
+            field: "input.config".into(),
+            arg_type: arg_type.into(),
+            optional: true,
+            owned: false,
+            element_type: None,
+            go_type: None,
+            vec_inner_is_ref: false,
+            trait_name: None,
+        };
+        let (setup, args, _) = build_args_and_setup(
+            &input,
+            &[arg],
+            "classify",
+            "sample",
+            &Default::default(),
+            &[],
+            &fixture,
+            TargetParams::IrAbsent,
+            &[],
+        );
+        (setup.join("\n"), args)
+    }
+
+    #[test]
+    fn a_nested_placeholder_is_replaced_with_the_mock_server_url() {
+        for arg_type in ["json_object", "handle"] {
+            let input = serde_json::json!({"config": {"llm": {"base_url": "$mock_url/v1"}}});
+            let (setup, args) = render(arg_type, input);
+            assert_eq!(args, "config_json", "{arg_type}");
+            assert!(setup.contains("MOCK_SERVER_CLASSIFY"), "{arg_type}: {setup}");
+            assert!(setup.contains("\"MOCK_SERVER_URL\""), "{arg_type}: {setup}");
+            assert!(
+                setup.contains("\"$mock_url\", config_mock_base_url);"),
+                "{arg_type}: {setup}"
+            );
+        }
+    }
+
+    #[test]
+    fn an_omitted_config_is_still_an_empty_object() {
+        let (setup, args) = render("json_object", serde_json::json!({}));
+        assert_eq!(args, "\"{}\"");
+        assert!(setup.is_empty(), "{setup}");
     }
 }

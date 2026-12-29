@@ -74,6 +74,64 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   a digest of each page's render and the stamp of the file written from it: regenerate once and commit it, and resolve
   a merge conflict in it by running `alef all`, which skips the stage caches then (#1287). A page that is not the file the record was made from is counted
   as not checked. `docs` and `readme` leave an unreadable record unchanged.
+- e2e (Java, C#, Kotlin): a `min_length` or `max_length` assertion on a byte-array result measures the array instead
+  of being skipped or emitting a `String` accessor. Java and C# also read a call-level `result_is_bytes`, and all
+  three recognize a `Vec<u8>` return from the IR (#1339).
+- e2e: an `element_type` naming a scalar (`u32`, `u64`, ...) is no longer treated as a DTO: Java, Kotlin, C#, PHP and
+  Dart emit a list of the binding's numeric type instead of importing or deserializing a class named `u32` (#1338).
+- e2e (C#): fixture byte arrays that reach the suite as JSON are written as Base64, which every generated `byte[]`
+  property reads, and a `bytes` argument written as an array becomes `new byte[] { ... }` (#1337).
+- e2e: the default call's `options_type` no longer reaches a named call that names its own config type, on the
+  argument's `element_type` or as the call's `options_type` (Ruby, Python, Node, Java, Kotlin, C#, PHP, Elixir)
+  (#1332).
+- e2e (Dart): cases that clear a native plugin registry (a bridge's `clear_fn`, or a registration cleared in
+  `tearDownAll`) are generated into `test/<category>_isolated.dart` and run by `<category>_isolated_test.dart` in a
+  `dart test` process of their own, so later suites keep the built-in plugins (#1336).
+- e2e (PHP): `run_tests.php` builds its isolated `php.ini` from the files PHP reports it loaded, keeping every
+  directory of `PHP_INI_SCAN_DIR` and working with the quoted paths of PHP 8.6; `install.sh` asks PHP for its
+  `php.ini` the same way (#1330).
+- e2e (WASM): a documentation snippet imports the default initializer and awaits it before the first binding call when
+  the published package's import entry is the wasm-pack `web` build (`web` first in `[crates.wasm].targets` and no
+  `nodejs` build) (#1328).
+- e2e (C): a documentation snippet that omits a parameter the C ABI takes by handle now builds it with the type's
+  exported `_default()` constructor and frees it, instead of passing the invalid handle `0`; `Option` parameters keep
+  `0` (#1327).
+- e2e (C): documentation snippets return `EXIT_FAILURE` when the call they document fails, instead of exiting
+  successfully without checking the result (#1327).
+- e2e (Elixir): a documentation snippet calls the function the package exports (`_async` only for `client_factory`
+  methods), passes keyword arguments to a `keyword_args` facade, and matches `{:ok, result}` / `{:error, reason}` on a
+  tagged result (#1326).
+- e2e (Zig): a `$mock_url` placeholder inside a `config` or handle JSON argument is replaced with the fixture's mock
+  server URL instead of being emitted literally (#1340).
+- e2e (Node): a `json_object` argument whose `element_type` matches the call's `options_type` imports the identifier
+  once, and napi object types are imported as `type` (#1343).
+- e2e (C): documentation snippets check each input, config, client and result handle after allocating it, and on
+  failure free the ones already allocated before returning `EXIT_FAILURE` (#1342).
+- e2e (C): documentation snippets built on an engine factory check the config, the engine and the result; scalar
+  results are checked through `last_error_code`; every early return releases the handles, buffers and files still
+  allocated; each result is checked once, and two omitted parameters of one type get distinct handles (#1327, #1342).
+- e2e: C# `float` / `Float` element types cast their literals, and a Java or Kotlin `u64` above `Long.MAX_VALUE` is
+  written in a form that compiles (#1338).
+- e2e (PHP): the generated `install.sh` suppresses startup diagnostics when asking PHP for its ini file and extension
+  directory, so a warning cannot be read as a path (#1330).
+- e2e (WASM): when a package ships a `web` build that only browsers resolve to (next to `nodejs`, or listed after
+  another target), documentation snippets await the default export if the resolved build has one (#1328).
+- e2e (Kotlin): `min_length` / `max_length` on a simple result use `count()`, which compiles for `String`, `ByteArray`
+  and lists alike (#1351).
+- e2e (Elixir): a documentation snippet that expects a failure from a tagged call matches `{:error, reason}` instead
+  of binding the tuple and ignoring it (#1352).
+- e2e (C): a `$mock_url` placeholder in a JSON argument or engine-factory config of a C e2e test is replaced at run
+  time with the fixture's mock server URL (#1349).
+- e2e (Go, Java, Python, Node, Ruby, C#): a case that clears a process-global plugin registry runs in a process of its
+  own, so it no longer removes the built-ins later cases expect (#1350).
+- e2e: the runners for registry-clearing cases start their child from the project directory (the Ruby one failed
+  whenever `spec_helper` changed directory), report a skipped case as skipped (Go, Python, Ruby, Dart), and the C#
+  guard uses names a test body cannot collide with (#1350, #1336).
+- e2e (Java, Kotlin): a `u64` above `Long.MAX_VALUE` also compiles as a Java builder field and in every Kotlin JSON
+  literal, and stays a floating literal for an `f32` / `f64` element (#1338).
+- e2e (C): streaming requests, byte-result requests and engine actions substitute `$mock_url` too; an Option-returning
+  engine-factory snippet no longer reads the mock server environment; a snippet documenting a failure fails when the
+  call succeeds; repeated argument types never redeclare a handle (#1349, #1327).
 
 ## [1.5.0] - 2026-12-29
 

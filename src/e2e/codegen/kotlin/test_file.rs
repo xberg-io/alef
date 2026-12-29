@@ -1,5 +1,6 @@
 use crate::core::config::ResolvedCrateConfig;
 use crate::core::hash::{self, CommentStyle};
+use crate::e2e::codegen::scalar_element::scalar_element;
 use crate::e2e::config::E2eConfig;
 use crate::e2e::escape::sanitize_filename;
 use crate::e2e::fixture::Fixture;
@@ -280,7 +281,10 @@ pub(super) fn render_test_file_inner(
         let call_overrides = android_overrides.or_else(|| cc.overrides.get("kotlin"));
         let effective_opts: Option<String> = call_overrides
             .and_then(|o| o.options_type.clone())
-            .or_else(|| options_type.map(|s| s.to_string()))
+            .or_else(|| {
+                crate::e2e::codegen::recipe::inherited_options_type(cc, f.resolved_args(cc), options_type)
+                    .map(str::to_string)
+            })
             .or_else(|| {
                 for cand in ["kotlin", "csharp", "c", "go", "php", "python"] {
                     if let Some(o) = cc.overrides.get(cand)
@@ -378,7 +382,7 @@ pub(super) fn render_test_file_inner(
                     "String", "Int", "Long", "Short", "Byte", "Boolean", "Char", "Float", "Double", "Unit", "Any",
                     "Nothing", "List", "Map", "Set",
                 ];
-                if !KOTLIN_BUILTINS.contains(&element_type) {
+                if !KOTLIN_BUILTINS.contains(&element_type) && scalar_element(element_type).is_none() {
                     element_type_classes.insert(element_type.to_string());
                 }
             }

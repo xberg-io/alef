@@ -16,8 +16,9 @@ use super::{
     FieldConfigSources, LeafFieldCheck, build_args_string_c, classify_nested_leaf, ensure_leaf_field_exists,
     enum_argument, infer_opaque_handle_type, ir_declares_a_json_string_param, is_primitive_c_type, is_skipped_c_field,
     json_to_c, render_assertion, render_bytes_test_function, render_c_diagnostic_skip,
-    render_engine_factory_test_function, render_streaming_test_function, resolve_c_client_owner_type,
-    resolve_c_streaming_adapter, resolve_optional_sentinel, try_emit_enum_accessor, validate_c_snippet_metadata,
+    render_engine_factory_test_function, render_streaming_test_function, required_default_type,
+    resolve_c_client_owner_type, resolve_c_streaming_adapter, resolve_optional_sentinel, try_emit_enum_accessor,
+    validate_c_snippet_metadata,
 };
 
 /// Emit the C error-path epilogue every `expects_error` return site shares: the declared `error`
@@ -161,6 +162,98 @@ fn is_expected_result_assertion(line: &str, result_var: &str) -> bool {
     line.trim_start().starts_with("assert(") && line.contains(result_var) && line.contains("expected call to fail")
 }
 
+/// Check each handle right after it is allocated, and release everything still allocated on
+/// every early return.
+///
+/// A handle is a top-level declaration of the client, the engine, the result or a `*_handle`
+/// argument that the body later releases. A null result is left alone when `check_result` is
+/// false. ~keep
+fn guard_handles(lines: Vec<String>, result_var: &str, check_result: bool) -> Vec<String> {
+    let releases: HashMap<&str, &str> = lines
+        .iter()
+        .filter_map(|line| Some((released_variable(line)?, line.as_str())))
+        .collect();
+    let mut live: Vec<(&str, &str)> = Vec::new();
+    let mut checked: Vec<String> = Vec::new();
+    let mut guarded = Vec::with_capacity(lines.len());
+    for line in &lines {
+        if let Some(name) = released_variable(line) {
+            live.retain(|(allocated, _)| *allocated != name);
+        }
+        // The guard at the declaration already answers the handle's success assertion.
+        if checked.contains(line) {
+            continue;
+        }
+        guarded.push(release_before_return(line, &live));
+        let Some(name) = declared_variable(line).filter(|_| !line.starts_with(' ')) else {
+            continue;
+        };
+        let Some(&release) = releases.get(name) else {
+            continue;
+        };
+        let is_handle = name == result_var || name == "client" || name == "engine" || name.ends_with("_handle");
+        if is_handle && (name != result_var || check_result) {
+            let pointer = line
+                .split_once('=')
+                .is_some_and(|(declarator, _)| declarator.contains('*'));
+            let null = if pointer { "NULL" } else { "0" };
+            guarded.push(format!("if ({name} == {null}) {{"));
+            guarded.extend(live.iter().rev().map(|(_, release)| format!("    {release}")));
+            guarded.push("    return EXIT_FAILURE;".to_string());
+            guarded.push("}".to_string());
+            checked.push(format!("if ({name} == {null}) {{ return EXIT_FAILURE; }}"));
+        }
+        live.push((name, release));
+    }
+    guarded
+}
+
+/// Put the releases of everything still allocated in front of the `return EXIT_FAILURE;` on
+/// `line`, bracing an unbraced `if` so they stay conditional.
+fn release_before_return(line: &str, live: &[(&str, &str)]) -> String {
+    const RETURN: &str = "return EXIT_FAILURE;";
+    let releases: String = live
+        .iter()
+        .rev()
+        .filter(|(name, release)| !line.contains(release) && !line.starts_with(&format!("if ({name} == NULL)")))
+        .map(|(_, release)| format!("{release} "))
+        .collect();
+    if releases.is_empty() || !line.contains(RETURN) {
+        return line.to_string();
+    }
+    if line.starts_with("if ") && !line.contains('{') {
+        line.replace(RETURN, &format!("{{ {releases}{RETURN} }}"))
+    } else {
+        line.replace(RETURN, &format!("{releases}{RETURN}"))
+    }
+}
+
+/// The variable a top-level `free(name);`, `fclose(name);` or `..._free(name);` statement releases.
+fn released_variable(line: &str) -> Option<&str> {
+    let (function, argument) = line.strip_suffix(");")?.split_once('(')?;
+    let name = argument.strip_prefix("(void *)").unwrap_or(argument);
+    let releases = !line.starts_with([' ', 'i'])
+        && (matches!(function, "free" | "fclose") || function.ends_with("_free") || function.ends_with("_free_string"));
+    let is_identifier = name.chars().all(|c| c.is_ascii_alphanumeric() || c == '_');
+    (releases && is_identifier).then_some(name)
+}
+
+/// The early return that stands in for a top-level success assertion.
+fn success_guard(line: &str) -> Option<String> {
+    let condition = line
+        .strip_prefix("assert(")?
+        .strip_suffix(" && \"expected call to succeed\");")?;
+    let (value, rest) = condition.split_once(' ')?;
+    let (operator, expected) = rest.split_once(' ')?;
+    let inverse = match operator {
+        "==" => "!=",
+        "!=" => "==",
+        ">=" => "<",
+        _ => return None,
+    };
+    Some(format!("if ({value} {inverse} {expected}) {{ return EXIT_FAILURE; }}"))
+}
+
 /// The variable a C declaration statement introduces, if the line is one.
 ///
 /// Recognises the declarator shapes the C emitters produce — `TYPE name`, `TYPE* name`,
@@ -199,6 +292,7 @@ fn assemble_snippet_body(
     function: &str,
     result_var: &str,
     expects_error: bool,
+    check_success: bool,
     fixture_id: &str,
     unexpected_success_condition: &str,
 ) -> anyhow::Result<String> {
@@ -208,6 +302,11 @@ fn assemble_snippet_body(
     let mut lines: Vec<String> = Vec::new();
     for raw_line in function.lines().skip(2).take(body_line_count) {
         if !expects_error && raw_line.trim_start().starts_with("assert(") {
+            // Documentation has no assertions, but a failed call must not exit successfully.
+            // Handles are checked where they are declared, so this covers status codes.
+            if check_success && let Some(guard) = raw_line.strip_prefix("    ").and_then(success_guard) {
+                lines.push(guard);
+            }
             continue;
         }
         let line = raw_line.strip_prefix("    ").unwrap_or(raw_line);
@@ -224,6 +323,9 @@ fn assemble_snippet_body(
             continue;
         }
         lines.push(line.to_string());
+    }
+    if !expects_error {
+        lines = guard_handles(lines, result_var, check_success);
     }
     Ok(standalone_success_exit(&lines.join("\n")))
 }
@@ -376,6 +478,8 @@ pub(super) fn render_snippet_body(context: SnippetContext<'_>) -> anyhow::Result
             true,
             target_params,
             enums,
+            config,
+            type_defs,
         );
         // The shared, language-agnostic `[crates.e2e.calls.*]` args config has no
         // concept of the C-only trailing `out_error` out-param that trait-bridge
@@ -434,6 +538,10 @@ pub(super) fn render_snippet_body(context: SnippetContext<'_>) -> anyhow::Result
         if !cleanup.is_empty() {
             body.push('\n');
             body.push_str(&cleanup);
+        }
+        if !expects_error {
+            let lines = body.lines().map(str::to_string).collect();
+            body = guard_handles(lines, call.effective_result_var(), false).join("\n");
         }
         return Ok(crate::e2e::template_env::render(
             "c/snippet_body.jinja",
@@ -506,6 +614,8 @@ pub(super) fn render_snippet_body(context: SnippetContext<'_>) -> anyhow::Result
         &function,
         result_var,
         expects_error,
+        // A null result of an `Option` return is an answer, not a failure. ~keep
+        !info.result_is_option,
         &fixture.id,
         &unexpected_success_condition,
     )?;
@@ -513,6 +623,22 @@ pub(super) fn render_snippet_body(context: SnippetContext<'_>) -> anyhow::Result
         "c/snippet_body.jinja",
         crate::alef_context! { header => header, declarations => snippet_declarations(&body), body => body },
     ))
+}
+
+/// `{type}_handle`, else `{arg}_handle`, else a numbered one: the first no earlier argument took.
+pub(super) fn unused_handle_name(taken: &[(String, String)], type_snake: &str, arg_name: &str) -> String {
+    let arg = sanitize_ident(arg_name);
+    let mut candidate = format!("{type_snake}_handle");
+    let mut number = 1;
+    while taken.iter().any(|(_, name)| *name == candidate) {
+        candidate = if number == 1 {
+            format!("{arg}_handle")
+        } else {
+            format!("{arg}_{number}_handle")
+        };
+        number += 1;
+    }
+    candidate
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -661,6 +787,8 @@ pub(super) fn render_test_function_impl(
             documentation_snippet,
             target_params,
             enums,
+            config,
+            type_defs,
         );
         // Argument construction mirrors the void-call path in `render_snippet_body`, for the
         // same reason: with no configured `args` the call's argument list is genuinely empty
@@ -724,6 +852,8 @@ pub(super) fn render_test_function_impl(
             result_type_name.require_owned_handle()?,
             config_type,
             expects_error,
+            documentation_snippet,
+            result_is_option,
             raw_c_result_type,
             type_defs,
             config_sources,
@@ -815,7 +945,7 @@ pub(super) fn render_test_function_impl(
         // its result is a bare scalar or a raw byte buffer has said the result is not a handle,
         // and freeing it as one is a heap bug, not a naming slip. ~keep
         let result_type_name = result_type_name.require_owned_handle()?;
-        let mut request_handle_vars: Vec<(String, String)> = Vec::new(); // (arg_name, var_name)
+        let mut request_handle_vars: Vec<(String, String)> = Vec::new(); // (type_snake, var_name)
         // Inline argument expressions appended after request handles in the
         // method call (e.g. literal C strings for `string` args, `NULL` for
         // optional pointer args). Order matches the position in `args`.
@@ -827,7 +957,15 @@ pub(super) fn render_test_function_impl(
 
         for (index, arg) in args.iter().enumerate() {
             let value = fixture.resolve_field(&arg.field);
-            if let Some(discriminant) = enum_argument(target_params, enums, arg, index, value) {
+            if value.is_null()
+                && let Some(type_name) = required_default_type(target_params, config, type_defs, &arg.name, index)
+            {
+                let type_snake = type_name.to_snake_case();
+                let var_name = unused_handle_name(&request_handle_vars, &type_snake, &arg.name);
+                let _ = writeln!(out, "    {handle_ty} {var_name} = {prefix}_{type_snake}_default();");
+                inline_method_args.push(var_name.clone());
+                request_handle_vars.push((type_snake, var_name));
+            } else if let Some(discriminant) = enum_argument(target_params, enums, arg, index, value) {
                 inline_method_args.push(discriminant);
             } else if arg.arg_type == "json_object"
                 // An omitted enum takes its by-value sentinel below. ~keep
@@ -848,7 +986,7 @@ pub(super) fn render_test_function_impl(
                     format!("{result_type_name}Request")
                 };
                 let request_type_snake = request_type_pascal.to_snake_case();
-                let var_name = format!("{request_type_snake}_handle");
+                let var_name = unused_handle_name(&request_handle_vars, &request_type_snake, &arg.name);
 
                 let json_val = fixture.resolve_field(&arg.field);
 
@@ -860,6 +998,7 @@ pub(super) fn render_test_function_impl(
                         &normalized,
                         &fixture.docs_files_for_arg(&arg.field),
                         documentation_snippet,
+                        &fixture.id,
                     );
                     out.push_str(&docs_setup);
                     let _ = writeln!(
@@ -884,7 +1023,7 @@ pub(super) fn render_test_function_impl(
                         let _ = writeln!(out, "    assert({var_name} != 0 && \"failed to build request\");");
                     }
                     inline_method_args.push(var_name.clone());
-                    request_handle_vars.push((arg.name.clone(), var_name));
+                    request_handle_vars.push((request_type_snake, var_name));
                 }
             // ~keep A `mock_url` arg joins the string branch ONLY when the fixture opted
             // into verbatim URLs and a string actually resolved. Admitting every
@@ -986,8 +1125,7 @@ pub(super) fn render_test_function_impl(
             // between would leave the epilogue reading a wiped — and freed — buffer.
             let _ = writeln!(out, "    assert({result_var} == 0 && \"expected call to fail\");");
             emit_c_error_epilogue(out, prefix, fixture, errors, documentation_snippet);
-            for (_, var_name) in &request_handle_vars {
-                let req_snake = var_name.strip_suffix("_handle").unwrap_or(var_name);
+            for (req_snake, var_name) in &request_handle_vars {
                 let _ = writeln!(out, "    {prefix}_{req_snake}_free({var_name});");
             }
             let _ = writeln!(out, "    {prefix}_default_client_free(client);");
@@ -1156,8 +1294,7 @@ pub(super) fn render_test_function_impl(
         }
         let result_type_snake = result_type_name.to_snake_case();
         let _ = writeln!(out, "    {prefix}_{result_type_snake}_free({result_var});");
-        for (_, var_name) in &request_handle_vars {
-            let req_snake = var_name.strip_suffix("_handle").unwrap_or(var_name);
+        for (req_snake, var_name) in &request_handle_vars {
             let _ = writeln!(out, "    {prefix}_{req_snake}_free({var_name});");
         }
         let _ = writeln!(out, "    {prefix}_default_client_free(client);");
@@ -1183,6 +1320,8 @@ pub(super) fn render_test_function_impl(
                 documentation_snippet,
                 target_params,
                 enums,
+                config,
+                type_defs,
             )
         } else {
             Default::default()
@@ -1256,6 +1395,14 @@ pub(super) fn render_test_function_impl(
 
         // Declare result variable.
         let _ = writeln!(out, "    {raw_type} {result_var} = {call};");
+        // A documentation snippet has no assertions; a returned scalar says nothing by itself
+        // about failure, and a null `Option` string is an answer unless an error was recorded. ~keep
+        if documentation_snippet && !expects_error && (raw_type != "char*" || result_is_option) {
+            let _ = writeln!(
+                out,
+                "    if ({prefix}_last_error_code() != 0) {{ return EXIT_FAILURE; }}"
+            );
+        }
 
         for line in &arg_cleanup {
             let _ = writeln!(out, "    {line}");
@@ -1497,6 +1644,8 @@ pub(super) fn render_test_function_impl(
         documentation_snippet,
         target_params,
         enums,
+        config,
+        type_defs,
     );
 
     let configured_args = build_args_string_c(
@@ -1789,18 +1938,34 @@ fn build_json_object_arg_handles(
     documentation_snippet: bool,
     target_params: TargetParams<'_>,
     enums: &[crate::core::ir::EnumDef],
+    config: &ResolvedCrateConfig,
+    type_defs: &[crate::core::ir::TypeDef],
 ) -> (HashMap<String, String>, Vec<(String, String)>) {
     let mut typed_arg_handles = HashMap::new();
     let mut typed_arg_cleanup = Vec::new();
     for (index, arg) in args.iter().enumerate() {
+        let val = fixture.resolve_field(&arg.field);
+        if val.is_null() {
+            if let Some(type_name) = required_default_type(target_params, config, type_defs, &arg.name, index) {
+                let type_snake = type_name.to_snake_case();
+                let handle = format!("{}_handle", sanitize_ident(&arg.name));
+                let _ = writeln!(out, "    {handle_ty} {handle} = {prefix}_{type_snake}_default();");
+                typed_arg_handles.insert(arg.name.clone(), handle.clone());
+                typed_arg_cleanup.push((handle, type_snake));
+            }
+            continue;
+        }
         if arg.arg_type != "json_object" {
             continue;
         }
-        let val = fixture.resolve_field(&arg.field);
-        if val.is_null() {
-            continue;
-        }
         if ir_declares_a_json_string_param(target_params, &arg.name, index) {
+            // The JSON text is the argument; only a mock URL needs it written at run time.
+            if !documentation_snippet && crate::e2e::codegen::value_contains_mock_url_placeholder(val) {
+                let normalized = transform_json_keys_for_language(val, "snake_case");
+                let (setup, expression, _) = render_c_docs_json(&arg.name, &normalized, &[], false, &fixture.id);
+                out.push_str(&setup);
+                typed_arg_handles.insert(arg.name.clone(), expression);
+            }
             continue;
         }
         // A fieldless enum crosses as its discriminant and has no `_from_json` constructor. ~keep
@@ -1819,6 +1984,7 @@ fn build_json_object_arg_handles(
             &normalized,
             &fixture.docs_files_for_arg(&arg.field),
             documentation_snippet,
+            &fixture.id,
         );
         out.push_str(&docs_setup);
         // A `json_object` arg needs a type name to call the FFI `from_json` helper
@@ -1990,8 +2156,8 @@ mod snippet_tests {
             "assert(result == 0 && \"expected call to fail\");",
         ]);
 
-        let body =
-            assemble_snippet_body(&function, "result", true, "chat_auth_401", "result != 0").expect("body assembles");
+        let body = assemble_snippet_body(&function, "result", true, true, "chat_auth_401", "result != 0")
+            .expect("body assembles");
 
         assert!(body.contains("if (request == 0) { return EXIT_SUCCESS; }"), "{body}");
         assert!(!body.contains("ALEF_TEST_PASS"), "{body}");
@@ -2048,8 +2214,8 @@ mod snippet_tests {
             "assert(result == 0 && \"expected call to fail\");",
         ]);
 
-        let body =
-            assemble_snippet_body(&function, "result", true, "chat_auth_401", "result != 0").expect("body assembles");
+        let body = assemble_snippet_body(&function, "result", true, true, "chat_auth_401", "result != 0")
+            .expect("body assembles");
 
         let guard = body
             .lines()
@@ -2078,7 +2244,7 @@ mod snippet_tests {
             "SampleHandle result = sample_default_client_chat(client);",
         ]);
 
-        let error = assemble_snippet_body(&function, "result", true, "chat_auth_401", "result != 0")
+        let error = assemble_snippet_body(&function, "result", true, true, "chat_auth_401", "result != 0")
             .expect_err("a guard preceding its declaration must be rejected");
 
         assert!(error.to_string().contains("before `result` is declared"), "{error}");
@@ -2092,8 +2258,8 @@ mod snippet_tests {
             "sample_chat_response_free(result);",
         ]);
 
-        let body =
-            assemble_snippet_body(&function, "result", false, "chat_basic", "result != 0").expect("body assembles");
+        let body = assemble_snippet_body(&function, "result", false, true, "chat_basic", "result != 0")
+            .expect("body assembles");
 
         assert!(!body.contains("assert("), "{body}");
         assert!(

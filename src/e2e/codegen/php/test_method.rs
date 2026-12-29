@@ -274,11 +274,12 @@ pub(super) fn render_test_method(
     // then the call-level `options_type` (the binding-agnostic config parameter type,
     // a call-specific options type), then the global per-language call override (fallback default).
     let call_options_type = recipe.options_type.or_else(|| {
-        e2e_config
+        let default = e2e_config
             .call
             .overrides
             .get(lang)
-            .and_then(|o| o.options_type.as_deref())
+            .and_then(|o| o.options_type.as_deref());
+        crate::e2e::codegen::recipe::inherited_options_type(call_config, recipe.args, default)
     });
 
     let adapter_lookup_name = call_config.core_lookup_name(lang);

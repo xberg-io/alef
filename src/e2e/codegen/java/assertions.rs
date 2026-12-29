@@ -98,7 +98,15 @@ pub(super) fn render_assertion(
                 }
                 return;
             }
-            "count_min" | "length_min" => {
+            "max_length" => {
+                if let Some(n) = assertion.value.as_ref().and_then(|v| v.as_u64()) {
+                    out.push_str(&format!(
+                        "        assertTrue({result_var}.length <= {n}, \"expected length <= {n}\");\n"
+                    ));
+                }
+                return;
+            }
+            "count_min" | "length_min" | "min_length" => {
                 if let Some(n) = assertion.value.as_ref().and_then(|v| v.as_u64()) {
                     out.push_str(&format!(
                         "        assertTrue({result_var}.length >= {n}, \"expected length >= {n}\");\n"

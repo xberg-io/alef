@@ -122,7 +122,7 @@ pub fn needs_dart_typed_data(rendered: &str) -> bool {
 /// other integer widths widen to `i64` (`Int64List`), and floats to `f64` (`Float64List`).
 /// `Vec<u8>` is special-cased to `Uint8List` because alef preserves byte arrays
 /// for FRB's binary fast path. Non-primitive elements fall back to `List<T>`.
-fn dart_typed_list_for(inner: &TypeRef) -> Option<&'static str> {
+pub(crate) fn dart_typed_list_for(inner: &TypeRef) -> Option<&'static str> {
     if let TypeRef::Primitive(p) = inner {
         match p {
             PrimitiveType::U8 => Some("Uint8List"),

@@ -29,15 +29,20 @@ fn snippet_module(override_config: Option<&CallOverride>, call: &CallConfig) -> 
     }
 }
 
-fn snippet_function(override_config: Option<&CallOverride>, call: &CallConfig, is_streaming: bool) -> String {
-    let mut function = override_config
+fn snippet_function(
+    override_config: Option<&CallOverride>,
+    call: &CallConfig,
+    has_client_factory: bool,
+    is_streaming: bool,
+) -> String {
+    let function = override_config
         .and_then(|value| value.function.as_deref())
         .unwrap_or(&call.function)
         .to_string();
-    if call.r#async && !function.ends_with("_async") && !is_streaming {
-        function.push_str("_async");
+    if is_streaming {
+        return function;
     }
-    function
+    super::test_case::exported_function_name(function, call, has_client_factory)
 }
 
 fn adapter_request_type<'a>(config: &'a ResolvedCrateConfig, call: &CallConfig) -> Option<&'a str> {
@@ -85,7 +90,6 @@ pub(super) fn render_in_session(
     let module = snippet_module(override_config, call);
     let is_streaming =
         crate::e2e::codegen::streaming_assertions::resolve_is_streaming(fixture, call.streaming_enabled());
-    let function = snippet_function(override_config, call, is_streaming);
     let request_type = adapter_request_type(config, call);
     let (mut setup_lines, mut args, _) = super::args::build_args_and_setup(
         &fixture.input,
@@ -103,7 +107,12 @@ pub(super) fn render_in_session(
             enums,
             config,
             type_defs,
-            force_keyword_args: false,
+            force_keyword_args: override_config.is_some_and(|value| value.keyword_args)
+                || e2e_config
+                    .call
+                    .overrides
+                    .get(lang)
+                    .is_some_and(|value| value.keyword_args),
         },
     );
     if let Some(visitor) = &fixture.visitor {
@@ -122,6 +131,7 @@ pub(super) fn render_in_session(
             module: &module,
         },
     );
+    let function = snippet_function(override_config, call, has_client_factory, is_streaming);
     let call_expr = format!("{module}.{function}({call_args})");
     let expects_error = fixture
         .assertions
@@ -131,15 +141,16 @@ pub(super) fn render_in_session(
     let returns_result = override_config
         .and_then(|value| value.returns_result)
         .unwrap_or(call.returns_result || has_client_factory);
-    let unwrap_presentation =
-        returns_result && !call.returns_void && !is_streaming && !expects_error && !presentation.is_empty();
+    // The same `{:ok, _}` handling the executable fixture applies to a tagged result. ~keep
+    let tagged_result = returns_result && !expects_error;
+    let tagged_error = returns_result && expects_error;
     Ok(crate::e2e::template_env::render(
         "elixir/snippet_body.jinja",
         crate::alef_context! {
             setup_lines => setup_lines, call_expr => call_expr, result_var => call.effective_result_var(),
             returns_void => call.returns_void, is_streaming => is_streaming,
             expects_error => expects_error, presentation => presentation,
-            unwrap_presentation => unwrap_presentation,
+            tagged_result => tagged_result, tagged_error => tagged_error,
         },
     ))
 }
@@ -354,6 +365,95 @@ mod tests {
         );
     }
 
+    /// GH#1326: a free async function is exported under its own name and returns a tagged
+    /// result; only a `client_factory` binding has `_async` methods.
+    #[test]
+    fn an_async_call_uses_the_exported_name_and_matches_its_tagged_result() {
+        let fixture = Fixture {
+            id: "extract_document".into(),
+            description: "Extract".into(),
+            input: serde_json::json!({"text": "hello"}),
+            ..Fixture::default()
+        };
+        let mut e2e = E2eConfig::default();
+        e2e.call.function = "extract".into();
+        e2e.call.module = "sample".into();
+        e2e.call.result_var = "result".into();
+        e2e.call.r#async = true;
+        e2e.call.returns_result = true;
+        e2e.call.args = vec![ArgMapping {
+            name: "input".into(),
+            field: "input.text".into(),
+            arg_type: "string".into(),
+            optional: false,
+            owned: false,
+            element_type: None,
+            go_type: None,
+            vec_inner_is_ref: false,
+            trait_name: None,
+        }];
+
+        let body = render_snippet_body(&fixture, &e2e, &ResolvedCrateConfig::default(), &[], &[]).expect("snippet");
+
+        let expected = concat!(
+            "case Sample.extract(\"hello\") do\n  {:ok, result} ->\n    IO.inspect(result)\n",
+            "  {:error, reason} ->\n    IO.puts(:stderr, \"Error: #{inspect(reason)}\")\nend"
+        );
+        assert!(body.contains(expected), "{body}");
+    }
+
+    #[test]
+    fn a_keyword_facade_is_called_with_keywords() {
+        let fixture = Fixture {
+            id: "extract_document".into(),
+            description: "Extract".into(),
+            input: serde_json::json!({"text": "hello"}),
+            ..Fixture::default()
+        };
+        let mut e2e = E2eConfig::default();
+        e2e.call.function = "extract".into();
+        e2e.call.module = "sample".into();
+        e2e.call.args = vec![ArgMapping {
+            name: "input".into(),
+            field: "input.text".into(),
+            arg_type: "json_object".into(),
+            optional: false,
+            owned: false,
+            element_type: None,
+            go_type: None,
+            vec_inner_is_ref: false,
+            trait_name: None,
+        }];
+        e2e.call.overrides.insert(
+            "elixir".into(),
+            CallOverride {
+                keyword_args: true,
+                ..CallOverride::default()
+            },
+        );
+
+        let body = render_snippet_body(&fixture, &e2e, &ResolvedCrateConfig::default(), &[], &[]).expect("snippet");
+
+        assert!(body.contains("Sample.extract(input: "), "{body}");
+    }
+
+    #[test]
+    fn an_async_client_method_keeps_its_exported_async_name() {
+        let mut e2e = client_factory_e2e();
+        e2e.call.r#async = true;
+
+        let body = render_snippet_body(
+            &client_factory_fixture(),
+            &e2e,
+            &ResolvedCrateConfig::default(),
+            &[],
+            &[],
+        )
+        .expect("snippet renders");
+
+        assert!(body.contains("case Sample.chat_async(client) do"), "{body}");
+    }
+
     #[test]
     fn renders_native_call_without_exunit() {
         let fixture = Fixture {
@@ -447,7 +547,7 @@ mod tests {
             "snippet does not construct a client at all:\n{body}"
         );
         assert!(
-            body.contains("result = Sample.chat(client)"),
+            body.contains("case Sample.chat(client) do\n  {:ok, result} ->"),
             "the call must take the client the binding requires:\n{body}"
         );
     }
@@ -532,6 +632,37 @@ mod tests {
 
         assert!(body.contains("rescue\n  error ->"), "{body}");
         assert!(!body.contains("expected call to fail"), "{body}");
+    }
+
+    /// GH#1352: an expected failure arrives as `{:error, reason}`, not only as an exception.
+    #[test]
+    fn an_expected_error_of_a_tagged_call_is_matched() {
+        let fixture: Fixture = serde_json::from_value(serde_json::json!({
+            "id": "invalid_input", "description": "Reject invalid input", "input": null,
+            "assertions": [{"type": "error"}]
+        }))
+        .expect("fixture");
+        let mut e2e = E2eConfig::default();
+        e2e.call.function = "process".into();
+        e2e.call.module = "sample".into();
+        e2e.call.result_var = "result".into();
+        e2e.call.returns_result = true;
+
+        let body = render_snippet_body(&fixture, &e2e, &ResolvedCrateConfig::default(), &[], &[]).expect("snippet");
+
+        let expected = concat!(
+            "try do\n",
+            "  case Sample.process() do\n",
+            "    {:ok, result} ->\n",
+            "      IO.inspect(result)\n",
+            "    {:error, reason} ->\n",
+            "      IO.puts(:stderr, \"Error: #{inspect(reason)}\")\n",
+            "  end\n",
+            "rescue\n",
+            "  error -> IO.puts(:stderr, \"#{inspect(error.__struct__)}: #{Exception.message(error)}\")\n",
+            "end"
+        );
+        assert_eq!(body.trim_end(), expected);
     }
 
     #[test]

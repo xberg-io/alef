@@ -223,7 +223,7 @@ fn install_sh_and_run_tests_php_agree_on_the_pie_path_across_two_processes() {
     // this, so a regression there would still show up under this label.
     let install_sh = render_install_sh("test/pkg", extension_name, "1.0.0");
     let extension_name_line = extract_line_containing(&install_sh, "EXTENSION_NAME=");
-    let ext_dir_line = extract_line_containing(&install_sh, "EXT_DIR=\"$(php -r");
+    let ext_dir_line = extract_line_containing(&install_sh, "EXT_DIR=\"$(php -d");
     let export_line = extract_line_containing(&install_sh, "export PIE_INSTALLED_EXTENSION_PATH=");
     let process_one_script = format!(
         "set -euo pipefail\n{extension_name_line}\n{ext_dir_line}\n{export_line}\necho \"EXPORTED=$PIE_INSTALLED_EXTENSION_PATH\""

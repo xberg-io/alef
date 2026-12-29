@@ -1,5 +1,6 @@
 use crate::core::config::ResolvedCrateConfig;
 use crate::core::hash::{self, CommentStyle};
+use crate::e2e::codegen::scalar_element::{ScalarElement, scalar_element};
 use crate::e2e::config::E2eConfig;
 use crate::e2e::fixture::Fixture;
 use std::fmt::Write as FmtWrite;
@@ -43,12 +44,20 @@ pub(super) fn render_test_file(
     // Check if any fixture needs the http package (HTTP server tests).
     let has_http_fixtures = fixtures.iter().any(|f| f.is_http_test());
 
-    // Check if any fixture needs Uint8List (trait_bridge byte args/returns).
+    // Check if any fixture needs `dart:typed_data`: trait_bridge stubs may use Uint8List in
+    // method params, and a list of numbers is passed as a typed list.
     let has_batch_byte_items = fixtures.iter().any(|f| {
         let call_config =
             e2e_config.resolve_call_for_fixture(f.call.as_deref(), &f.id, &f.resolved_category(), &f.tags, &f.input);
         f.resolved_args(call_config).iter().any(|a| {
-            a.arg_type == "test_backend" // trait_bridge stubs may use Uint8List in method params
+            a.arg_type == "test_backend"
+                || a.element_type
+                    .as_deref()
+                    .and_then(scalar_element)
+                    .is_some_and(|element| {
+                        !matches!(element, ScalarElement::String | ScalarElement::Bool)
+                            && f.resolve_field(&a.field).is_array()
+                    })
         })
     });
 
@@ -186,7 +195,7 @@ pub(super) fn render_test_file(
         f.resolved_args(call_config).iter().any(|a| {
             a.arg_type == "json_object"
                 && a.element_type.is_some()
-                && a.element_type.as_deref() != Some("String")
+                && a.element_type.as_deref().and_then(scalar_element).is_none()
                 && f.resolve_field(&a.field).is_array()
         })
     });

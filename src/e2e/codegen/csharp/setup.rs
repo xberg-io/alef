@@ -10,7 +10,8 @@ use std::collections::HashMap;
 
 use super::stubs::emit_test_backend_with_class_name;
 use super::values::{
-    json_array_to_csharp_list, resolve_csharp_field_element_type_from_struct, resolve_csharp_field_type_from_struct,
+    ByteWire, byte_array, csharp_scalar_type, json_array_to_csharp_list, resolve_csharp_field_element_type_from_struct,
+    resolve_csharp_field_type_from_struct,
 };
 use super::{classify_bytes_value_csharp, json_to_csharp, resolve_handle_config_type};
 
@@ -69,6 +70,9 @@ pub(super) fn build_args_and_setup(
                     if let Some(s) = v.as_str() {
                         let bytes_code = classify_bytes_value_csharp(s);
                         parts.push(bytes_code);
+                    } else if let Some(bytes) = byte_array(v) {
+                        let items: Vec<String> = bytes.iter().map(u8::to_string).collect();
+                        parts.push(format!("new byte[] {{ {} }}", items.join(", ")));
                     } else {
                         // Literal arrays or other non-string types: use as-is
                         let cs_str = json_to_csharp(v);
@@ -209,10 +213,15 @@ pub(super) fn build_args_and_setup(
                 // Sort discriminator fields ("type") to appear first in nested objects so
                 // System.Text.Json [JsonPolymorphic] can find the type discriminator before
                 // reading other properties (a requirement as of .NET 8).
-                let sorted = sort_discriminator_first(config_value.clone());
+                let config_type = resolve_handle_config_type(arg, options_type, type_defs);
+                let wire_value = match &config_type {
+                    Some(config_type) => ByteWire { type_defs, enums }.named(config_value, config_type),
+                    None => config_value.clone(),
+                };
+                let sorted = sort_discriminator_first(wire_value);
                 let json_str = serde_json::to_string(&sorted).unwrap_or_default();
                 let name = &arg.name;
-                if let Some(config_type) = resolve_handle_config_type(arg, options_type, type_defs) {
+                if let Some(config_type) = config_type {
                     setup_lines.push(format!(
                         "var {name}Config = JsonSerializer.Deserialize<{config_type}>(\"{}\", ConfigOptions)!;",
                         escape_csharp(&json_str),
@@ -364,7 +373,7 @@ pub(super) fn build_args_and_setup(
                     if options_via == Some("from_json")
                         && let Some(opts_type) = json_object_type
                     {
-                        let sorted = sort_discriminator_first(v.clone());
+                        let sorted = sort_discriminator_first(ByteWire { type_defs, enums }.named(v, opts_type));
                         let json_str = serde_json::to_string(&sorted).unwrap_or_default();
                         let escaped = escape_csharp(&json_str);
                         // Use the binding-emitted `<Type>.FromJson(...)` factory so any
@@ -390,14 +399,20 @@ pub(super) fn build_args_and_setup(
                         continue;
                     }
                     // Array value: generate a typed List<T> based on element_type.
-                    if let Some(arr) = v.as_array() {
+                    if v.is_array() {
+                        let wire_value = match &arg.element_type {
+                            Some(element_type) => ByteWire { type_defs, enums }.named(v, element_type),
+                            None => v.clone(),
+                        };
+                        let arr = wire_value.as_array().map(Vec::as_slice).unwrap_or_default();
                         if crate::e2e::codegen::value_contains_mock_url_placeholder(v) {
                             let env_key = crate::e2e::codegen::mock_url_env_key(fixture_id);
                             let base_var = format!("{}_MockBaseUrl", arg.name.to_upper_camel_case());
                             let json_var = format!("{}_Json", arg.name.to_upper_camel_case());
-                            let json_str = serde_json::to_string(v).unwrap_or_default();
+                            let json_str = serde_json::to_string(&wire_value).unwrap_or_default();
                             let escaped = escape_csharp(&json_str);
                             let element_type = arg.element_type.as_deref().unwrap_or("object");
+                            let element_type = csharp_scalar_type(element_type).unwrap_or(element_type);
                             setup_lines.push(format!(
                                 "var {base_var} = Environment.GetEnvironmentVariable(\"{env_key}\") ?? Environment.GetEnvironmentVariable(\"MOCK_SERVER_URL\") + \"/fixtures/{fixture_id}\";"
                             ));
@@ -495,7 +510,7 @@ fn ir_typed_csharp_expression(
         ));
     }
     if value.is_object() && type_defs.iter().any(|type_def| &type_def.name == declared) {
-        let json = serde_json::to_string(value).unwrap_or_default();
+        let json = serde_json::to_string(&ByteWire { type_defs, enums }.named(value, declared)).unwrap_or_default();
         return Some(format!(
             "JsonSerializer.Deserialize<{}>(\"{}\", ConfigOptions)!",
             csharp_type_name(declared),
@@ -774,7 +789,8 @@ pub(super) fn csharp_object_initializer_with_enums(
                     // Field type resolved from struct definition: deserialize using that type.
                     // This handles model fields (e.g., RerankerConfig.model → RerankerModelType).
                     // Check this BEFORE nested_types to ensure accurate field types take precedence.
-                    let normalized = normalize_csharp_enum_values(val, enum_fields);
+                    let normalized = ByteWire { type_defs, enums }
+                        .named(&normalize_csharp_enum_values(val, enum_fields), &field_type);
                     let json_str = serde_json::to_string(&normalized).unwrap_or_default();
                     let escaped = escape_csharp(&json_str);
                     let field_type = csharp_type_name(&field_type);
@@ -787,7 +803,8 @@ pub(super) fn csharp_object_initializer_with_enums(
                 // Explicit nested type mapping: deserialize via JsonSerializer using the binding's custom converters.
                 // This handles sealed records, custom JsonConverters, and sealed unions correctly.
                 // Only used when field type lookup didn't find a match.
-                let normalized = normalize_csharp_enum_values(val, enum_fields);
+                let normalized =
+                    ByteWire { type_defs, enums }.named(&normalize_csharp_enum_values(val, enum_fields), nested_type);
                 let json_str = serde_json::to_string(&normalized).unwrap_or_default();
                 let escaped = escape_csharp(&json_str);
                 format!("JsonSerializer.Deserialize<{nested_type}>(\"{escaped}\", ConfigOptions)!")

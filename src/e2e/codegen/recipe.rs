@@ -271,6 +271,22 @@ pub(crate) fn json_object_constructor_type<'a>(
     }
 }
 
+/// The `options_type` of a call that declares none for the target language: the call's own, else
+/// `default` (the default call's). The default never displaces the type the call's `config`
+/// argument names itself.
+pub(crate) fn inherited_options_type<'a>(
+    call: &'a CallConfig,
+    args: &[ArgMapping],
+    default: Option<&'a str>,
+) -> Option<&'a str> {
+    let config_names_its_type = args
+        .iter()
+        .any(|arg| arg.arg_type == "json_object" && arg.name == "config" && arg.element_type.is_some());
+    call.options_type
+        .as_deref()
+        .or_else(|| default.filter(|_| !config_names_its_type))
+}
+
 pub(crate) fn trait_bridge_options_type(config: &ResolvedCrateConfig, language: Language) -> Option<&str> {
     config
         .trait_bridges_for(language)

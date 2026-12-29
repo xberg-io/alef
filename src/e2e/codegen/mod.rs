@@ -29,6 +29,8 @@ mod assertion_type_marker_tests;
 pub(crate) mod assertion_type_skip;
 pub mod assertion_types;
 pub mod brew;
+#[cfg(test)]
+mod bytes_result_length_tests;
 pub mod c;
 pub(crate) mod call_ir;
 pub mod client;
@@ -36,6 +38,8 @@ pub mod client;
 mod client_config_snippet_tests;
 pub mod client_factory;
 pub mod csharp;
+#[cfg(test)]
+mod csharp_byte_wire_tests;
 pub mod dart;
 mod dart_visitors;
 pub(crate) mod declared_error_variant;
@@ -67,11 +71,16 @@ pub mod kotlin;
 pub mod kotlin_android;
 pub(crate) mod loop_binding;
 pub(crate) mod mock_assertions;
+#[cfg(test)]
+mod named_call_options_type_tests;
+#[cfg(test)]
+mod node_duplicate_import_tests;
 pub(crate) mod not_error_presence;
 pub(crate) mod payload_union_skip;
 pub mod php;
 pub mod php_ext;
 mod presentation;
+pub(crate) mod registry_isolation;
 pub(crate) mod repeat;
 pub use presentation::SnippetRenderSession;
 pub mod python;
@@ -79,6 +88,9 @@ pub mod r;
 pub mod recipe;
 pub mod ruby;
 pub mod rust;
+pub(crate) mod scalar_element;
+#[cfg(test)]
+mod scalar_element_tests;
 pub(crate) mod snippet_error_branch;
 pub mod streaming_assertions;
 #[cfg(test)]

@@ -106,7 +106,10 @@ pub(super) fn render_in_session(
     // of its class names come from `dart:typed_data` is answered where that mapping lives.
     // Spot-checking `Uint8List` here missed `Float64List`/`Int64List` — the stub named the
     // class and the snippet never imported its library. ~keep
-    let needs_typed_data = crate::backends::dart::type_map::needs_dart_typed_data(&stub_classes);
+    let needs_typed_data = crate::backends::dart::type_map::needs_dart_typed_data(&stub_classes)
+        || statements
+            .iter()
+            .any(|statement| crate::backends::dart::type_map::needs_dart_typed_data(statement));
     // Own resolver rather than `presentation::resolve`'s, for the same reason php/snippet.rs
     // does it: `build_resolver` furnishes no per-language representation facts, so a path
     // stepping into a tagged-union variant rendered as `format?.html?` -- a getter a freezed

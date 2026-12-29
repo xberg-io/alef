@@ -4,7 +4,8 @@
 //! files from JSON fixtures, driven entirely by `E2eConfig` and `CallConfig`.
 
 use crate::core::backend::GeneratedFile;
-use crate::core::config::ResolvedCrateConfig;
+use crate::core::config::{Language, ResolvedCrateConfig};
+use crate::e2e::codegen::registry_isolation::clears_a_registry;
 use crate::e2e::config::E2eConfig;
 use crate::e2e::escape::sanitize_filename;
 use crate::e2e::fixture::{Fixture, FixtureGroup};
@@ -105,6 +106,10 @@ impl E2eCodegen for JavaCodegen {
             .collect::<Vec<_>>();
 
         // Generate pom.xml.
+        let fork_per_class = groups.iter().flat_map(|group| group.fixtures.iter()).any(|fixture| {
+            super::should_include_fixture(fixture, lang, e2e_config)
+                && clears_a_registry(fixture, e2e_config, config, Language::Java, "java")
+        });
         // `harness_extras` deps support the alef-generated e2e harness code under
         // `e2e/{lang}/tests/` (Local dep mode). Registry mode emits the published-package
         // test_apps at `test_apps/{lang}/` whose tests only import the under-test package
@@ -121,6 +126,7 @@ impl E2eCodegen for JavaCodegen {
                 e2e_config,
                 &config.ffi_lib_name(),
                 &env_entries,
+                fork_per_class,
             ),
             generated_header: false,
         });
@@ -293,34 +299,44 @@ impl E2eCodegen for JavaCodegen {
                 continue;
             }
 
-            let class_file_name = format!("{}Test.java", sanitize_filename(&group.category).to_upper_camel_case());
-            let content = test_file::render_test_file(
-                &group.category,
-                &active,
-                &class_name,
-                &function_name,
-                &java_group_id,
-                &binding_pkg,
-                result_var,
-                &e2e_config.call.args,
-                options_type.as_deref(),
-                result_is_simple,
-                e2e_config,
-                &effective_nested_types,
-                nested_types_optional,
-                &config.adapters,
-                config,
-                type_defs,
-                enums,
-                functions,
-                errors,
-                uses_harness,
-            );
-            files.push(GeneratedFile {
-                path: test_base.join(class_file_name),
-                content,
-                generated_header: true,
-            });
+            // A registry-clearing case goes into a class of its own, and the POM forks per class.
+            let (isolated, shared): (Vec<&Fixture>, Vec<&Fixture>) = active
+                .into_iter()
+                .partition(|f| clears_a_registry(f, e2e_config, config, Language::Java, "java"));
+            let isolated_category = format!("{}_isolated", group.category);
+            for (category, fixtures) in [(&group.category, &shared), (&isolated_category, &isolated)] {
+                if fixtures.is_empty() {
+                    continue;
+                }
+                let class_file_name = format!("{}Test.java", sanitize_filename(category).to_upper_camel_case());
+                let content = test_file::render_test_file(
+                    category,
+                    fixtures,
+                    &class_name,
+                    &function_name,
+                    &java_group_id,
+                    &binding_pkg,
+                    result_var,
+                    &e2e_config.call.args,
+                    options_type.as_deref(),
+                    result_is_simple,
+                    e2e_config,
+                    &effective_nested_types,
+                    nested_types_optional,
+                    &config.adapters,
+                    config,
+                    type_defs,
+                    enums,
+                    functions,
+                    errors,
+                    uses_harness,
+                );
+                files.push(GeneratedFile {
+                    path: test_base.join(class_file_name),
+                    content,
+                    generated_header: true,
+                });
+            }
         }
 
         Ok(files)

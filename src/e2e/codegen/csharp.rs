@@ -9,7 +9,7 @@
 //! two-line change, not new unrelated functionality.
 
 use crate::core::backend::GeneratedFile;
-use crate::core::config::ResolvedCrateConfig;
+use crate::core::config::{Language, ResolvedCrateConfig};
 use crate::core::hash::{self, CommentStyle};
 use crate::e2e::config::E2eConfig;
 use crate::e2e::escape::{escape_csharp, sanitize_filename};
@@ -389,6 +389,9 @@ fn render_test_file(
         });
         let mut main = String::new();
         render(&mut main, &mut visitor_class_decls, fixture);
+        if super::registry_isolation::clears_a_registry(fixture, e2e_config, config, Language::Csharp, "csharp") {
+            main = super::registry_isolation::isolate_csharp_test(&main);
+        }
         let teardown = crate::e2e::codegen::follow_up::take_deferred_teardown();
         fixtures_body.push_str(&follow_up::join(main, fixture, helpers, teardown));
         if i + 1 < fixtures.len() {
@@ -570,7 +573,11 @@ fn render_test_method(
     // struct with named fields). Mirrors the C codegen flag added in 50e1d309.
     // Treat byte-buffer returns like result_is_simple (no struct accessors) and
     // emit byte-specific assertions for `not_empty`/`is_empty`.
-    let per_call_result_is_bytes = call_config.result_is_bytes || cs_overrides.is_some_and(|o| o.result_is_bytes);
+    let per_call_result_is_bytes = crate::e2e::codegen::call_ir::call_returns_bytes(
+        call_config,
+        lang,
+        crate::e2e::codegen::call_ir::CallIr { functions, type_defs },
+    );
     let effective_result_is_simple = result_is_simple || per_call_result_is_simple || per_call_result_is_bytes;
     let effective_result_is_bytes = per_call_result_is_bytes;
 
@@ -604,7 +611,9 @@ fn render_test_method(
         .overrides
         .get("csharp")
         .and_then(|o| o.options_type.as_deref());
-    let effective_options_type = recipe.options_type.or(top_level_options_type);
+    let effective_options_type = recipe.options_type.or_else(|| {
+        crate::e2e::codegen::recipe::inherited_options_type(call_config, recipe.args, top_level_options_type)
+    });
 
     // options_via: how to construct the options object. Supported values:
     //   "kwargs" (default) — emit a C# object initializer (`new T { ... }`).

@@ -91,6 +91,23 @@ fn imported_identifiers(import_line: &str) -> std::collections::BTreeSet<String>
         .collect()
 }
 
+/// Drop the second binding of a name imported both as a value and as a type, which does not
+/// transform: an enum keeps its value binding, anything else is an interface and stays type-only.
+fn bind_each_identifier_once(imports: &mut Vec<String>, enums: &[EnumDef]) {
+    let (types, values): (Vec<String>, Vec<String>) =
+        imports.iter().cloned().partition(|entry| entry.starts_with("type "));
+    let is_enum = |name: &str| enums.iter().any(|definition| definition.name == name);
+    imports.retain(|entry| match entry.strip_prefix("type ") {
+        Some(name) => !(is_enum(name) && values.iter().any(|value| value == name)),
+        None => {
+            is_enum(entry)
+                || !types
+                    .iter()
+                    .any(|imported| imported.strip_prefix("type ") == Some(entry))
+        }
+    });
+}
+
 fn append_module_imports(import_modules: &mut String, pkg_name: &str, additional_imports: &[String]) {
     if additional_imports.is_empty() {
         return;
@@ -639,6 +656,14 @@ pub fn render_test_file(
                         {
                             None
                         }
+                        // A napi object is an interface in the declarations. ~keep
+                        None if lang == "node"
+                            && type_defs
+                                .iter()
+                                .any(|definition| definition.name == elem_type && !definition.is_opaque) =>
+                        {
+                            Some(format!("type {elem_type}"))
+                        }
                         _ => Some(elem_type),
                     };
                     if let Some(elem_import) = elem_import
@@ -754,6 +779,9 @@ pub fn render_test_file(
                 }
             }
             imports.retain(|name| wasm_import_is_exported(name, &wasm_excluded_classes));
+        }
+        if lang == "node" {
+            bind_each_identifier_once(&mut imports, enums);
         }
         let imports_str = imports.join(", ");
         import_modules = format!("import {{ {imports_str} }} from \"{pkg_name}\";");

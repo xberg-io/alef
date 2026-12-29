@@ -1,5 +1,6 @@
 //! Kotlin argument construction and setup helpers.
 
+use crate::e2e::codegen::scalar_element::{ScalarElement, scalar_element};
 use heck::ToUpperCamelCase;
 
 use crate::core::config::ResolvedCrateConfig;
@@ -497,6 +498,8 @@ pub(super) fn build_args_and_setup(
                                         } else {
                                             super::values::json_to_kotlin(item)
                                         }
+                                    } else if let serde_json::Value::Number(number) = item {
+                                        super::values::kotlin_number(number, scalar_element(element_type))
                                     } else if let Some(path) = item.as_str() {
                                         // For string items (file paths), construct the element with the path
                                         if kotlin_android_style {
@@ -519,7 +522,13 @@ pub(super) fn build_args_and_setup(
                                 .collect()
                         })
                         .unwrap_or_default();
-                    parts.push(format!("listOf({})", items.join(", ")));
+                    // A `Vec<u8>` parameter is `ByteArray`, not a list.
+                    let builder = if scalar_element(element_type) == Some(ScalarElement::U8) {
+                        "byteArrayOf"
+                    } else {
+                        "listOf"
+                    };
+                    parts.push(format!("{builder}({})", items.join(", ")));
                     continue;
                 }
                 // For json_object args, deserialize via Jackson or use pre-deserialized variable.

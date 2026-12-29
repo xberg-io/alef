@@ -43,6 +43,18 @@ impl ResolvedCrateConfig {
             .unwrap_or_else(crate::core::config::languages::default_wasm_targets)
     }
 
+    /// The wasm-pack target whose build the published package's `import` and `types` entries
+    /// name: `nodejs` when it is built, else the first configured target.
+    pub fn wasm_default_entry_target(&self) -> String {
+        let targets = self.wasm_targets();
+        targets
+            .iter()
+            .find(|target| *target == "nodejs")
+            .or_else(|| targets.first())
+            .cloned()
+            .unwrap_or_default()
+    }
+
     /// Get the Ruby gem name.
     pub fn ruby_gem_name(&self) -> String {
         self.ruby

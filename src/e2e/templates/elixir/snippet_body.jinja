@@ -3,11 +3,27 @@
 {% for line in setup_lines %}
 {% if expects_error %}  {% endif %}{{ line }}
 {% endfor %}
+{% if tagged_error %}
+  case {{ call_expr }} do
+    {:ok, {{ "_" if returns_void else ("stream" if is_streaming else result_var) }}} ->
 {% if returns_void %}
-{% if expects_error %}  {% endif %}{{ call_expr }}
+      IO.puts("ok")
+{% elif is_streaming %}
+      IO.inspect(Enum.to_list(stream))
+{% else %}
+      IO.inspect({{ result_var }})
+{% endif %}
+    {:error, reason} ->
+      IO.puts(:stderr, "Error: #{inspect(reason)}")
+  end
+{% elif returns_void %}
+{% if expects_error %}  {% endif %}{% if tagged_result %}{:ok, _} = {% endif %}{{ call_expr }}
+{% elif is_streaming and tagged_result %}
+{:ok, stream} = {{ call_expr }}
+{{ result_var }} = Enum.to_list(stream)
 {% elif is_streaming %}
 {% if expects_error %}  {% endif %}{{ result_var }} = {{ call_expr }} |> Enum.to_list()
-{% elif unwrap_presentation %}
+{% elif tagged_result %}
 case {{ call_expr }} do
   {:ok, {{ result_var }}} ->
 {% else %}
@@ -15,7 +31,7 @@ case {{ call_expr }} do
 {% endif %}
 {% if not expects_error and not returns_void %}
 {% if presentation %}
-{% set indent = "    " if unwrap_presentation else "" %}
+{% set indent = "    " if tagged_result and not is_streaming else "" %}
 {% for operation in presentation %}
 {% if operation.kind == "show" %}
 {{ indent }}{{ "IO.puts" if operation.display else "IO.inspect" }}({{ operation.expression }})
@@ -30,13 +46,13 @@ case {{ call_expr }} do
 {{ indent }}end)
 {% endif %}
 {% endfor %}
-{% if unwrap_presentation %}
+{% else %}
+{% if tagged_result and not is_streaming %}    {% endif %}IO.inspect({{ result_var }})
+{% endif %}
+{% if tagged_result and not is_streaming %}
   {:error, reason} ->
     IO.puts(:stderr, "Error: #{inspect(reason)}")
 end
-{% endif %}
-{% else %}
-IO.inspect({{ result_var }})
 {% endif %}
 {% endif %}
 {% if expects_error %}rescue

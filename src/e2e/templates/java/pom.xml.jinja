@@ -183,6 +183,10 @@
                 <artifactId>maven-surefire-plugin</artifactId>
                 <version>{{ maven_surefire_version }}</version>
                 <configuration>
+{% if fork_per_class %}
+                    <!-- One class clears a process-global plugin registry, so no two share a JVM. -->
+                    <reuseForks>false</reuseForks>
+{% endif %}
                     <argLine>--enable-preview --enable-native-access=ALL-UNNAMED{% if include_native_lib_path %} -Djava.library.path=${project.basedir}/../../target/release{% endif %}</argLine>
 {% if env_entries %}
                     <environmentVariables>

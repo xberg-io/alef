@@ -1,5 +1,19 @@
 {% set body_indent = "    " if client_release else "  " %}
-import { {{ imports | join(", ") }} } from "{{ module }}";
+import {% if web_init == "import" %}init, {% endif %}{ {{ imports | join(", ") }} } from "{{ module }}";
+{% if web_init == "detect" %}
+import * as bindings from "{{ module }}";
+{% endif %}
+{% if web_init == "import" %}
+
+await init();
+{% elif web_init == "detect" %}
+
+// Only the browser build has an initializer to await.
+const init = (bindings as Record<string, unknown>)["default"];
+if (typeof init === "function") {
+  await init();
+}
+{% endif %}
 {% if is_async %}
 async function main() {
 {% for line in setup_lines %}

@@ -71,7 +71,13 @@ pub(super) fn render_assertion(
                 }
                 return;
             }
-            "count_min" | "length_min" => {
+            "max_length" => {
+                if let Some(n) = assertion.value.as_ref().and_then(|v| v.as_u64()) {
+                    let _ = writeln!(out, "        Assert.True({result_var}.Length <= {n});");
+                }
+                return;
+            }
+            "count_min" | "length_min" | "min_length" => {
                 if let Some(n) = assertion.value.as_ref().and_then(|v| v.as_u64()) {
                     let _ = writeln!(out, "        Assert.True({result_var}.Length >= {n});");
                 }

@@ -35,6 +35,8 @@ use anyhow::Result;
 
 use self::config::{render_conftest, render_pyproject};
 use self::test_file::render_test_file;
+use crate::core::config::Language;
+use crate::e2e::codegen::registry_isolation::{clears_a_registry, python_runner};
 
 pub use stubs::emit_test_backend;
 
@@ -129,23 +131,43 @@ impl super::E2eCodegen for PythonE2eCodegen {
                 continue;
             }
 
-            let filename = format!("test_{}.py", sanitize_filename(&group.category));
-            let content = render_test_file(
-                &group.category,
-                &fixtures,
-                e2e_config,
-                config,
-                type_defs,
-                enums,
-                functions,
-                errors,
-                false,
-            );
-            files.push(GeneratedFile {
-                path: output_base.join("tests").join(filename),
-                content,
-                generated_header: true,
-            });
+            let category = sanitize_filename(&group.category);
+            let (isolated, shared): (Vec<&Fixture>, Vec<&Fixture>) = fixtures
+                .into_iter()
+                .partition(|f| clears_a_registry(f, e2e_config, config, Language::Python, "python"));
+            let tests = output_base.join("tests");
+            let render = |fixtures: &[&Fixture]| {
+                render_test_file(
+                    &group.category,
+                    fixtures,
+                    e2e_config,
+                    config,
+                    type_defs,
+                    enums,
+                    functions,
+                    errors,
+                    false,
+                )
+            };
+            let mut emit = |name: String, content: String| {
+                files.push(GeneratedFile {
+                    path: tests.join(name),
+                    content,
+                    generated_header: true,
+                });
+            };
+            if !shared.is_empty() {
+                emit(format!("test_{category}.py"), render(&shared));
+            }
+            if !isolated.is_empty() {
+                // Not `test_*.py`: only the runner below may load it.
+                let isolated_name = format!("{category}_isolated.py");
+                emit(
+                    format!("test_{category}_isolated.py"),
+                    python_runner(&category, &isolated_name),
+                );
+                emit(isolated_name, render(&isolated));
+            }
         }
 
         if config.python.as_ref().is_some_and(|c| c.stubs.is_some()) {

@@ -4,7 +4,8 @@
 //! JSON fixtures, driven entirely by `E2eConfig` and `CallConfig`.
 
 use crate::core::backend::GeneratedFile;
-use crate::core::config::ResolvedCrateConfig;
+use crate::core::config::{Language, ResolvedCrateConfig};
+use crate::e2e::codegen::registry_isolation::{clears_a_registry, ruby_runner};
 use crate::e2e::config::E2eConfig;
 use crate::e2e::escape::sanitize_filename;
 use crate::e2e::field_access::FieldResolver;
@@ -173,31 +174,50 @@ impl E2eCodegen for RubyCodegen {
                     continue;
                 }
 
-                let filename = format!("{}_spec.rb", sanitize_filename(&group.category));
-                let content = spec_file::render_spec_file(
-                    &group.category,
-                    &active,
-                    &module_path,
-                    class_name.as_deref(),
-                    &gem_name,
-                    options_type.as_deref(),
-                    enum_fields,
-                    result_is_simple,
-                    e2e_config,
-                    has_file_fixtures || has_mock_server_fixtures,
-                    false,
-                    &config.adapters,
-                    config,
-                    type_defs,
-                    errors,
-                    enums,
-                    functions,
-                );
-                files.push(GeneratedFile {
-                    path: spec_base.join(filename),
-                    content,
-                    generated_header: true,
-                });
+                let category = sanitize_filename(&group.category);
+                let (isolated, shared): (Vec<&Fixture>, Vec<&Fixture>) = active
+                    .into_iter()
+                    .partition(|f| clears_a_registry(f, e2e_config, config, Language::Ruby, "ruby"));
+                let render = |fixtures: &[&Fixture]| {
+                    spec_file::render_spec_file(
+                        &group.category,
+                        fixtures,
+                        &module_path,
+                        class_name.as_deref(),
+                        &gem_name,
+                        options_type.as_deref(),
+                        enum_fields,
+                        result_is_simple,
+                        e2e_config,
+                        has_file_fixtures || has_mock_server_fixtures,
+                        false,
+                        &config.adapters,
+                        config,
+                        type_defs,
+                        errors,
+                        enums,
+                        functions,
+                    )
+                };
+                let mut emit = |name: String, content: String| {
+                    files.push(GeneratedFile {
+                        path: spec_base.join(name),
+                        content,
+                        generated_header: true,
+                    });
+                };
+                if !shared.is_empty() {
+                    emit(format!("{category}_spec.rb"), render(&shared));
+                }
+                if !isolated.is_empty() {
+                    // Not `*_spec.rb`: only the runner below may load it.
+                    let isolated_name = format!("{category}_isolated.rb");
+                    emit(
+                        format!("{category}_isolated_spec.rb"),
+                        ruby_runner(&category, &isolated_name),
+                    );
+                    emit(isolated_name, render(&isolated));
+                }
             }
         }
 

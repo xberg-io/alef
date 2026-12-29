@@ -302,8 +302,14 @@ pub(super) fn render_test_file(
             .overrides
             .get("python")
             .and_then(|o| o.options_type.clone())
-            .or_else(|| cc.options_type.clone())
-            .or_else(|| effective_options_type.clone());
+            .or_else(|| {
+                crate::e2e::codegen::recipe::inherited_options_type(
+                    cc,
+                    fixture.resolved_args(cc),
+                    effective_options_type.as_deref(),
+                )
+                .map(str::to_string)
+            });
 
         for arg in &cc.args {
             let value = fixture.resolve_field(&arg.field);

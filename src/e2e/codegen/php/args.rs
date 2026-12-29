@@ -1,6 +1,7 @@
 //! PHP e2e argument/rendering helpers.
 
 use crate::core::config::ResolvedCrateConfig;
+use crate::e2e::codegen::scalar_element::scalar_element;
 use crate::e2e::escape::escape_php;
 use heck::ToUpperCamelCase;
 use std::collections::HashMap;
@@ -336,7 +337,7 @@ pub(super) fn build_args_and_setup(
                         // When element_type is a scalar/primitive and value is an array,
                         // pass it directly as a PHP array (e.g. ["python"]) rather than
                         // wrapping in a typed config constructor.
-                        if super::values::is_php_reserved_type(elem_type) {
+                        if super::values::is_php_reserved_type(elem_type) || scalar_element(elem_type).is_some() {
                             parts.push(super::values::json_to_php(v));
                             continue;
                         }
