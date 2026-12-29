@@ -495,7 +495,7 @@ mod deserialization_policy_tests {
                 unsupported_field_attributes: vec!["alias".to_string()],
                 field_aliases: Default::default(),
                 skipped_when_empty: Default::default(),
-                static_borrow_fields: Default::default(),
+                static_borrow_fields: std::collections::BTreeSet::from(["label".to_string()]),
             },
             ..Default::default()
         };
