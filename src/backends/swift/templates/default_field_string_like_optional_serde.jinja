@@ -1,12 +1,12 @@
         if let Some(s) = {{ param }} {
 {% if text %}
             // The argument is the text itself, even where it also reads as JSON. A target that is
-            // not text, such as an object behind a sanitized field, is decoded from it.
+            // not text is decoded from it.
             if let Ok(t) = ::serde_json::from_value(::serde_json::Value::String(s.clone()))
                 .or_else(|_| ::serde_json::from_str(&s)) { __target.{{ name }} = Some(t); }
 {% else %}
-            // Try JSON parse first (handles enum/object values); on parse failure
-            // treat the raw input as a JSON string scalar.
+            // The argument is JSON for a JSON field and for a sanitized field, whose getter returns
+            // JSON. On parse failure the raw input is treated as a JSON string scalar.
             let __v = ::serde_json::from_str::<::serde_json::Value>(&s)
                 .unwrap_or(::serde_json::Value::String(s));
             if let Ok(t) = ::serde_json::from_value(__v) { __target.{{ name }} = Some(t); }

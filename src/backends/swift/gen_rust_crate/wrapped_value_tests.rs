@@ -165,6 +165,30 @@ fn a_text_argument_that_reads_as_json_is_kept() {
     }
 }
 
+/// A sanitized field's getter returns JSON, so its initializer has to decode that JSON again.
+#[test]
+fn a_sanitized_getter_value_round_trips_through_the_initializer() {
+    // Declared through a macro, which extraction does not expand, so the type is unknown to the surface.
+    const LABEL: &str = "macro_rules! label {\n    () => {\n        \
+                         #[derive(Clone, Debug, Default, PartialEq, serde::Serialize, serde::Deserialize)]\n        \
+                         pub struct Label(pub String);\n    };\n}\nlabel!();\n";
+    for (declared, value) in [
+        ("Label", r#"sample_core::Label("a".into())"#),
+        ("Option<Label>", r#"Some(sample_core::Label("a".into()))"#),
+    ] {
+        let source = format!("{LABEL}{}", config(SERDE, declared));
+        assert!(sanitized(&source).types[0].fields[0].sanitized, "{declared}");
+
+        run(
+            &source,
+            &format!(
+                "let original = Config(sample_core::Config {{ value: {value} }});\n    \
+                 let copy = Config::new(original.value());\n    assert_eq!(copy.0.value, original.0.value);"
+            ),
+        );
+    }
+}
+
 #[test]
 fn a_direct_initializer_wraps_shared_scalar_newtypes() {
     let source = format!("{TYPES}\npub struct Config {{\n    pub value: Vec<std::sync::Arc<Index>>,\n}}\n");

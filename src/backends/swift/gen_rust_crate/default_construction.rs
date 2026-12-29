@@ -364,12 +364,12 @@ pub(crate) fn emit_default_construction_body(
             } else if f.optional {
                 out.push_str(&crate::backends::swift::template_env::render(
                     "default_field_string_like_optional_serde.jinja",
-                    crate::alef_context! { param => &param, name => &name, text => !matches!(f.ty, TypeRef::Json) },
+                    crate::alef_context! { param => &param, name => &name, text => !f.sanitized && !matches!(f.ty, TypeRef::Json) },
                 ));
             } else {
                 out.push_str(&crate::backends::swift::template_env::render(
                     "default_field_string_like_serde.jinja",
-                    crate::alef_context! { param => &param, name => &name, text => !matches!(f.ty, TypeRef::Json) },
+                    crate::alef_context! { param => &param, name => &name, text => !f.sanitized && !matches!(f.ty, TypeRef::Json) },
                 ));
             }
         } else if matches!(f.ty, TypeRef::Bytes) {
