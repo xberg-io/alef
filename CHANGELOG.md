@@ -13,11 +13,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   C# (coverlet) and Java (JaCoCo), so these need no `e2e_coverage` command. The report names repository paths. The
   generated e2e projects depend on `pytest-cov` and `coverlet.collector`: run `alef e2e generate` once (#1297).
 
+### Changed (BREAKING)
+
+- **Breaking** (Rust API): `SerdeDeserializationPolicy` gains the public fields `static_borrow_fields` (#1323) and
+  `unassignable_fields` (#1325). Migration: end a struct literal with `..Default::default()`.
+
 ### Fixed
 
 - Swift: an initializer of a type without serde derives assigns its string, path, `char`, JSON and list arguments
-  instead of dropping them. An argument whose declared type cannot be shown to take the value (a reference, `Rc`, a set,
-  a boxed element, or a sanitized list of a serde type) gets no initializer (#1325).
+  instead of dropping them, wrapping tuple newtypes. An initializer also converts into a `Box`, `Arc` or set field.
+  A field that an argument cannot be shown to fill (a reference, an array, `Rc`, `VecDeque`, a pointer around an
+  `Option`, a boxed list element, a boxed or `Arc` enum, or a sanitized field of a type without serde) gets no
+  initializer instead of one that does not compile; a type with serde derives still decodes what serde can. The getters
+  of some of these field types still do not compile (#1325).
 - Swift: a map field, an optional list or another field that crosses the bridge as JSON no longer removes the type's
   Rust-bridge initializers and `new_with_fields`; the constructor takes such a field as a JSON string and panics on
   invalid JSON. A field whose decode cannot be shown to compile (one naming a user type, `bytes`, a sanitized type, a

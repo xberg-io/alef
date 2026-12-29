@@ -3,7 +3,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use crate::core::ir::SerdeDeserializationPolicy;
 
 use super::attributes::{extract_serde_skip, for_each_serde_meta_list};
-use super::field_types::holds_static_borrow;
+use super::field_types::{holds_static_borrow, is_assignable_shape};
 
 fn serde_entries(attrs: &[syn::Attribute]) -> Vec<syn::Meta> {
     let mut entries = Vec::new();
@@ -75,7 +75,8 @@ pub(crate) fn extract_serde_deserialization_policy(item: &syn::ItemStruct) -> Se
         deny_unknown_fields,
         unsupported_field_attributes: unsupported.into_iter().collect(),
         skipped_when_empty: skipped_when_empty(item),
-        static_borrow_fields: static_borrow_fields(item),
+        static_borrow_fields: fields_where(item, holds_static_borrow),
+        unassignable_fields: fields_where(item, |ty| !is_assignable_shape(ty)),
     }
 }
 
@@ -94,10 +95,10 @@ fn skipped_when_empty(item: &syn::ItemStruct) -> BTreeSet<String> {
         .collect()
 }
 
-fn static_borrow_fields(item: &syn::ItemStruct) -> BTreeSet<String> {
+fn fields_where(item: &syn::ItemStruct, matches: impl Fn(&syn::Type) -> bool) -> BTreeSet<String> {
     item.fields
         .iter()
-        .filter(|field| holds_static_borrow(&field.ty))
+        .filter(|field| matches(&field.ty))
         .filter_map(|field| Some(field.ident.as_ref()?.to_string()))
         .collect()
 }

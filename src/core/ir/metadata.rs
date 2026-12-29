@@ -430,6 +430,11 @@ pub struct SerdeDeserializationPolicy {
     /// argument can fill one. Kept apart from [`CoreWrapper`], which every backend reads.
     #[serde(default, skip_serializing_if = "std::collections::BTreeSet::is_empty")]
     pub static_borrow_fields: std::collections::BTreeSet<String>,
+    /// Fields whose declared type a directly assigned argument cannot be shown to fill: a
+    /// reference, an array, `Rc`, a pointer around an `Option`, or another shape the resolved
+    /// type does not name. A decoded value can still fill one.
+    #[serde(default, skip_serializing_if = "std::collections::BTreeSet::is_empty")]
+    pub unassignable_fields: std::collections::BTreeSet<String>,
 }
 
 impl SerdeDeserializationPolicy {
@@ -439,6 +444,7 @@ impl SerdeDeserializationPolicy {
             && self.field_aliases.is_empty()
             && self.skipped_when_empty.is_empty()
             && self.static_borrow_fields.is_empty()
+            && self.unassignable_fields.is_empty()
     }
 }
 
@@ -496,6 +502,7 @@ mod deserialization_policy_tests {
                 field_aliases: Default::default(),
                 skipped_when_empty: Default::default(),
                 static_borrow_fields: std::collections::BTreeSet::from(["label".to_string()]),
+                unassignable_fields: std::collections::BTreeSet::from(["grid".to_string()]),
             },
             ..Default::default()
         };

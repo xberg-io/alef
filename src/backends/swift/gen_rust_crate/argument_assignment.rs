@@ -1,93 +1,181 @@
-//! Whether a constructor argument can reach its field, and how for a type without serde derives.
+//! How a constructor argument reaches its field.
 //!
-//! The extern gate and the constructor body both read this, so no initializer can accept an
-//! argument that its body drops.
+//! The extern gate and both constructor bodies read this, so no initializer can accept an argument
+//! that its body drops or cannot assign.
 
+use crate::backends::swift::gen_rust_crate::default_construction::{EnumKinds, is_native_string};
 use crate::backends::swift::gen_rust_crate::type_bridge::field_needs_json_bridge;
 use crate::codegen::conversions::helpers::{is_explicit_newtype, is_legacy_scalar_newtype};
-use crate::core::ir::{CoreWrapper, FieldDef, TypeDef, TypeRef};
+use crate::core::ir::{CoreWrapper, FieldDef, NewtypeWrapper, TypeDef, TypeRef};
 
-/// Whether the constructor of `ty` can assign the argument it takes for `field`.
-pub(super) fn argument_reaches_field(ty: &TypeDef, field: &FieldDef) -> bool {
-    let converted_earlier = field
-        .newtype_wrapper
-        .as_deref()
-        .is_some_and(|wrapper| is_explicit_newtype(wrapper) || is_legacy_scalar_newtype(wrapper, &field.ty));
-    if converted_earlier || field_needs_json_bridge(&field.ty, field.optional) {
-        return true;
+/// How the constructor of a type fills one field from its argument.
+#[derive(Debug, PartialEq, Eq)]
+pub(super) enum Assignment {
+    /// The constructor body's own statement for this kind of field.
+    Templated,
+    /// This expression, built from the argument.
+    Direct(String),
+    /// Nothing that can be shown to compile, so there is no initializer.
+    Impossible,
+}
+
+/// The pointer the core field keeps its value behind.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Pointer {
+    None,
+    Boxed,
+    Shared,
+    Cow,
+}
+
+fn pointer(field: &FieldDef) -> Option<Pointer> {
+    Some(match field.core_wrapper {
+        CoreWrapper::Arc => Pointer::Shared,
+        CoreWrapper::Cow => Pointer::Cow,
+        CoreWrapper::Box => Pointer::Boxed,
+        CoreWrapper::ArcMutex | CoreWrapper::StaticStr => return None,
+        CoreWrapper::None | CoreWrapper::Bytes if field.is_boxed => Pointer::Boxed,
+        CoreWrapper::None | CoreWrapper::Bytes => Pointer::None,
+    })
+}
+
+/// Whether the constructor body fills `field` through a serde round trip, which decodes into any
+/// owned shape.
+fn serde_round_trips(ty: &TypeDef, field: &FieldDef) -> bool {
+    ty.has_serde
+        && match &field.ty {
+            TypeRef::Vec(element) => match element.as_ref() {
+                TypeRef::Named(_) => false,
+                TypeRef::Primitive(_) | TypeRef::Bytes => true,
+                _ => !field.sanitized,
+            },
+            TypeRef::String | TypeRef::Path | TypeRef::Json => !is_native_string(field),
+            _ => false,
+        }
+}
+
+/// Decide how the argument `param` fills `field` of `ty`.
+pub(super) fn assignment(ty: &TypeDef, field: &FieldDef, param: &str, enum_kinds: EnumKinds<'_, '_>) -> Assignment {
+    // Decoded from a JSON string into whatever the field declares.
+    if field_needs_json_bridge(&field.ty, field.optional) {
+        return Assignment::Templated;
+    }
+    let Some(pointer) = pointer(field) else {
+        return Assignment::Impossible;
+    };
+    let wrapper = field.newtype_wrapper.as_deref();
+    let unassignable = ty.serde_deserialization.unassignable_fields.contains(&field.name);
+    let templated_if = |condition: bool| {
+        if condition {
+            Assignment::Templated
+        } else {
+            Assignment::Impossible
+        }
+    };
+    if wrapper.is_some_and(is_explicit_newtype) {
+        return templated_if(!unassignable && pointer == Pointer::None);
+    }
+    let round_trips = serde_round_trips(ty, field);
+    if unassignable {
+        return templated_if(round_trips && !ty.has_lifetime_params);
     }
     match &field.ty {
-        TypeRef::Vec(inner)
-            if !matches!(
-                inner.as_ref(),
-                TypeRef::Named(_) | TypeRef::Primitive(_) | TypeRef::Bytes
-            ) =>
-        {
-            if ty.has_serde {
-                !field.sanitized
-            } else {
-                unserialized_value(field, "value").is_some()
-            }
+        TypeRef::Named(name) if enum_kinds.contains(name) => templated_if(pointer == Pointer::None),
+        TypeRef::Named(_) => templated_if(pointer != Pointer::Cow),
+        TypeRef::Vec(element) if matches!(element.as_ref(), TypeRef::Named(_)) => {
+            let shared_enum = matches!(element.as_ref(), TypeRef::Named(name) if enum_kinds.contains(name))
+                && !matches!(field.vec_inner_core_wrapper, CoreWrapper::None);
+            templated_if(pointer == Pointer::None && !shared_enum)
         }
-        TypeRef::Char | TypeRef::String | TypeRef::Path | TypeRef::Json => {
-            ty.has_serde || unserialized_value(field, "value").is_some()
-        }
-        _ => true,
+        _ if round_trips => Assignment::Templated,
+        _ => converted(ty, field, param, pointer),
     }
 }
 
-/// The expression that turns the argument `param` into the core value of a string-like field or a
-/// list, without serde. `None` when the IR does not prove the declared type.
-///
-/// `core_field_wrapper_modeled` rules out references, `Rc`, boxes and sets, which resolve to the
-/// same `TypeRef` as the owned type.
-pub(super) fn unserialized_value(field: &FieldDef, param: &str) -> Option<String> {
-    if field.sanitized || !matches!(field.vec_inner_core_wrapper, CoreWrapper::None) {
-        return None;
+/// The assignment of a field that is neither a named type nor decoded by serde.
+fn converted(ty: &TypeDef, field: &FieldDef, param: &str, pointer: Pointer) -> Assignment {
+    if field.sanitized {
+        return Assignment::Impossible;
     }
-    let name = &field.name;
-    if let TypeRef::Vec(element) = &field.ty {
-        if !field.core_field_wrapper_modeled || !matches!(field.core_wrapper, CoreWrapper::None) {
-            return None;
-        }
-        let convert = element_conversion(element, name)?;
-        return Some(if convert == "value" {
+    let newtype = field
+        .newtype_wrapper
+        .as_deref()
+        .and_then(|wrapper| NewtypeWrapper::decode(wrapper).ok())
+        .and_then(|decoded| decoded.tuple_path().map(str::to_string));
+    let (element, is_list) = match &field.ty {
+        TypeRef::Vec(element) => (element.as_ref(), true),
+        other => (other, false),
+    };
+    let shared_element = !matches!(field.vec_inner_core_wrapper, CoreWrapper::None);
+    let owned = pointer == Pointer::None && !field.is_set && !shared_element && newtype.is_none();
+    let string_like = matches!(
+        field.ty,
+        TypeRef::String | TypeRef::Char | TypeRef::Path | TypeRef::Json
+    ) || is_list && !matches!(element, TypeRef::Primitive(_) | TypeRef::Bytes);
+    let scalar_newtype = field
+        .newtype_wrapper
+        .as_deref()
+        .is_some_and(|wrapper| is_legacy_scalar_newtype(wrapper, &field.ty));
+    if owned && (ty.has_serde || !string_like)
+        || scalar_newtype && pointer == Pointer::None
+        || matches!(field.ty, TypeRef::Bytes) && newtype.is_none()
+    {
+        return Assignment::Templated;
+    }
+    // `String` and `PathBuf` convert into the unsized pointee too, as in `Arc<str>`.
+    let text = newtype.is_none() && matches!(element, TypeRef::String | TypeRef::Path);
+    if pointer == Pointer::Cow && !(text && !is_list) {
+        return Assignment::Impossible;
+    }
+    let convert = |value: &str| -> Option<String> {
+        let name = &field.name;
+        let plain = match element {
+            TypeRef::Primitive(_) | TypeRef::String => value.to_string(),
+            TypeRef::Path => format!("std::path::PathBuf::from({value})"),
+            TypeRef::Char => format!("{value}.parse().expect(\"one character for {name}\")"),
+            TypeRef::Json => format!("::serde_json::from_str(&{value}).expect(\"valid JSON for {name}\")"),
+            TypeRef::Duration => format!("std::time::Duration::from_millis({value})"),
+            TypeRef::Bytes => format!("{value}.into()"),
+            _ => return None,
+        };
+        let wrapped = match &newtype {
+            Some(path) => format!("{path}({plain})"),
+            None => plain,
+        };
+        Some(match (shared_element, text) {
+            (false, _) => wrapped,
+            (true, true) => format!("{wrapped}.into()"),
+            (true, false) => format!("std::sync::Arc::new({wrapped})"),
+        })
+    };
+    let behind_pointer = |value: String| match pointer {
+        Pointer::None => value,
+        _ if text && !is_list => format!("{value}.into()"),
+        Pointer::Shared => format!("std::sync::Arc::new({value})"),
+        Pointer::Boxed | Pointer::Cow => format!("Box::new({value})"),
+    };
+    let Some(one) = convert("value") else {
+        return Assignment::Impossible;
+    };
+    if is_list {
+        let items = if one != "value" {
+            format!("{param}.into_iter().map(|value| {one}).collect()")
+        } else if field.is_set {
+            format!("{param}.into_iter().collect()")
+        } else {
+            param.to_string()
+        };
+        Assignment::Direct(behind_pointer(items))
+    } else if field.optional {
+        let each = behind_pointer(one);
+        Assignment::Direct(if each == "value" {
             param.to_string()
         } else {
-            format!("{param}.into_iter().map(|value| {convert}).collect()")
-        });
+            format!("{param}.map(|value| {each})")
+        })
+    } else {
+        convert(param).map_or(Assignment::Impossible, |value| {
+            Assignment::Direct(behind_pointer(value))
+        })
     }
-    let owned = field.core_field_wrapper_modeled && !field.is_boxed && matches!(field.core_wrapper, CoreWrapper::None);
-    // `String` converts into each of these smart pointers. ~keep
-    let shared_text = matches!(field.ty, TypeRef::String)
-        && matches!(
-            field.core_wrapper,
-            CoreWrapper::Arc | CoreWrapper::Cow | CoreWrapper::Box
-        );
-    let convert = if owned {
-        element_conversion(&field.ty, name)?
-    } else if shared_text {
-        "value.into()".to_string()
-    } else {
-        return None;
-    };
-    Some(if convert == "value" {
-        param.to_string()
-    } else if field.optional {
-        format!("{param}.map(|value| {convert})")
-    } else {
-        convert.replacen("value", param, 1)
-    })
-}
-
-/// The conversion of one bridged `value` into the core type.
-fn element_conversion(ty: &TypeRef, name: &str) -> Option<String> {
-    Some(match ty {
-        TypeRef::String => "value".to_string(),
-        TypeRef::Path => "value.into()".to_string(),
-        TypeRef::Char => format!("value.parse().expect(\"one character for {name}\")"),
-        TypeRef::Json => format!("::serde_json::from_str(&value).expect(\"valid JSON for {name}\")"),
-        TypeRef::Duration => "std::time::Duration::from_millis(value)".to_string(),
-        _ => return None,
-    })
 }
