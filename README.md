@@ -184,6 +184,24 @@ Use `exclude` instead of `include` for a denylist. Alef rejects configuring both
 `[crates.package_metadata.cargo]` table replaces the workspace table for that crate, and an empty
 crate table clears the inherited filters.
 
+### Licences
+
+The declared licence comes from `[workspace.package_metadata] license` (or the per-crate table), then
+`[scaffold] license`, then the Cargo workspace or core crate licence. Every generated package
+declares it, and `generate`, `scaffold` and `all` fail when none can be determined.
+
+The root `LICENSE*`, `NOTICE*`, `ATTRIBUTIONS.md` and `THIRD_PARTY_LICENSES*` files are copied into
+every generated package and included in the published artifacts. A declared licence without a root
+`LICENSE` file is an error; Alef never writes licence text. Add further notice files with:
+
+```toml
+[workspace.package_metadata]
+notice_files = ["GRAMMAR_NOTICES.md"]
+```
+
+`alef verify` fails on a stale or missing copy and on a manifest that omits the licence or declares a
+different one. It does not edit create-once or hand-written manifests; correct those by hand.
+
 ### Transparent String Wrappers
 
 A core type that deliberately hides its string value from `Display` can still be exposed as a

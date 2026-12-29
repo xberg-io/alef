@@ -36,6 +36,11 @@ fn sync_versions_writes_root_and_node_crate_package_json() {
     );
     let alef_toml_path = root.join("alef.toml");
     std::fs::write(&alef_toml_path, &alef_toml).expect("write alef.toml");
+    std::fs::write(
+        alef_toml_path.parent().expect("config directory").join("LICENSE"),
+        "license text\n",
+    )
+    .expect("write LICENSE");
 
     let cfg: NewAlefConfig = toml::from_str(&alef_toml).expect("parse alef.toml");
     let mut resolved = cfg.resolve().expect("resolve config");
@@ -94,6 +99,11 @@ fn sync_versions_skips_private_crate_node_package_json() {
     );
     let alef_toml_path = root.join("alef.toml");
     std::fs::write(&alef_toml_path, &alef_toml).expect("write alef.toml");
+    std::fs::write(
+        alef_toml_path.parent().expect("config directory").join("LICENSE"),
+        "license text\n",
+    )
+    .expect("write LICENSE");
 
     let cfg: NewAlefConfig = toml::from_str(&alef_toml).expect("parse alef.toml");
     let mut resolved = cfg.resolve().expect("resolve config");
@@ -220,11 +230,16 @@ fn sync_versions_scaffold_regen_is_byte_identical_to_generate_path() {
     .expect("write Cargo.toml");
 
     let alef_toml = format!(
-        "[workspace]\nlanguages = [\"node\"]\n[[crates]]\nname = \"mylib\"\nsources = []\nversion_from = \"{ver}\"\n[crates.node]\npackage_name = \"@scope/mylib\"\n",
+        "[workspace]\nlanguages = [\"node\"]\n[workspace.package_metadata]\nlicense = \"MIT\"\n[[crates]]\nname = \"mylib\"\nsources = []\nversion_from = \"{ver}\"\n[crates.node]\npackage_name = \"@scope/mylib\"\n",
         ver = root.join("Cargo.toml").display().to_string().replace('\\', "/"),
     );
     let alef_toml_path = root.join("alef.toml");
     std::fs::write(&alef_toml_path, &alef_toml).expect("write alef.toml");
+    std::fs::write(
+        alef_toml_path.parent().expect("config directory").join("LICENSE"),
+        "license text\n",
+    )
+    .expect("write LICENSE");
 
     let cfg: NewAlefConfig = toml::from_str(&alef_toml).expect("parse alef.toml");
     let mut resolved = cfg.resolve().expect("resolve config");
@@ -681,6 +696,11 @@ fn sync_versions_bumps_concrete_swift_binary_release_url() {
     );
     let alef_toml_path = root.join("alef.toml");
     std::fs::write(&alef_toml_path, &alef_toml).expect("write alef.toml");
+    std::fs::write(
+        alef_toml_path.parent().expect("config directory").join("LICENSE"),
+        "license text\n",
+    )
+    .expect("write LICENSE");
 
     let cfg: NewAlefConfig = toml::from_str(&alef_toml).expect("parse alef.toml");
     let mut resolved = cfg.resolve().expect("resolve config");
@@ -740,6 +760,11 @@ fn sync_versions_bumps_csproj_informational_version() {
     );
     let alef_toml_path = root.join("alef.toml");
     std::fs::write(&alef_toml_path, &alef_toml).expect("write alef.toml");
+    std::fs::write(
+        alef_toml_path.parent().expect("config directory").join("LICENSE"),
+        "license text\n",
+    )
+    .expect("write LICENSE");
 
     let cfg: NewAlefConfig = toml::from_str(&alef_toml).expect("parse alef.toml");
     let mut resolved = cfg.resolve().expect("resolve config");

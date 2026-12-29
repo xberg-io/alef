@@ -75,6 +75,11 @@ pub(crate) fn emit_cargo_toml(
     cargo_lints: &crate::core::config::CargoLintsConfig,
 ) -> String {
     let source_crate_name = core_dep_key;
+    let license_line = if license.is_empty() {
+        String::new()
+    } else {
+        format!("license = \"{license}\"\n")
+    };
     let package_file_filters = if package_file_filters.is_empty() {
         String::new()
     } else {
@@ -316,8 +321,7 @@ pub(crate) fn emit_cargo_toml(
 name = "{crate_name}-swift"
 version = "{version}"
 edition = "2024"
-license = "{license}"
-{package_file_filters}
+{license_line}{package_file_filters}
 # Cargo-machete cannot always see dependencies used by generated bridge code.
 [package.metadata.cargo-machete]
 ignored = ["ahash", "async-trait", "libc", "serde", "serde_json", "tokio", "tracing"]

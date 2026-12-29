@@ -34,14 +34,7 @@ pub fn package_cli(
     let bin_src = find_binary(workspace_root, target, &binary_name)?;
     fs::copy(&bin_src, staging.join(&binary_name))?;
 
-    // Copy LICENSE.
-    for name in &["LICENSE", "LICENSE-MIT", "LICENSE-APACHE"] {
-        let src = workspace_root.join(name);
-        if src.exists() {
-            fs::copy(&src, staging.join(name))?;
-            break;
-        }
-    }
+    crate::scaffold::license::stage(config, workspace_root, &staging)?;
 
     let readme = workspace_root.join("README.md");
     if readme.exists() {

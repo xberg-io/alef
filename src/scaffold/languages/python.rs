@@ -421,7 +421,18 @@ pub(crate) fn scaffold_python(api: &ApiSurface, config: &ResolvedCrateConfig) ->
     let license_toml = meta
         .license
         .as_deref()
-        .map(|license| format!("license = \"{license}\"\nlicense-files = [ \"LICENSE\" ]\n"))
+        .map(|license| {
+            let mut names = crate::scaffold::license::license_file_names(config);
+            if names.is_empty() {
+                names.push("LICENSE".to_string());
+            }
+            let files = names
+                .iter()
+                .map(|name| format!("\"{name}\""))
+                .collect::<Vec<_>>()
+                .join(", ");
+            format!("license = \"{license}\"\nlicense-files = [ {files} ]\n")
+        })
         .unwrap_or_default();
 
     // Only pyrefly (type-checker) is a real dev dependency: poly bundles ruff for

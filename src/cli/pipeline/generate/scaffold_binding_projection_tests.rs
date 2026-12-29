@@ -53,14 +53,17 @@ fn scaffold_extension_receives_only_the_binding_projection() {
     };
     let extensions: Vec<Box<dyn Extension>> = vec![Box::new(SurfaceProbe)];
 
-    let files = scaffold_with_extensions(
-        &api,
-        &ResolvedCrateConfig::default(),
-        &[Language::Rust],
-        &config_path,
-        &extensions,
-    )
-    .expect("scaffold with extension");
+    std::fs::write(dir.path().join("LICENSE"), "license text\n").expect("write LICENSE");
+    let config = ResolvedCrateConfig {
+        package_metadata: Some(crate::core::config::PackageMetadataConfig {
+            license: Some("MIT".to_string()),
+            ..Default::default()
+        }),
+        workspace_root: Some(dir.path().to_path_buf()),
+        ..Default::default()
+    };
+    let files = scaffold_with_extensions(&api, &config, &[Language::Rust], &config_path, &extensions)
+        .expect("scaffold with extension");
     let probe = files
         .iter()
         .find(|file| file.path == Path::new("surface.txt"))

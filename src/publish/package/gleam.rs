@@ -39,6 +39,8 @@ pub fn package_gleam(
 
     copy_dir_recursive(&pkg_src, &staging).context("copying Gleam package directory")?;
 
+    crate::scaffold::license::stage(config, workspace_root, &staging)?;
+
     let archive_name = format!("{pkg_name}.tar");
     let archive_path = output_dir.join(&archive_name);
 

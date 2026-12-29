@@ -29,11 +29,12 @@ fn a_cold_scaffold_over_an_existing_poly_toml_writes_it_formatted() {
             "[workspace]\nalef_version = \"{}\"\nlanguages = [\"python\"]\n\n\
              [[workspace.poly.hooks-sources]]\nid = \"ai-rulez\"\ngit = \"https://example.invalid/ai-rulez.git\"\n\
              revision = \"v1\"\nhooks = [\"ai-rulez-validate\"]\n\n\
-             [[crates]]\nname = \"scaffold-fixture\"\nsources = [\"src/lib.rs\"]\nversion_from = \"Cargo.toml\"\n",
+             [workspace.package_metadata]\nlicense = \"MIT\"\n\n[[crates]]\nname = \"scaffold-fixture\"\nsources = [\"src/lib.rs\"]\nversion_from = \"Cargo.toml\"\n",
             env!("CARGO_PKG_VERSION")
         ),
     )
     .expect("write alef.toml");
+    std::fs::write(root.join("LICENSE"), "license text\n").expect("write LICENSE");
 
     // The second, uncached run merges into the stamped manifest the first one left behind.
     for run in ["first", "cold"] {

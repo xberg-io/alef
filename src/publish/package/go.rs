@@ -64,6 +64,8 @@ pub fn package_go_ffi(
         fs::copy(&header_src, include_dir.join(&header_name))?;
     }
 
+    crate::scaffold::license::stage(config, workspace_root, &staging)?;
+
     let archive_name = format!("{pkg_name}.tar.gz");
     let archive_path = output_dir.join(&archive_name);
     super::create_tar_gz(&staging, &archive_path)?;

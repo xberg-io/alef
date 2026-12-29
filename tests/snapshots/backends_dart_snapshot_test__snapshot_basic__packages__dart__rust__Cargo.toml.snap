@@ -6,7 +6,6 @@ expression: "&file.content"
 name = "demo-dart"
 version = "0.1.0"
 edition = "2024"
-license = "MIT"
 
 [package.metadata.cargo-machete]
 # Umbrella + sibling crates are pulled in so flutter_rust_bridge can resolve

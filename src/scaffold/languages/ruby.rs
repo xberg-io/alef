@@ -259,7 +259,13 @@ pub(crate) fn scaffold_ruby(api: &ApiSurface, config: &ResolvedCrateConfig) -> a
         .and_then(|c| c.required_ruby_version.clone())
         .unwrap_or_else(|| format!(">= {}.0", tv::toolchain::RUBY_MIN_VERSION));
 
+    let notice_globs: String = crate::scaffold::license::license_file_names(config)
+        .iter()
+        .filter(|name| !name.starts_with("LICENSE"))
+        .map(|name| format!(" {name}"))
+        .collect();
     let content = ruby_gemspec_content(RubyGemspecParams {
+        notice_globs: &notice_globs,
         meta: &meta,
         gem_name: &gem_name,
         gem_name_snake: &gem_name_snake,

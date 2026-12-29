@@ -85,6 +85,7 @@ fn the_go_setup_command_unpacks_the_versioned_library_name() {
     );
     let output = fixture.root.join("dist");
     std::fs::create_dir_all(&output).expect("dist");
+    ffi_fixture::write(&fixture.root.join("LICENSE"), "license text\n");
     let artifact = package_go_ffi(&fixture.config, &target, &fixture.root, &output, "0.1.0").expect("packages");
 
     let module = setup.ancestors().nth(3).expect("Go module directory");

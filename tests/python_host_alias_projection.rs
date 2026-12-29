@@ -6,6 +6,9 @@ const CONFIG: &str = r#"
 alef_version = "__VERSION__"
 languages = ["python", "dart", "swift"]
 
+[workspace.package_metadata]
+license = "MIT"
+
 [[crates]]
 name = "sample"
 core_import = "sample"
@@ -50,6 +53,7 @@ fn generate_with_config(root: &Path, config: &str, alias: &str) -> Output {
         config.replace("__VERSION__", env!("CARGO_PKG_VERSION")) + alias,
     )
     .unwrap();
+    std::fs::write(root.join("LICENSE"), "license text\n").expect("write LICENSE");
     Command::new(env!("CARGO_BIN_EXE_alef"))
         .args(["generate", "--skip-frb", "--skip-compile", "--jobs", "1"])
         .current_dir(root)

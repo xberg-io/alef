@@ -12,6 +12,7 @@ pub(crate) mod dependency_versions;
 mod extension_build_rs;
 mod generated_files;
 pub(crate) mod languages;
+pub(crate) mod license;
 mod manifest_header;
 pub(crate) mod naming;
 mod repair;
@@ -20,7 +21,7 @@ mod template_env;
 mod text_helpers;
 pub(crate) mod version_floor;
 
-use generated_files::{scaffold_gitattributes, scaffold_license_files};
+use generated_files::scaffold_gitattributes;
 pub(crate) use repair::repair_missing_cfg_binding_features;
 
 pub use languages::{
@@ -94,10 +95,8 @@ pub fn scaffold(
     files.extend(scaffold_poly_config(config, languages));
     files.extend(extension_build_rs::extension_build_scripts(config, languages));
 
-    // LICENSE sync — copy the workspace-root LICENSE into every per-language
-    // package directory so ecosystems like pub.dev (Dart) that require a LICENSE
-    // LICENSE file is present at the workspace root.
-    files.extend(scaffold_license_files(config, languages));
+    license::list_in_manifests(&mut files, &license::license_file_names(config));
+    files.extend(license::mirror_files(config, languages, &files)?);
 
     if !std::path::Path::new("rust-toolchain.toml").exists() {
         files.push(rust_toolchain_file(languages));

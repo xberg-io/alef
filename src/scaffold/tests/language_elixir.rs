@@ -120,8 +120,7 @@ fn test_scaffold_elixir_mix_exs_files_list_omits_nonexistent_lib_and_checksum() 
     let mix_exs = files.iter().find(|f| f.path.ends_with("mix.exs")).unwrap();
 
     assert!(
-        mix_exs
-            .content
+        without_licence_entries(&mix_exs.content)
             .contains("files: ~w(.formatter.exs mix.exs README* checksum-*.exs native/my_lib_nif/Cargo.toml native/my_lib_nif/Cargo.lock)"),
         "content: {}",
         mix_exs.content
@@ -165,7 +164,7 @@ elixir = "crates/my-lib-elixir/src/"
     let mix_exs = files.iter().find(|f| f.path.ends_with("mix.exs")).unwrap();
 
     assert!(
-        mix_exs.content.contains(
+        without_licence_entries(&mix_exs.content).contains(
             "files:\n        ~w(.formatter.exs mix.exs README* checksum-*.exs native/my_lib_nif/Cargo.toml native/my_lib_nif/Cargo.lock ../../crates/my-lib-elixir/src)"
         ),
         "content: {}",
@@ -1078,4 +1077,9 @@ features = ["macos-intel-target"]
         "cargo-sort orders cfg predicates alphabetically, so all(...) precedes false which precedes not(...):\n{}",
         cargo_toml.content
     );
+}
+
+/// The bundled licence files come from whichever directory the test process is in.
+fn without_licence_entries(mix_exs: &str) -> String {
+    mix_exs.replace(" LICENSE)", ")")
 }

@@ -58,7 +58,9 @@ pub fn package_dart(
         );
     }
 
-    for filename in ["README.md", "CHANGELOG.md", "LICENSE"] {
+    crate::scaffold::license::stage(config, workspace_root, &staging)?;
+
+    for filename in ["README.md", "CHANGELOG.md"] {
         copy_optional_file(workspace_root, filename, &staging)
             .with_context(|| format!("staging {filename} for Dart package"))?;
     }

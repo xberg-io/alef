@@ -113,7 +113,8 @@ fn report_only_downgrades_an_untracked_record_to_a_report() {
 }
 
 const DIFF_FIXTURE_SOURCE: &str = "pub fn greet(name: String) -> String {\n    name\n}\n";
-const DIFF_FIXTURE_CARGO_TOML: &str = "[package]\nname = \"test-lib\"\nversion = \"0.1.0\"\nedition = \"2024\"\n";
+const DIFF_FIXTURE_CARGO_TOML: &str =
+    "[package]\nname = \"test-lib\"\nversion = \"0.1.0\"\nedition = \"2024\"\nlicense = \"MIT\"\n";
 
 /// `[crates.python.stubs]` is required for the stubs phase to emit anything and also pins
 /// the public-API phase's output directory (see the identical fixture this mirrors,
@@ -123,6 +124,9 @@ const DIFF_FIXTURE_CARGO_TOML: &str = "[package]\nname = \"test-lib\"\nversion =
 const DIFF_FIXTURE_ALEF_TOML: &str = r#"
 [workspace]
 languages = ["python"]
+
+[workspace.package_metadata]
+license = "MIT"
 
 [[crates]]
 name = "test-lib"
@@ -141,6 +145,7 @@ fn write_diff_fixture_workspace(root: &Path) {
     std::fs::write(root.join("src/lib.rs"), DIFF_FIXTURE_SOURCE).expect("write fixture source");
     std::fs::write(root.join("Cargo.toml"), DIFF_FIXTURE_CARGO_TOML).expect("write fixture Cargo.toml");
     std::fs::write(root.join("alef.toml"), DIFF_FIXTURE_ALEF_TOML).expect("write fixture alef.toml");
+    std::fs::write(root.join("LICENSE"), "license text\n").expect("write LICENSE");
 }
 
 /// Regression for the second half of alef#158: `alef generate` already reconciles every
@@ -506,6 +511,7 @@ fn docs_skip_snippet_validation_flag_bypasses_the_real_validator() {
         ),
     )
     .expect("overwrite fixture alef.toml with a docs.snippets section");
+    std::fs::write(root.join("LICENSE"), "license text\n").expect("write LICENSE");
     let _cwd = crate::test_support::CwdGuard::enter(&root);
 
     let context = DispatchContext {

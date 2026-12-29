@@ -51,6 +51,9 @@ const PREFLIGHT_FIXTURE_ALEF_TOML: &str = r#"
 [workspace]
 languages = ["python"]
 
+[workspace.package_metadata]
+license = "MIT"
+
 [[crates]]
 name = "preflightlib"
 sources = ["src/lib.rs"]
@@ -113,6 +116,7 @@ fn write_preflight_fixture_workspace(root: &std::path::Path) {
     std::fs::write(root.join("fixtures/greet_no_docs.json"), PREFLIGHT_FIXTURE_UNDOCUMENTED)
         .expect("write undocumented fixture");
     std::fs::write(root.join("alef.toml"), PREFLIGHT_FIXTURE_ALEF_TOML).expect("write fixture alef.toml");
+    std::fs::write(root.join("LICENSE"), "license text\n").expect("write LICENSE");
 }
 
 /// THE DEFECT: before this fix, a coverage gap discovered by `handle`'s pre-flight loop
@@ -206,6 +210,9 @@ const POST_BUILD_FIXTURE_ALEF_TOML: &str = r#"
 [workspace]
 languages = ["ffi"]
 
+[workspace.package_metadata]
+license = "MIT"
+
 [[crates]]
 name = "postbuildlib"
 sources = ["src/lib.rs"]
@@ -247,6 +254,7 @@ fn write_post_build_fixture_workspace(root: &std::path::Path) {
     std::fs::write(root.join("Cargo.toml"), POST_BUILD_FIXTURE_CARGO_TOML).expect("write fixture Cargo.toml");
     std::fs::write(root.join("fixtures/greet_basic.json"), POST_BUILD_FIXTURE_JSON).expect("write fixture json");
     std::fs::write(root.join("alef.toml"), POST_BUILD_FIXTURE_ALEF_TOML).expect("write fixture alef.toml");
+    std::fs::write(root.join("LICENSE"), "license text\n").expect("write LICENSE");
 }
 
 /// THE DEFECT: before this fix, `complete_generated_artifacts`'s `Err` propagated via

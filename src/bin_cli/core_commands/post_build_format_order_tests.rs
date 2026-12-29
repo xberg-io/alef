@@ -40,6 +40,9 @@ const FIXTURE_ALEF_TOML: &str = r#"
 [workspace]
 languages = ["swift"]
 
+[workspace.package_metadata]
+license = "MIT"
+
 [[crates]]
 name = "test-lib"
 sources = ["src/lib.rs"]
@@ -61,6 +64,9 @@ license = "MIT"
 authors = ["Sample Author <sample@example.invalid>"]
 description = "Sample fixture library"
 
+[workspace.package_metadata]
+license = "MIT"
+
 [[crates]]
 name = "test-lib"
 sources = ["src/lib.rs"]
@@ -72,6 +78,7 @@ fn write_all_swift_fixture_workspace(root: &Path) {
     std::fs::write(root.join("src/lib.rs"), FIXTURE_SOURCE).expect("write fixture source");
     std::fs::write(root.join("Cargo.toml"), FIXTURE_CARGO_TOML).expect("write fixture Cargo.toml");
     std::fs::write(root.join("alef.toml"), ALL_SWIFT_FIXTURE_ALEF_TOML).expect("write fixture alef.toml");
+    std::fs::write(root.join("LICENSE"), "license text\n").expect("write LICENSE");
     std::fs::write(root.join("Cargo.lock"), "").expect("write fixture Cargo.lock");
     // See `write_fixture_workspace`'s matching comment above it: pre-creates
     // `packages/swift/Sources` so `emit_swift_bridge_files`'s `package_root` resolution finds the
@@ -100,6 +107,7 @@ fn write_fixture_workspace(root: &Path) {
     std::fs::write(root.join("src/lib.rs"), FIXTURE_SOURCE).expect("write fixture source");
     std::fs::write(root.join("Cargo.toml"), FIXTURE_CARGO_TOML).expect("write fixture Cargo.toml");
     std::fs::write(root.join("alef.toml"), FIXTURE_ALEF_TOML).expect("write fixture alef.toml");
+    std::fs::write(root.join("LICENSE"), "license text\n").expect("write LICENSE");
     // `find_swift_bridge_out_dir` (`backends::swift::gen_bindings::bridge_artifacts`) walks
     // ancestors of the process cwd looking for a `Cargo.lock` to anchor its `target/` search --
     // content is never read, only existence, so an empty stub is sufficient.
@@ -334,6 +342,9 @@ license = "MIT"
 authors = ["Sample Author <sample@example.invalid>"]
 description = "Sample fixture library"
 
+[workspace.package_metadata]
+license = "MIT"
+
 [[crates]]
 name = "sample-lib"
 sources = ["src/lib.rs"]
@@ -354,6 +365,7 @@ fn write_all_fixture_workspace(root: &Path) {
     std::fs::write(root.join("src/lib.rs"), FIXTURE_SOURCE).expect("write fixture source");
     std::fs::write(root.join("Cargo.toml"), ALL_FIXTURE_CARGO_TOML).expect("write fixture Cargo.toml");
     std::fs::write(root.join("alef.toml"), ALL_FIXTURE_ALEF_TOML).expect("write fixture alef.toml");
+    std::fs::write(root.join("LICENSE"), "license text\n").expect("write LICENSE");
     std::fs::write(root.join("Cargo.lock"), "").expect("write fixture Cargo.lock");
 }
 

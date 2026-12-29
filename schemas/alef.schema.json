@@ -5099,6 +5099,14 @@
             "null"
           ]
         },
+        "notice_files": {
+          "default": [],
+          "description": "Workspace-root-relative notice files bundled into every generated package and\npublished artifact, in addition to the root `LICENSE*`, `NOTICE*`,\n`ATTRIBUTIONS.md` and `THIRD_PARTY_LICENSES*` files (for example the notices of\ncode compiled into the binaries). Each file is copied under its own file name.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
         "repository": {
           "default": null,
           "type": [

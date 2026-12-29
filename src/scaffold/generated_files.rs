@@ -1,65 +1,7 @@
-//! Auxiliary root-level generated files: per-package LICENSE copies and `.gitattributes`.
+//! The root-level `.gitattributes`.
 
 use crate::core::backend::GeneratedFile;
 use crate::core::config::{Language, ResolvedCrateConfig};
-
-/// Copy the workspace-root `LICENSE` file into each per-language package directory.
-///
-/// Reads `<workspace_root>/LICENSE` (falling back to `./LICENSE` when no workspace root is
-/// configured). When the file is absent, this function warns and returns an empty list so
-/// the caller can continue without error.
-///
-/// Emits one `GeneratedFile` per unique package directory that the languages list would
-/// populate. Files with `generated_header: false` so they are create-once seeds —
-/// `write_scaffold_files` skips them if they already exist, which keeps the copy
-/// idempotent and `alef verify` happy (the file carries no `alef:hash:` marker).
-///
-/// Languages that do not produce a publishable package directory (Rust, C, FFI, JNI)
-/// are skipped.
-pub(crate) fn scaffold_license_files(config: &ResolvedCrateConfig, languages: &[Language]) -> Vec<GeneratedFile> {
-    // Determine the path of the root LICENSE file.
-    let license_path = config
-        .workspace_root
-        .as_deref()
-        .map(|r| r.join("LICENSE"))
-        .unwrap_or_else(|| std::path::PathBuf::from("LICENSE"));
-
-    let license_content = match std::fs::read_to_string(&license_path) {
-        Ok(content) => content,
-        Err(_) => {
-            tracing::warn!(
-                "No LICENSE file found at {} — skipping LICENSE sync into package directories",
-                license_path.display()
-            );
-            return vec![];
-        }
-    };
-
-    let mut seen = std::collections::BTreeSet::new();
-    let mut files = vec![];
-
-    for &lang in languages {
-        match lang {
-            Language::Rust | Language::C | Language::Ffi | Language::Jni => continue,
-            _ => {}
-        }
-
-        let pkg_dir = config.package_dir(lang);
-        if seen.insert(pkg_dir.clone()) {
-            files.push(GeneratedFile {
-                // `Path::join` instead of `format!("{pkg_dir}/LICENSE")`: when `pkg_dir` already
-                // ends in `/`, string concatenation produces a double-slash path
-                // (`crates/<pkg>/src//LICENSE`) that no longer matches the on-disk path `alef
-                // adopt` resolves against, permanently stranding the file as unadoptable. ~keep
-                path: std::path::Path::new(&pkg_dir).join("LICENSE"),
-                content: license_content.clone(),
-                generated_header: false,
-            });
-        }
-    }
-
-    files
-}
 
 /// Emit a root-level `.gitattributes` that marks all generated output directories as
 /// `linguist-generated=true`, causing GitHub to collapse them in PR diffs.

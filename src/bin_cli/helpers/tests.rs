@@ -7,6 +7,9 @@ fn resolved_test_config() -> crate::core::config::ResolvedCrateConfig {
 [workspace]
 languages = ["python"]
 
+[workspace.package_metadata]
+license = "MIT"
+
 [[crates]]
 name = "test-lib"
 sources = ["src/lib.rs"]
@@ -614,6 +617,9 @@ fn swift_only_config() -> crate::core::config::ResolvedCrateConfig {
 [workspace]
 languages = ["swift"]
 
+[workspace.package_metadata]
+license = "MIT"
+
 [[crates]]
 name = "toolkit"
 sources = ["src/lib.rs"]
@@ -639,8 +645,11 @@ sources = ["src/lib.rs"]
 #[test]
 fn a_post_build_owned_path_not_produced_in_band_is_not_reported_as_an_orphan() {
     let dir = tempfile::tempdir().expect("tempdir");
-    let config = swift_only_config();
+    std::fs::write(dir.path().join("LICENSE"), "license text\n").expect("write LICENSE");
+    let mut config = swift_only_config();
+    config.workspace_root = Some(dir.path().to_path_buf());
     let api = crate::core::ir::ApiSurface::default();
+    std::fs::write(dir.path().join("LICENSE"), "license text\n").expect("write LICENSE");
     let config_path = dir.path().join("alef.toml");
 
     // Matches `SwiftBackend::build_config_with_config`'s `package_root` for the default (no
@@ -691,7 +700,9 @@ fn a_post_build_owned_path_not_produced_in_band_is_not_reported_as_an_orphan() {
 #[test]
 fn find_missing_and_frozen_generated_files_splits_out_a_gitignored_managed_path() {
     let dir = tempfile::tempdir().expect("tempdir");
-    let config = swift_only_config();
+    std::fs::write(dir.path().join("LICENSE"), "license text\n").expect("write LICENSE");
+    let mut config = swift_only_config();
+    config.workspace_root = Some(dir.path().to_path_buf());
     let api = crate::core::ir::ApiSurface::default();
     let config_path = dir.path().join("alef.toml");
 
@@ -805,6 +816,7 @@ fn registry_test_apps_workspace() -> (tempfile::TempDir, std::path::PathBuf) {
         .status()
         .expect("git init must run");
     assert!(git_init_status.success(), "git init must succeed in this environment");
+    std::fs::write(dir.path().join("LICENSE"), "license text\n").expect("write LICENSE");
     let config_path = dir.path().join("alef.toml");
     (dir, config_path)
 }
@@ -830,9 +842,14 @@ type = "string"
 fn registry_test_apps_output_under_a_whole_directory_gitignore_is_a_hard_failure_without_ignore_ephemeral() {
     let (dir, config_path) = registry_test_apps_workspace();
     let config_toml = format!(
-        "[workspace]\nlanguages = [\"python\"]\n\n[[crates]]\nname = \"measurelib\"\nsources = [\"src/lib.rs\"]\n{REGISTRY_TEST_APPS_CALL_BLOCK}"
+        "[workspace]\nlanguages = [\"python\"]\n\n[workspace.package_metadata]\nlicense = \"MIT\"\n\n[[crates]]\nname = \"measurelib\"\nsources = [\"src/lib.rs\"]\n{REGISTRY_TEST_APPS_CALL_BLOCK}"
     );
     std::fs::write(&config_path, &config_toml).expect("write alef.toml");
+    std::fs::write(
+        config_path.parent().expect("config directory").join("LICENSE"),
+        "license text\n",
+    )
+    .expect("write LICENSE");
     let cfg: crate::core::config::NewAlefConfig = toml::from_str(&config_toml).expect("config parses");
     let config = cfg.resolve().expect("config resolves").remove(0);
     assert!(
@@ -862,9 +879,14 @@ fn registry_test_apps_output_under_a_whole_directory_gitignore_is_a_hard_failure
 fn ignore_ephemeral_excludes_registry_test_apps_output_from_missing_and_missing_gitignored() {
     let (dir, config_path) = registry_test_apps_workspace();
     let config_toml = format!(
-        "[workspace]\nlanguages = [\"python\"]\n\n[[crates]]\nname = \"measurelib\"\nsources = [\"src/lib.rs\"]\n{REGISTRY_TEST_APPS_CALL_BLOCK}\n[crates.verify]\nignore_ephemeral = [\"test_apps/**\"]\n"
+        "[workspace]\nlanguages = [\"python\"]\n\n[workspace.package_metadata]\nlicense = \"MIT\"\n\n[[crates]]\nname = \"measurelib\"\nsources = [\"src/lib.rs\"]\n{REGISTRY_TEST_APPS_CALL_BLOCK}\n[crates.verify]\nignore_ephemeral = [\"test_apps/**\"]\n"
     );
     std::fs::write(&config_path, &config_toml).expect("write alef.toml");
+    std::fs::write(
+        config_path.parent().expect("config directory").join("LICENSE"),
+        "license text\n",
+    )
+    .expect("write LICENSE");
     let cfg: crate::core::config::NewAlefConfig = toml::from_str(&config_toml).expect("config parses");
     let config = cfg.resolve().expect("config resolves").remove(0);
     assert_eq!(config.verify.ignore_ephemeral, vec!["test_apps/**".to_string()]);

@@ -9,12 +9,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- The root `LICENSE*`, `NOTICE*`, `ATTRIBUTIONS.md` and `THIRD_PARTY_LICENSES*` files, and any file listed in the new
+  `[package_metadata] notice_files`, are copied into every package directory, listed by the generated manifests and
+  added to the `alef publish` archives. Copies follow the root file; a hand-written file at the same path is kept and
+  reported. An unconfigured licence falls back to Cargo's `[workspace.package] license` (#1371).
 - `alef test --e2e --coverage` instruments the project's own `e2e` commands for Python (pytest-cov), Ruby (`Coverage`),
   C# (coverlet) and Java (JaCoCo), so these need no `e2e_coverage` command. The report names repository paths. The
   generated e2e projects depend on `pytest-cov` and `coverlet.collector`: run `alef e2e generate` once (#1297).
 
 ### Changed (BREAKING)
 
+- **Breaking**: generation fails when no licence can be determined, or when there is no root `LICENSE` file to ship.
+  Migration: set `[workspace.package_metadata] license` and commit the licence text.
+- **Breaking**: `alef verify` fails when a package copy differs from the root file, when a manifest omits the licence,
+  declares another one or leaves the files out of the package, and when the root text is another licence. Create-once
+  manifests are not rewritten: apply what `alef verify` reports by hand.
+- **Breaking** (C#): projects declare `PackageLicenseExpression` instead of `PackageLicenseFile` for licences
+  nuget.org accepts. (R): `DESCRIPTION` uses R's licence names. (Dart, Swift, WebAssembly): generated crates no longer
+  default to `MIT`.
 - **Breaking** (Node): a tagged-union member declares an `Option` field and a bare `#[serde(default)]` field as
   optional (#1329). A consumer that reads such a key from a returned value now sees `T | undefined` under strict
   checks. Migration: handle the missing case, for example `value.additionalFiles ?? []`. A field with

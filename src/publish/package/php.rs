@@ -134,6 +134,7 @@ pub fn package_php(
             super::find_built_artifact(workspace_root, target, &cargo_dll_name, super::BuildProfile::Release)?;
         let staged_name = format!("{ext_name}.dll");
         fs::copy(&dll_src, staging.join(&staged_name))?;
+        crate::scaffold::license::stage(config, workspace_root, &staging)?;
         create_zip(&staging, &archive_path)?;
     } else {
         let cargo_lib_file = target.shared_lib_name(&cargo_lib_stem);
@@ -141,6 +142,7 @@ pub fn package_php(
             super::find_built_artifact(workspace_root, target, &cargo_lib_file, super::BuildProfile::Release)?;
         let staged_name = format!("{ext_name}.so");
         fs::copy(&lib_src, staging.join(&staged_name))?;
+        crate::scaffold::license::stage(config, workspace_root, &staging)?;
         super::create_tar_gz_flat(&staging, &archive_path)?;
     }
 

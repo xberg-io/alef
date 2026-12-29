@@ -40,6 +40,7 @@ fn scaffold_with_extensions(
 ) -> anyhow::Result<Vec<GeneratedFile>> {
     let projected_api = crate::codegen::binding_projection::project(api);
     let api = &projected_api;
+    crate::scaffold::license::enforce(config, languages)?;
     let mut files = crate::scaffold::scaffold(api, config, languages)?;
     if !config.components.is_empty() {
         files.extend(crate::codegen::component_producer::generate_component_producers(
@@ -127,9 +128,13 @@ pub fn reconcile_managed_scaffold_manifests(
     canonical: Option<&str>,
 ) -> anyhow::Result<(super::write::WriteReport, Option<anyhow::Error>)> {
     let mut manifests = Vec::new();
-    for file in files.iter().filter(|file| file.generated_header) {
+    let mirrors = crate::scaffold::license::Mirrors::of(base_dir);
+    for file in files
+        .iter()
+        .filter(|file| file.generated_header || mirrors.contains(file))
+    {
         let path = base_dir.join(&file.path);
-        if !path.exists() {
+        if mirrors.contains(file) || !path.exists() {
             manifests.push(file.clone());
             continue;
         }
@@ -249,6 +254,7 @@ pub fn write_scaffold_files_report(
     let mut report = super::write::WriteReport::default();
     let mut prepared = std::collections::BTreeMap::new();
     let pages = PageRecorder::new(base_dir);
+    let mirrors = crate::scaffold::license::Mirrors::of(base_dir);
     for file in files {
         if let Some(existing) = prepared.insert(file.path.clone(), file) {
             anyhow::ensure!(
@@ -268,7 +274,9 @@ pub fn write_scaffold_files_report(
             continue;
         }
         let ruby_gemfile = ruby_gemfile::MergeCandidate::new(file, &full_path);
-        if ruby_gemfile.should_skip_scaffold(overwrite) {
+        // Licence copies are verbatim and follow the root file on every run. ~keep
+        let mirror = mirrors.contains(file);
+        if !mirror && ruby_gemfile.should_skip_scaffold(overwrite) {
             report.expected_paths.insert(full_path.clone());
             debug!("  skipped (already exists): {}", full_path.display());
             continue;
@@ -329,7 +337,11 @@ pub fn write_scaffold_files_report(
             }
             file.content.clone()
         };
-        let normalized = normalize_content(base_dir, &full_path, &content);
+        let normalized = if mirror {
+            content.clone()
+        } else {
+            normalize_content(base_dir, &full_path, &content)
+        };
         // Seeded unstamped -- see `super::user_owned::skip_declared_existing`. ~keep
         // Explicit adoption remains durable even when this emitter produces an unmarked seed. ~keep
         let normalized = if !declared.matches(base_dir, &full_path)
@@ -405,8 +417,8 @@ pub fn write_scaffold_files_report(
                 //
                 // Delegates to `write::is_owned_by_ownership_record` rather than inlining its own
                 // copy of the OR-chain -- see that function's doc for the drift this closes. ~keep
-                let owned =
-                    has_marker || (!is_markable && super::write::is_owned_by_ownership_record(base_dir, &full_path));
+                let owned = has_marker
+                    || ((mirror || !is_markable) && super::write::is_owned_by_ownership_record(base_dir, &full_path));
                 if !owned {
                     // Distinguishes "nothing here even tried" from "something here tried and got
                     // the spelling wrong" -- see `hash::near_miss_marker`'s doc. Kept deliberately
@@ -447,7 +459,7 @@ pub fn write_scaffold_files_report(
         // generated snippet (thousands, on a consumer with a full snippet tree) to a file whose
         // whole value is being readable. ~keep
         if !is_poly_merge_target
-            && super::write::marker_comment_style(&full_path).is_none()
+            && (mirror || super::write::marker_comment_style(&full_path).is_none())
             && !crate::e2e::snippets::ownership::is_ledger_owned_snippet_path(base_dir, &full_path)
             && !declared.matches(base_dir, &full_path)
         {

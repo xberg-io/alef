@@ -7,13 +7,14 @@ fn configure(root: &Path, target: Option<&str>) {
     });
     let config = format!(
         "[workspace]\nalef_version='{}'\nlanguages=['python']\n\
-         [[crates]]\nname='sample'\ncore_import='sample'\nsources=['src/lib.rs']\n\
+         [workspace.package_metadata]\nlicense = \"MIT\"\n\n[[crates]]\nname='sample'\ncore_import='sample'\nsources=['src/lib.rs']\n\
          version_from='Cargo.toml'\nerror_type='Error'\nerror_constructor='Error::from({{msg}})'\n\
          [[crates.trait_bridges]]\ntrait_name='Counter'\n\
          [crates.generate]\npublic_api=false\n{aliases}",
         env!("CARGO_PKG_VERSION")
     );
     std::fs::write(root.join("alef.toml"), config).unwrap();
+    std::fs::write(root.join("LICENSE"), "license text\n").expect("write LICENSE");
 }
 
 fn run(root: &Path, args: &[&str]) -> Output {
@@ -54,7 +55,7 @@ fn alias_changes_and_removal_invalidate_a_real_warm_generation_cache() {
     std::fs::create_dir(root.join("src")).unwrap();
     std::fs::write(
         root.join("Cargo.toml"),
-        "[package]\nname='sample'\nversion='0.1.0'\nedition='2024'\n",
+        "[package]\nname='sample'\nversion='0.1.0'\nedition='2024'\nlicense='MIT'\n",
     )
     .unwrap();
     std::fs::write(
@@ -83,9 +84,10 @@ fn alias_changes_and_removal_invalidate_a_real_warm_generation_cache() {
     let verify_before = rust_snapshot(root);
     let verified = run(root, &["verify"]);
     let coverage = String::from_utf8_lossy(&verified.stdout);
-    // 14 paths: the binding outputs and reference docs, plus the extension build script
-    // scaffold emits so the pyo3 cdylib links against the host interpreter's symbols.
-    assert!(coverage.contains("managed surface: 14 path(s)"), "{coverage}");
+    // 16 paths: the binding outputs and reference docs, the extension build script scaffold
+    // emits so the pyo3 cdylib links against the host interpreter's symbols, and the licence
+    // copies in the binding crate and the Python package.
+    assert!(coverage.contains("managed surface: 16 path(s)"), "{coverage}");
     assert!(
         root.join("crates/sample-py/build.rs").is_file(),
         "the managed extension build script must exist"
@@ -126,7 +128,7 @@ fn workspace(root: &Path, alias_crate: &str) {
         std::fs::create_dir_all(root.join(dir).join("src")).unwrap();
         std::fs::write(
             root.join(dir).join("Cargo.toml"),
-            format!("[package]\nname='{name}'\nversion='0.1.0'\nedition='2024'\n"),
+            format!("[package]\nname='{name}'\nversion='0.1.0'\nedition='2024'\nlicense='MIT'\n"),
         )
         .unwrap();
     }
@@ -142,7 +144,7 @@ fn workspace(root: &Path, alias_crate: &str) {
     .unwrap();
     let config = format!(
         "[workspace]\nalef_version='{}'\nlanguages=['python']\n\
-         [[crates]]\nname='sample-a'\ncore_import='sample_a'\nsources=['a/src/lib.rs']\n\
+         [workspace.package_metadata]\nlicense = \"MIT\"\n\n[[crates]]\nname='sample-a'\ncore_import='sample_a'\nsources=['a/src/lib.rs']\n\
          version_from='a/Cargo.toml'\nerror_type='Error'\nerror_constructor='Error::from({{msg}})'\n\
          [crates.output]\npython='bindings/a'\n\
          [[crates.trait_bridges]]\ntrait_name='Counter'\n\
@@ -154,6 +156,7 @@ fn workspace(root: &Path, alias_crate: &str) {
         env!("CARGO_PKG_VERSION")
     );
     std::fs::write(root.join("alef.toml"), config).unwrap();
+    std::fs::write(root.join("LICENSE"), "license text\n").expect("write LICENSE");
 }
 
 fn rust_snapshot(root: &Path) -> std::collections::BTreeMap<std::path::PathBuf, Vec<u8>> {
@@ -205,6 +208,7 @@ fn crate_scoped_aliases_preserve_unrelated_python_output_across_warm_generation(
     assert_eq!(target.as_str(), Some("count"));
     *target = toml::Value::String("alternate".to_owned());
     std::fs::write(root.join("alef.toml"), toml::to_string(&config).unwrap()).unwrap();
+    std::fs::write(root.join("LICENSE"), "license text\n").expect("write LICENSE");
     success(run(root, &["generate", "--lang", "python"]));
     let changed = rust_snapshot(root);
     assert_eq!(&changed[Path::new("bindings/b/lib.rs")], unrelated);

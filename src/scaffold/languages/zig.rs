@@ -202,7 +202,7 @@ pub fn build(b: *std.Build) void {{
         "build.zig",
         "build.zig.zon",
         "src",
-    }},
+{license_paths}    }},
 }}
 "#,
         module_name = module_name,
@@ -210,6 +210,10 @@ pub fn build(b: *std.Build) void {{
         fingerprint = fingerprint,
         min_zig = toolchain::MIN_ZIG_VERSION,
         dependencies_block = dependencies_block,
+        license_paths = crate::scaffold::license::license_file_names(config)
+            .iter()
+            .map(|name| format!("        \"{name}\",\n"))
+            .collect::<String>(),
     );
 
     let gitignore = "zig-cache/\nzig-out/\n.zig-cache/\n";

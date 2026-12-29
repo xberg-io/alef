@@ -155,12 +155,7 @@ pub(crate) fn emit_cargo_toml(
     } else {
         format!("version = \"{version}\"")
     };
-    let package_file_filters = crate::scaffold::render_cargo_package_file_filters(
-        config
-            .package_metadata
-            .as_ref()
-            .and_then(|metadata| metadata.cargo.as_ref()),
-    );
+    let package_file_filters = crate::scaffold::license::cargo_file_filters(config);
     let frb_version = crate::backends::dart::naming::dart_frb_version(config);
     let core_crate_dir = config.core_crate_for_language(crate::core::config::extras::Language::Dart);
     let dart_override = config.dart.as_ref().and_then(|c| c.core_crate_override.as_deref());
@@ -328,11 +323,7 @@ pub(crate) fn emit_cargo_toml(
         format!("{}\n", dep_lines.join("\n"))
     };
 
-    let license = config
-        .scaffold
-        .as_ref()
-        .and_then(|s| s.license.as_deref())
-        .unwrap_or("MIT");
+    let license = crate::scaffold::license::declared_license(config).unwrap_or_default();
 
     let mut machete_ignored: Vec<String> = std::iter::once(core_dep_key.clone())
         .chain(workspace_extra.keys().cloned())
@@ -487,7 +478,7 @@ pub(crate) fn emit_cargo_toml(
         crate::alef_context! {
             crate_name => crate_name,
             version_line => version_line.as_str(),
-            license => license,
+            license => license.as_str(),
             unpublished => config.scaffold.as_ref().is_some_and(|s| s.binding_crates_unpublished()),
             package_file_filters => package_file_filters.as_str(),
             machete_ignored_list => machete_ignored_list.as_str(),
