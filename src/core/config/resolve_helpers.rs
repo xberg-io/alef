@@ -7,6 +7,7 @@ use super::extras::Language;
 use super::new_config::ResolveError;
 use super::output::{OutputConfig, OutputTemplate, validate_output_path};
 use super::raw_crate::RawCrateConfig;
+use super::resolved::ResolvedCrateConfig;
 
 /// Compute resolved output paths for a crate: per-crate explicit wins; else use template.
 pub(crate) fn resolve_output_paths(
@@ -36,6 +37,38 @@ pub(crate) fn resolve_output_paths(
         paths.insert(lang_str, path);
     }
     Ok(paths)
+}
+
+/// Point Ruby, Elixir and R at the source directory of the crate their scaffold creates, where
+/// neither `[crates.output]` nor `[workspace.output_template]` names one.
+///
+/// [`resolve_output_paths`] falls back to `packages/{lang}`, which the backends read as an explicit
+/// source directory. R keeps that fallback for several crates: its scaffold has one crate
+/// directory, which two of them cannot share. ~keep
+pub(crate) fn apply_scaffolded_source_dirs(
+    config: &mut ResolvedCrateConfig,
+    template: &OutputTemplate,
+    multi_crate: bool,
+) {
+    for lang in [Language::Ruby, Language::Elixir, Language::R] {
+        let key = lang.to_string();
+        if !config.output_paths.contains_key(&key)
+            || per_crate_explicit_output(&config.explicit_output, &lang).is_some()
+            || template.entry(&key).is_some()
+        {
+            continue;
+        }
+        let crate_dir = match lang {
+            // The manifest sits in `native/` and names `../src/lib.rs` as its library. ~keep
+            Language::Ruby => crate::scaffold::ruby_native_manifest_path(config)
+                .with_file_name("")
+                .with_file_name(""),
+            Language::Elixir => PathBuf::from(crate::scaffold::elixir_native_crate_dir(config)),
+            _ if !multi_crate => PathBuf::from("packages/r/src/rust"),
+            _ => continue,
+        };
+        config.output_paths.insert(key, crate_dir.join("src"));
+    }
 }
 
 /// The default `packages/` root a language's generated tree lives in when neither a per-crate

@@ -13,7 +13,7 @@ use super::languages::FfiConfig;
 use super::output::{GeneratedHeaderConfig, ScaffoldConfig, validate_output_path, validate_output_segment};
 use super::package_metadata::PackageMetadataConfig;
 use super::raw_crate::RawCrateConfig;
-use super::resolve_helpers::{merge_map, resolve_output_paths};
+use super::resolve_helpers::{apply_scaffolded_source_dirs, merge_map, resolve_output_paths};
 use super::resolved::ResolvedCrateConfig;
 use super::workspace::WorkspaceConfig;
 
@@ -368,7 +368,7 @@ impl NewAlefConfig {
             validate_ffi_config(&krate.name, ffi)?;
         }
 
-        let resolved = ResolvedCrateConfig {
+        let mut resolved = ResolvedCrateConfig {
             name: krate.name.clone(),
             sources: krate.sources.clone(),
             source_crates,
@@ -452,6 +452,7 @@ impl NewAlefConfig {
             cargo_lints: krate.cargo_lints.clone(),
             verify: krate.verify.clone(),
         };
+        apply_scaffolded_source_dirs(&mut resolved, &ws.output_template, multi_crate);
         validate_all_effective_ffi_configs(&resolved)?;
         validate_package_coordinates(&resolved)?;
         Ok(resolved)
