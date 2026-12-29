@@ -72,3 +72,31 @@ mod unimplemented_test_backend_tests {
         }
     }
 }
+
+/// Run one backend over `alef.toml` text and fixture JSON, returning every generated file
+/// concatenated, so a test asserts on the code a consumer would compile.
+#[cfg(test)]
+pub(crate) fn generate_from_toml(
+    codegen: &dyn super::E2eCodegen,
+    config: &str,
+    fixtures: &[serde_json::Value],
+    type_defs: &[crate::core::ir::TypeDef],
+    functions: &[crate::core::ir::FunctionDef],
+) -> String {
+    let parsed: crate::core::config::NewAlefConfig = toml::from_str(config).expect("config parses");
+    let e2e = parsed.crates[0].e2e.clone().expect("e2e config");
+    let resolved = parsed.resolve().expect("config resolves").remove(0);
+    let group = crate::e2e::fixture::FixtureGroup {
+        category: "sample".to_string(),
+        fixtures: fixtures
+            .iter()
+            .map(|fixture| serde_json::from_value(fixture.clone()).expect("fixture parses"))
+            .collect(),
+    };
+    codegen
+        .generate(&[group], &e2e, &resolved, type_defs, &[], functions, &[])
+        .expect("e2e codegen succeeds")
+        .iter()
+        .map(|file| format!("// ==== {} ====\n{}\n", file.path.display(), file.content))
+        .collect()
+}

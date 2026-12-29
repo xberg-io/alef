@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- e2e (Java, C#, Kotlin): a `min_length` or `max_length` assertion on a byte-array result measures the array instead
+  of being skipped or emitting a `String` accessor. Java and C# also read a call-level `result_is_bytes`, and all
+  three recognize a `Vec<u8>` return from the IR (#1339).
+
 ## [1.5.0] - 2026-12-29
 
 ### Added

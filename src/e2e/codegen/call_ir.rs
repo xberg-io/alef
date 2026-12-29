@@ -234,6 +234,23 @@ fn named_map_value(value: &crate::core::ir::TypeRef) -> Option<&str> {
     }
 }
 
+/// Whether this call's success value is a raw byte buffer in `language`: declared so by
+/// `result_is_bytes`, or `Vec<u8>` (or `Option` of it) in the core IR.
+pub(crate) fn call_returns_bytes(call: &CallConfig, lang: &str, ir: CallIr<'_>) -> bool {
+    fn is_bytes(type_ref: &crate::core::ir::TypeRef) -> bool {
+        match type_ref {
+            crate::core::ir::TypeRef::Bytes => true,
+            crate::core::ir::TypeRef::Optional(inner) => is_bytes(inner),
+            _ => false,
+        }
+    }
+    call.effective_result_is_bytes(lang)
+        || call
+            .core_lookup_name(lang)
+            .and_then(|name| ir.signature(&name))
+            .is_some_and(|signature| is_bytes(signature.return_type))
+}
+
 /// Resolve a call's declared Rust result type from the core IR — the free function of that
 /// name if there is one, otherwise the method of that name declared on an IR type — unwrapped
 /// through `Option`/`Vec` via [`named_type`].

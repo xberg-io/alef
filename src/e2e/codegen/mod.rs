@@ -28,6 +28,8 @@ mod assertion_type_marker_tests;
 pub(crate) mod assertion_type_skip;
 pub mod assertion_types;
 pub mod brew;
+#[cfg(test)]
+mod bytes_result_length_tests;
 pub mod c;
 pub(crate) mod call_ir;
 pub mod client;

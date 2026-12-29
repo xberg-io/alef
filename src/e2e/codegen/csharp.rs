@@ -570,7 +570,11 @@ fn render_test_method(
     // struct with named fields). Mirrors the C codegen flag added in 50e1d309.
     // Treat byte-buffer returns like result_is_simple (no struct accessors) and
     // emit byte-specific assertions for `not_empty`/`is_empty`.
-    let per_call_result_is_bytes = call_config.result_is_bytes || cs_overrides.is_some_and(|o| o.result_is_bytes);
+    let per_call_result_is_bytes = crate::e2e::codegen::call_ir::call_returns_bytes(
+        call_config,
+        lang,
+        crate::e2e::codegen::call_ir::CallIr { functions, type_defs },
+    );
     let effective_result_is_simple = result_is_simple || per_call_result_is_simple || per_call_result_is_bytes;
     let effective_result_is_bytes = per_call_result_is_bytes;
 

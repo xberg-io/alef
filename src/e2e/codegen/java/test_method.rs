@@ -242,7 +242,11 @@ pub(super) fn render_test_method(
     // Resolve per-fixture result_is_simple and result_is_bytes from the call override.
     let effective_result_is_simple =
         call_overrides.is_some_and(|o| o.result_is_simple) || call_config.result_is_simple || result_is_simple;
-    let effective_result_is_bytes = call_overrides.is_some_and(|o| o.result_is_bytes);
+    let effective_result_is_bytes = crate::e2e::codegen::call_ir::call_returns_bytes(
+        call_config,
+        lang,
+        crate::e2e::codegen::call_ir::CallIr { functions, type_defs },
+    );
     // Resolve result_is_option: when the Rust function returns `Option<T>`, the Java
     // facade typically returns `@Nullable T` (via `.orElse(null)`).  Bare-result
     // is_empty/not_empty assertions must use `assertNull/assertNotNull` rather than
