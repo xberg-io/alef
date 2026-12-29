@@ -580,6 +580,45 @@ fn apply_rename_all(name: &str, rule: &str) -> String {
     }
 }
 
+/// The `#[default]` attribute of each variant, by index. When the preferred variant is host-gated,
+/// each later candidate takes the default while every earlier one is compiled out, so that
+/// `Default` never names a variant that the core crate lacks in this build. ~keep
+fn cfg_default_attrs(
+    declared: &[(usize, &EnumVariant)],
+    default_idx: usize,
+    is_host_enum: bool,
+) -> std::collections::HashMap<usize, String> {
+    let preferred = declared.iter().filter(|(idx, _)| *idx == default_idx);
+    let others = declared.iter().filter(|(idx, _)| *idx != default_idx);
+    let mut attrs = std::collections::HashMap::new();
+    let mut earlier: Vec<String> = Vec::new();
+    for (idx, variant) in preferred.chain(others) {
+        let own = variant.cfg.as_deref().filter(|_| is_host_enum);
+        let mut condition: Vec<String> = earlier.iter().map(|cfg| format!("not({cfg})")).collect();
+        condition.extend(own.map(str::to_string));
+        let attr = match condition.as_slice() {
+            [] => "#[default]".to_string(),
+            [single] => format!("#[cfg_attr({single}, default)]"),
+            _ => format!("#[cfg_attr(all({}), default)]", condition.join(", ")),
+        };
+        attrs.insert(*idx, attr);
+        let Some(own) = own else {
+            return attrs;
+        };
+        earlier.push(own.to_string());
+    }
+    // Every variant is gated: with all of them off, the preferred one keeps `derive(Default)` valid. ~keep
+    if let [first, rest @ ..] = earlier.as_slice() {
+        let none: Vec<String> = std::iter::once(first)
+            .chain(rest)
+            .map(|cfg| format!("not({cfg})"))
+            .collect();
+        let attr = attrs.entry(default_idx).or_default();
+        attr.push_str(&format!("\n    #[cfg_attr(all({}), default)]", none.join(", ")));
+    }
+    attrs
+}
+
 /// Generate an enum.
 ///
 /// `configured_features` is this binding's own configured feature set (see
@@ -626,6 +665,8 @@ pub fn gen_enum(enum_def: &EnumDef, cfg: &RustBindingConfig, configured_features
         .map(|(idx, _)| *idx)
         .unwrap_or(0);
 
+    let default_attrs = cfg_default_attrs(&declared, default_idx, is_host_enum);
+
     let serde_rename_all = enum_def.serde_rename_all.as_deref().unwrap_or("");
     let variants: Vec<_> = declared
         .iter()
@@ -644,7 +685,7 @@ pub fn gen_enum(enum_def: &EnumDef, cfg: &RustBindingConfig, configured_features
             crate::alef_context! {
                 name => v.name.clone(),
                 idx => idx,
-                is_default => idx == default_idx,
+                default_attr => default_attrs.get(&idx).cloned().unwrap_or_default(),
                 has_pyo3_rename => is_pyo3,
                 pyo3_name => pyo3_name,
                 serde_rename => v.serde_rename.clone().unwrap_or_default(),

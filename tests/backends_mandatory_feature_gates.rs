@@ -24,9 +24,13 @@ pub fn render(format: Format) -> Format { format }
 "#;
 
 fn generate(backend: &dyn Backend, language: &str, language_config: &str) -> String {
+    generate_from(SOURCE, backend, language, language_config)
+}
+
+fn generate_from(code: &str, backend: &dyn Backend, language: &str, language_config: &str) -> String {
     let directory = tempfile::tempdir().expect("temporary directory");
     let source = directory.path().join("lib.rs");
-    std::fs::write(&source, SOURCE).expect("source");
+    std::fs::write(&source, code).expect("source");
     let api = alef::extract::extractor::extract(&[source.as_path()], "sample", "0.1.0", None).expect("extract");
     let config: NewAlefConfig = toml::from_str(&format!(
         "[workspace]\nlanguages = [\"{language}\"]\n\n[[crates]]\nname = \"sample\"\nsources = [\"src/lib.rs\"]\n\n\
@@ -91,4 +95,27 @@ fn a_binding_without_a_forwarded_feature_still_covers_its_mirrored_variant() {
         assert!(code.contains(fallback), "{language}: {code}");
         assert!(code.contains("_ => panic!("), "{language}: {code}");
     }
+}
+
+#[test]
+fn the_default_variant_moves_to_a_compiled_one_when_its_feature_is_off() {
+    let code = generate_from(
+        r#"
+#[derive(Default)]
+pub enum Engine {
+    #[cfg(feature = "gpu")]
+    #[default]
+    Metal,
+    Cpu,
+}
+
+pub fn run(engine: Engine) -> Engine { engine }
+"#,
+        &Pyo3Backend,
+        "python",
+        "",
+    );
+
+    assert!(code.contains("#[cfg_attr(feature = \"gpu\", default)]"), "{code}");
+    assert!(code.contains("#[cfg_attr(not(feature = \"gpu\"), default)]"), "{code}");
 }

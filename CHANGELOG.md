@@ -30,13 +30,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 
 - Node, WebAssembly, Elixir, R, Ruby and Python: functions and methods taking `&Struct`, `&[Struct]` or an `Option`
-  of either delegate and compile (#1359).
+  of either delegate and compile (#1359). Other borrows of them (`&[&Struct]`, `Option<&Vec<Struct>>`, `&Box<Struct>`,
+  `&Arc<Struct>`, `'static`) are not covered.
 - Every Rust binding: a `&[char]` parameter is converted from the strings the binding receives, taking the first
   character of each, and `*` for an empty one (#1360).
 - R: a method's numeric arguments are cast beside a let-bound parameter, and a fallible method returning an unsigned
   integer casts its result (#1361).
-- Elixir, Ruby, Python, Node and R: a gated enum variant no longer breaks a build without its feature. Passing such a
-  variant to the core panics with a message naming the enum (#1353).
+- Elixir, Ruby, Python, Node and R: a match over a mirrored enum no longer misses the arm of a variant whose feature
+  is off. Passing such a variant to the core panics with a message naming the enum. In Python and R, the enum's default
+  moves to a variant the build has. WebAssembly (#1363) and PHP data enums (#1364) still break (#1353).
 - Python: a documentation snippet builds a `json_object` argument with the class the core signature declares when
   the call configures no `options_type`, instead of passing a dict the function rejects (#1356).
 - Dart: a carried map field, stored as a list of records, compares the collections inside each record by value
