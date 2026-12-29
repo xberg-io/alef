@@ -246,7 +246,7 @@ fn verify_reports_drift_wrong_and_missing_licences_and_a_different_root_text() {
     fs::create_dir_all(root.path().join("packages/node")).expect("node");
     fs::write(
         root.path().join("packages/node/package.json"),
-        r#"{"name": "demo", "license": "GPL-3.0-only"}"#,
+        r#"{"name": "demo-web", "license": "GPL-3.0-only"}"#,
     )
     .expect("hand written");
     fs::write(
@@ -570,7 +570,11 @@ fn a_copy_that_lost_its_digest_is_recovered_by_adopting_it() {
     fs::write(root.path().join("LICENSE"), "new terms\n").expect("LICENSE");
     let files = scaffolded(&config);
     write_all(root.path(), &files);
-    assert_eq!(read(root.path(), "packages/go/LICENSE"), MIT_TEXT, "unproven copy is kept");
+    assert_eq!(
+        read(root.path(), "packages/go/LICENSE"),
+        MIT_TEXT,
+        "unproven copy is kept"
+    );
     let copy: Vec<_> = files
         .into_iter()
         .filter(|file| file.path == Path::new("packages/go/LICENSE"))
@@ -597,8 +601,10 @@ fn packages_node_receives_copies_only_when_it_is_a_publishable_package() {
     let config = config_with(root.path(), "license = \"MIT\"");
     let copy = Path::new("packages/node/LICENSE");
     for (manifest, publishable) in [
-        ("{\"name\": \"demo\"}", true),
-        ("{\"name\": \"demo\", \"private\": true}", false),
+        ("{\"name\": \"demo-web\"}", true),
+        ("{\"name\": \"demo-web\", \"private\": true}", false),
+        // The Node crate publishes under this name, so this directory never does. ~keep
+        ("{\"name\": \"demo\"}", false),
         ("{\"type\": \"module\"}", false),
     ] {
         put(root.path(), "packages/node/package.json", manifest);

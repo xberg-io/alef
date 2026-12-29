@@ -12,7 +12,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The root `LICENSE*`, `NOTICE*`, `ATTRIBUTIONS.md` and `THIRD_PARTY_LICENSES*` files, and any file listed in the new
   `[package_metadata] notice_files`, are copied into every package directory, listed by the generated manifests and
   added to the `alef publish` archives. Publishable Cargo workspace members receive them too, unless they declare
-  another licence; so does a `packages/node` holding a named, non-private `package.json`. Copies follow the root file;
+  another licence; so does a `packages/node` holding a non-private `package.json` whose name differs from the Node
+  crate's npm package name. Copies follow the root file;
   a hand-written or hand-edited file at the same path is kept and reported, as is a nested licence file that differs
   from the root one, and `alef adopt` hands a kept copy back to alef. An unconfigured licence falls back to Cargo's `[workspace.package] license` (#1371).
 - `alef test --e2e --coverage` instruments the project's own `e2e` commands for Python (pytest-cov), Ruby (`Coverage`),

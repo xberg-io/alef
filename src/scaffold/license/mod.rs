@@ -142,14 +142,20 @@ pub(crate) fn license_file_names(config: &ResolvedCrateConfig) -> Vec<String> {
 }
 
 /// What the licence handling reads from outside `alef.toml`, for the scaffold stage cache: the
-/// declared licence, which may come from Cargo, and every bundled file.
+/// declared licence, which may come from Cargo, every bundled file, and what decides which
+/// directories outside the generated packages receive copies.
 pub(crate) fn cache_inputs(config: &ResolvedCrateConfig) -> anyhow::Result<Vec<u8>> {
     let mut contents = BTreeMap::new();
     for (name, source) in license_files_in(config, &root_of(config))? {
         let content = std::fs::read(&source).with_context(|| format!("reading {}", source.display()))?;
         contents.insert(name, content);
     }
-    Ok(serde_json::to_vec(&(declared_license(config), contents))?)
+    Ok(serde_json::to_vec(&(
+        declared_license(config),
+        contents,
+        publishable_members(config),
+        publishes_node_package(config),
+    ))?)
 }
 
 /// Fail unless a licence is declared and a root licence file exists to ship with it.
@@ -229,13 +235,10 @@ fn package_directories(
     }
     if !languages.is_empty() {
         directories.insert(config.core_crate_root());
-        if languages.contains(&Language::Node) && is_public_npm_package(&root_of(config).join(NODE_PACKAGE)) {
+        if languages.contains(&Language::Node) && publishes_node_package(config) {
             directories.insert(PathBuf::from(NODE_PACKAGE));
         }
-        directories.extend(members::publishable(
-            &root_of(config),
-            declared_license(config).as_deref(),
-        ));
+        directories.extend(publishable_members(config));
     }
     directories.retain(|directory| !directory.as_os_str().is_empty() && directory != Path::new("."));
     directories
@@ -244,12 +247,22 @@ fn package_directories(
 /// The hand-written npm package some projects keep beside the generated Node crate.
 const NODE_PACKAGE: &str = "packages/node";
 
-/// Whether `directory` holds a `package.json` that npm would publish: named and not private.
-fn is_public_npm_package(directory: &Path) -> bool {
-    std::fs::read_to_string(directory.join("package.json"))
+/// Whether [`NODE_PACKAGE`] is published: its `package.json` is named and not private, and the
+/// name is not the generated Node crate's, which publishes under it from its own directory.
+fn publishes_node_package(config: &ResolvedCrateConfig) -> bool {
+    std::fs::read_to_string(root_of(config).join(NODE_PACKAGE).join("package.json"))
         .ok()
         .and_then(|content| serde_json::from_str::<serde_json::Value>(&content).ok())
-        .is_some_and(|package| package["name"].is_string() && package["private"] != true)
+        .is_some_and(|package| {
+            package["private"] != true
+                && package["name"]
+                    .as_str()
+                    .is_some_and(|name| name != config.node_package_name())
+        })
+}
+
+fn publishable_members(config: &ResolvedCrateConfig) -> BTreeSet<PathBuf> {
+    members::publishable(&root_of(config), declared_license(config).as_deref())
 }
 
 /// The verbatim copies of the licence and notice files for every package directory.
