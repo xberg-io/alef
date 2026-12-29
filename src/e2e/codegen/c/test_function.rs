@@ -16,8 +16,9 @@ use super::{
     FieldConfigSources, LeafFieldCheck, build_args_string_c, classify_nested_leaf, ensure_leaf_field_exists,
     enum_argument, infer_opaque_handle_type, ir_declares_a_json_string_param, is_primitive_c_type, is_skipped_c_field,
     json_to_c, render_assertion, render_bytes_test_function, render_c_diagnostic_skip,
-    render_engine_factory_test_function, render_streaming_test_function, resolve_c_client_owner_type,
-    resolve_c_streaming_adapter, resolve_optional_sentinel, try_emit_enum_accessor, validate_c_snippet_metadata,
+    render_engine_factory_test_function, render_streaming_test_function, required_default_type,
+    resolve_c_client_owner_type, resolve_c_streaming_adapter, resolve_optional_sentinel, try_emit_enum_accessor,
+    validate_c_snippet_metadata,
 };
 
 /// Emit the C error-path epilogue every `expects_error` return site shares: the declared `error`
@@ -161,6 +162,22 @@ fn is_expected_result_assertion(line: &str, result_var: &str) -> bool {
     line.trim_start().starts_with("assert(") && line.contains(result_var) && line.contains("expected call to fail")
 }
 
+/// The early return that stands in for a top-level success assertion.
+fn success_guard(line: &str) -> Option<String> {
+    let condition = line
+        .strip_prefix("assert(")?
+        .strip_suffix(" && \"expected call to succeed\");")?;
+    let (value, rest) = condition.split_once(' ')?;
+    let (operator, expected) = rest.split_once(' ')?;
+    let inverse = match operator {
+        "==" => "!=",
+        "!=" => "==",
+        ">=" => "<",
+        _ => return None,
+    };
+    Some(format!("if ({value} {inverse} {expected}) {{ return EXIT_FAILURE; }}"))
+}
+
 /// The variable a C declaration statement introduces, if the line is one.
 ///
 /// Recognises the declarator shapes the C emitters produce — `TYPE name`, `TYPE* name`,
@@ -199,6 +216,7 @@ fn assemble_snippet_body(
     function: &str,
     result_var: &str,
     expects_error: bool,
+    check_success: bool,
     fixture_id: &str,
     unexpected_success_condition: &str,
 ) -> anyhow::Result<String> {
@@ -208,6 +226,10 @@ fn assemble_snippet_body(
     let mut lines: Vec<String> = Vec::new();
     for raw_line in function.lines().skip(2).take(body_line_count) {
         if !expects_error && raw_line.trim_start().starts_with("assert(") {
+            // Documentation has no assertions, but a failed call must not exit successfully.
+            if check_success && let Some(guard) = raw_line.strip_prefix("    ").and_then(success_guard) {
+                lines.push(guard);
+            }
             continue;
         }
         let line = raw_line.strip_prefix("    ").unwrap_or(raw_line);
@@ -376,6 +398,8 @@ pub(super) fn render_snippet_body(context: SnippetContext<'_>) -> anyhow::Result
             true,
             target_params,
             enums,
+            config,
+            type_defs,
         );
         // The shared, language-agnostic `[crates.e2e.calls.*]` args config has no
         // concept of the C-only trailing `out_error` out-param that trait-bridge
@@ -506,6 +530,8 @@ pub(super) fn render_snippet_body(context: SnippetContext<'_>) -> anyhow::Result
         &function,
         result_var,
         expects_error,
+        // A null result of an `Option` return is an answer, not a failure. ~keep
+        !info.result_is_option,
         &fixture.id,
         &unexpected_success_condition,
     )?;
@@ -661,6 +687,8 @@ pub(super) fn render_test_function_impl(
             documentation_snippet,
             target_params,
             enums,
+            config,
+            type_defs,
         );
         // Argument construction mirrors the void-call path in `render_snippet_body`, for the
         // same reason: with no configured `args` the call's argument list is genuinely empty
@@ -827,7 +855,15 @@ pub(super) fn render_test_function_impl(
 
         for (index, arg) in args.iter().enumerate() {
             let value = fixture.resolve_field(&arg.field);
-            if let Some(discriminant) = enum_argument(target_params, enums, arg, index, value) {
+            if value.is_null()
+                && let Some(type_name) = required_default_type(target_params, config, type_defs, &arg.name, index)
+            {
+                let type_snake = type_name.to_snake_case();
+                let var_name = format!("{type_snake}_handle");
+                let _ = writeln!(out, "    {handle_ty} {var_name} = {prefix}_{type_snake}_default();");
+                inline_method_args.push(var_name.clone());
+                request_handle_vars.push((arg.name.clone(), var_name));
+            } else if let Some(discriminant) = enum_argument(target_params, enums, arg, index, value) {
                 inline_method_args.push(discriminant);
             } else if arg.arg_type == "json_object"
                 // An omitted enum takes its by-value sentinel below. ~keep
@@ -1183,6 +1219,8 @@ pub(super) fn render_test_function_impl(
                 documentation_snippet,
                 target_params,
                 enums,
+                config,
+                type_defs,
             )
         } else {
             Default::default()
@@ -1497,6 +1535,8 @@ pub(super) fn render_test_function_impl(
         documentation_snippet,
         target_params,
         enums,
+        config,
+        type_defs,
     );
 
     let configured_args = build_args_string_c(
@@ -1789,15 +1829,24 @@ fn build_json_object_arg_handles(
     documentation_snippet: bool,
     target_params: TargetParams<'_>,
     enums: &[crate::core::ir::EnumDef],
+    config: &ResolvedCrateConfig,
+    type_defs: &[crate::core::ir::TypeDef],
 ) -> (HashMap<String, String>, Vec<(String, String)>) {
     let mut typed_arg_handles = HashMap::new();
     let mut typed_arg_cleanup = Vec::new();
     for (index, arg) in args.iter().enumerate() {
-        if arg.arg_type != "json_object" {
-            continue;
-        }
         let val = fixture.resolve_field(&arg.field);
         if val.is_null() {
+            if let Some(type_name) = required_default_type(target_params, config, type_defs, &arg.name, index) {
+                let type_snake = type_name.to_snake_case();
+                let handle = format!("{}_handle", sanitize_ident(&arg.name));
+                let _ = writeln!(out, "    {handle_ty} {handle} = {prefix}_{type_snake}_default();");
+                typed_arg_handles.insert(arg.name.clone(), handle.clone());
+                typed_arg_cleanup.push((handle, type_snake));
+            }
+            continue;
+        }
+        if arg.arg_type != "json_object" {
             continue;
         }
         if ir_declares_a_json_string_param(target_params, &arg.name, index) {
@@ -1990,8 +2039,8 @@ mod snippet_tests {
             "assert(result == 0 && \"expected call to fail\");",
         ]);
 
-        let body =
-            assemble_snippet_body(&function, "result", true, "chat_auth_401", "result != 0").expect("body assembles");
+        let body = assemble_snippet_body(&function, "result", true, true, "chat_auth_401", "result != 0")
+            .expect("body assembles");
 
         assert!(body.contains("if (request == 0) { return EXIT_SUCCESS; }"), "{body}");
         assert!(!body.contains("ALEF_TEST_PASS"), "{body}");
@@ -2048,8 +2097,8 @@ mod snippet_tests {
             "assert(result == 0 && \"expected call to fail\");",
         ]);
 
-        let body =
-            assemble_snippet_body(&function, "result", true, "chat_auth_401", "result != 0").expect("body assembles");
+        let body = assemble_snippet_body(&function, "result", true, true, "chat_auth_401", "result != 0")
+            .expect("body assembles");
 
         let guard = body
             .lines()
@@ -2078,7 +2127,7 @@ mod snippet_tests {
             "SampleHandle result = sample_default_client_chat(client);",
         ]);
 
-        let error = assemble_snippet_body(&function, "result", true, "chat_auth_401", "result != 0")
+        let error = assemble_snippet_body(&function, "result", true, true, "chat_auth_401", "result != 0")
             .expect_err("a guard preceding its declaration must be rejected");
 
         assert!(error.to_string().contains("before `result` is declared"), "{error}");
@@ -2092,8 +2141,8 @@ mod snippet_tests {
             "sample_chat_response_free(result);",
         ]);
 
-        let body =
-            assemble_snippet_body(&function, "result", false, "chat_basic", "result != 0").expect("body assembles");
+        let body = assemble_snippet_body(&function, "result", false, true, "chat_basic", "result != 0")
+            .expect("body assembles");
 
         assert!(!body.contains("assert("), "{body}");
         assert!(

@@ -1665,6 +1665,13 @@ fn push_regular_arg_expr(parts: &mut Vec<String>, args: RegularArgArgs<'_>) -> a
         enums,
     } = args;
     let val = fixture.resolve_field(&arg.field);
+    // An omitted argument that was built from its type's default has a handle too. ~keep
+    if val.is_null()
+        && let Some(handle) = typed_arg_handles.get(&arg.name)
+    {
+        parts.push(handle.clone());
+        return Ok(());
+    }
     match val {
         // ~keep Explicit null on optional arg → pass the type-appropriate "none"
         // sentinel: `0` for a scalar `AlefHandle` arg, `NULL` for a real pointer.

@@ -29,7 +29,8 @@
 //! lives here so it is answered from the same fact ([`handle_param_type_name`]) rather than from
 //! a second, drifting rule.
 
-use crate::core::ir::{EnumDef, PrimitiveType, TypeRef};
+use crate::core::config::ResolvedCrateConfig;
+use crate::core::ir::{EnumDef, PrimitiveType, TypeDef, TypeRef};
 use crate::e2e::codegen::call_ir::TargetParams;
 
 #[cfg(test)]
@@ -140,6 +141,38 @@ pub(super) fn enum_argument(
     let enum_def = target_params.value_enum(enums, &arg.name, index, arg.element_type.as_deref())?;
     let position = crate::e2e::codegen::call_ir::enum_variant_position(enum_def, name);
     Some(position.unwrap_or(enum_def.variants.len()).to_string())
+}
+
+/// The type whose default an omitted argument has to be built from: the parameter takes it by
+/// handle and is not an `Option`, so the bridge rejects `0`, and the FFI crate exports
+/// `{prefix}_{type}_default` for it.
+pub(super) fn required_default_type<'a>(
+    target_params: TargetParams<'a>,
+    config: &ResolvedCrateConfig,
+    type_defs: &[TypeDef],
+    arg_name: &str,
+    index: usize,
+) -> Option<&'a str> {
+    let param = target_params
+        .param_for(arg_name, index)
+        .filter(|param| !param.optional)?;
+    let TypeRef::Named(name) = &param.ty else {
+        return None;
+    };
+    if config.exclude.methods.contains(&format!("{name}.default")) {
+        return None;
+    }
+    let has_default_constructor = type_defs.iter().any(|type_def| {
+        &type_def.name == name
+            && type_def.methods.iter().any(|method| {
+                method.name == "default"
+                    && method.is_static
+                    && method.params.is_empty()
+                    && !method.binding_excluded
+                    && method.return_type == param.ty
+            })
+    });
+    has_default_constructor.then_some(name.as_str())
 }
 
 /// Resolve the "none" sentinel for an omitted optional argument, preferring the IR's declared

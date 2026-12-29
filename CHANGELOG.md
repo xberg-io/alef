@@ -28,6 +28,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - e2e (WASM): a documentation snippet imports the default initializer and awaits it before the first binding call when
   the published package's import entry is the wasm-pack `web` build (`web` first in `[crates.wasm].targets` and no
   `nodejs` build) (#1328).
+- e2e (C): a documentation snippet that omits a parameter the C ABI takes by handle now builds it with the type's
+  exported `_default()` constructor and frees it, instead of passing the invalid handle `0`; `Option` parameters keep
+  `0` (#1327).
+- e2e (C): documentation snippets return `EXIT_FAILURE` when the call they document fails, instead of exiting
+  successfully without checking the result (#1327).
 
 ## [1.5.0] - 2026-12-29
 
