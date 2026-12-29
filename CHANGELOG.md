@@ -25,6 +25,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - e2e (PHP): `run_tests.php` builds its isolated `php.ini` from the files PHP reports it loaded, keeping every
   directory of `PHP_INI_SCAN_DIR` and working with the quoted paths of PHP 8.6; `install.sh` asks PHP for its
   `php.ini` the same way (#1330).
+- e2e (WASM): a documentation snippet imports the default initializer and awaits it before the first binding call when
+  the published package's import entry is the wasm-pack `web` build (`web` first in `[crates.wasm].targets` and no
+  `nodejs` build) (#1328).
 
 ## [1.5.0] - 2026-12-29
 

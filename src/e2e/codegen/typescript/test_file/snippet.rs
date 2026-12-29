@@ -371,6 +371,8 @@ pub(crate) fn render_in_session(
         "typescript/snippet_body.jinja",
         crate::alef_context! {
             imports => imports.into_iter().collect::<Vec<_>>(), module => module,
+            // A web build instantiates nothing until its default export is awaited.
+            web_init => lang == "wasm" && config.wasm_default_entry_target() == "web",
             setup_lines => setup_lines, client_setup => client_setup, call_expr => call_expr,
             result_var => call.effective_result_var(),
             is_async => await_call || needs_async_setup,

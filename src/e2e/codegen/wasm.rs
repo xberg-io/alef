@@ -29,6 +29,8 @@ mod excluded_type_tests;
 #[cfg(test)]
 mod mock_capture_gate_tests;
 mod snippet;
+#[cfg(test)]
+mod web_init_tests;
 
 /// WebAssembly e2e code generator.
 pub struct WasmCodegen;
