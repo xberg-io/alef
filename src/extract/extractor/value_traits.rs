@@ -14,7 +14,7 @@ fn value_trait(name: &str) -> Option<ValueTrait> {
 
 /// The traits of the unconditional `#[derive(..)]` attributes. A `cfg_attr` derive is left out: the
 /// binding cannot call a comparison the build may not have. ~keep
-fn derived(attrs: &[syn::Attribute]) -> Vec<ValueTrait> {
+pub(super) fn derived(attrs: &[syn::Attribute]) -> Vec<ValueTrait> {
     attrs
         .iter()
         .filter(|attr| attr.path().is_ident("derive"))
@@ -28,7 +28,7 @@ fn derived(attrs: &[syn::Attribute]) -> Vec<ValueTrait> {
 }
 
 /// The type and trait of an ungated `impl Trait for Type` comparing a type with itself.
-fn implemented(item: &syn::ItemImpl) -> Option<(String, ValueTrait)> {
+pub(super) fn implemented(item: &syn::ItemImpl) -> Option<(String, ValueTrait)> {
     let gated = item
         .attrs
         .iter()

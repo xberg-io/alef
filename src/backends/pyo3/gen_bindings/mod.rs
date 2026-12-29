@@ -803,6 +803,7 @@ impl Backend for ConfiguredPyo3Backend {
         }
 
         for e in &api.enums {
+            value_members::warn_unbound_enum_members(e, api, config);
             if generators::enum_has_data_variants(e) {
                 // Emit a `#[staticmethod]` constructor for each data-carrying struct variant
                 // magic `type="..."` string. The `#[new]` dict/kwargs/string constructor stays as-is

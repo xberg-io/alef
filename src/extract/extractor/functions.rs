@@ -4,6 +4,7 @@ mod methods;
 mod params;
 mod returns;
 mod serde;
+mod wrappable;
 
 pub(crate) use free_functions::extract_function;
 pub(crate) use impl_blocks::extract_impl_block;

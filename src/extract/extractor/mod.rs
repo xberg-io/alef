@@ -2,6 +2,7 @@ mod defaults;
 pub(crate) mod disambiguation;
 mod functions;
 pub(crate) mod helpers;
+mod module_scan;
 mod paths;
 mod postprocess;
 mod reexports;
@@ -177,6 +178,8 @@ pub fn extract(
     }
 
     paths::validate_no_private_path_leaks(&surface, crate_name, &private_module_paths)?;
+
+    module_scan::settle(sources, crate_name, &mut surface);
 
     paths::settle_docs_only(&mut surface);
 

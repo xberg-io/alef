@@ -24,7 +24,7 @@ fn enum_variants_methods_and_comparisons_work_from_python() {
     write(
         root,
         "sample-core/Cargo.toml",
-        "[package]\nname='sample-core'\nversion='0.0.0'\nedition='2024'\n[dependencies]\nserde={version='1',features=['derive']}\n",
+        "[package]\nname='sample-core'\nversion='0.0.0'\nedition='2024'\n[features]\nextra=[]\n[dependencies]\nserde={version='1',features=['derive']}\n",
     );
     write(root, "sample-core/src/lib.rs", include_str!("pyo3_enum_values/core.rs"));
     let source = root.join("sample-core/src/lib.rs");
@@ -47,7 +47,7 @@ fn enum_variants_methods_and_comparisons_work_from_python() {
     write(
         root,
         "sample-py/Cargo.toml",
-        "[package]\nname='enum-values-probe'\nversion='0.0.0'\nedition='2024'\n[dependencies]\nsample-core={path='../sample-core'}\npyo3={version='0.30',features=['auto-initialize']}\nserde={version='1',features=['derive']}\nserde_json='1'\n",
+        "[package]\nname='enum-values-probe'\nversion='0.0.0'\nedition='2024'\n[dependencies]\nsample-core={path='../sample-core'}\npyo3={version='0.30',features=['auto-initialize']}\nserde={version='1',features=['derive']}\nserde_json='1'\n[features]\nextra=['sample-core/extra']\n",
     );
     let binding = &Pyo3Backend.generate_bindings(&api, &config).unwrap()[0].content;
     write(

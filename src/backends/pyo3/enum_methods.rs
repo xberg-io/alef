@@ -8,16 +8,40 @@ use crate::core::ir::{ApiSurface, EnumDef, MethodDef, ReceiverKind, TypeRef};
 use ahash::AHashSet;
 
 /// The methods of `enum_def` that compile against its wrapper, under Python names that no variant
-/// accessor or constructor already takes. Fieldless enums get none: the public package publishes
-/// them as a `StrEnum`, which the methods of the native class would not reach. ~keep
+/// accessor or constructor already takes.
 pub(super) fn exposed_enum_methods<'a>(
     enum_def: &'a EnumDef,
     api: &ApiSurface,
     config: &ResolvedCrateConfig,
 ) -> Vec<&'a MethodDef> {
-    if !enum_has_data_variants(enum_def) {
-        return Vec::new();
+    enum_methods(enum_def, api, config)
+        .into_iter()
+        .filter_map(|(method, skipped)| skipped.is_none().then_some(method))
+        .collect()
+}
+
+/// Warn about every public method of `enum_def` the Python package leaves out, other than those
+/// the source or the configuration excluded on purpose.
+pub(super) fn warn_skipped_enum_methods(enum_def: &EnumDef, api: &ApiSurface, config: &ResolvedCrateConfig) {
+    for (method, skipped) in enum_methods(enum_def, api, config) {
+        if let Some(reason) = skipped {
+            tracing::warn!(
+                "method `{}::{}` is not bound: {reason}",
+                enum_def.rust_path,
+                method.name
+            );
+        }
     }
+}
+
+/// Every method worth reporting, with the reason it is left out. Fieldless enums get none: the
+/// public package publishes them as a `StrEnum`, which the methods of the native class would not
+/// reach. ~keep
+fn enum_methods<'a>(
+    enum_def: &'a EnumDef,
+    api: &ApiSurface,
+    config: &ResolvedCrateConfig,
+) -> Vec<(&'a MethodDef, Option<String>)> {
     let core_import = config.core_import_name();
     let is_host_enum = crate::codegen::cfg::is_host_owned_rust_path(&core_import, &enum_def.rust_path);
     let absent = crate::backends::pyo3::gen_bindings::binding_exclusions::pyclass_absent_type_names(
@@ -39,35 +63,74 @@ pub(super) fn exposed_enum_methods<'a>(
         absent: &absent,
     };
 
+    let errors: AHashSet<&str> = api.errors.iter().map(|e| e.name.as_str()).collect();
+    let reason = |method: &MethodDef| -> Option<&'static str> {
+        let receiver_fits = match method.receiver {
+            None => method.is_static,
+            Some(ReceiverKind::Ref) => true,
+            Some(ReceiverKind::Owned) => enum_def.is_clone,
+            Some(ReceiverKind::RefMut) => false,
+        };
+        let displays = |error: &String| {
+            let name = error.rsplit("::").next().unwrap_or(error);
+            matches!(error.as_str(), "String" | "&str" | "anyhow::Error") || errors.contains(name)
+        };
+        let checks = [
+            (
+                enum_has_data_variants(enum_def),
+                "fieldless enums have no methods in Python",
+            ),
+            (receiver_fits, "the wrapper cannot provide its receiver"),
+            (!method.is_async, "async methods are not supported on enums"),
+            (
+                method.cfg.is_none() || is_host_enum,
+                "it is gated in a crate the binding cannot gate on",
+            ),
+            (
+                !taken.contains(&crate::core::keywords::python_ident(&method.name)),
+                "its Python name is taken by the class",
+            ),
+            (
+                !crate::backends::pyo3::gen_stubs::SHADOWABLE_BUILTIN_TYPES.contains(&method.name.as_str()),
+                "its name shadows a Python builtin type",
+            ),
+            (
+                method.params.iter().all(|p| is_plain(&p.ty)),
+                "a parameter type is not supported",
+            ),
+            (
+                crate::codegen::shared::can_auto_delegate(method, &AHashSet::new()),
+                "its signature cannot be delegated",
+            ),
+            (
+                returns.allows(&method.return_type, method.returns_ref || method.returns_cow),
+                "its return type is not supported",
+            ),
+            (
+                method.error_type.as_ref().is_none_or(displays),
+                "its error type is not known to implement Display",
+            ),
+        ];
+        checks.into_iter().find_map(|(holds, why)| (!holds).then_some(why))
+    };
+
     enum_def
         .methods
         .iter()
-        .filter(|method| {
-            let receiver_fits = match method.receiver {
-                None => method.is_static,
-                Some(ReceiverKind::Ref) => true,
-                Some(ReceiverKind::Owned) => enum_def.is_clone,
-                Some(ReceiverKind::RefMut) => false,
-            };
-            receiver_fits
-                && !method.binding_excluded
-                && !method.is_async
-                && (method.cfg.is_none() || is_host_enum)
-                && !taken.contains(&crate::core::keywords::python_ident(&method.name))
-                && !crate::backends::pyo3::gen_stubs::SHADOWABLE_BUILTIN_TYPES.contains(&method.name.as_str())
-                && method.params.iter().all(|p| names_no_type(&p.ty))
-                && crate::codegen::shared::can_auto_delegate(method, &AHashSet::new())
-                && returns.allows(&method.return_type, method.returns_ref || method.returns_cow)
+        .filter_map(|method| match &method.binding_exclusion_reason {
+            Some(why) if why.starts_with("unsupported signature") => Some((method, Some(why.clone()))),
+            _ if method.binding_excluded => None,
+            _ => Some((method, reason(method).map(str::to_string))),
         })
         .collect()
 }
 
-fn names_no_type(ty: &TypeRef) -> bool {
+/// Whether `ty` is built only from the types a wrapper passes through as they are.
+fn is_plain(ty: &TypeRef) -> bool {
     match ty {
-        TypeRef::Named(_) => false,
-        TypeRef::Optional(inner) | TypeRef::Vec(inner) => names_no_type(inner),
-        TypeRef::Map(key, value) => names_no_type(key) && names_no_type(value),
-        _ => true,
+        TypeRef::Primitive(_) | TypeRef::String | TypeRef::Bytes | TypeRef::Unit => true,
+        TypeRef::Optional(inner) | TypeRef::Vec(inner) => is_plain(inner),
+        _ => false,
     }
 }
 
@@ -84,7 +147,7 @@ impl Returnable<'_> {
         match ty {
             TypeRef::Optional(inner) | TypeRef::Vec(inner) => self.allows(inner, borrowed),
             TypeRef::Named(name) => self.allows_named(name, borrowed),
-            other => names_no_type(other),
+            other => is_plain(other),
         }
     }
 

@@ -287,7 +287,16 @@ pub(crate) fn extract_impl_block(
     }) {
         for method in &methods {
             if !enum_def.methods.iter().any(|m| m.name == method.name) {
-                enum_def.methods.push(method.clone());
+                let mut method = method.clone();
+                let reason = item.items.iter().find_map(|i| match i {
+                    syn::ImplItem::Fn(f) if f.sig.ident == method.name => super::wrappable::unwrappable_reason(f),
+                    _ => None,
+                });
+                if let Some(reason) = reason.filter(|_| !method.binding_excluded) {
+                    method.binding_excluded = true;
+                    method.binding_exclusion_reason = Some(reason.to_string());
+                }
+                enum_def.methods.push(method);
             }
         }
     } else {

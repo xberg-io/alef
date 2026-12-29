@@ -77,10 +77,20 @@ pub(super) fn emit_converters(
         out.push_str("_ALEF_NATIVE_CACHE: dict[int, tuple[Any, object, Any]] = {}\n");
         out.push_str("_ALEF_NATIVE_CACHE_LIMIT = 64\n\n");
         out.push_str(concat!(
+            "class _AlefIdentity:\n",
+            "    \"\"\"Compare by identity, holding the object so that its id cannot be reused.\"\"\"\n\n",
+            "    __slots__ = (\"value\",)\n\n",
+            "    def __init__(self, value: Any) -> None:\n",
+            "        self.value = value\n\n",
+            "    def __eq__(self, other: object) -> bool:\n",
+            "        return _alef_builtins.isinstance(other, _AlefIdentity) and other.value is self.value\n\n",
+            "    def __hash__(self) -> int:\n",
+            "        return _alef_builtins.id(self.value)\n\n\n",
             "def _alef_cache_fingerprint(value: Any, _path: frozenset[int] = _alef_builtins.frozenset()) -> Any:\n",
             "    \"\"\"Snapshot mutable containers and nested dataclasses so in-place edits invalidate the native cache.\n\n",
             "    A container already on the current path (a cycle) collapses to its id, a writable buffer is\n",
-            "    copied, and any other unhashable leaf falls back to its id, so fingerprinting never raises.\n",
+            "    copied, and any leaf but a scalar is matched by identity, since its own equality may ignore\n",
+            "    state the conversion reads.\n",
             "    Builtins are qualified because a public wrapper in this module may carry the same name.\n",
             "    \"\"\"\n",
             "    if _alef_builtins.isinstance(value, (_alef_builtins.bytearray, _alef_builtins.memoryview)):\n",
@@ -98,11 +108,10 @@ pub(super) fn emit_converters(
             "        if _alef_builtins.isinstance(value, (_alef_builtins.set, _alef_builtins.frozenset)):\n",
             "            return (\"set\", _alef_builtins.frozenset(_alef_cache_fingerprint(item, _path) for item in value))\n",
             "        return (\"dataclass\", _alef_builtins.type(value), _alef_builtins.tuple((name, _alef_cache_fingerprint(_alef_builtins.getattr(value, name), _path)) for name in fields or ()))\n",
-            "    try:\n",
-            "        _alef_builtins.hash(value)\n",
-            "    except _alef_builtins.TypeError:\n",
-            "        return (\"id\", _alef_builtins.id(value))\n",
-            "    return value\n\n\n",
+            "    scalars = (_alef_builtins.str, _alef_builtins.int, _alef_builtins.float, _alef_builtins.bytes, _alef_builtins.type(None))\n",
+            "    if _alef_builtins.isinstance(value, scalars):\n",
+            "        return value\n",
+            "    return _AlefIdentity(value)\n\n\n",
         ));
     }
     out.push_str(

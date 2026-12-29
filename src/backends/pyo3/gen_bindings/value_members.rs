@@ -1,11 +1,13 @@
 //! Adds enum methods and value comparisons to a wrapper's `#[pymethods]` block.
 
-use crate::backends::pyo3::enum_methods::exposed_enum_methods;
-use crate::backends::pyo3::value_traits::{enum_comparisons, type_comparisons};
-use crate::codegen::generators::{AdapterBodies, RustBindingConfig, methods::gen_associated_method};
+use crate::backends::pyo3::enum_methods::{exposed_enum_methods, warn_skipped_enum_methods};
+use crate::backends::pyo3::value_traits::{enum_comparisons, type_comparisons, warn_unbound};
+use crate::codegen::generators::{
+    AdapterBodies, RustBindingConfig, enum_has_data_variants, methods::gen_associated_method,
+};
 use crate::codegen::type_mapper::TypeMapper;
 use crate::core::config::ResolvedCrateConfig;
-use crate::core::ir::{ApiSurface, EnumDef, MethodDef, ReceiverKind, TypeDef};
+use crate::core::ir::{ApiSurface, EnumDef, MethodDef, ReceiverKind, TypeDef, ValueTrait};
 use ahash::AHashSet;
 
 pub(super) struct MethodEnv<'a> {
@@ -44,6 +46,18 @@ fn enum_method(enum_def: &EnumDef, method: &MethodDef, core_path: &str, env: &Me
     }
 }
 
+pub(super) fn warn_unbound_enum_members(enum_def: &EnumDef, api: &ApiSurface, config: &ResolvedCrateConfig) {
+    warn_skipped_enum_methods(enum_def, api, config);
+    let ordered = api
+        .docs_only
+        .value_traits
+        .get(&enum_def.rust_path)
+        .is_some_and(|traits| traits.contains(&ValueTrait::PartialOrd));
+    if ordered && !enum_has_data_variants(enum_def) {
+        warn_unbound(&enum_def.rust_path, &enum_def.original_rust_path, api);
+    }
+}
+
 /// Insert the methods and comparisons of a data enum at the top of its `#[pymethods]` block.
 pub(super) fn add_enum_members(code: String, enum_def: &EnumDef, core_path: &str, env: &MethodEnv<'_>) -> String {
     let mut members: String = exposed_enum_methods(enum_def, env.api, env.config)
@@ -69,6 +83,7 @@ pub(super) fn add_type_comparisons(
     convertible: &AHashSet<String>,
 ) -> String {
     let Some(comparisons) = type_comparisons(typ, api, config, convertible) else {
+        warn_unbound(&typ.rust_path, &typ.original_rust_path, api);
         return impl_block;
     };
     let members = comparisons.rust_methods();

@@ -30,6 +30,13 @@ fn declared<'a>(api: &'a ApiSurface, rust_path: &str, original: &str) -> Option<
     traits.get(original).or_else(|| traits.get(rust_path))
 }
 
+/// Warn when a struct's comparison traits, or a fieldless enum's ordering, do not reach Python.
+pub(super) fn warn_unbound(rust_path: &str, original: &str, api: &ApiSurface) {
+    if let Some(traits) = declared(api, rust_path, original) {
+        tracing::warn!("comparisons {traits:?} of `{rust_path}` are not bound");
+    }
+}
+
 fn comparisons(traits: &BTreeSet<ValueTrait>, value: CoreValue) -> Option<Comparisons> {
     traits.contains(&ValueTrait::PartialEq).then(|| Comparisons {
         value,

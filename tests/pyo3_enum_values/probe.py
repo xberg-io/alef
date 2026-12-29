@@ -61,3 +61,39 @@ nan = float("nan")
 assert _sample.make_release(1, nan) != _sample.make_release(1, nan)
 
 assert _sample.make_partial(1) != _sample.make_partial(1)
+
+shapes = _sample.Shapes.sized(size=1)
+assert shapes.takes_scalars(True, 2, 0.5, 3) == 6.5
+assert shapes.takes_text("a", "b") == "ab"
+assert shapes.takes_options(1, "b", None) == 2
+assert shapes.takes_lists([1], ["a", "b"]) == 3
+assert shapes.returns_static() == "static"
+assert shapes.takes_slice([1, 2]) == 2
+assert shapes.takes_byte_slice(bytes([1])) == 1
+assert shapes.returns_borrowed().value() == 11
+assert shapes.returns_cow() == "cow"
+assert shapes.returns_numbers() == [1]
+assert bytes(shapes.returns_bytes()) == bytes([2])
+assert shapes.returns_option() == 3
+assert shapes.returns_result(False) == 4
+assert shapes.returns_record().value() == 5
+assert [r.value() for r in shapes.returns_records()] == [6]
+unbound = [
+    "returns_slice",
+    "returns_char",
+    "takes_char",
+    "takes_borrowed_words",
+    "returns_words",
+    "returns_borrowed_vec",
+    "returns_box",
+    "takes_mutable",
+    "dangerous",
+    "takes_py",
+    "boxed_receiver",
+]
+assert [name for name in unbound if hasattr(shapes, name)] == []
+
+assert _sample.make_hidden(1) == _sample.make_hidden(1)
+assert _sample.make_gated(1) != _sample.make_gated(1)
+assert not hasattr(_sample.GatedEnum.OFF, "extra")
+assert _sample.GatedEnum.level(level=1) != _sample.GatedEnum.level(level=1)

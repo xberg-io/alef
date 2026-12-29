@@ -10,10 +10,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 
 - Python: a unit variant of an enum that also has data variants is a class attribute, such as `Backend.CPU`, and is
-  declared in the `.pyi` (#1357).
+  declared in the `.pyi` (#1357). Without `PartialEq` on the Rust enum, `==` is identity comparison, so a variant a
+  method or function returns does not equal `Backend.CPU`.
 - Python: a data enum wrapper exposes the enum's public inherent methods, with their stubs (#1358). Not covered:
-  fieldless enums, `async` and `&mut self` methods, methods taking a named type, and a method whose Python name a
-  variant accessor or constructor already has.
+  fieldless enums, `async`, `unsafe` and `&mut self` methods, and a method whose Python name a variant accessor or
+  constructor already has. Parameters are limited to scalars, strings, byte and scalar slices, and `Option` or `Vec`
+  of scalars, and none may be named `py`; returns are limited to those, the types with a class, and `Result` with a
+  string, `anyhow` or surface error. A method left out is warned about. `exclude.methods` now applies to enum methods.
 
 - `alef test --e2e --coverage` instruments the project's own `e2e` commands for Python (pytest-cov), Ruby (`Coverage`),
   C# (coverlet) and Java (JaCoCo), so these need no `e2e_coverage` command. The report names repository paths. The
@@ -26,7 +29,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   unless the type also implements `Hash`, so they can no longer be put in a `set` or used as `dict` keys. Migration:
   derive `Hash` on the Rust type, or key on `id(value)`. Not covered: fieldless enums, the `@dataclass` options
   types, and structs that cannot be rebuilt from their wrapper without loss (private or excluded fields,
-  `Duration`, paths, JSON values, `char`, newtypes).
+  `Duration`, paths, JSON values, `char`, newtypes); a comparison left out is warned about. An `impl` behind a
+  `#[cfg]`, its own or an enclosing module's, is not bound.
+- **Breaking** (Python): the conversion cache of an options value holding a binding object (anything but a scalar or
+  a container) matches it by identity, not by equality, so an equal but distinct object is converted again.
 - **Breaking** (Node): a tagged-union member declares an `Option` field and a bare `#[serde(default)]` field as
   optional (#1329). A consumer that reads such a key from a returned value now sees `T | undefined` under strict
   checks. Migration: handle the missing case, for example `value.additionalFiles ?? []`. A field with
