@@ -52,7 +52,7 @@ fn config_api(directory: &Path, history: &[&[&str]]) -> ApiSurface {
     api
 }
 
-fn externs(ty: &TypeDef, excluded: &HashSet<String>) -> String {
+pub(super) fn externs(ty: &TypeDef, excluded: &HashSet<String>) -> String {
     let names = HashSet::new();
     super::extern_block::emit_extern_block_for_type(
         ty,
@@ -67,7 +67,7 @@ fn externs(ty: &TypeDef, excluded: &HashSet<String>) -> String {
     )
 }
 
-fn wrappers(api: &ApiSurface, excluded: &HashSet<String>) -> String {
+pub(super) fn wrappers(api: &ApiSurface, excluded: &HashSet<String>) -> String {
     let names = HashSet::new();
     super::wrappers::emit_type_wrapper(
         &api.types[0],
@@ -85,7 +85,7 @@ fn wrappers(api: &ApiSurface, excluded: &HashSet<String>) -> String {
     )
 }
 
-fn initializer_count(externs: &str) -> usize {
+pub(super) fn initializer_count(externs: &str) -> usize {
     externs.matches("#[swift_bridge(init)]").count()
 }
 
@@ -104,7 +104,7 @@ fn a_map_field_keeps_recorded_and_canonical_initializers() {
 }
 
 /// Compiles `core` as the `sample_core` module beside the emitted wrappers and runs `main`.
-fn compile_and_run(directory: &Path, parts: &[&str; 3]) {
+pub(super) fn compile_and_run(directory: &Path, parts: &[&str; 3]) {
     let [core, wrappers, main] = parts;
     let source = ["mod sample_core {", core, "}", wrappers, main].join("\n");
     let source_path = directory.join("probe.rs");
@@ -269,7 +269,7 @@ fn main() {
     compile_and_run(directory.path(), &[NEWTYPES, &wrappers, CALL]);
 }
 
-fn extracted(source_text: &str) -> ApiSurface {
+pub(super) fn extracted(source_text: &str) -> ApiSurface {
     let directory = tempfile::tempdir().unwrap();
     let source = directory.path().join("lib.rs");
     std::fs::write(&source, source_text).unwrap();

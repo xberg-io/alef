@@ -15,6 +15,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Swift: an initializer of a type without serde derives assigns its string, path, `char`, JSON and list arguments
+  instead of dropping them. An argument whose declared type cannot be shown to take the value (a reference, `Rc`, a set,
+  a boxed element, or a sanitized list of a serde type) gets no initializer (#1325).
 - Swift: a map field, an optional list or another field that crosses the bridge as JSON no longer removes the type's
   Rust-bridge initializers and `new_with_fields`; the constructor takes such a field as a JSON string and panics on
   invalid JSON. A field whose decode cannot be shown to compile (one naming a user type, `bytes`, a sanitized type, a

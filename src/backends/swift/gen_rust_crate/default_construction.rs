@@ -5,6 +5,7 @@
 //! delegates here. The emitted code creates a `Default` instance and assigns each
 //! field individually via serde JSON round-trips and native unwrapping.
 
+use crate::backends::swift::gen_rust_crate::argument_assignment::unserialized_value;
 use crate::backends::swift::gen_rust_crate::feature_gate;
 use crate::backends::swift::gen_rust_crate::type_bridge::{
     enum_from_string_fn_name, field_needs_json_bridge, needs_json_bridge, swift_bridge_rust_type,
@@ -331,20 +332,14 @@ pub(crate) fn emit_default_construction_body(
                         },
                     ));
                 }
-            } else {
-                out.push_str(&crate::backends::swift::template_env::render(
-                    "default_field_vec_non_primitive_comment.jinja",
-                    crate::alef_context! {
-                        name => &name,
-                    },
-                ));
+            } else if let Some(value) = unserialized_value(f, &param) {
+                out.push_str(&value_assignment(&name, &value));
             }
         } else if matches!(f.ty, TypeRef::Char) {
             if !ty.has_serde {
-                out.push_str(&crate::backends::swift::template_env::render(
-                    "default_field_string_like_non_serde_comment.jinja",
-                    crate::alef_context! { name => &name },
-                ));
+                if let Some(value) = unserialized_value(f, &param) {
+                    out.push_str(&value_assignment(&name, &value));
+                }
             } else if f.optional {
                 out.push_str(&crate::backends::swift::template_env::render(
                     "default_field_optional_char_assign.jinja",
@@ -364,10 +359,9 @@ pub(crate) fn emit_default_construction_body(
             }
         } else if matches!(f.ty, TypeRef::String | TypeRef::Path | TypeRef::Json) {
             if !ty.has_serde {
-                out.push_str(&crate::backends::swift::template_env::render(
-                    "default_field_string_like_non_serde_comment.jinja",
-                    crate::alef_context! { name => &name },
-                ));
+                if let Some(value) = unserialized_value(f, &param) {
+                    out.push_str(&value_assignment(&name, &value));
+                }
             } else if is_native_string(f) {
                 out.push_str(&crate::backends::swift::template_env::render(
                     "default_field_native_string_assign.jinja",
@@ -385,10 +379,7 @@ pub(crate) fn emit_default_construction_body(
                 ));
             }
         } else if matches!(f.ty, TypeRef::Bytes) {
-            out.push_str(&crate::backends::swift::template_env::render(
-                "default_field_bytes_assign.jinja",
-                crate::alef_context! { name => &name, value => bytes_field_value(&name, f) },
-            ));
+            out.push_str(&value_assignment(&name, &bytes_field_value(&name, f)));
         } else if matches!(f.ty, TypeRef::Duration) {
             if f.optional {
                 out.push_str(&crate::backends::swift::template_env::render(
@@ -413,6 +404,13 @@ pub(crate) fn emit_default_construction_body(
         crate::alef_context! { ty_name => &ty.name },
     ));
     out
+}
+
+fn value_assignment(name: &str, value: &str) -> String {
+    crate::backends::swift::template_env::render(
+        "default_field_value_assign.jinja",
+        crate::alef_context! { name => name, value => value },
+    )
 }
 
 /// Re-wrap every scalar leaf of a decoded value in its tuple newtype, through `Option` and `Vec`.

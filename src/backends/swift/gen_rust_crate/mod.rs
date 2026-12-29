@@ -5,6 +5,7 @@
 //! - `src/lib.rs` — `#[swift_bridge::bridge] mod ffi { … }` plus wrapper newtypes and shims
 //! - `build.rs` — calls `swift_bridge_build::parse_bridges` to run codegen at build time
 
+mod argument_assignment;
 mod artifacts;
 pub(crate) mod bridge_error;
 #[cfg(test)]
@@ -48,6 +49,8 @@ mod tagged_enum_wiring_tests;
 pub(crate) mod text_projection;
 pub mod trait_bridge;
 pub(crate) mod type_bridge;
+#[cfg(test)]
+mod unserialized_constructor_tests;
 mod untyped_fields;
 pub(crate) mod wrappers;
 
