@@ -179,8 +179,7 @@ pub fn emit_javadoc(out: &mut String, doc: &str, indent: &str) {
     }
     out.push_str(indent);
     out.push_str("/**\n");
-    for line in doc.lines() {
-        let escaped = escape_block_comment_close(&escape_javadoc_line(line));
+    for escaped in super::javadoc_body_lines(doc, |line| escape_block_comment_close(&escape_javadoc_line(line))) {
         let trimmed = escaped.trim_end();
         if trimmed.is_empty() {
             out.push_str(indent);

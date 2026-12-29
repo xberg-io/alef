@@ -409,10 +409,7 @@ fn emit_javadoc_with_deprecation(
     }
     out.push_str(indent);
     out.push_str("/**\n");
-    let mut lines: Vec<String> = transformed
-        .lines()
-        .map(|line| escape_javadoc_line(line).trim_end().to_string())
-        .collect();
+    let mut lines = crate::codegen::doc_emission::javadoc_body_lines(&transformed, escape_javadoc_line);
     if let Some(message) = deprecated {
         // Escape the tag's message but not the leading `@`: escape_javadoc_line turns
         // every `@` into `{@literal @}` so Rust doc attributes cannot become Javadoc

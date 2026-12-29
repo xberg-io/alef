@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- Java: a fenced code example in Rust documentation is rendered as an escaped `<pre><code>` block, and the
+  documentation of generated exception classes is escaped like every other Javadoc comment, so `javadoc` with
+  doclint accepts them (#1335).
+
 ## [1.5.0] - 2026-12-29
 
 ### Added

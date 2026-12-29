@@ -4,7 +4,7 @@ package {{ package }};
 {% if doc %}
 /**
 {% for line in doc_lines %}
- * {{ line }}
+ *{{ (" " ~ line) if line else "" }}
 {% endfor %}
  */
 {% else %}
@@ -59,7 +59,12 @@ public class {{ base_name }} extends {{ base_parent }}{{ (" implements " ~ inter
 {% endif %}
 {% for m in methods %}
 
-{% if m.doc %}  /** {{ m.doc }} */
+{% if m.doc_lines %}
+  /**
+{% for line in m.doc_lines %}
+   *{{ (" " ~ line) if line else "" }}
+{% endfor %}
+   */
 {% else %}  /** Returns the {{ m.field_name }} for this error. */
 {% endif %}  public {{ m.java_type }} {{ m.getter_name }}() { return this.{{ m.field_name }}; }
 {% endfor %}

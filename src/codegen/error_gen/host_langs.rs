@@ -238,10 +238,17 @@ fn java_error_method_infos(error: &ErrorDef) -> Vec<serde_json::Value> {
                 "default_value": default_value,
                 "nullable": duration_shape(&m.return_type) == Some(DurationShape::Optional),
                 "is_duration": duration_shape(&m.return_type).is_some(),
-                "doc": m.doc,
+                "doc_lines": java_doc_lines(&m.doc),
             })
         })
         .collect()
+}
+
+fn java_doc_lines(doc: &str) -> Vec<String> {
+    crate::codegen::doc_emission::javadoc_body_lines(
+        doc,
+        crate::backends::java::gen_bindings::helpers::escape_javadoc_line,
+    )
 }
 
 pub(crate) fn gen_java_error_types_with_interfaces(
@@ -255,7 +262,7 @@ pub(crate) fn gen_java_error_types_with_interfaces(
     let mut files = Vec::with_capacity(error.variants.len() + 1);
 
     let base_name = format!("{}Exception", error.name);
-    let doc_lines: Vec<&str> = error.doc.lines().collect();
+    let doc_lines = java_doc_lines(&error.doc);
 
     let method_infos = java_error_method_infos(error);
     let has_methods = !method_infos.is_empty();
@@ -281,7 +288,7 @@ pub(crate) fn gen_java_error_types_with_interfaces(
 
     for variant in &error.variants {
         let class_name = format!("{}Exception", variant.name);
-        let doc_lines: Vec<&str> = variant.doc.lines().collect();
+        let doc_lines = java_doc_lines(&variant.doc);
 
         let content = crate::codegen::template_env::render(
             "error_gen/java_error_variant.jinja",
