@@ -12,6 +12,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Java: a fenced code example in Rust documentation is rendered as an escaped `<pre><code>` block, and the
   documentation of generated exception classes is escaped like every other Javadoc comment, so `javadoc` with
   doclint accepts them (#1335).
+- PHP: a documentation snippet builds a `json_object` argument with the DTO the core signature declares when the
+  call configures no `options_type`, instead of passing an array the facade rejects with a `TypeError` (#1333).
 
 ## [1.5.0] - 2026-12-29
 

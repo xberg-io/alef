@@ -77,9 +77,15 @@ pub(super) fn render_in_session(
     let options_via = override_config
         .and_then(|value| value.options_via.as_deref())
         .unwrap_or("array");
+    let typed_args = if options_via == "json" {
+        recipe.args.to_vec()
+    } else {
+        let target = recipe.clone().with_functions(session.functions()).target_params(lang);
+        with_declared_dto_types(recipe.args, recipe.options_type, target, type_defs)
+    };
     let mut imports = Vec::new();
     let (mut setup_lines, mut args, _) = super::args::build_args_and_setup(
-        recipe.args,
+        &typed_args,
         &class_name,
         &HashMap::new(),
         fixture,
@@ -212,6 +218,32 @@ pub(super) fn render_in_session(
     Ok(body)
 }
 
+/// `args` with the DTO the core signature declares filled in as the `element_type` of each
+/// `json_object` argument the configuration names no type for. The PHP facade declares that
+/// argument with the DTO class, so passing the fixture object as an array is a `TypeError`.
+fn with_declared_dto_types(
+    args: &[crate::e2e::config::ArgMapping],
+    options_type: Option<&str>,
+    target: crate::e2e::codegen::call_ir::TargetParams<'_>,
+    type_defs: &[crate::core::ir::TypeDef],
+) -> Vec<crate::e2e::config::ArgMapping> {
+    let mut typed = args.to_vec();
+    for (index, arg) in typed.iter_mut().enumerate() {
+        if arg.arg_type != "json_object" || arg.element_type.is_some() || options_type.is_some() {
+            continue;
+        }
+        arg.element_type = target
+            .declared_type_name(&arg.name, index)
+            .filter(|name| {
+                type_defs
+                    .iter()
+                    .any(|def| def.name == *name && def.has_serde && !def.is_opaque && !def.is_trait)
+            })
+            .map(str::to_string);
+    }
+    typed
+}
+
 fn render_http_snippet(fixture: &Fixture) -> Result<String> {
     let http = fixture.http.as_ref().expect("HTTP fixture checked by caller");
     let plan = crate::e2e::codegen::client::http_call::plan_request(http);
@@ -252,6 +284,10 @@ fn render_http_snippet(fixture: &Fixture) -> Result<String> {
         },
     ))
 }
+
+#[cfg(test)]
+#[path = "snippet_dto_tests.rs"]
+mod dto_tests;
 
 #[cfg(test)]
 mod tests {
