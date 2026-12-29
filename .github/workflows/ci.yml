@@ -424,6 +424,10 @@ jobs:
         if: runner.os == 'Linux'
         timeout-minutes: 30
         run: mise run test:run -- --test opaque_borrow_native -- --ignored --skip php --test-threads=1 --nocapture
+      - name: Borrowed parameter shapes compile in the Python, Node, Ruby, wasm, R and Elixir bindings
+        if: runner.os == 'Linux'
+        timeout-minutes: 30
+        run: mise run test:run -- --test borrow_shapes_native -- --ignored --skip php --test-threads=1 --nocapture
       - name: Verify emitted Swift callback policy
         if: runner.os == 'macOS'
         timeout-minutes: 10
@@ -545,6 +549,8 @@ jobs:
         run: >-
           mise run test:run -- --test opaque_borrow_native --
           --ignored --exact should_compile_the_php_binding_when_functions_borrow_opaque_handles --nocapture
+      - name: Borrowed parameter shapes compile in the PHP binding
+        run: mise run test:run -- --test borrow_shapes_native -- --ignored php --test-threads=1 --nocapture
 
   # The `#[ignore]`d Dart fixtures run flutter_rust_bridge codegen over alef's bridge, compile it
   # and drive it from Dart, which the `test` job cannot: it has no codegen CLI. ~keep

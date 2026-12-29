@@ -19,6 +19,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   optional (#1329). A consumer that reads such a key from a returned value now sees `T | undefined` under strict
   checks. Migration: handle the missing case, for example `value.additionalFiles ?? []`. A field with
   `#[serde(default = "path")]` stays required.
+- **Breaking** (Python, Node, Ruby, PHP, Elixir, WebAssembly, R): generation fails with `unsupported_borrow_shape`
+  for a parameter the binding cannot borrow from its own value, instead of writing a crate that does not compile
+  or a stub (#1368): `&[&Struct]`, `Option<&Vec<Struct>>`, `&Option<Struct>`, `&Box<T>`, `&Arc<T>`, `&[Box<T>]` of
+  a struct or enum, and `'static` borrows of structs, enums, string slices or char slices. Migration: take `&T`,
+  `&[T]`, `Option` of either or `&Vec<T>`, or exclude the item. `suppress_validation_codes =
+  ["unsupported_borrow_shape"]` restores the previous output.
 
 ### Changed
 
@@ -29,9 +35,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Every Rust binding: `&[&String]` and `&[&char]` parameters, their `Option` and `&Vec` forms, compile (#1368).
+- PHP: a `&Vec<Struct>` parameter compiles (#1368).
 - Node, WebAssembly, Elixir, R, Ruby and Python: functions and methods taking `&Struct`, `&[Struct]` or an `Option`
-  of either delegate and compile (#1359). Other borrows of them (`&[&Struct]`, `Option<&Vec<Struct>>`, `&Box<Struct>`,
-  `&Arc<Struct>`, `'static`) are not covered.
+  of either delegate and compile (#1359).
 - Every Rust binding: a `&[char]` parameter is converted from the strings the binding receives, taking the first
   character of each, and `*` for an empty one (#1360).
 - R: a method's numeric arguments are cast beside a let-bound parameter, and a fallible method returning an unsigned
