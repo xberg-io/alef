@@ -12,6 +12,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - e2e (Java, C#, Kotlin): a `min_length` or `max_length` assertion on a byte-array result measures the array instead
   of being skipped or emitting a `String` accessor. Java and C# also read a call-level `result_is_bytes`, and all
   three recognize a `Vec<u8>` return from the IR (#1339).
+- e2e: an `element_type` naming a scalar (`u32`, `u64`, ...) is no longer treated as a DTO: Java, Kotlin, C#, PHP and
+  Dart emit a list of the binding's numeric type instead of importing or deserializing a class named `u32` (#1338).
 
 ## [1.5.0] - 2026-12-29
 

@@ -1,12 +1,11 @@
 use crate::core::config::ResolvedCrateConfig;
 use crate::core::ir::{EnumDef, TypeRef};
 use crate::e2e::codegen::call_ir::TargetParams;
+use crate::e2e::codegen::scalar_element::{ScalarElement, scalar_element};
 use crate::e2e::escape::escape_java;
 use heck::ToUpperCamelCase;
 
-use super::values::{
-    emit_java_object_array, is_java_builtin_type, is_numeric_type_hint, json_to_java, json_to_java_typed,
-};
+use super::values::{emit_java_object_array, is_java_builtin_type, json_to_java, json_to_java_typed};
 
 /// Build setup lines (e.g. handle creation) and the argument list for the function call.
 ///
@@ -369,7 +368,7 @@ pub(super) fn build_args_and_setup(
                                 continue;
                             }
                             // For complex types, deserialize each array element via JsonUtil.
-                            if !is_numeric_type_hint(elem_type) && !is_java_builtin_type(elem_type) {
+                            if scalar_element(elem_type).is_none() && !is_java_builtin_type(elem_type) {
                                 if crate::e2e::codegen::value_contains_mock_url_placeholder(v)
                                     && let Some(items) = v.as_array()
                                 {
@@ -399,8 +398,17 @@ pub(super) fn build_args_and_setup(
                                 continue;
                             }
                         }
-                        // Otherwise use element_type to emit the correct numeric literal suffix (f vs d).
+                        // Otherwise use element_type to emit literals of the binding's numeric type.
                         let elem_type = arg.element_type.as_deref();
+                        // A `Vec<u8>` parameter is `byte[]`, not a list.
+                        if elem_type.and_then(scalar_element) == Some(ScalarElement::U8)
+                            && let Some(items) = v.as_array()
+                        {
+                            let bytes: Vec<String> =
+                                items.iter().map(|item| json_to_java_typed(item, elem_type)).collect();
+                            parts.push(format!("new byte[] {{{}}}", bytes.join(", ")));
+                            continue;
+                        }
                         parts.push(json_to_java_typed(v, elem_type));
                         continue;
                     }

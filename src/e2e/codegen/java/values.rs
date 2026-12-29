@@ -1,3 +1,4 @@
+use crate::e2e::codegen::scalar_element::{ScalarElement, scalar_element};
 use crate::e2e::escape::escape_java;
 use crate::e2e::field_access::IrEnumMap;
 use heck::{ToLowerCamelCase, ToUpperCamelCase};
@@ -20,9 +21,22 @@ fn is_ir_enum_field(ir_enum_map: &IrEnumMap, type_name: &str, field_name: &str) 
         .is_some_and(|fields| fields.contains(field_name))
 }
 
-/// Check if a type name is a numeric type hint (f32, float, etc.) vs. a complex type name.
-pub(super) fn is_numeric_type_hint(ty: &str) -> bool {
-    matches!(ty, "f32" | "f64" | "float" | "double" | "Float" | "Double")
+/// A number as the Java value of the boxed type the binding declares for `element`: `u32` is
+/// `Integer` and `u64` is `Long` (`backends::java::type_map`), so a wider unsigned value keeps
+/// its bit pattern through a cast.
+fn java_number(n: &serde_json::Number, element: Option<ScalarElement>) -> String {
+    use ScalarElement::{F32, F64, I8, I16, I32, I64, U8, U16, U32, U64};
+    match element {
+        Some(I8 | U8) => format!("(byte) {n}"),
+        Some(I16 | U16) => format!("(short) {n}"),
+        Some(I32 | U32) if n.as_i64().is_some_and(|value| i32::try_from(value).is_err()) => format!("(int) {n}L"),
+        Some(I32 | U32) => n.to_string(),
+        Some(I64 | U64) => format!("{n}L"),
+        Some(F32) => format!("{n}f"),
+        Some(F64) => format!("{n}d"),
+        _ if n.is_f64() => format!("{n}d"),
+        _ => n.to_string(),
+    }
 }
 
 /// Check if a type name is a Java built-in type that doesn't need an import.
@@ -103,21 +117,12 @@ pub(super) fn json_to_java(value: &serde_json::Value) -> String {
 }
 
 /// Convert a JSON value to a Java literal, optionally overriding number type for array elements.
-/// `element_type` controls how numeric array elements are emitted: "f32" -> `1.0f`, otherwise `1.0d`.
+/// `element_type` controls how numeric array elements are emitted, see [`java_number`].
 pub(super) fn json_to_java_typed(value: &serde_json::Value, element_type: Option<&str>) -> String {
     match value {
         serde_json::Value::String(s) => java_string_literal(s),
         serde_json::Value::Bool(b) => b.to_string(),
-        serde_json::Value::Number(n) => {
-            if n.is_f64() {
-                match element_type {
-                    Some("f32" | "float" | "Float") => format!("{}f", n),
-                    _ => format!("{}d", n),
-                }
-            } else {
-                n.to_string()
-            }
-        }
+        serde_json::Value::Number(n) => java_number(n, element_type.and_then(scalar_element)),
         serde_json::Value::Null => "null".to_string(),
         serde_json::Value::Array(arr) => {
             let items: Vec<String> = arr.iter().map(|v| json_to_java_typed(v, element_type)).collect();

@@ -1,5 +1,6 @@
 use crate::core::config::ResolvedCrateConfig;
 use crate::core::hash::{self, CommentStyle};
+use crate::e2e::codegen::scalar_element::scalar_element;
 use crate::e2e::config::E2eConfig;
 use crate::e2e::fixture::Fixture;
 use std::collections::HashMap;
@@ -67,7 +68,7 @@ pub(super) fn render_test_file(
                 .args
                 .iter()
                 .filter_map(|a| a.element_type.as_ref().map(|t| t.to_string()))
-                .filter(|t| !super::values::is_php_reserved_type(t))
+                .filter(|t| !super::values::is_php_reserved_type(t) && scalar_element(t).is_none())
                 .collect();
             let adapter_lookup_name = call.core_lookup_name(lang);
             let adapter_request_type: Option<String> = adapter_lookup_name

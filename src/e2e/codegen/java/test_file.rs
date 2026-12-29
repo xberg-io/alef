@@ -1,12 +1,13 @@
 use crate::core::config::ResolvedCrateConfig;
 use crate::core::hash::{self, CommentStyle};
+use crate::e2e::codegen::scalar_element::scalar_element;
 use crate::e2e::config::E2eConfig;
 use crate::e2e::escape::sanitize_filename;
 use crate::e2e::fixture::Fixture;
 use heck::ToUpperCamelCase;
 
 use super::test_method::render_test_method;
-use super::values::{collect_nested_type_names, is_java_builtin_type, is_numeric_type_hint};
+use super::values::{collect_nested_type_names, is_java_builtin_type};
 use super::visitor::{java_visitor_binding, java_visitor_imports};
 
 fn resolve_handle_config_type(
@@ -131,7 +132,7 @@ pub(super) fn render_test_file(
         for arg in &call_cfg.args {
             if let Some(elem_type) = &arg.element_type
                 && arg.arg_type == "json_object"
-                && !is_numeric_type_hint(elem_type)
+                && scalar_element(elem_type).is_none()
                 && !is_java_builtin_type(elem_type)
             {
                 // Complex types in json_object arrays need JsonUtil.

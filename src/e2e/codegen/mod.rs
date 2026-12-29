@@ -80,6 +80,9 @@ pub mod r;
 pub mod recipe;
 pub mod ruby;
 pub mod rust;
+pub(crate) mod scalar_element;
+#[cfg(test)]
+mod scalar_element_tests;
 pub(crate) mod snippet_error_branch;
 pub mod streaming_assertions;
 #[cfg(test)]

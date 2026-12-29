@@ -10,7 +10,8 @@ use std::collections::HashMap;
 
 use super::stubs::emit_test_backend_with_class_name;
 use super::values::{
-    json_array_to_csharp_list, resolve_csharp_field_element_type_from_struct, resolve_csharp_field_type_from_struct,
+    csharp_scalar_type, json_array_to_csharp_list, resolve_csharp_field_element_type_from_struct,
+    resolve_csharp_field_type_from_struct,
 };
 use super::{classify_bytes_value_csharp, json_to_csharp, resolve_handle_config_type};
 
@@ -398,6 +399,7 @@ pub(super) fn build_args_and_setup(
                             let json_str = serde_json::to_string(v).unwrap_or_default();
                             let escaped = escape_csharp(&json_str);
                             let element_type = arg.element_type.as_deref().unwrap_or("object");
+                            let element_type = csharp_scalar_type(element_type).unwrap_or(element_type);
                             setup_lines.push(format!(
                                 "var {base_var} = Environment.GetEnvironmentVariable(\"{env_key}\") ?? Environment.GetEnvironmentVariable(\"MOCK_SERVER_URL\") + \"/fixtures/{fixture_id}\";"
                             ));

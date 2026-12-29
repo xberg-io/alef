@@ -1,5 +1,6 @@
 use crate::core::config::ResolvedCrateConfig;
 use crate::core::hash::{self, CommentStyle};
+use crate::e2e::codegen::scalar_element::scalar_element;
 use crate::e2e::config::E2eConfig;
 use crate::e2e::escape::sanitize_filename;
 use crate::e2e::fixture::Fixture;
@@ -378,7 +379,7 @@ pub(super) fn render_test_file_inner(
                     "String", "Int", "Long", "Short", "Byte", "Boolean", "Char", "Float", "Double", "Unit", "Any",
                     "Nothing", "List", "Map", "Set",
                 ];
-                if !KOTLIN_BUILTINS.contains(&element_type) {
+                if !KOTLIN_BUILTINS.contains(&element_type) && scalar_element(element_type).is_none() {
                     element_type_classes.insert(element_type.to_string());
                 }
             }

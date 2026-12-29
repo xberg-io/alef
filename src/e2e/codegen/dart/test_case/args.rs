@@ -12,6 +12,7 @@ use crate::core::config::ResolvedCrateConfig;
 use crate::core::ir::{EnumDef, TypeRef};
 use crate::e2e::codegen::call_ir::TargetParams;
 use crate::e2e::codegen::recipe::ResolvedE2eCallRecipe;
+use crate::e2e::codegen::scalar_element::{ScalarElement, scalar_element};
 use crate::e2e::config::ArgMapping;
 use crate::e2e::fixture::Fixture;
 
@@ -488,8 +489,31 @@ fn render_json_object_with_element_type(
         render_json_object_element_object(setup_lines, args, arg_def, elem_type, arg_value, ctx);
     } else if elem_type == "String" && arg_value.is_array() {
         render_json_object_string_array(setup_lines, args, arg_def, arg_value, ctx);
-    } else if arg_value.is_array() {
-        render_json_object_typed_array(setup_lines, args, arg_def, elem_type, arg_value, ctx);
+    } else if let Some(items) = arg_value.as_array() {
+        match scalar_element(elem_type) {
+            Some(element) if element != ScalarElement::String => {
+                let literal = dart_scalar_list(element, items);
+                if ctx.is_frb_bridge_call {
+                    args.push(format!("{}: {literal}", underscore_camel_case(&arg_def.name)));
+                } else {
+                    args.push(literal);
+                }
+            }
+            _ => render_json_object_typed_array(setup_lines, args, arg_def, elem_type, arg_value, ctx),
+        }
+    }
+}
+
+/// A list of scalars as the bridge types the parameter: the `dart:typed_data` list the binding
+/// backend maps a numeric vector to, a plain list for `bool`.
+fn dart_scalar_list(element: ScalarElement, items: &[serde_json::Value]) -> String {
+    let typed = element
+        .primitive()
+        .and_then(|primitive| crate::backends::dart::type_map::dart_typed_list_for(&TypeRef::Primitive(primitive)));
+    let values = items.iter().map(ToString::to_string).collect::<Vec<_>>().join(", ");
+    match typed {
+        Some(list) => format!("{list}.fromList([{values}])"),
+        None => format!("[{values}]"),
     }
 }
 

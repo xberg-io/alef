@@ -97,6 +97,13 @@ pub(crate) fn generate_from_toml(
         .generate(&[group], &e2e, &resolved, type_defs, &[], functions, &[])
         .expect("e2e codegen succeeds")
         .iter()
+        // Build manifests add nothing to assert on and bury a failure message.
+        .filter(|file| {
+            !file
+                .path
+                .extension()
+                .is_some_and(|extension| ["xml", "kts", "csproj", "properties"].iter().any(|it| extension == *it))
+        })
         .map(|file| format!("// ==== {} ====\n{}\n", file.path.display(), file.content))
         .collect()
 }

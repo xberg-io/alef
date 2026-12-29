@@ -6,9 +6,29 @@
 //! through `values::` so every existing call site (`csharp_object_initializer`) keeps calling
 //! these by their bare names.
 
+use crate::e2e::codegen::scalar_element::{ScalarElement, scalar_element};
 use crate::e2e::escape::escape_csharp;
 
 use super::{json_to_csharp, render_collection_literal};
+
+/// The C# spelling of a numeric or boolean element hint (`backends::csharp::type_map`). Strings
+/// and `f32` keep their own arms in [`json_array_to_csharp_list`].
+pub(crate) fn csharp_scalar_type(element_type: &str) -> Option<&'static str> {
+    Some(match scalar_element(element_type)? {
+        ScalarElement::Bool => "bool",
+        ScalarElement::I8 => "sbyte",
+        ScalarElement::U8 => "byte",
+        ScalarElement::I16 => "short",
+        ScalarElement::U16 => "ushort",
+        ScalarElement::I32 => "int",
+        ScalarElement::U32 => "uint",
+        ScalarElement::I64 => "long",
+        ScalarElement::U64 => "ulong",
+        ScalarElement::F64 => "double",
+        ScalarElement::F32 => "float",
+        ScalarElement::String => return None,
+    })
+}
 
 /// Convert a JSON array to a typed C# `List<T>` (or, for `"u8"`, `byte[]`) expression.
 ///
@@ -31,6 +51,11 @@ pub(crate) fn json_array_to_csharp_list(arr: &[serde_json::Value], element_type:
                 .map(|v| v.as_u64().map(|n| n.to_string()).unwrap_or_else(|| json_to_csharp(v)))
                 .collect();
             render_collection_literal("new byte[]", items)
+        }
+        Some(et) if csharp_scalar_type(et).is_some() => {
+            let items: Vec<String> = arr.iter().map(json_to_csharp).collect();
+            let csharp_type = csharp_scalar_type(et).unwrap_or_default();
+            render_collection_literal(&format!("new List<{csharp_type}>()"), items)
         }
         Some("(String, String)") => {
             let items: Vec<String> = arr

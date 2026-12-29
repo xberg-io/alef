@@ -1,5 +1,6 @@
 //! Kotlin JSON value helpers.
 
+use crate::e2e::codegen::scalar_element::ScalarElement;
 use crate::e2e::escape::escape_kotlin;
 
 /// The JVM's `CONSTANT_Utf8` constant-pool entry -- and `kotlinc`'s own enforcement of the same
@@ -66,6 +67,22 @@ pub(super) fn json_to_kotlin(value: &serde_json::Value) -> String {
             let json_str = serde_json::to_string(value).unwrap_or_default();
             kotlin_string_literal(&json_str)
         }
+    }
+}
+
+/// A number as the Kotlin value of the type the binding declares for `element`
+/// (`backends::kotlin::type_map`): `u32` is `Int` and `u64` is `Long`.
+pub(super) fn kotlin_number(n: &serde_json::Number, element: Option<ScalarElement>) -> String {
+    use ScalarElement::{F32, F64, I8, I16, I32, I64, U8, U16, U32, U64};
+    match element {
+        Some(I8 | U8) => format!("{n}.toByte()"),
+        Some(I16 | U16) => format!("{n}.toShort()"),
+        Some(I32 | U32) if n.as_i64().is_some_and(|value| i32::try_from(value).is_err()) => format!("{n}L.toInt()"),
+        Some(I32 | U32) => n.to_string(),
+        Some(I64 | U64) => format!("{n}L"),
+        Some(F32) => format!("{n}f"),
+        Some(F64) if !n.is_f64() => format!("{n}.0"),
+        _ => json_to_kotlin(&serde_json::Value::Number(n.clone())),
     }
 }
 
