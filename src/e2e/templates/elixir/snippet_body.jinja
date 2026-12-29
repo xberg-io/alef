@@ -3,7 +3,20 @@
 {% for line in setup_lines %}
 {% if expects_error %}  {% endif %}{{ line }}
 {% endfor %}
+{% if tagged_error %}
+  case {{ call_expr }} do
+    {:ok, {{ "_" if returns_void else ("stream" if is_streaming else result_var) }}} ->
 {% if returns_void %}
+      IO.puts("ok")
+{% elif is_streaming %}
+      IO.inspect(Enum.to_list(stream))
+{% else %}
+      IO.inspect({{ result_var }})
+{% endif %}
+    {:error, reason} ->
+      IO.puts(:stderr, "Error: #{inspect(reason)}")
+  end
+{% elif returns_void %}
 {% if expects_error %}  {% endif %}{% if tagged_result %}{:ok, _} = {% endif %}{{ call_expr }}
 {% elif is_streaming and tagged_result %}
 {:ok, stream} = {{ call_expr }}

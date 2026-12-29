@@ -53,6 +53,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   another target), documentation snippets await the default export if the resolved build has one (#1328).
 - e2e (Kotlin): `min_length` / `max_length` on a simple result use `count()`, which compiles for `String`, `ByteArray`
   and lists alike (#1351).
+- e2e (Elixir): a documentation snippet that expects a failure from a tagged call matches `{:error, reason}` instead
+  of binding the tuple and ignoring it (#1352).
 
 ## [1.5.0] - 2026-12-29
 

@@ -143,13 +143,14 @@ pub(super) fn render_in_session(
         .unwrap_or(call.returns_result || has_client_factory);
     // The same `{:ok, _}` handling the executable fixture applies to a tagged result. ~keep
     let tagged_result = returns_result && !expects_error;
+    let tagged_error = returns_result && expects_error;
     Ok(crate::e2e::template_env::render(
         "elixir/snippet_body.jinja",
         crate::alef_context! {
             setup_lines => setup_lines, call_expr => call_expr, result_var => call.effective_result_var(),
             returns_void => call.returns_void, is_streaming => is_streaming,
             expects_error => expects_error, presentation => presentation,
-            tagged_result => tagged_result,
+            tagged_result => tagged_result, tagged_error => tagged_error,
         },
     ))
 }
@@ -631,6 +632,37 @@ mod tests {
 
         assert!(body.contains("rescue\n  error ->"), "{body}");
         assert!(!body.contains("expected call to fail"), "{body}");
+    }
+
+    /// GH#1352: an expected failure arrives as `{:error, reason}`, not only as an exception.
+    #[test]
+    fn an_expected_error_of_a_tagged_call_is_matched() {
+        let fixture: Fixture = serde_json::from_value(serde_json::json!({
+            "id": "invalid_input", "description": "Reject invalid input", "input": null,
+            "assertions": [{"type": "error"}]
+        }))
+        .expect("fixture");
+        let mut e2e = E2eConfig::default();
+        e2e.call.function = "process".into();
+        e2e.call.module = "sample".into();
+        e2e.call.result_var = "result".into();
+        e2e.call.returns_result = true;
+
+        let body = render_snippet_body(&fixture, &e2e, &ResolvedCrateConfig::default(), &[], &[]).expect("snippet");
+
+        let expected = concat!(
+            "try do\n",
+            "  case Sample.process() do\n",
+            "    {:ok, result} ->\n",
+            "      IO.inspect(result)\n",
+            "    {:error, reason} ->\n",
+            "      IO.puts(:stderr, \"Error: #{inspect(reason)}\")\n",
+            "  end\n",
+            "rescue\n",
+            "  error -> IO.puts(:stderr, \"#{inspect(error.__struct__)}: #{Exception.message(error)}\")\n",
+            "end"
+        );
+        assert_eq!(body.trim_end(), expected);
     }
 
     #[test]
