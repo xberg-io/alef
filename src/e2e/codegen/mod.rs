@@ -72,6 +72,8 @@ pub(crate) mod loop_binding;
 pub(crate) mod mock_assertions;
 #[cfg(test)]
 mod named_call_options_type_tests;
+#[cfg(test)]
+mod node_duplicate_import_tests;
 pub(crate) mod not_error_presence;
 pub(crate) mod payload_union_skip;
 pub mod php;

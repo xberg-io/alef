@@ -38,6 +38,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   tagged result (#1326).
 - e2e (Zig): a `$mock_url` placeholder inside a `config` or handle JSON argument is replaced with the fixture's mock
   server URL instead of being emitted literally (#1340).
+- e2e (Node): a `json_object` argument whose `element_type` matches the call's `options_type` imports the identifier
+  once, and napi object types are imported as `type` (#1343).
 
 ## [1.5.0] - 2026-12-29
 
