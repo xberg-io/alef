@@ -94,8 +94,17 @@ pub(in crate::backends::rustler::gen_bindings) fn gen_nif_async_method(
                 && !shared::is_named_ref_param_pub(p, opaque_types)
         })
         && shared::is_delegatable_return(&method.return_type);
-    let can_delegate =
-        shared::can_auto_delegate(method, opaque_types) || has_default_params || can_delegate_refmut_opaque;
+    // A configured adapter body outranks string slice delegation. ~keep
+    let can_delegate_string_slices = !adapter_bodies.contains_key(&format!("{struct_name}.{}", method.name))
+        && crate::backends::rustler::gen_bindings::public_api_args::method_delegates_with_string_slices(
+            method,
+            is_opaque,
+            opaque_types,
+        );
+    let can_delegate = shared::can_auto_delegate(method, opaque_types)
+        || has_default_params
+        || can_delegate_refmut_opaque
+        || can_delegate_string_slices;
 
     let mut deser_preamble = build_default_deser_preamble(
         &method.params,

@@ -193,7 +193,7 @@ fn vec_inner_is_ref(ty: &syn::Type) -> bool {
         ty
     };
 
-    let to_check = if let syn::Type::Path(type_path) = deref_ty {
+    let mut to_check = if let syn::Type::Path(type_path) = deref_ty {
         if let Some(seg) = type_path.path.segments.last() {
             if seg.ident == "Option" {
                 if let Some(inner) = type_resolver::extract_single_generic_arg_syn(seg) {
@@ -210,6 +210,11 @@ fn vec_inner_is_ref(ty: &syn::Type) -> bool {
     } else {
         Box::new(deref_ty.clone())
     };
+
+    // `Option<&[&str]>` borrows the slice inside the `Option`. ~keep
+    if let syn::Type::Reference(r) = to_check.as_ref() {
+        to_check = r.elem.clone();
+    }
 
     match to_check.as_ref() {
         syn::Type::Slice(slice) => matches!(*slice.elem, syn::Type::Reference(_)),

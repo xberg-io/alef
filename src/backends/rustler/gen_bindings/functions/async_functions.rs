@@ -91,8 +91,13 @@ pub(in crate::backends::rustler::gen_bindings) fn gen_nif_async_function(
         false
     });
 
-    let can_delegate =
-        shared::can_auto_delegate_function(func, opaque_types) || has_default_params || has_batch_vec_params;
+    let can_delegate = shared::can_auto_delegate_function(func, opaque_types)
+        || crate::backends::rustler::gen_bindings::public_api_args::function_delegates_with_string_slices(
+            func,
+            opaque_types,
+        )
+        || has_default_params
+        || has_batch_vec_params;
 
     let mut guard_held_across_await = false;
     let body = if can_delegate {

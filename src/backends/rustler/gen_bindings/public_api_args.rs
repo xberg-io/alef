@@ -55,6 +55,44 @@ pub(in crate::backends::rustler::gen_bindings) fn has_fallible_deserialization_p
     })
 }
 
+/// Whether every parameter converts to its core argument, counting `&[String]` and `&[&str]`, which
+/// the shared predicates reject but every call-argument builder here lends from the owned `Vec`.
+pub(in crate::backends::rustler::gen_bindings) fn params_delegate_with_string_slices(
+    params: &[ParamDef],
+    opaque_types: &AHashSet<String>,
+) -> bool {
+    params.iter().all(|param| {
+        let string_slice = !param.is_mut
+            && matches!(&param.ty, TypeRef::Vec(inner) if matches!(inner.as_ref(), TypeRef::String | TypeRef::Char));
+        !param.sanitized
+            && crate::codegen::shared::is_delegatable_param(&param.ty, opaque_types)
+            && (!crate::codegen::shared::is_named_ref_param_pub(param, opaque_types) || string_slice)
+    })
+}
+
+pub(in crate::backends::rustler::gen_bindings) fn function_delegates_with_string_slices(
+    function: &crate::core::ir::FunctionDef,
+    opaque_types: &AHashSet<String>,
+) -> bool {
+    !function.sanitized
+        && params_delegate_with_string_slices(&function.params, opaque_types)
+        && crate::codegen::shared::is_delegatable_return(&function.return_type)
+}
+
+/// A `&mut self` method delegates only through an opaque handle's write lock.
+pub(in crate::backends::rustler::gen_bindings) fn method_delegates_with_string_slices(
+    method: &crate::core::ir::MethodDef,
+    is_opaque: bool,
+    opaque_types: &AHashSet<String>,
+) -> bool {
+    let needs_handle =
+        matches!(method.receiver, Some(crate::core::ir::ReceiverKind::RefMut)) && method.trait_source.is_none();
+    (is_opaque || !needs_handle)
+        && !method.sanitized
+        && params_delegate_with_string_slices(&method.params, opaque_types)
+        && crate::codegen::shared::is_delegatable_return(&method.return_type)
+}
+
 pub(in crate::backends::rustler::gen_bindings) fn function_deserialization_introduces_result(
     function: &crate::core::ir::FunctionDef,
     opaque_types: &AHashSet<String>,
@@ -70,8 +108,10 @@ pub(in crate::backends::rustler::gen_bindings) fn function_deserialization_intro
     let has_named_vec = function.params.iter().any(|param| {
         matches!(&param.ty, TypeRef::Vec(inner) if matches!(inner.as_ref(), TypeRef::Named(name) if !opaque_types.contains(name)))
     });
-    let can_delegate =
-        crate::codegen::shared::can_auto_delegate_function(function, opaque_types) || has_default || has_named_vec;
+    let can_delegate = crate::codegen::shared::can_auto_delegate_function(function, opaque_types)
+        || function_delegates_with_string_slices(function, opaque_types)
+        || has_default
+        || has_named_vec;
     can_delegate && has_fallible_deserialization_params(&function.params, opaque_types, default_types)
 }
 
@@ -98,8 +138,10 @@ pub(in crate::backends::rustler::gen_bindings) fn method_deserialization_introdu
                 && !crate::codegen::shared::is_named_ref_param_pub(param, opaque_types)
         })
         && crate::codegen::shared::is_delegatable_return(&method.return_type);
-    let can_delegate =
-        crate::codegen::shared::can_auto_delegate(method, opaque_types) || has_default || can_delegate_refmut;
+    let can_delegate = crate::codegen::shared::can_auto_delegate(method, opaque_types)
+        || method_delegates_with_string_slices(method, is_opaque, opaque_types)
+        || has_default
+        || can_delegate_refmut;
     can_delegate && has_fallible_deserialization_params(&method.params, opaque_types, default_types)
 }
 

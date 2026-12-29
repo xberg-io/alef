@@ -19,6 +19,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Ruby, Elixir and R: without `[crates.output]` or `[workspace.output_template]`, the sources are written into the
   crate the scaffold creates and the Elixir modules under `lib/`, not into the package root (#1341). Delete the
   files an earlier run left in `packages/ruby`, `packages/elixir`, `packages/r` and `packages/rR`.
+- Elixir: a function or method taking `&[String]` or `&[&str]` is delegated even without a configuration or
+  named-vector parameter beside it, instead of raising `Not implemented` or failing the build, and
+  `Option<&[&str]>` is lent as borrowed strings (#1346).
 - Java: a fenced code example in Rust documentation is rendered as an escaped `<pre><code>` block, and the
   documentation of generated exception classes is escaped like every other Javadoc comment, so `javadoc` with
   doclint accepts them (#1335).
