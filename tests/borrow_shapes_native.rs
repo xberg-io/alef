@@ -124,6 +124,15 @@ fn php_returns_a_serde_unit_enum_without_requiring_debug() {
     assert!(!binding.contains("{:?}"), "{binding}");
 }
 
+/// Assert that the PHP binding of `core` formats the return of `sample_core::{function}()` with `Debug`.
+fn assert_php_formats_with_debug(core: &str, function: &str) {
+    let root = tempfile::tempdir().expect("tempdir");
+    let manifest = generate(root.path(), Language::Php, &PhpBackend, core);
+    let binding = std::fs::read_to_string(manifest.with_file_name("src").join("lib.rs")).expect("binding source");
+    let expected = format!("format!(\"{{:?}}\", sample_core::{function}())");
+    assert!(binding.contains(&expected), "{binding}");
+}
+
 #[test]
 fn php_formats_every_other_enum_return_with_debug() {
     const OTHERS: &str = "
@@ -146,4 +155,37 @@ pub fn bare() -> Bare { Bare::First }
             "{call}: {binding}"
         );
     }
+}
+
+#[test]
+fn php_formats_an_enum_with_a_hidden_data_variant_with_debug() {
+    let core = "
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+pub enum Kind { Plain, #[doc(hidden)] Sized(u32) }
+
+pub fn kind() -> Kind { Kind::Plain }
+";
+    assert_php_formats_with_debug(core, "kind");
+}
+
+#[test]
+fn php_formats_an_enum_with_a_skipped_data_variant_with_debug() {
+    let core = "
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+pub enum Kind { Plain, #[cfg_attr(alef, alef(skip))] Sized(u32) }
+
+pub fn kind() -> Kind { Kind::Plain }
+";
+    assert_php_formats_with_debug(core, "kind");
+}
+
+#[test]
+fn php_formats_an_enum_with_an_untagged_variant_with_debug() {
+    let core = "
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+pub enum Kind { Plain, #[serde(untagged)] Other }
+
+pub fn kind() -> Kind { Kind::Plain }
+";
+    assert_php_formats_with_debug(core, "kind");
 }

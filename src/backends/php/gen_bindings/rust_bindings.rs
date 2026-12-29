@@ -28,7 +28,8 @@ use ahash::{AHashMap, AHashSet};
 use std::collections::HashMap;
 use std::path::PathBuf;
 
-/// Whether serde writes every value of `enum_def` as its variant's wire name.
+/// Whether serde writes every value of `enum_def` as its variant's wire name, variants left out of
+/// the binding included. `serde(into)` and a skipped variant are not recorded in the IR.
 fn serializes_as_variant_string(enum_def: &crate::core::ir::EnumDef) -> bool {
     enum_def.has_serde
         && !enum_def.serde_untagged
@@ -36,7 +37,8 @@ fn serializes_as_variant_string(enum_def: &crate::core::ir::EnumDef) -> bool {
         && enum_def
             .variants
             .iter()
-            .all(|variant| variant.fields.is_empty() && !variant.originally_had_data_fields)
+            .chain(&enum_def.excluded_variants)
+            .all(|variant| variant.fields.is_empty() && !variant.originally_had_data_fields && !variant.serde_untagged)
 }
 
 pub(super) fn generate_bindings(api: &ApiSurface, config: &ResolvedCrateConfig) -> anyhow::Result<Vec<GeneratedFile>> {

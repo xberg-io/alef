@@ -22,7 +22,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Breaking** (PHP): a free function, associated function or method of a non-opaque type returning a unit enum
   that derives serde returns the serde wire value, as opaque methods and the class constants already did (#1381).
   A variant renamed by `serde(rename_all)` or `serde(rename)` reads `"second"` where it read `"Second"`. Migration:
-  compare against the class constants.
+  compare against the class constants. A value serde does not write as a string, through `serde(into)` or a
+  `serde(skip)` variant, returns `""`.
 
 ### Changed
 
