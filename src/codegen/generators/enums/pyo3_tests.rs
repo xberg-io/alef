@@ -108,3 +108,20 @@ fn data_enum_supports_owned_extraction_with_pyo3_030() {
     let generated = gen_pyo3_data_enum(&definition, "sample_core");
     assert!(generated.contains("#[pyclass(frozen, from_py_object)]"), "{generated}");
 }
+
+#[test]
+fn a_static_str_variant_field_keeps_its_payload_getter() {
+    let directory = tempfile::tempdir().unwrap();
+    let source = directory.path().join("lib.rs");
+    std::fs::write(
+        &source,
+        "#[derive(Clone)]\npub enum Event {\n    Named { label: &'static str },\n    Empty,\n}\n",
+    )
+    .unwrap();
+    let api = crate::extract::extractor::extract(&[source.as_path()], "sample_core", "0.0.0", None).unwrap();
+
+    let generated = gen_pyo3_data_enum(&api.enums[0], "sample_core");
+
+    assert!(generated.contains("#[getter]\n    fn named_payload<"), "{generated}");
+    assert!(generated.contains("\"label\""), "{generated}");
+}

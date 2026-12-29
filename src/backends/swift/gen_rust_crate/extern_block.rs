@@ -3,17 +3,19 @@
 //! Covers type declarations, enum declarations, and top-level function declarations.
 //! Trait bridge extern blocks live in `trait_bridge.rs`.
 
+use crate::backends::swift::gen_rust_crate::argument_assignment::argument_reaches_field;
 use crate::backends::swift::gen_rust_crate::bridge_error::result_type;
 use crate::backends::swift::gen_rust_crate::default_construction::EnumKinds;
 use crate::backends::swift::gen_rust_crate::owned_vec;
 use crate::backends::swift::gen_rust_crate::type_bridge::{
     bridge_result_ok_type_with_handles, bridge_type_enum_and_serde_struct_aware, bridge_type_enum_aware,
-    bridge_type_enum_aware_ref, bridge_type_with_handles, forces_fallible_enum_bridge, is_vec_of_enum,
-    method_bridge_param_type, needs_json_bridge,
+    bridge_type_enum_aware_ref, bridge_type_with_handles, field_needs_json_bridge, forces_fallible_enum_bridge,
+    is_vec_of_enum, method_bridge_param_type, needs_json_bridge,
 };
 use crate::backends::swift::gen_rust_crate::wrappers::is_unbridgeable_getter;
+use crate::codegen::conversions::helpers::{is_explicit_newtype, is_legacy_scalar_newtype};
 use crate::core::config::AdapterConfig;
-use crate::core::ir::{EnumDef, FieldDef, FunctionDef, TypeDef, TypeRef};
+use crate::core::ir::{CoreWrapper, EnumDef, FieldDef, FunctionDef, TypeDef, TypeRef};
 use crate::core::keywords::swift_ident;
 use heck::{ToLowerCamelCase, ToPascalCase, ToSnakeCase};
 use std::collections::{BTreeSet, HashMap, HashSet};
@@ -61,10 +63,14 @@ pub(crate) fn has_constructor_extern(
     {
         return false;
     }
-    if fields
-        .iter()
-        .any(|field| super::type_bridge::field_needs_json_bridge(&field.ty, field.optional))
-    {
+    // No owned argument can fill a `'static` borrow, no argument may be dropped, and a JSON string
+    // decoded inside the constructor cannot lend to a type with a lifetime parameter.
+    if fields.iter().any(|field| {
+        ty.serde_deserialization.static_borrow_fields.contains(&field.name)
+            || !json_param_decodes(field)
+            || !argument_reaches_field(ty, field)
+            || ty.has_lifetime_params && field_needs_json_bridge(&field.ty, field.optional)
+    }) {
         return false;
     }
     let all_primitive_fields = fields.iter().all(|f| matches!(f.ty, TypeRef::Primitive(_)));
@@ -84,8 +90,52 @@ pub(crate) fn has_constructor_extern(
         || ty.has_stripped_cfg_fields
         || fields
             .iter()
-            .any(|f| needs_json_bridge(&f.ty) || matches!(f.ty, TypeRef::Named(_)));
+            .any(|f| field_needs_json_bridge(&f.ty, f.optional) || matches!(f.ty, TypeRef::Named(_)));
     !needs_default_construction || ty.has_default
+}
+
+/// Whether a constructor is declared and defined for `ty`, whose fields are one signature's.
+///
+/// The extern declaration and the wrapper `fn` both gate on this, so they cannot disagree.
+pub(crate) fn emits_constructor(
+    ty: &TypeDef,
+    exclude_fields: &HashSet<String>,
+    configured_features: &std::collections::HashSet<&str>,
+    enum_kinds: EnumKinds<'_, '_>,
+) -> bool {
+    let recorded_zero_arg = ty.fields.is_empty() && ty.has_default && ty.has_recorded_constructors();
+    recorded_zero_arg || has_constructor_extern(ty, exclude_fields, configured_features, enum_kinds, false)
+}
+
+/// Whether the wrapper can decode `field` when it crosses the constructor as a JSON string.
+///
+/// The decode target is the core field's type, so the IR alone must show that it implements
+/// `Deserialize`. The owner's serde support proves nothing about it (codecs, skipped fields,
+/// hand-written impls, container conversions), so only standard types in standard containers
+/// qualify: no user or foreign type, and no `Arc`, `Cow` or `bytes::Bytes` wrapper.
+fn json_param_decodes(field: &FieldDef) -> bool {
+    if !field_needs_json_bridge(&field.ty, field.optional) {
+        return true;
+    }
+    !field.sanitized
+        && matches!(field.core_wrapper, CoreWrapper::None)
+        && matches!(field.vec_inner_core_wrapper, CoreWrapper::None)
+        && is_std_decodable(&field.ty)
+        && field
+            .newtype_wrapper
+            .as_deref()
+            .is_none_or(|wrapper| is_explicit_newtype(wrapper) || is_legacy_scalar_newtype(wrapper, &field.ty))
+}
+
+fn is_std_decodable(ty: &TypeRef) -> bool {
+    match ty {
+        TypeRef::Primitive(_) | TypeRef::String | TypeRef::Char | TypeRef::Path | TypeRef::Json | TypeRef::Duration => {
+            true
+        }
+        TypeRef::Optional(inner) | TypeRef::Vec(inner) => is_std_decodable(inner),
+        TypeRef::Map(key, value) => is_std_decodable(key) && is_std_decodable(value),
+        TypeRef::Named(_) | TypeRef::Bytes | TypeRef::Unit => false,
+    }
 }
 
 pub(crate) fn has_lossless_constructor_extern(
@@ -122,7 +172,7 @@ pub(crate) fn getter_bridge_type(
     );
     if let Some(projected) = super::type_bridge::text_projected_getter_type(field, text_types) {
         projected.to_string()
-    } else if super::type_bridge::field_needs_json_bridge(&field.ty, field.optional) {
+    } else if field_needs_json_bridge(&field.ty, field.optional) {
         "String".to_string()
     } else if field.optional {
         if is_vec_of_enum(&field.ty, enum_set)
@@ -333,13 +383,12 @@ pub(crate) fn emit_extern_block_for_type(
         },
     ));
 
-    let constructor_fields = constructor_fields(ty, exclude_fields, configured_features);
-    let emit_constructor =
-        has_constructor_extern(ty, exclude_fields, configured_features, enum_kinds, parent_first_class);
-
-    if emit_constructor {
-        block.push_str(&super::constructor_history::emit_externs(ty, &constructor_fields));
-    }
+    block.push_str(&super::constructor_history::emit_externs(
+        ty,
+        exclude_fields,
+        configured_features,
+        enum_kinds,
+    ));
 
     for field in &ty.fields {
         if is_unbridgeable_getter(

@@ -426,6 +426,10 @@ pub struct SerdeDeserializationPolicy {
     /// means an empty value. Any other predicate on a required field leaves that unknown.
     #[serde(default, skip_serializing_if = "std::collections::BTreeSet::is_empty")]
     pub skipped_when_empty: std::collections::BTreeSet<String>,
+    /// Fields whose type holds a `&'static` borrow, containers included. No decoded or owned
+    /// argument can fill one. Kept apart from [`CoreWrapper`], which every backend reads.
+    #[serde(default, skip_serializing_if = "std::collections::BTreeSet::is_empty")]
+    pub static_borrow_fields: std::collections::BTreeSet<String>,
 }
 
 impl SerdeDeserializationPolicy {
@@ -434,6 +438,7 @@ impl SerdeDeserializationPolicy {
             && self.unsupported_field_attributes.is_empty()
             && self.field_aliases.is_empty()
             && self.skipped_when_empty.is_empty()
+            && self.static_borrow_fields.is_empty()
     }
 }
 
@@ -490,6 +495,7 @@ mod deserialization_policy_tests {
                 unsupported_field_attributes: vec!["alias".to_string()],
                 field_aliases: Default::default(),
                 skipped_when_empty: Default::default(),
+                static_borrow_fields: std::collections::BTreeSet::from(["label".to_string()]),
             },
             ..Default::default()
         };

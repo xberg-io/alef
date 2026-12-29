@@ -101,6 +101,18 @@ pub(crate) fn field_needs_json_bridge(ty: &TypeRef, optional: bool) -> bool {
     needs_json_bridge(ty) || optional && matches!(ty, TypeRef::Vec(_))
 }
 
+/// The type a struct constructor declares for `field`, shared by the extern declaration and the
+/// wrapper `fn` so the two cannot disagree.
+pub(crate) fn constructor_param_type(field: &FieldDef) -> String {
+    if field_needs_json_bridge(&field.ty, field.optional) {
+        "String".to_string()
+    } else if field.optional {
+        format!("Option<{}>", bridge_type(&field.ty))
+    } else {
+        bridge_type(&field.ty)
+    }
+}
+
 /// Returns true when `ty`, used as the `Ok` type of a swift-bridge `Result<Ok, AlefBridgeError>`, hits a
 /// third swift-bridge-ir 0.1.59 codegen gap distinct from the two documented on
 /// [`needs_json_bridge`]: `BridgedType::to_alpha_numeric_underscore_name` (`bridged_type.rs:1986`)

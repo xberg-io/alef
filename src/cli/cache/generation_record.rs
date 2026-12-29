@@ -27,6 +27,9 @@
 //! it. A record that exists but cannot be parsed is *not* a missing baseline: `alef verify`
 //! fails closed on it, naming the file and the regenerate remedy.
 //!
+//! The same file also holds the `[pages]` table of [`super::page_digests`], which every command
+//! that writes a Markdown page keeps up to date.
+//!
 //! This module also owns a second, deliberately UNcommitted record alongside the fingerprint
 //! above: the per-crate in-progress marker ([`mark_generation_in_progress`] /
 //! [`clear_generation_in_progress`] / [`generation_in_progress`]), which answers "did this
@@ -51,6 +54,13 @@ const GENERATION_RECORD_HEADER: &str = "\
 # `alef:hash:` stamp, which used to restamp every file on any unrelated config or source
 # change (see `core::hash`'s module doc for the incident this record replaces).
 #
+# `[pages]` holds, for each generated Markdown page, a digest of its render and the
+# `alef:hash:` stamp of the file written from it, so that a run without `poly` can tell a
+# formatted page from a stale one.
+#
+# Resolve a merge conflict in this file by running `alef all`. If `alef generate` has already
+# rewritten it, run `alef all --clean` to record every page again.
+#
 # Do not hand-edit; it is rewritten by `alef generate`/`alef all` on every successful run.
 ";
 
@@ -58,6 +68,8 @@ const GENERATION_RECORD_HEADER: &str = "\
 struct GenerationRecordFile {
     #[serde(default)]
     crates: BTreeMap<String, String>,
+    #[serde(default)]
+    pages: BTreeMap<String, String>,
 }
 
 fn generation_record_path(base_dir: &Path) -> std::path::PathBuf {
@@ -68,14 +80,14 @@ fn generation_record_path(base_dir: &Path) -> std::path::PathBuf {
 /// yet" apart from "there is a record and we could not read it".
 enum GenerationRecordOutcome {
     Absent,
-    Present(BTreeMap<String, String>),
+    Present(GenerationRecordFile),
     Unreadable(String),
 }
 
 fn read_generation_record_outcome(base_dir: &Path) -> GenerationRecordOutcome {
     match std::fs::read_to_string(generation_record_path(base_dir)) {
         Ok(content) => match toml::from_str::<GenerationRecordFile>(&content) {
-            Ok(record) => GenerationRecordOutcome::Present(record.crates),
+            Ok(record) => GenerationRecordOutcome::Present(record),
             Err(error) => GenerationRecordOutcome::Unreadable(error.to_string()),
         },
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => GenerationRecordOutcome::Absent,
@@ -87,10 +99,10 @@ fn read_generation_record_outcome(base_dir: &Path) -> GenerationRecordOutcome {
 /// record to empty for query/write callers. `alef verify` distinguishes the unreadable case via
 /// [`unreadable_generation_record`] and fails on it; a repo that has never generated under this
 /// record's format still keeps the "no baseline" behaviour.
-fn read_generation_record(base_dir: &Path) -> BTreeMap<String, String> {
+fn read_generation_record(base_dir: &Path) -> GenerationRecordFile {
     match read_generation_record_outcome(base_dir) {
-        GenerationRecordOutcome::Absent => BTreeMap::new(),
-        GenerationRecordOutcome::Present(crates) => crates,
+        GenerationRecordOutcome::Absent => GenerationRecordFile::default(),
+        GenerationRecordOutcome::Present(record) => record,
         GenerationRecordOutcome::Unreadable(reason) => {
             tracing::warn!(
                 manifest = %GENERATION_RECORD,
@@ -98,7 +110,7 @@ fn read_generation_record(base_dir: &Path) -> BTreeMap<String, String> {
                 "the alef generation-inputs record could not be parsed; treating every crate as \
                  having no recorded baseline until it is repaired"
             );
-            BTreeMap::new()
+            GenerationRecordFile::default()
         }
     }
 }
@@ -121,7 +133,7 @@ pub fn unreadable_generation_record(base_dir: &Path) -> Option<String> {
 /// indistinguishable to callers: see this module's doc for why "no baseline" must never be
 /// treated as "stale".
 pub fn recorded_inputs_hash(base_dir: &Path, crate_name: &str) -> Option<String> {
-    read_generation_record(base_dir).get(crate_name).cloned()
+    read_generation_record(base_dir).crates.get(crate_name).cloned()
 }
 
 /// Names, from `current`, of every crate whose freshly computed `inputs_hash` differs from
@@ -136,55 +148,109 @@ pub fn stale_crate_names<'a>(base_dir: &Path, current: impl IntoIterator<Item = 
     current
         .into_iter()
         .filter_map(|(name, inputs_hash)| {
-            let previous = recorded.get(name)?;
+            let previous = recorded.crates.get(name)?;
             (previous != inputs_hash).then(|| name.to_string())
         })
         .collect()
 }
 
-/// Render `crates` as one `name = "hash"` line per crate under a `[crates]` table, sorted
-/// (via the `BTreeMap` iteration order) for a stable diff. Crate names are valid bare TOML
-/// keys (cargo restricts them to `[A-Za-z0-9_-]`), so no key-escaping is needed; the value is
-/// still rendered through `toml_edit::Value` rather than hand-interpolated, matching
-/// [`super::render_record_assignment`]'s reasoning: a malformed value must never produce a
+/// Render the record with one sorted `key = "hash"` line per entry, for a stable diff. Crate
+/// names and page paths are rendered through `toml_edit`, so that no key or value can produce a
 /// record that fails to parse.
-fn render_generation_record(crates: &BTreeMap<String, String>) -> String {
+fn render_generation_record(record: &GenerationRecordFile) -> String {
     let mut body = String::from(GENERATION_RECORD_HEADER);
-    body.push_str("\n[crates]\n");
-    for (name, hash) in crates {
-        body.push_str(name);
-        body.push_str(" = ");
-        body.push_str(&toml_edit::Value::from(hash.as_str()).to_string());
-        body.push('\n');
+    for (table, entries) in [("crates", &record.crates), ("pages", &record.pages)] {
+        if entries.is_empty() {
+            continue;
+        }
+        body.push_str(&format!("\n[{table}]\n"));
+        for (key, hash) in entries {
+            body.push_str(&toml_edit::Key::new(key).to_string());
+            body.push_str(" = ");
+            body.push_str(&toml_edit::Value::from(hash.as_str()).to_string());
+            body.push('\n');
+        }
     }
     body
 }
 
-/// Record `crate_name`'s current generation-inputs fingerprint in the committed
-/// [`GENERATION_RECORD`], replacing any previous entry for the same crate. Called once per
-/// crate at the end of a successful `alef generate`/`alef all` run -- see this module's doc
-/// for why it is not folded into `cli::pipeline::generate::write::finalize_hashes`, which has
-/// no crate name in scope and runs many times per crate per command.
-///
-/// A no-op, byte-for-byte, when the recorded value already matches -- so a converged tree
-/// never rewrites the file and never produces a spurious diff, matching every other committed
-/// record in this module.
-pub fn record_inputs_hash(base_dir: &Path, crate_name: &str, inputs_hash: &str) -> anyhow::Result<()> {
+/// Page entries that could not be written because the record is unreadable, per base directory.
+/// The run that repairs the record takes them along.
+static DEFERRED_PAGES: std::sync::Mutex<BTreeMap<std::path::PathBuf, BTreeMap<String, String>>> =
+    std::sync::Mutex::new(BTreeMap::new());
+
+fn deferred_pages() -> std::sync::MutexGuard<'static, BTreeMap<std::path::PathBuf, BTreeMap<String, String>>> {
+    DEFERRED_PAGES.lock().unwrap_or_else(|error| error.into_inner())
+}
+
+/// `base_dir` in the one form the per-directory registries are keyed by, so that `.`, as
+/// `sync-versions` passes it, and the absolute working directory are the same root.
+pub(super) fn root_key(base_dir: &Path) -> std::path::PathBuf {
+    let dir = if base_dir.as_os_str().is_empty() {
+        Path::new(".")
+    } else {
+        base_dir
+    };
+    std::path::absolute(dir).unwrap_or_else(|_| dir.to_path_buf())
+}
+
+/// Base directories whose record this process has found unreadable.
+static UNREADABLE_SEEN: std::sync::Mutex<std::collections::BTreeSet<std::path::PathBuf>> =
+    std::sync::Mutex::new(std::collections::BTreeSet::new());
+
+/// Whether the record under `base_dir` is, or was earlier in this run, unreadable. Stage caches
+/// are bypassed then, so that every page is noted again. The answer stays `true` after the repair,
+/// because the crates that follow have lost their page entries too.
+pub(super) fn record_was_unreadable(base_dir: &Path) -> bool {
+    let mut seen = UNREADABLE_SEEN.lock().unwrap_or_else(|error| error.into_inner());
+    if unreadable_generation_record(base_dir).is_some() {
+        seen.insert(root_key(base_dir));
+    }
+    seen.contains(&root_key(base_dir))
+}
+
+/// Change the `[pages]` table. An unreadable record is left as it is, because rewriting it from
+/// this table alone would drop every crate's fingerprint and let `alef verify` pass stale output.
+pub(super) fn update_pages(
+    base_dir: &Path,
+    change: impl FnOnce(&mut BTreeMap<String, String>) -> bool,
+) -> anyhow::Result<()> {
+    if unreadable_generation_record(base_dir).is_some() {
+        tracing::warn!(
+            manifest = %GENERATION_RECORD,
+            "the alef generation-inputs record is unreadable and was not changed; run `alef all` to repair it"
+        );
+        change(deferred_pages().entry(root_key(base_dir)).or_default());
+        return Ok(());
+    }
+    update_generation_record(base_dir, |record| change(&mut record.pages))
+}
+
+/// The recorded `[pages]` table, empty when there is no readable record.
+pub(super) fn recorded_pages(base_dir: &Path) -> BTreeMap<String, String> {
+    read_generation_record(base_dir).pages
+}
+
+/// Apply `change` to the committed record and write it back, leaving the file untouched when
+/// nothing changed, so that a converged tree never produces a diff.
+fn update_generation_record(
+    base_dir: &Path,
+    change: impl FnOnce(&mut GenerationRecordFile) -> bool,
+) -> anyhow::Result<()> {
     // Serialised for the same reason `record_scaffold_owned_paths` is: a read-modify-write of
     // one file, called once per crate in a workspace loop that could in principle run
     // concurrently in the future. ~keep
     static WRITE_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
     let _guard = WRITE_LOCK.lock().unwrap_or_else(|error| error.into_inner());
 
-    let mut crates = read_generation_record(base_dir);
-    if crates.get(crate_name).map(String::as_str) == Some(inputs_hash) {
+    let mut record = read_generation_record(base_dir);
+    if !change(&mut record) {
         return Ok(());
     }
 
     std::fs::create_dir_all(base_dir)?;
     let is_new_record = !generation_record_path(base_dir).is_file();
-    crates.insert(crate_name.to_string(), inputs_hash.to_string());
-    std::fs::write(generation_record_path(base_dir), render_generation_record(&crates))?;
+    std::fs::write(generation_record_path(base_dir), render_generation_record(&record))?;
 
     if is_new_record {
         tracing::info!(
@@ -196,6 +262,26 @@ pub fn record_inputs_hash(base_dir: &Path, crate_name: &str, inputs_hash: &str) 
     }
     super::note_untracked_required_records(base_dir);
     Ok(())
+}
+
+/// Record `crate_name`'s current generation-inputs fingerprint in the committed
+/// [`GENERATION_RECORD`], replacing any previous entry for the same crate. Called once per
+/// crate at the end of a successful `alef generate`/`alef all` run -- see this module's doc
+/// for why it is not folded into `cli::pipeline::generate::write::finalize_hashes`, which has
+/// no crate name in scope and runs many times per crate per command. It is also what repairs an
+/// unreadable record, so only `generate` and `all` do.
+pub fn record_inputs_hash(base_dir: &Path, crate_name: &str, inputs_hash: &str) -> anyhow::Result<()> {
+    record_was_unreadable(base_dir);
+    update_generation_record(base_dir, |record| {
+        record
+            .pages
+            .extend(deferred_pages().remove(&root_key(base_dir)).unwrap_or_default());
+        record
+            .crates
+            .insert(crate_name.to_string(), inputs_hash.to_string())
+            .as_deref()
+            != Some(inputs_hash)
+    })
 }
 
 /// File name of the per-crate "a generation run started and has not yet finished" marker.
@@ -504,5 +590,27 @@ mod tests {
             "the rewritten record must parse cleanly"
         );
         assert_eq!(recorded_inputs_hash(dir.path(), "my-crate"), Some("hash-a".to_string()));
+    }
+
+    #[test]
+    fn a_page_write_leaves_an_unreadable_record_alone_and_the_repair_keeps_its_pages() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let conflicted = "<<<<<<< HEAD\n[crates]\n=======\n>>>>>>> branch\n";
+        std::fs::write(generation_record_path(dir.path()), conflicted).expect("write conflicted record");
+
+        update_pages(dir.path(), |pages| {
+            pages.insert("docs/a.md".to_string(), "digest".to_string());
+            true
+        })
+        .expect("update pages");
+        let untouched = std::fs::read_to_string(generation_record_path(dir.path())).expect("read record");
+        assert_eq!(untouched, conflicted);
+
+        record_inputs_hash(dir.path(), "my-crate", "hash-a").expect("repair");
+        assert_eq!(recorded_inputs_hash(dir.path(), "my-crate"), Some("hash-a".to_string()));
+        assert_eq!(
+            recorded_pages(dir.path()),
+            BTreeMap::from([("docs/a.md".to_string(), "digest".to_string())])
+        );
     }
 }

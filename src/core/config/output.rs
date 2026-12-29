@@ -728,7 +728,8 @@ pub struct TestConfig {
     pub coverage: Option<StringOrVec>,
     /// Command(s) running the e2e suite instrumented against the binding package, used by
     /// `alef test --e2e --coverage`. Writes `target/coverage/<crate>/<language>.lcov`, or for Go
-    /// `target/coverage/<crate>/go-*.coverprofile`. Go has a built-in default.
+    /// `target/coverage/<crate>/go-*.coverprofile`. Not needed for Go, which has a built-in
+    /// command, or for C#, Java, Python and Ruby, whose `e2e` commands alef instruments.
     pub e2e_coverage: Option<StringOrVec>,
 }
 

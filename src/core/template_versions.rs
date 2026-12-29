@@ -279,6 +279,9 @@ pub mod pypi {
     // renovate: datasource=pypi depName=pytest-asyncio
     pub const PYTEST_ASYNCIO: &str = ">=0.23";
 
+    // renovate: datasource=pypi depName=pytest-cov
+    pub const PYTEST_COV: &str = ">=7.0";
+
     // renovate: datasource=pypi depName=pytest-timeout
     pub const PYTEST_TIMEOUT: &str = ">=2.1";
 
@@ -366,6 +369,12 @@ pub mod github_release {
 }
 
 pub mod maven {
+    // renovate: datasource=maven depName=org.jacoco:org.jacoco.agent
+    pub const JACOCO: &str = "0.8.16";
+
+    // renovate: datasource=maven depName=org.apache.maven.plugins:maven-dependency-plugin
+    pub const MAVEN_DEPENDENCY_PLUGIN: &str = "3.9.0";
+
     // renovate: datasource=maven depName=org.junit:junit-bom
     pub const JUNIT: &str = "6.1.3";
 
@@ -507,6 +516,9 @@ pub mod nuget {
 
     // renovate: datasource=nuget depName=xunit.v3.mtp-off
     pub const XUNIT: &str = "4.0.4";
+
+    // renovate: datasource=nuget depName=coverlet.collector
+    pub const COVERLET_COLLECTOR: &str = "10.1.1";
 
     // ~keep Keep VSTest support on .NET 10; the default v3 package requires MTP runner configuration.
     // renovate: datasource=nuget depName=xunit.runner.visualstudio

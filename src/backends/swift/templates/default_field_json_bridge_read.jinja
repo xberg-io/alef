@@ -1,3 +1,1 @@
-        if let Ok(v) = ::serde_json::from_str::<::serde_json::Value>(&{{ param }}) {
-            if let Ok(t) = ::serde_json::from_value(v) { __target.{{ name }} = t; }
-        }
+        __target.{{ name }} = ::serde_json::from_str(&{{ param }}).expect("valid JSON for {{ name }}");

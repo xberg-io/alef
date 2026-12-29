@@ -742,6 +742,7 @@ pub(super) fn emit_into_rust_direct_call(
     enum_kinds: EnumKinds<'_, '_>,
 ) -> Option<String> {
     use crate::backends::swift::gen_rust_crate::extern_block::{constructor_fields, has_lossless_constructor_extern};
+    use crate::backends::swift::gen_rust_crate::type_bridge::field_needs_json_bridge;
 
     if !has_lossless_constructor_extern(ty, exclude_fields, configured_features, enum_kinds) {
         return None;
@@ -756,6 +757,10 @@ pub(super) fn emit_into_rust_direct_call(
     let mut prelude = String::new();
     let mut args: Vec<String> = Vec::with_capacity(ctor_fields.len());
     for field in &ctor_fields {
+        // The constructor takes these as JSON strings, which only the JSON round trip produces.
+        if field_needs_json_bridge(&field.ty, field.optional) {
+            return None;
+        }
         let camel = swift_case_ident(&field.name.to_lower_camel_case());
         let local = format!("__{}", field.name.to_lower_camel_case());
         match field_intorust_arg(&field.ty, field.optional, &camel, &local) {

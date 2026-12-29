@@ -1,7 +1,10 @@
-use super::type_bridge::{bridge_type, needs_json_bridge};
+use super::default_construction::EnumKinds;
+use super::extern_block::{constructor_fields, emits_constructor};
+use super::type_bridge::constructor_param_type;
 use crate::backends::swift::naming::{constructor_history_symbol, swift_rust_shim_ident};
 use crate::core::ir::{FieldDef, TypeDef};
 use heck::ToSnakeCase;
+use std::collections::HashSet;
 
 pub(super) struct ConstructorSignature<'a> {
     pub rust_name: String,
@@ -25,7 +28,19 @@ pub(super) fn signatures<'a>(owner: &'a TypeDef, fields: &[&'a FieldDef]) -> Vec
         .constructor_history()
         .iter()
         .map(|signature| recorded_fields(signature, fields));
-    for (index, fields) in recorded.chain(std::iter::once(fields.to_vec())).enumerate() {
+    let mut distinct: Vec<Vec<&'a FieldDef>> = Vec::new();
+    for candidate in recorded.chain(std::iter::once(fields.to_vec())) {
+        // Excluding a field from Swift alone can reduce a recorded signature to a later one, and
+        // declaring both would redeclare the initializer.
+        if !distinct.iter().any(|seen| {
+            seen.iter()
+                .map(|field| &field.name)
+                .eq(candidate.iter().map(|field| &field.name))
+        }) {
+            distinct.push(candidate);
+        }
+    }
+    for (index, fields) in distinct.into_iter().enumerate() {
         let base = if has_legacy { "new_with_fields" } else { "new" };
         signatures.push(ConstructorSignature {
             rust_name: if index == 0 {
@@ -84,19 +99,31 @@ fn recorded_fields<'a>(signature: &[String], fields: &[&'a FieldDef]) -> Vec<&'a
         .collect()
 }
 
-pub(super) fn emit_externs(owner: &TypeDef, fields: &[&FieldDef]) -> String {
+pub(super) fn emit_externs(
+    owner: &TypeDef,
+    exclude_fields: &HashSet<String>,
+    configured_features: &HashSet<&str>,
+    enum_kinds: EnumKinds<'_, '_>,
+) -> String {
     let mut output = String::new();
-    for signature in signatures(owner, fields) {
+    // The wrapper gets no `impl` block for a type without fields, so nothing may be declared.
+    if owner.fields.is_empty() {
+        return output;
+    }
+    let fields = constructor_fields(owner, exclude_fields, configured_features);
+    for signature in signatures(owner, &fields) {
+        // Gate each signature on its own fields, exactly as the wrapper `fn` is gated: a field
+        // that blocks the canonical constructor must not remove the recorded ones.
+        let mut sliced = owner.clone();
+        sliced.fields = signature.fields.iter().map(|field| (*field).clone()).collect();
+        if !emits_constructor(&sliced, exclude_fields, configured_features, enum_kinds) {
+            continue;
+        }
         let parameters = signature
             .fields
             .iter()
             .map(|field| {
-                let bridge = bridge_type(&field.ty);
-                let ty = if field.optional && !needs_json_bridge(&field.ty) {
-                    format!("Option<{bridge}>")
-                } else {
-                    bridge
-                };
+                let ty = constructor_param_type(field);
                 let name = swift_rust_shim_ident(&field.name.to_snake_case());
                 format!("{name}: {ty}")
             })
