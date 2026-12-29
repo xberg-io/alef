@@ -5,10 +5,9 @@
             if let Ok(t) = ::serde_json::from_value(::serde_json::Value::String({{ param }}.clone()))
                 .or_else(|_| ::serde_json::from_str(&{{ param }})) { __target.{{ name }} = t; }
 {% else %}
-            // The argument is JSON for a JSON field and for a sanitized field, whose getter returns
-            // JSON. On parse failure the raw input is treated as a JSON string scalar.
-            let __v = ::serde_json::from_str::<::serde_json::Value>(&{{ param }})
-                .unwrap_or(::serde_json::Value::String({{ param }}.clone()));
-            if let Ok(t) = ::serde_json::from_value(__v) { __target.{{ name }} = t; }
+            // The argument is JSON for a JSON field, a sanitized field and a locked string, whose getters
+            // return JSON. An argument that does not decode as JSON is treated as a JSON string scalar.
+            if let Ok(t) = ::serde_json::from_str(&{{ param }})
+                .or_else(|_| ::serde_json::from_value(::serde_json::Value::String({{ param }}.clone()))) { __target.{{ name }} = t; }
 {% endif %}
         }

@@ -165,6 +165,35 @@ fn a_text_argument_that_reads_as_json_is_kept() {
     }
 }
 
+/// A locked string takes JSON or the text itself, so plain text that reads as other JSON is kept.
+#[test]
+fn a_locked_string_argument_that_reads_as_non_string_json_is_kept() {
+    for (lock, read) in [("Mutex", "lock"), ("RwLock", "read")] {
+        let declared = format!("Box<std::sync::{lock}<String>>");
+        let optional = format!("Option<{declared}>");
+        for text in ["123", "true", "null", "[1]", r#"{"a":1}"#] {
+            for (declared, argument, value) in [
+                (&declared, format!("{text:?}.to_string()"), "config.0.value"),
+                (
+                    &optional,
+                    format!("Some({text:?}.to_string())"),
+                    "config.0.value.as_ref().unwrap()",
+                ),
+            ] {
+                run(
+                    &locked_config(declared),
+                    &format!(
+                        "let config = Config::new({argument});\n    \
+                         assert_eq!(*{value}.{read}().unwrap(), {text:?});\n    \
+                         let copy = Config::new(config.value());\n    \
+                         assert_eq!(copy.value(), config.value());"
+                    ),
+                );
+            }
+        }
+    }
+}
+
 /// A locked path has no getter, so its argument is never JSON.
 #[test]
 fn a_locked_path_argument_that_reads_as_json_is_kept() {
