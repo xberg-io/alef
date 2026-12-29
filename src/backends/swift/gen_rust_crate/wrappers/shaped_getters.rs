@@ -11,11 +11,11 @@ use crate::core::ir::{CoreWrapper, FieldDef, NewtypeWrapper, TypeDef, TypeRef};
 /// Every conversion goes through auto-deref, because the IR does not say whether a pointer wraps an
 /// `Option` or the `Option` wraps the pointer.
 pub(super) fn shaped_getter_expr(ty: &TypeDef, field: &FieldDef, name: &str) -> Option<String> {
-    // Serialized whole, sanitized to an unknown type, or behind a lock nothing derefs through.
+    // Serialized whole, sanitized to an unknown type, or behind a lock or a `Result` nothing derefs through.
     if field_needs_json_bridge(&field.ty, field.optional)
         || field.sanitized
         || matches!(field.core_wrapper, CoreWrapper::ArcMutex)
-        || ty.serde_deserialization.locked_fields.contains(&field.name)
+        || ty.serde_deserialization.opaque_fields.contains(&field.name)
     {
         return None;
     }

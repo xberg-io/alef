@@ -370,3 +370,22 @@ fn a_sanitized_list_of_a_serde_type_gets_no_initializer() {
 
     assert_eq!(initializer_count(&externs), 0, "{externs}");
 }
+
+/// `Result<T, _>` resolves to `T` but has no `Display`, so its getter must not convert the value.
+#[test]
+fn a_result_field_keeps_a_getter_that_compiles() {
+    const SERDE: &str = ", serde::Serialize, serde::Deserialize";
+    for (derives, declared) in [
+        ("", "Result<String, String>"),
+        ("", "Option<std::sync::Arc<Result<String, String>>>"),
+        (SERDE, "Vec<Result<String, String>>"),
+    ] {
+        let source = format!("#[derive(Clone{derives})]\npub struct Config {{\n    pub value: {declared},\n}}\n");
+        let api = sanitized(&source);
+        let generated = wrappers(&api, &HashSet::new());
+        assert!(generated.contains("pub fn value("), "{declared}: {generated}");
+        let directory = tempfile::tempdir().unwrap();
+
+        compile_and_run(directory.path(), &[&source, &generated, "fn main() {}"]);
+    }
+}

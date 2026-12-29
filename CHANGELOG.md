@@ -16,7 +16,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Changed (BREAKING)
 
 - **Breaking** (Rust API): `SerdeDeserializationPolicy` gains the public fields `static_borrow_fields` (#1323),
-  `unassignable_fields` (#1325), and `locked_fields` (#1367). Migration: end a struct literal with `..Default::default()`.
+  `unassignable_fields` (#1325), and `opaque_fields` (#1367). Migration: end a struct literal with `..Default::default()`.
 
 ### Fixed
 

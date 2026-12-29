@@ -278,18 +278,19 @@ fn single_type_argument<'a>(ty: &'a syn::Type, names: &[&str]) -> Option<&'a syn
     (types.next().is_none() && names.iter().any(|name| segment.ident == name)).then_some(first)
 }
 
-/// Whether `ty` holds a `Mutex` or `RwLock` anywhere (before resolution).
-pub(crate) fn holds_lock(ty: &syn::Type) -> bool {
+/// Whether `ty` holds a `Mutex`, `RwLock` or `Result` anywhere (before resolution).
+pub(crate) fn holds_opaque_wrapper(ty: &syn::Type) -> bool {
     match ty {
-        syn::Type::Reference(reference) => holds_lock(&reference.elem),
-        syn::Type::Group(group) => holds_lock(&group.elem),
-        syn::Type::Paren(paren) => holds_lock(&paren.elem),
+        syn::Type::Reference(reference) => holds_opaque_wrapper(&reference.elem),
+        syn::Type::Group(group) => holds_opaque_wrapper(&group.elem),
+        syn::Type::Paren(paren) => holds_opaque_wrapper(&paren.elem),
         syn::Type::Path(path) => path.path.segments.iter().any(|segment| {
-            segment.ident == "Mutex"
-                || segment.ident == "RwLock"
+            ["Mutex", "RwLock", "Result"]
+                .iter()
+                .any(|opaque| segment.ident == opaque)
                 || matches!(&segment.arguments, syn::PathArguments::AngleBracketed(arguments)
                     if arguments.args.iter().any(|argument| matches!(argument,
-                        syn::GenericArgument::Type(inner) if holds_lock(inner))))
+                        syn::GenericArgument::Type(inner) if holds_opaque_wrapper(inner))))
         }),
         _ => false,
     }
