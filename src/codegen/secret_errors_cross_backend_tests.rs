@@ -394,6 +394,43 @@ fn java_json_util_omits_the_parser_message_and_cause_for_secret_bearing_classes(
     assert!(guard < omitted_at && omitted_at < quoted_at, "{source}");
 }
 
+/// Compiles the emitted `isSecretBearing` with `javac` and runs it over array classes.
+#[test]
+fn java_json_util_treats_an_array_of_a_secret_bearing_class_as_secret_bearing() {
+    let source = java_source(&api(), "JsonUtil.java");
+    let names = source
+        .lines()
+        .find(|line| line.contains("Set<String> SECRET_BEARING"))
+        .expect("secret names");
+    let start = source
+        .find("    private static boolean isSecretBearing")
+        .expect("guard");
+    let end = start + source[start..].find("\n    }\n").expect("guard end") + "\n    }\n".len();
+    let harness = format!(
+        "public final class Probe {{\n{names}\n{}\
+         static final class AuthConfig {{ static final class Basic {{}} }}\n\
+         static final class PlainConfig {{}}\n\
+         public static void main(String[] args) {{\n\
+         if (!isSecretBearing(AuthConfig[].class)) throw new AssertionError(\"array\");\n\
+         if (!isSecretBearing(AuthConfig[][].class)) throw new AssertionError(\"nested array\");\n\
+         if (!isSecretBearing(AuthConfig.Basic[].class)) throw new AssertionError(\"variant array\");\n\
+         if (isSecretBearing(PlainConfig[].class)) throw new AssertionError(\"plain array\");\n\
+         }}\n}}\n",
+        &source[start..end]
+    );
+    let directory = tempfile::tempdir().expect("probe directory");
+    std::fs::write(directory.path().join("Probe.java"), harness).expect("probe source");
+
+    for (program, argument) in [("javac", "Probe.java"), ("java", "Probe")] {
+        let output = std::process::Command::new(program)
+            .arg(argument)
+            .current_dir(directory.path())
+            .output()
+            .unwrap_or_else(|error| panic!("{program}: {error}"));
+        assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+    }
+}
+
 #[test]
 fn java_json_util_keeps_the_parser_message_without_secrets() {
     let mut api = api();

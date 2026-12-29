@@ -61,7 +61,11 @@ public final class JsonUtil {
 
     /** A nested class, such as a variant of a sealed union, holds what its enclosing class holds. */
     private static boolean isSecretBearing(final Class<?> targetClass) {
-        for (Class<?> type = targetClass; type != null; type = type.getEnclosingClass()) {
+        Class<?> element = targetClass;
+        while (element.isArray()) {
+            element = element.getComponentType();
+        }
+        for (Class<?> type = element; type != null; type = type.getEnclosingClass()) {
             if (SECRET_BEARING.contains(type.getSimpleName())) {
                 return true;
             }

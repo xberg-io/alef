@@ -31,10 +31,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - e2e (Dart): `dart_test.yaml` sets a 90 s test timeout, above the 30 s default request timeout, so a slow request
   fails with its own error instead of the runner's (xberg-io/crawlberg#841).
-- Every binding: a refused decode into a type that holds an `alef(sensitive)` field, at any depth, no longer quotes
+- Bindings: a refused decode into a type that holds an `alef(sensitive)` field, at any depth, no longer quotes
   the input in the error, panic or log it produces; the message names the type and, for JSON, the line and column. A
   field sanitized from a secret-bearing type counts. Covers `from_json`, parameters, callback replies and C#'s
-  `FromJson` (xberg-io/crawlberg#835).
+  `FromJson` (xberg-io/crawlberg#835). Not covered: Java trait-bridge and return-value decodes, and Kotlin and Kotlin
+  Android Jackson decodes (#1376).
 - WebAssembly required tagged-enum fields, R config constructors, Node service handler replies, and Java's
   `JsonUtil.fromJson` and untagged-union `fromJson` no longer quote the input for secret-bearing types; Java also drops
   the parser exception as the cause.
