@@ -12,6 +12,7 @@ class CrawlConfig {
   final Map<String, List<String>>
   headers;
   final Set<String> tags;
+  final List<(String, List<String>)> groups;
   final String name;
 
   const CrawlConfig({
@@ -19,6 +20,7 @@ class CrawlConfig {
     this.seed,
     required this.headers,
     required this.tags,
+    required this.groups,
     required this.name,
   });
 
@@ -28,6 +30,7 @@ class CrawlConfig {
       seed.hashCode ^
       headers.hashCode ^
       tags.hashCode ^
+      groups.hashCode ^
       name.hashCode;
 
   @override
@@ -40,6 +43,7 @@ class CrawlConfig {
           headers ==
               other.headers &&
           tags == other.tags &&
+          groups == other.groups &&
           name == other.name;
 }
 ";
@@ -71,12 +75,13 @@ fn a_class_without_collection_fields_is_left_as_written() {
 fn rewritten_classes_are_equal_by_value_in_dart() {
     let program = format!(
         "{}
-CrawlConfig build({{String path = 'a', int byte = 1, String header = 'v', String tag = 't', bool empty = false}}) =>
+CrawlConfig build({{String path = 'a', int byte = 1, String header = 'v', String tag = 't', String member = 'm', bool empty = false}}) =>
     CrawlConfig(
       includePaths: empty ? <String>[] : <String>[path],
       seed: Uint8List.fromList(empty ? <int>[] : <int>[byte]),
       headers: empty ? <String, List<String>>{{}} : <String, List<String>>{{'k': <String>[header]}},
       tags: empty ? <String>{{}} : <String>{{tag}},
+      groups: <(String, List<String>)>[('g', <String>[member])],
       name: 'n',
     );
 
@@ -95,6 +100,7 @@ void main() {{
   check(build() != build(byte: 2), 'typed list value');
   check(build() != build(header: 'w'), 'map value');
   check(build() != build(tag: 'u'), 'set item');
+  check(build() != build(member: 'o'), 'list inside a record');
 }}
 ",
         compare_collection_fields_by_value(FRB_CLASS)

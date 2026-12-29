@@ -16,6 +16,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Dart: a carried map field, stored as a list of records, compares the collections inside each record by value
+  (#1354).
 - Elixir: a required `&Struct` parameter no longer stubs an async NIF or a client method when the struct has no
   `Default` (#1355).
 - Python, Node, Ruby, PHP and WebAssembly: a function or method taking `&[String]`, `&[&str]` or an `Option` of

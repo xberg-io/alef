@@ -41,6 +41,9 @@ bool _alefValueEquals(Object? a, Object? b) {
   if (a is Set && b is Set) {
     return a.length == b.length && a.containsAll(b);
   }
+  if (a is (Object?, Object?) && b is (Object?, Object?)) {
+    return _alefValueEquals(a.$1, b.$1) && _alefValueEquals(a.$2, b.$2);
+  }
   return a == b;
 }
 
@@ -54,6 +57,9 @@ int _alefValueHash(Object? value) {
     );
   }
   if (value is Set) return Object.hashAllUnordered(value);
+  if (value is (Object?, Object?)) {
+    return Object.hash(_alefValueHash(value.$1), _alefValueHash(value.$2));
+  }
   return value.hashCode;
 }
 ";
