@@ -9,12 +9,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Python: a unit variant of an enum that also has data variants is a class attribute, such as `Backend.CPU`, and is
+  declared in the `.pyi` (#1357).
+- Python: a data enum wrapper exposes the enum's public inherent methods, with their stubs (#1358). Not covered:
+  fieldless enums, `async` and `&mut self` methods, methods taking a named type, and a method whose Python name a
+  variant accessor or constructor already has.
+
 - `alef test --e2e --coverage` instruments the project's own `e2e` commands for Python (pytest-cov), Ruby (`Coverage`),
   C# (coverlet) and Java (JaCoCo), so these need no `e2e_coverage` command. The report names repository paths. The
   generated e2e projects depend on `pytest-cov` and `coverlet.collector`: run `alef e2e generate` once (#1297).
 
 ### Changed (BREAKING)
 
+- **Breaking** (Python): a struct or data enum that implements `PartialEq` compares by value, not by identity, and
+  orders when it implements `PartialOrd`; the Rust implementations decide (#1365). Its instances are unhashable
+  unless the type also implements `Hash`, so they can no longer be put in a `set` or used as `dict` keys. Migration:
+  derive `Hash` on the Rust type, or key on `id(value)`. Not covered: fieldless enums, the `@dataclass` options
+  types, and structs that cannot be rebuilt from their wrapper without loss (private or excluded fields,
+  `Duration`, paths, JSON values, `char`, newtypes).
 - **Breaking** (Node): a tagged-union member declares an `Option` field and a bare `#[serde(default)]` field as
   optional (#1329). A consumer that reads such a key from a returned value now sees `T | undefined` under strict
   checks. Migration: handle the missing case, for example `value.additionalFiles ?? []`. A field with

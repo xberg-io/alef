@@ -286,7 +286,7 @@ pub(crate) fn extract_impl_block(
         enum_module_rel.starts_with(module_path) || module_path.starts_with(enum_module_rel)
     }) {
         for method in &methods {
-            if method.is_static && !enum_def.methods.iter().any(|m| m.name == method.name) {
+            if !enum_def.methods.iter().any(|m| m.name == method.name) {
                 enum_def.methods.push(method.clone());
             }
         }

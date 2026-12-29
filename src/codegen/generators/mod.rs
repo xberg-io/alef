@@ -524,6 +524,7 @@ pub use dto_coercion::{
     CoercibleShape, PYO3_DTO_COERCE_HELPER, coercible_payload, data_enum_needs_dto_coercion,
     pyo3_wire_schema_const_name,
 };
+pub(crate) use enums::pyo3_unit_variants;
 pub(crate) use enums::{
     collect_all_variant_constructors, collect_pyo3_variant_constructors, dict_getter_py_name, has_field_dict_getter,
     variant_accessor, variant_constructor_is_reachable, variant_field_init,

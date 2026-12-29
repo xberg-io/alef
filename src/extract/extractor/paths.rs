@@ -29,6 +29,7 @@ impl SurfaceOffsets {
 /// their public paths.
 pub(super) fn settle_docs_only(surface: &mut ApiSurface) {
     resolve_method_owners(surface);
+    resolve_value_trait_owners(surface);
     record_hidden_names(surface);
 }
 
@@ -49,6 +50,39 @@ fn resolve_method_owners(surface: &mut ApiSurface) {
         if let (Some(owner), None) = (owners.next(), owners.next()) {
             let owner_path = owner.rust_path.clone();
             surface.docs_only.move_owner(&orphan, &owner_path);
+        }
+    }
+}
+
+/// As [`resolve_method_owners`], for comparison traits. A path that matches no item and whose
+/// short name is shared stays unresolved, so no binding compares a type that may not allow it. ~keep
+fn resolve_value_trait_owners(surface: &mut ApiSurface) {
+    let short_name = |path: &str| path.rsplit("::").next().unwrap_or(path).to_string();
+    let paths: Vec<String> = surface
+        .types
+        .iter()
+        .map(|ty| ty.rust_path.clone())
+        .chain(surface.enums.iter().map(|e| e.rust_path.clone()))
+        .collect();
+    let orphans: Vec<String> = surface
+        .docs_only
+        .value_traits
+        .keys()
+        .filter(|path| !paths.contains(path))
+        .cloned()
+        .collect();
+    for orphan in orphans {
+        let name = short_name(&orphan);
+        let mut owners = paths.iter().filter(|path| short_name(path) == name);
+        if let (Some(owner), None) = (owners.next(), owners.next())
+            && let Some(traits) = surface.docs_only.value_traits.remove(&orphan)
+        {
+            surface
+                .docs_only
+                .value_traits
+                .entry(owner.clone())
+                .or_default()
+                .extend(traits);
         }
     }
 }

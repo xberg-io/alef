@@ -399,6 +399,7 @@ pub fn gen_stubs(
     let non_opaque =
         conversions::stub_types_with_public_methods(non_opaque, &method_conversions, &mut streaming_return_types);
     let opaque = conversions::stub_types_with_public_methods(opaque, &method_conversions, &mut streaming_return_types);
+    let convertible = crate::codegen::conversions::convertible_types(api);
     for typ in &non_opaque {
         let typ_for_stub = with_to_json_stub(with_from_json_stub(typ, api, has_serde), &to_json_types);
         body_lines.push(gen_type_stub(
@@ -410,6 +411,10 @@ pub fn gen_stubs(
             emit_docstrings,
             &streaming_return_types,
         ));
+        if let Some(comparisons) = crate::backends::pyo3::value_traits::type_comparisons(typ, api, config, &convertible)
+        {
+            body_lines.push(comparisons.stub_methods(&typ.name));
+        }
         body_lines.push("".to_string());
     }
 
@@ -421,6 +426,11 @@ pub fn gen_stubs(
         for typ in &opaque_non_capsule {
             let ctor = config.client_constructors.get(&typ.name);
             body_lines.push(gen_opaque_type_stub(typ, &capsule_names, &streaming_return_types, ctor));
+            if let Some(comparisons) =
+                crate::backends::pyo3::value_traits::type_comparisons(typ, api, config, &convertible)
+            {
+                body_lines.push(comparisons.stub_methods(&typ.name));
+            }
         }
         body_lines.push("".to_string());
     }
@@ -447,6 +457,10 @@ pub fn gen_stubs(
             is_host_enum,
             &api.types,
         ));
+        body_lines.extend(classes::gen_enum_method_stubs(enum_def, api, config, &capsule_names));
+        if let Some(comparisons) = crate::backends::pyo3::value_traits::enum_comparisons(enum_def, api) {
+            body_lines.push(comparisons.stub_methods(&enum_def.name));
+        }
         body_lines.push("".to_string());
     }
 

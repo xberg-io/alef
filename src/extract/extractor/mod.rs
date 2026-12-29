@@ -9,6 +9,7 @@ mod result_hints;
 pub(crate) mod service;
 mod types;
 pub(crate) mod value_enums;
+mod value_traits;
 mod wasm32;
 
 use std::path::Path;
@@ -610,6 +611,8 @@ fn extract_items(
             );
         }
     }
+
+    value_traits::record(items, crate_name, module_path, surface);
 
     // Merge derive and manual impl evidence so asymmetric serde implementations are recognized.
     let complete_serde_names = collect_complete_serde_type_names(items);
