@@ -215,7 +215,18 @@ pub(super) fn render_test_file(category: &str, fixtures: &[&Fixture], context: G
             render_test_function_with_facts(&mut helper, step, context(), crate_facts);
             super::test_function::into_follow_up_helper(&helper, step, position)
         });
-        render_test_function_with_facts(&mut body, fixture, context(), crate_facts);
+        let mut main = String::new();
+        render_test_function_with_facts(&mut main, fixture, context(), crate_facts);
+        if crate::e2e::codegen::registry_isolation::clears_a_registry(
+            fixture,
+            e2e_config,
+            config,
+            crate::core::config::Language::Go,
+            "go",
+        ) {
+            main = crate::e2e::codegen::registry_isolation::isolate_go_test(&main);
+        }
+        body.push_str(&main);
         for helper in helpers {
             let _ = writeln!(body);
             body.push_str(&helper);
@@ -309,6 +320,9 @@ pub(super) fn render_test_file(category: &str, fixtures: &[&Fixture], context: G
     }
     if needs_os {
         let _ = writeln!(out, "\t\"os\"");
+    }
+    if body.contains("exec.Command(self") {
+        let _ = writeln!(out, "\t\"os/exec\"");
     }
     let _ = needs_filepath;
     if needs_reflect || body.contains("big.Rat") {

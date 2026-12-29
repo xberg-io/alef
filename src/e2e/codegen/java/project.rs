@@ -112,6 +112,7 @@ pub(super) fn render_pom_xml(
     e2e_config: &E2eConfig,
     ffi_lib_name: &str,
     env_vars: &[(String, String)],
+    fork_per_class: bool,
 ) -> String {
     // pkg_name may be in "groupId:artifactId" Maven format; split accordingly.
     let (dep_group_id, dep_artifact_id) = if let Some((g, a)) = pkg_name.split_once(':') {
@@ -148,6 +149,7 @@ pub(super) fn render_pom_xml(
             maven_antrun_version => tv::maven::MAVEN_ANTRUN_PLUGIN,
             test_documents_path => e2e_config.test_documents_relative_from(0),
             include_native_lib_path => include_native_lib_path,
+            fork_per_class => fork_per_class,
             ffi_lib_name => ffi_lib_name,
             env_entries => env_vars,
         },
@@ -391,7 +393,15 @@ mod tests {
     #[test]
     fn render_pom_xml_guards_working_directory_on_test_documents_existence() {
         let e2e_cfg = make_e2e_config(DependencyMode::Local, None);
-        let out = render_pom_xml("tree-sitter", "com.example", "1.0.0", &e2e_cfg, "tree_sitter", &[]);
+        let out = render_pom_xml(
+            "tree-sitter",
+            "com.example",
+            "1.0.0",
+            &e2e_cfg,
+            "tree_sitter",
+            &[],
+            false,
+        );
 
         let (unconditional, guarded) = out.split_once("<profiles>").unwrap_or((out.as_str(), ""));
         assert!(
@@ -412,7 +422,15 @@ mod tests {
     #[test]
     fn render_pom_xml_local_without_extras_has_single_dep() {
         let e2e_cfg = make_e2e_config(DependencyMode::Local, None);
-        let out = render_pom_xml("tree-sitter", "com.example", "1.0.0", &e2e_cfg, "tree_sitter", &[]);
+        let out = render_pom_xml(
+            "tree-sitter",
+            "com.example",
+            "1.0.0",
+            &e2e_cfg,
+            "tree_sitter",
+            &[],
+            false,
+        );
         assert!(out.contains("<groupId>com.example</groupId>"), "got: {out}");
         assert!(out.contains("<artifactId>tree-sitter</artifactId>"), "got: {out}");
         assert!(
@@ -429,7 +447,7 @@ mod tests {
             ExtraDepSpec::Simple("0.26.0".to_string()),
         );
         let e2e_cfg = make_e2e_config(DependencyMode::Local, Some(extras));
-        let out = render_pom_xml("my-lib", "com.example", "1.0.0", &e2e_cfg, "my_lib", &[]);
+        let out = render_pom_xml("my-lib", "com.example", "1.0.0", &e2e_cfg, "my_lib", &[], false);
         assert!(
             out.contains("<groupId>io.github.tree-sitter</groupId>"),
             "groupId should be injected"
@@ -458,7 +476,7 @@ mod tests {
             ExtraDepSpec::Simple("4.13.2".to_string()),
         );
         let e2e_cfg = make_e2e_config(DependencyMode::Local, Some(extras));
-        let out = render_pom_xml("my-lib", "com.example", "1.0.0", &e2e_cfg, "my_lib", &[]);
+        let out = render_pom_xml("my-lib", "com.example", "1.0.0", &e2e_cfg, "my_lib", &[], false);
         assert!(
             out.contains("com.custom.org"),
             "custom-testing-lib groupId should be present"
@@ -490,7 +508,7 @@ mod tests {
             ExtraDepSpec::Simple("0.26.0".to_string()),
         );
         let e2e_cfg = make_e2e_config(DependencyMode::Registry, Some(extras));
-        let out = render_pom_xml("my-lib", "com.example", "1.0.0", &e2e_cfg, "my_lib", &[]);
+        let out = render_pom_xml("my-lib", "com.example", "1.0.0", &e2e_cfg, "my_lib", &[], false);
         assert!(
             !out.contains("jtreesitter"),
             "registry mode should not inject harness extras"
@@ -502,8 +520,8 @@ mod tests {
         let empty_extras = ManifestExtras::default();
         let with_empty = make_e2e_config(DependencyMode::Local, Some(empty_extras));
         let without = make_e2e_config(DependencyMode::Local, None);
-        let with_empty_out = render_pom_xml("my-lib", "com.example", "1.0.0", &with_empty, "my_lib", &[]);
-        let without_out = render_pom_xml("my-lib", "com.example", "1.0.0", &without, "my_lib", &[]);
+        let with_empty_out = render_pom_xml("my-lib", "com.example", "1.0.0", &with_empty, "my_lib", &[], false);
+        let without_out = render_pom_xml("my-lib", "com.example", "1.0.0", &without, "my_lib", &[], false);
         assert_eq!(
             with_empty_out, without_out,
             "empty extras should produce identical output"

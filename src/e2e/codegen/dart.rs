@@ -5,7 +5,7 @@
 //! Non-HTTP fixtures without a dart-specific call override emit a skip stub.
 
 use crate::core::backend::GeneratedFile;
-use crate::core::config::ResolvedCrateConfig;
+use crate::core::config::{Language, ResolvedCrateConfig};
 use crate::e2e::config::E2eConfig;
 use crate::e2e::escape::sanitize_filename;
 use crate::e2e::fixture::{Fixture, FixtureGroup};
@@ -133,9 +133,9 @@ impl E2eCodegen for DartE2eCodegen {
             }
 
             let category = sanitize_filename(&group.category);
-            let (isolated, shared): (Vec<&Fixture>, Vec<&Fixture>) = active
-                .into_iter()
-                .partition(|f| registry_isolation::clears_a_registry(f, e2e_config, config));
+            let (isolated, shared): (Vec<&Fixture>, Vec<&Fixture>) = active.into_iter().partition(|f| {
+                super::registry_isolation::clears_a_registry(f, e2e_config, config, Language::Dart, lang)
+            });
             let render = |fixtures: &[&Fixture]| {
                 test_file::render_test_file(
                     &group.category,

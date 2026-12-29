@@ -57,6 +57,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   of binding the tuple and ignoring it (#1352).
 - e2e (C): a `$mock_url` placeholder in a JSON argument or engine-factory config of a C e2e test is replaced at run
   time with the fixture's mock server URL (#1349).
+- e2e (Go, Java, Python, Node, Ruby, C#): a case that clears a process-global plugin registry runs in a process of its
+  own, so it no longer removes the built-ins later cases expect (#1350).
 
 ## [1.5.0] - 2026-12-29
 

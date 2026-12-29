@@ -9,7 +9,7 @@
 //! two-line change, not new unrelated functionality.
 
 use crate::core::backend::GeneratedFile;
-use crate::core::config::ResolvedCrateConfig;
+use crate::core::config::{Language, ResolvedCrateConfig};
 use crate::core::hash::{self, CommentStyle};
 use crate::e2e::config::E2eConfig;
 use crate::e2e::escape::{escape_csharp, sanitize_filename};
@@ -389,6 +389,9 @@ fn render_test_file(
         });
         let mut main = String::new();
         render(&mut main, &mut visitor_class_decls, fixture);
+        if super::registry_isolation::clears_a_registry(fixture, e2e_config, config, Language::Csharp, "csharp") {
+            main = super::registry_isolation::isolate_csharp_test(&main);
+        }
         let teardown = crate::e2e::codegen::follow_up::take_deferred_teardown();
         fixtures_body.push_str(&follow_up::join(main, fixture, helpers, teardown));
         if i + 1 < fixtures.len() {

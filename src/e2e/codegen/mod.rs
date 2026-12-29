@@ -79,6 +79,7 @@ pub(crate) mod payload_union_skip;
 pub mod php;
 pub mod php_ext;
 mod presentation;
+pub(crate) mod registry_isolation;
 pub(crate) mod repeat;
 pub use presentation::SnippetRenderSession;
 pub mod python;
