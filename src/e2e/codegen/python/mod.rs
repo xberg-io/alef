@@ -14,6 +14,8 @@ mod helpers;
 mod http;
 mod json;
 mod snippet;
+#[cfg(test)]
+mod snippet_dto_tests;
 mod stubs;
 mod test_file;
 mod test_function;

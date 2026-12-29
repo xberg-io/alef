@@ -1131,7 +1131,7 @@ impl Backend for ConfiguredPyo3Backend {
 
         Ok(vec![GeneratedFile {
             path: PathBuf::from(&output_dir).join("lib.rs"),
-            content,
+            content: crate::codegen::mandatory_features::widen_feature_gates(&content, config, Language::Python),
             generated_header: false,
         }])
     }

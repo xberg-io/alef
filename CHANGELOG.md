@@ -17,9 +17,54 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - **Breaking** (Rust API): `SerdeDeserializationPolicy` gains the public fields `static_borrow_fields` (#1323),
   `unassignable_fields` (#1325), and `opaque_fields` (#1367). Migration: end a struct literal with `..Default::default()`.
+- **Breaking** (Node): a tagged-union member declares an `Option` field and a bare `#[serde(default)]` field as
+  optional (#1329). A consumer that reads such a key from a returned value now sees `T | undefined` under strict
+  checks. Migration: handle the missing case, for example `value.additionalFiles ?? []`. A field with
+  `#[serde(default = "path")]` stays required.
+
+### Changed
+
+- Ruby, Elixir and R: without `[crates.output]` or `[workspace.output_template]`, the sources are written into the
+  crate the scaffold creates and the Elixir modules under `lib/`, not into the package root (#1341). Delete the
+  files an earlier run left in `packages/ruby`, `packages/elixir`, `packages/r` and `packages/rR`, and any
+  hand-written shim that includes one of them, such as `packages/ruby/lib.rs`.
 
 ### Fixed
 
+- Node, WebAssembly, Elixir, R, Ruby and Python: functions and methods taking `&Struct`, `&[Struct]` or an `Option`
+  of either delegate and compile (#1359). Other borrows of them (`&[&Struct]`, `Option<&Vec<Struct>>`, `&Box<Struct>`,
+  `&Arc<Struct>`, `'static`) are not covered.
+- Every Rust binding: a `&[char]` parameter is converted from the strings the binding receives, taking the first
+  character of each, and `*` for an empty one (#1360).
+- R: a method's numeric arguments are cast beside a let-bound parameter, and a fallible method returning an unsigned
+  integer casts its result (#1361).
+- Elixir, Ruby, Python, Node and R: a match over a mirrored enum no longer misses the arm of a variant whose feature
+  is off. Passing such a variant to the core panics with a message naming the enum. In Python and R, the enum's default
+  moves to a variant the build has. WebAssembly (#1363) and PHP data enums (#1364) still break (#1353).
+- Python: a documentation snippet builds a `json_object` argument with the class the core signature declares when
+  the call configures no `options_type`, instead of passing a dict the function rejects (#1356).
+- Dart: a carried map field, stored as a list of records, compares the collections inside each record by value
+  (#1354).
+- Elixir: a required `&Struct` parameter no longer stubs an async NIF or a client method when the struct has no
+  `Default` (#1355).
+- Python, Node, Ruby, PHP, WebAssembly and R: a function or method taking `&[String]`, `&[&str]` or an `Option` of
+  either delegates to the core function and compiles, instead of emitting a stub or a mismatched borrow (#1347).
+- Elixir: a function or method taking `&[String]` or `&[&str]` is delegated even without a configuration or
+  named-vector parameter beside it, instead of raising `Not implemented` or failing the build, and
+  `Option<&[&str]>` is lent as borrowed strings (#1346).
+- Docs: the Swift reference documents trait bridge methods as the generated protocols declare them -- their argument
+  labels, marshalled types and `throws` -- in signatures, examples and parameter tables (#1344, #1348).
+- Elixir, Ruby, Python and Node: a `#[cfg(feature = "...")]` gate in the binding also admits the targets whose
+  dependency line on the core crate enables the feature, so a build with the wrapper's default features off still
+  matches the core types. A gate that is then always true is removed, and comments, strings and
+  `target_feature` are left alone (#1345).
+- Java: a fenced code example in Rust documentation is rendered as an escaped `<pre><code>` block, and the
+  documentation of generated exception classes is escaped like every other Javadoc comment, so `javadoc` with
+  doclint accepts them (#1335).
+- PHP: a documentation snippet builds a `json_object` argument with the DTO the core signature declares when the
+  call configures no `options_type`, instead of passing an array the facade rejects with a `TypeError` (#1333).
+- Dart: the FRB DTOs compare and hash their list, typed list, map and set fields by value, so two decodings of
+  the same value are equal (#1331).
 - Swift: an initializer of a type without serde derives assigns its string, path, `char`, JSON and list arguments
   instead of dropping them, wrapping tuple newtypes. An initializer also converts into a `Box`, `Arc` or set field.
   A field that an argument cannot be shown to fill (a reference, an array, `Rc`, `VecDeque`, a pointer around an

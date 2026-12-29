@@ -90,6 +90,13 @@ pub(super) fn tagged_enum_effective_fields<'a>(
     }
 }
 
+/// Whether a tagged-union `.d.ts` member may leave `field` out: the field is an `Option`, or serde
+/// fills an absent key from the type's `Default`, which the binding's `unwrap_or_default()` matches.
+/// A `default = "path"` field stays required: the binding cannot call the path.
+pub(super) fn tagged_enum_field_is_omittable(field: &FieldDef) -> bool {
+    field.optional || matches!(field.ty, TypeRef::Optional(_)) || field.has_bare_serde_default()
+}
+
 pub(super) fn tagged_enum_field_is_tuple(field: &FieldDef) -> bool {
     field
         .name
@@ -546,7 +553,7 @@ pub(super) fn gen_enum(
         })
         .collect();
 
-    for (variant, cfg) in &declared_variants {
+    for (variant, _) in &declared_variants {
         let mut variant_doc = String::new();
         let sanitized_variant_doc = crate::codegen::doc_emission::sanitize_rust_idioms(
             &variant.doc,
@@ -557,9 +564,7 @@ pub(super) fn gen_enum(
         if !variant_doc.is_empty() {
             lines.push(variant_doc.trim_end_matches('\n').to_string());
         }
-        if let Some(cfg) = cfg {
-            lines.push(format!("    #[cfg({cfg})]"));
-        }
+        // No `#[cfg]` here: the `string_enum` macro names every variant it sees, gated off or not. ~keep
         if let Some(rename) = variant.serde_rename.as_deref() {
             lines.push(format!("    #[napi(value = \"{rename}\")]"));
         }

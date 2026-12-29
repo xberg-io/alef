@@ -1,5 +1,5 @@
 use super::args::core_bytes_argument;
-use super::args::{handle_type, opaque_argument};
+use super::args::{handle_type, opaque_argument, string_slice_argument};
 use super::default_deserialization::{
     render_fallible_deser_line, render_ok_expression, render_term_deser_line, vec_deser_lines,
 };
@@ -173,30 +173,10 @@ pub(in crate::backends::rustler::gen_bindings) fn gen_nif_function(
         false
     });
 
-    // `can_auto_delegate_function` disqualifies any required (non-`Option`) non-opaque `&Named`
-    // param via `is_named_ref_param` — sound in general, since most backends' call-arg builders
-    // only know how to `.into()` an *owned* value. This generator is not most backends: the
-    // call-args closure below already converts that exact shape (`&{name}.clone().into()`), which
-    // type-checks because every non-opaque Named binding type derives `Clone` (see
-    // gen_bindings/types.rs) and relies on the same `From<BindingType> for CoreType` conversion the
-    // non-ref `.into()` arm already uses. Recognize that case here so such functions delegate
-    // instead of falling through to `gen_rustler_unimplemented_body`, which — for a non-fallible
-    // return like a bare `f64` — emits `compile_error!` into the consumer's default build path.
-    // Optional `&Named` params and `Vec<&Named>`/`Vec<&str>` params are left excluded: this
-    // generator has no exercised call-site for those shapes, so a false positive here would trade
-    // one compile break for a less obvious one. ~keep
-    let can_delegate_with_required_named_ref_params = !func.sanitized
-        && func.params.iter().all(|p| {
-            !p.sanitized
-                && shared::is_delegatable_param(&p.ty, opaque_types)
-                && (!shared::is_named_ref_param_pub(p, opaque_types)
-                    || (!p.optional && matches!(&p.ty, TypeRef::Named(name) if !opaque_types.contains(name.as_str()))))
-        })
-        && shared::is_delegatable_return(&func.return_type);
     let can_delegate = shared::can_auto_delegate_function(func, opaque_types)
         || has_default_params
         || has_batch_vec_params
-        || can_delegate_with_required_named_ref_params;
+        || crate::backends::rustler::gen_bindings::public_api_args::function_delegates_by_borrow(func, opaque_types);
     let deserialization_introduces_result =
         crate::backends::rustler::gen_bindings::public_api_args::function_deserialization_introduces_result(
             func,
@@ -228,7 +208,9 @@ pub(in crate::backends::rustler::gen_bindings) fn gen_nif_function(
                                 &func.name,
                             ));
                         }
-                        if p.optional {
+                        if p.optional && p.is_ref {
+                            return format!("{}_core.as_ref()", p.name);
+                        } else if p.optional {
                             return format!("{}_core", p.name);
                         } else if p.is_ref && p.is_mut {
                             let mut_name = format!("{}_mut", p.name);
@@ -251,7 +233,9 @@ pub(in crate::backends::rustler::gen_bindings) fn gen_nif_function(
                                 &func.name,
                                 types_by_name,
                             ));
-                            return if p.is_ref && p.is_mut {
+                            return if p.optional && p.is_ref {
+                                format!("{}_core.as_deref()", p.name)
+                            } else if p.is_ref && p.is_mut {
                                 format!("&mut {}_core", p.name)
                             } else if p.is_ref {
                                 format!("&{}_core", p.name)
@@ -274,6 +258,9 @@ pub(in crate::backends::rustler::gen_bindings) fn gen_nif_function(
                             bound_name
                         };
                     }
+                if let Some(argument) = string_slice_argument(p) {
+                    return argument;
+                }
                 match &p.ty {
                     TypeRef::Named(name) if opaque_types.contains(name.as_str()) => {
                         opaque_argument(p)
@@ -281,7 +268,7 @@ pub(in crate::backends::rustler::gen_bindings) fn gen_nif_function(
                     TypeRef::Named(_) => {
                         if p.optional {
                             if p.is_ref {
-                                format!("{}.as_ref().map(Into::into)", p.name)
+                                format!("{}.clone().map(Into::into).as_ref()", p.name)
                             } else {
                                 format!("{}.map(Into::into)", p.name)
                             }
@@ -356,26 +343,6 @@ pub(in crate::backends::rustler::gen_bindings) fn gen_nif_function(
                         }
                     }
                     TypeRef::Duration => format!("std::time::Duration::from_millis({})", p.name),
-                    TypeRef::Vec(inner)
-                        if p.is_ref
-                            && !p.vec_inner_is_ref
-                            && matches!(inner.as_ref(), TypeRef::String | TypeRef::Char) => {
-                        if p.optional {
-                            format!("{}.as_deref()", p.name)
-                        } else {
-                            format!("&{}", p.name)
-                        }
-                    }
-                    TypeRef::Vec(inner)
-                        if p.is_ref && matches!(inner.as_ref(), TypeRef::String | TypeRef::Char) => {
-                        if p.optional {
-                            deser_lines.push(render_named_deser_line("vec_str_refs_optional.rs.jinja", &p.name));
-                            format!("{}_refs.as_deref()", p.name)
-                        } else {
-                            deser_lines.push(render_named_deser_line("vec_str_refs_required.rs.jinja", &p.name));
-                            format!("&{}_refs", p.name)
-                        }
-                    }
                     TypeRef::Vec(_) => {
                         if p.is_ref {
                             if p.optional {
@@ -476,6 +443,9 @@ pub(in crate::backends::rustler::gen_bindings) fn gen_nif_function(
                         format!("{}_core", p.name)
                     };
                 }
+                if let Some(argument) = string_slice_argument(p) {
+                    return argument;
+                }
                 match &p.ty {
                     TypeRef::String | TypeRef::Char if p.optional && p.is_ref => {
                         format!("{}.as_deref()", p.name)
@@ -520,26 +490,6 @@ pub(in crate::backends::rustler::gen_bindings) fn gen_nif_function(
                         }
                     }
                     TypeRef::Duration => format!("std::time::Duration::from_millis({})", p.name),
-                    TypeRef::Vec(inner)
-                        if p.is_ref
-                            && !p.vec_inner_is_ref
-                            && matches!(inner.as_ref(), TypeRef::String | TypeRef::Char) => {
-                        if p.optional {
-                            format!("{}.as_deref()", p.name)
-                        } else {
-                            format!("&{}", p.name)
-                        }
-                    }
-                    TypeRef::Vec(inner)
-                        if p.is_ref && matches!(inner.as_ref(), TypeRef::String | TypeRef::Char) => {
-                        if p.optional {
-                            deser_lines.push(render_named_deser_line("vec_str_refs_optional.rs.jinja", &p.name));
-                            format!("{}_refs.as_deref()", p.name)
-                        } else {
-                            deser_lines.push(render_named_deser_line("vec_str_refs_required.rs.jinja", &p.name));
-                            format!("&{}_refs", p.name)
-                        }
-                    }
                     TypeRef::Vec(_) => {
                         if p.is_ref {
                             format!("&{}", p.name)
@@ -665,9 +615,13 @@ mod tests {
         for with_default_config in [false, true] {
             for (optional, inner_is_ref, expected) in [
                 (false, false, "&texts"),
-                (false, true, "&texts_refs"),
+                (false, true, "&texts.iter().map(String::as_str).collect::<Vec<_>>()"),
                 (true, false, "texts.as_deref()"),
-                (true, true, "texts_refs.as_deref()"),
+                (
+                    true,
+                    true,
+                    "texts.as_ref().map(|v| v.iter().map(String::as_str).collect::<Vec<_>>()).as_deref()",
+                ),
             ] {
                 let mut params = vec![ParamDef {
                     name: "texts".to_string(),
@@ -711,7 +665,7 @@ mod tests {
                     body.contains(&format!("sample_crate::consume({expected}{arguments}")),
                     "{body}"
                 );
-                assert_eq!(body.contains("Vec<&str>"), inner_is_ref, "{body}");
+                assert_eq!(body.contains("String::as_str"), inner_is_ref, "{body}");
             }
         }
     }

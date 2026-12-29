@@ -4,7 +4,7 @@ package {{ package }};
 {% if doc %}
 /**
 {% for line in doc_lines %}
- * {{ line }}
+ *{{ (" " ~ line) if line else "" }}
 {% endfor %}
  */
 {% else %}

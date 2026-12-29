@@ -108,14 +108,6 @@ pub(super) static TEMPLATES: &[(&str, &str)] = &[
         include_str!("../templates/named_param_from_json.rs.jinja"),
     ),
     (
-        "vec_str_refs_optional.rs.jinja",
-        include_str!("../templates/vec_str_refs_optional.rs.jinja"),
-    ),
-    (
-        "vec_str_refs_required.rs.jinja",
-        include_str!("../templates/vec_str_refs_required.rs.jinja"),
-    ),
-    (
         "bytes_to_vec.rs.jinja",
         include_str!("../templates/bytes_to_vec.rs.jinja"),
     ),

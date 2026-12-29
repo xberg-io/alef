@@ -30,10 +30,16 @@ pub fn generate(api: &ApiSurface, config: &ResolvedCrateConfig) -> anyhow::Resul
     let (_, module_prefix) = crate::backends::rustler::gen_bindings::helpers::get_module_info(api, config);
     let service_ex = gen_service_ex(api, &module_prefix);
 
-    let elixir_pkg = config.output_paths.get("elixir").map(PathBuf::from).unwrap_or_else(|| {
-        let app_name = config.elixir_app_name();
-        PathBuf::from(format!("packages/elixir/lib/{}", app_name))
-    });
+    // ~keep An output path inside the NIF crate names the Rust sources, not where Mix compiles.
+    let elixir_pkg = config
+        .output_paths
+        .get("elixir")
+        .filter(|path| !path.to_string_lossy().contains("/native/"))
+        .map(PathBuf::from)
+        .unwrap_or_else(|| {
+            let package = config.package_dir(crate::core::config::Language::Elixir);
+            PathBuf::from(format!("{package}/lib/{}", config.elixir_app_name()))
+        });
 
     Ok(vec![
         GeneratedFile {

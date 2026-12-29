@@ -112,8 +112,17 @@ pub(in crate::backends::rustler::gen_bindings) fn gen_nif_method(
                 && !shared::is_named_ref_param_pub(p, opaque_types)
         })
         && shared::is_delegatable_return(&method.return_type);
-    let can_delegate =
-        shared::can_auto_delegate(method, opaque_types) || has_default_params || can_delegate_refmut_opaque;
+    // A configured adapter body outranks delegation by borrow. ~keep
+    let can_delegate_by_borrow = !adapter_bodies.contains_key(&format!("{struct_name}.{}", method.name))
+        && crate::backends::rustler::gen_bindings::public_api_args::method_delegates_by_borrow(
+            method,
+            is_opaque,
+            opaque_types,
+        );
+    let can_delegate = shared::can_auto_delegate(method, opaque_types)
+        || has_default_params
+        || can_delegate_refmut_opaque
+        || can_delegate_by_borrow;
     let deserialization_introduces_result =
         crate::backends::rustler::gen_bindings::public_api_args::method_deserialization_introduces_result(
             method,
@@ -180,7 +189,8 @@ pub(in crate::backends::rustler::gen_bindings) fn gen_nif_method(
             let named_params: Vec<&ParamDef> = method
                 .params
                 .iter()
-                .filter(|p| matches!(&p.ty, TypeRef::Named(n) if !opaque_types.contains(n.as_str()) && !default_types.contains(n.as_str())))
+                // A borrowed argument converts in place, so binding it first would move the value. ~keep
+                .filter(|p| !p.is_ref && matches!(&p.ty, TypeRef::Named(n) if !opaque_types.contains(n.as_str()) && !default_types.contains(n.as_str())))
                 .collect();
             if named_params.is_empty() {
                 render_method_call("rust_method_static_call.rs.jinja", core_path, &method.name, &call_args)

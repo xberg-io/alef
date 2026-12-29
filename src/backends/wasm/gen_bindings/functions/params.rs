@@ -278,7 +278,17 @@ pub(in crate::backends::wasm::gen_bindings) fn wasm_call_args(
                 .is_some()
     });
     let has_json = params.iter().any(is_unwrapped_json);
-    if !has_borrowed_wrapper && !has_root_optional_owned_wrapper && !has_json && !params.iter().any(is_decoded_map) {
+    // Without let bindings a borrowed struct converts in the call itself. ~keep
+    let has_borrowed_dto = !use_named_let_bindings
+        && params
+            .iter()
+            .any(|param| crate::codegen::str_slices::is_borrowed_dto(param, opaque_types));
+    if !has_borrowed_wrapper
+        && !has_root_optional_owned_wrapper
+        && !has_json
+        && !has_borrowed_dto
+        && !params.iter().any(is_decoded_map)
+    {
         return if use_named_let_bindings {
             generators::gen_call_args_with_let_bindings_no_promote(params, opaque_types)
         } else {
@@ -290,7 +300,12 @@ pub(in crate::backends::wasm::gen_bindings) fn wasm_call_args(
         .iter()
         .enumerate()
         .map(|(index, param)| {
-            if let Some(argument) = decoded_map_call_arg(param) {
+            if !use_named_let_bindings
+                && let Some(argument) =
+                    crate::codegen::str_slices::borrowed_dto_argument(param, &param.name, opaque_types)
+            {
+                argument
+            } else if let Some(argument) = decoded_map_call_arg(param) {
                 argument
             } else if is_unwrapped_json(param) {
                 json_call_arg(param)
@@ -354,14 +369,7 @@ pub(super) fn wasm_serde_recovery_call_args(
                     format!("&{}_newtype", p.name)
                 };
             }
-            match &p.ty {
-                TypeRef::Vec(inner)
-                    if matches!(inner.as_ref(), TypeRef::String | TypeRef::Char) && p.is_ref && !p.optional =>
-                {
-                    format!("&{}_refs", p.name)
-                }
-                _ => generators::gen_call_args_with_let_bindings(std::slice::from_ref(p), opaque_types),
-            }
+            generators::gen_call_args_with_let_bindings(std::slice::from_ref(p), opaque_types)
         })
         .collect::<Vec<_>>()
         .join(", ")

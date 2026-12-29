@@ -13,6 +13,54 @@ use crate::e2e::fixture::Fixture;
 use super::helpers;
 use super::test_file::render_test_file;
 
+/// `e2e_config` with the fixture's call naming the DTO of each untyped `json_object` argument, so the
+/// snippet constructs the class the binding declares instead of passing a dict it rejects.
+fn with_typed_config_args(
+    fixture: &Fixture,
+    e2e_config: &E2eConfig,
+    session: &crate::e2e::codegen::SnippetRenderSession<'_>,
+) -> E2eConfig {
+    let call = e2e_config.resolve_call_for_fixture(
+        fixture.call.as_deref(),
+        &fixture.id,
+        &fixture.resolved_category(),
+        &fixture.tags,
+        &fixture.input,
+    );
+    let call = crate::e2e::codegen::select_best_matching_call(call, e2e_config, fixture);
+    let recipe =
+        crate::e2e::codegen::recipe::ResolvedE2eCallRecipe::resolve("python", fixture, call, session.type_defs());
+    let chooses_passing_style = [call, &e2e_config.call]
+        .into_iter()
+        .filter_map(|call| call.overrides.get("python"))
+        .any(|python| python.options_type.is_some() || python.options_via.is_some());
+    let mut typed = e2e_config.clone();
+    if chooses_passing_style {
+        return typed;
+    }
+    let target = recipe
+        .clone()
+        .with_functions(session.functions())
+        .target_params("python");
+    let args = crate::e2e::codegen::declared_dto_args::with_declared_dto_types(
+        recipe.args,
+        recipe.options_type,
+        target,
+        session.type_defs(),
+    );
+    if std::ptr::eq(call, &e2e_config.call) {
+        typed.call.args = args;
+    } else if let Some(name) = e2e_config
+        .calls
+        .iter()
+        .find_map(|(name, candidate)| std::ptr::eq(candidate, call).then_some(name))
+        && let Some(call) = typed.calls.get_mut(name)
+    {
+        call.args = args;
+    }
+    typed
+}
+
 pub(super) fn render_snippet_body(
     fixture: &Fixture,
     e2e_config: &E2eConfig,
@@ -57,12 +105,13 @@ pub(super) fn render_snippet_body(
     // reader-facing presentation consumes `result_var`. Bind every non-void successful
     // call: the template either prints the result itself or presents fields from it. ~keep
     let force_bind_result = !expects_error && !call.returns_void;
+    let typed_config = with_typed_config_args(&call_fixture, e2e_config, session);
     let test_file = {
         let _span = tracing::trace_span!("snippet_call_body").entered();
         render_test_file(
             &fixture.resolved_category(),
             &[&call_fixture],
-            e2e_config,
+            &typed_config,
             config,
             type_defs,
             enums,

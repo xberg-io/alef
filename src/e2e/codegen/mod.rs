@@ -17,6 +17,7 @@
 //! Until a language migrates, it continues using the legacy monolithic renderer —
 //! both can coexist behind the per-language [`E2eCodegen::generate`] entry.
 
+mod declared_dto_args;
 #[macro_use]
 mod snippet_forwarding;
 

@@ -51,7 +51,8 @@ fn apply(
             crate::backends::dart::filter_excluded_functions(content, &exclude_set)
         }
         PostProcessor::FrbDartOptionalFieldsWithDefaults => {
-            super::frb_constructor_defaults::apply(content, crate_dir, config)?
+            let rewritten = super::frb_constructor_defaults::apply(content, crate_dir, config)?;
+            crate::backends::dart::compare_collection_fields_by_value(&rewritten)
         }
         PostProcessor::FrbDartFixHandlerExecutorCalls => crate::backends::dart::fix_handler_executor_calls(content),
         PostProcessor::FrbDartRepairUndefinedCallbackDecoders => {

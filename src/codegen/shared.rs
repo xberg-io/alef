@@ -196,7 +196,7 @@ pub fn can_auto_delegate_function(func: &crate::core::ir::FunctionDef, opaque_ty
         && func.params.iter().all(|p| {
             !p.sanitized
                 && is_delegatable_param_with_slices(&p.ty, opaque_types)
-                && !is_named_ref_param(p, opaque_types)
+                && (!is_named_ref_param(p, opaque_types) || crate::codegen::str_slices::is_str_slice(p))
         })
         && is_delegatable_return(&func.return_type)
 }
@@ -214,7 +214,7 @@ pub fn can_auto_delegate(method: &MethodDef, opaque_types: &AHashSet<String>) ->
         && method.params.iter().all(|p| {
             !p.sanitized
                 && is_delegatable_param_with_slices(&p.ty, opaque_types)
-                && !is_named_ref_param(p, opaque_types)
+                && (!is_named_ref_param(p, opaque_types) || crate::codegen::str_slices::is_str_slice(p))
         })
         && is_delegatable_return(&method.return_type)
 }
@@ -240,7 +240,7 @@ pub fn can_auto_delegate_with_named_let_bindings(method: &MethodDef, opaque_type
 }
 
 /// A Named param with is_ref=true needs a let-binding (can't inline .into() + borrow).
-/// A `Vec<String>` param with is_ref=true needs conversion to `Vec<&str>`.
+/// A `Vec<String>` param with is_ref=true is lent by `codegen::str_slices` in the call argument.
 /// A `Vec<NonOpaqueNamed>` param with is_ref=true needs a let-binding (gen_php_call_args emits
 /// `&{name}_core[..]` which is only valid when a let binding for `{name}_core` exists).
 /// Public alias for use by backend-specific codegen (e.g. napi types.rs opaque delegate check).

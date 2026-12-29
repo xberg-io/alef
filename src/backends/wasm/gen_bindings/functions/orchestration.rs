@@ -427,25 +427,6 @@ pub(in crate::backends::wasm::gen_bindings) fn gen_function_with_emitted_dtos_an
                         serde_bindings.push_str("    ");
                     }
                 }
-                TypeRef::Vec(inner) if matches!(inner.as_ref(), TypeRef::String | TypeRef::Char) && p.is_ref => {
-                    if p.optional {
-                        serde_bindings.push_str(&crate::backends::wasm::template_env::render(
-                            "serde_vec_string_refs_optional",
-                            crate::alef_context! {
-                                param_name => &p.name,
-                            },
-                        ));
-                        serde_bindings.push_str("    ");
-                    } else {
-                        serde_bindings.push_str(&crate::backends::wasm::template_env::render(
-                            "serde_vec_string_refs_required",
-                            crate::alef_context! {
-                                param_name => &p.name,
-                            },
-                        ));
-                        serde_bindings.push_str("    ");
-                    }
-                }
                 _ => {}
             }
         }

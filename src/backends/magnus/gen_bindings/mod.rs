@@ -794,12 +794,12 @@ impl Backend for MagnusBackend {
             &streaming_adapters,
         ));
 
-        let content = builder.build();
+        let content = crate::codegen::mandatory_features::widen_feature_gates(&builder.build(), config, Language::Ruby);
 
         let output_dir = resolve_output_dir(
             config.output_paths.get("ruby"),
             &config.name.replace('-', "_"),
-            "packages/ruby/ext/{name}_rb/native/src/",
+            "packages/ruby/ext/{name}_rb/src/",
         );
 
         // A `[crates.output] ruby = "..."` override can point `output_dir` (this `lib.rs`'s own

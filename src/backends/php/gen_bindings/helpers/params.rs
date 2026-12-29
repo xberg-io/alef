@@ -242,6 +242,9 @@ pub(crate) fn gen_php_call_args_vec(
         .iter()
         .map(|p| {
             let php_name = to_php_name(&p.name);
+            if let Some(argument) = crate::codegen::str_slices::str_slice_argument(p, &php_name) {
+                return argument;
+            }
             if let Some(wrapper) = &p.newtype_wrapper {
                 return crate::codegen::conversions::helpers::apply_field_newtype_to_core(
                     &php_name, &p.ty, p.optional, wrapper,
@@ -496,13 +499,6 @@ pub(crate) fn gen_php_named_let_bindings(
                             is_optional => p.optional,
                         },
                     ));
-                } else if matches!(inner.as_ref(), TypeRef::String | TypeRef::Char) && p.is_ref && p.vec_inner_is_ref {
-                    out.push_str(&crate::backends::php::template_env::render(
-                        "php_vec_string_refs_let_binding.jinja",
-                        crate::alef_context! {
-                            param_name => &php_param_name,
-                        },
-                    ));
                 }
             }
             _ => {}
@@ -533,6 +529,9 @@ pub(crate) fn gen_php_call_args_with_let_bindings_vec(
         .iter()
         .map(|p| {
             let php_name = to_php_name(&p.name);
+            if let Some(argument) = crate::codegen::str_slices::str_slice_argument(p, &php_name) {
+                return argument;
+            }
             match &p.ty {
                 TypeRef::Primitive(prim) if needs_i64_cast(prim) => {
                     let core_ty = core_prim_str(prim);
@@ -632,11 +631,6 @@ pub(crate) fn gen_php_call_args_with_let_bindings_vec(
                         } else {
                             format!("{php_name}_core")
                         }
-                    } else if matches!(inner.as_ref(), TypeRef::String | TypeRef::Char)
-                        && p.is_ref
-                        && p.vec_inner_is_ref
-                    {
-                        format!("&{php_name}_refs")
                     } else {
                         if p.optional {
                             if p.is_ref {

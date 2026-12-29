@@ -134,9 +134,8 @@ fn magnus_param_signature_type(ty: &TypeRef, _mapper: &MagnusMapper) -> String {
     crate::backends::magnus::type_map::param_type(ty)
 }
 
-/// Build let-binding preamble for non-opaque Named ref params and Vec<String> ref params.
-/// Emits `let {name}_core: core::Type = {name}.into();` for Named non-opaque is_ref params,
-/// and `let {name}_refs: Vec<&str> = ...;` for Vec<String>/Vec<Char> is_ref params.
+/// Build let-binding preamble for non-opaque Named ref params.
+/// Emits `let {name}_core: core::Type = {name}.into();` for Named non-opaque is_ref params.
 fn build_method_preamble(
     params: &[crate::core::ir::ParamDef],
     opaque_types: &AHashSet<String>,
@@ -193,25 +192,6 @@ fn build_method_preamble(
                         ));
                         out.push_str("        ");
                     }
-                }
-            }
-            TypeRef::Vec(inner) if matches!(inner.as_ref(), TypeRef::String | TypeRef::Char) && p.is_ref => {
-                if p.optional {
-                    out.push_str(&crate::backends::magnus::template_env::render(
-                        "method_optional_string_vec_ref_preamble.rs.jinja",
-                        crate::alef_context! {
-                            param_name => &p.name,
-                        },
-                    ));
-                    out.push_str("        ");
-                } else {
-                    out.push_str(&crate::backends::magnus::template_env::render(
-                        "method_string_vec_ref_preamble.rs.jinja",
-                        crate::alef_context! {
-                            param_name => &p.name,
-                        },
-                    ));
-                    out.push_str("        ");
                 }
             }
             TypeRef::Bytes if !p.optional => {

@@ -88,10 +88,6 @@ static TEMPLATES: &[(&str, &str)] = &[
         include_str!("templates/php_sanitized_vec_let_binding.jinja"),
     ),
     (
-        "php_vec_string_refs_let_binding.jinja",
-        include_str!("templates/php_vec_string_refs_let_binding.jinja"),
-    ),
-    (
         "php_vec_named_struct_let_binding.jinja",
         include_str!("templates/php_vec_named_struct_let_binding.jinja"),
     ),
@@ -460,10 +456,6 @@ static TEMPLATES: &[(&str, &str)] = &[
     (
         "php_let_binding_sanitized_vec_string_optional.jinja",
         include_str!("templates/php_let_binding_sanitized_vec_string_optional.jinja"),
-    ),
-    (
-        "php_let_binding_string_refs.jinja",
-        include_str!("templates/php_let_binding_string_refs.jinja"),
     ),
     (
         "php_serde_ref_named_optional_let_binding.jinja",

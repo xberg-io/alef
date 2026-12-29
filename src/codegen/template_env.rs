@@ -206,14 +206,6 @@ static TEMPLATES: &[(&str, &str)] = &[
         include_str!("templates/binding_helpers/vec_named_let_binding_simple.jinja"),
     ),
     (
-        "binding_helpers/vec_string_refs_binding_optional.jinja",
-        include_str!("templates/binding_helpers/vec_string_refs_binding_optional.jinja"),
-    ),
-    (
-        "binding_helpers/vec_string_refs_binding_simple.jinja",
-        include_str!("templates/binding_helpers/vec_string_refs_binding_simple.jinja"),
-    ),
-    (
         "binding_helpers/named_let_binding_by_ref_simple.jinja",
         include_str!("templates/binding_helpers/named_let_binding_by_ref_simple.jinja"),
     ),

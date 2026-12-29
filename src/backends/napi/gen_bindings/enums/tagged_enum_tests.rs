@@ -272,16 +272,11 @@ fn string_enum_js_values_matches_napi_runtime_wire_value_for_digit_boundary_vari
     );
 }
 
-/// alef #536's shape reproduced at the wrapper-declaration level: a HOST-owned cfg-gated variant
-/// (`rust_path` rooted in the same crate as `core_import`) must carry the identical `#[cfg(...)]`
-/// on the wrapper's OWN declaration that `codegen::conversions::gen_enum_from_*_cfg` already
-/// attaches to its conversion arm (see `enum_cfg_gate_tests.rs`), or the two disagree about
-/// whether the variant exists the moment the feature is off from the wrapper's own point of view.
-/// Load-bearing gating: with the feature always compiled in (no `cfg` at all, or a fixture that
-/// never gates any variant), the wrapper declaration and the arm would trivially agree regardless
-/// of this fix, so this could not catch the defect. ~keep
+/// The `string_enum` macro names every variant it sees, so a gate on a declared variant leaves a build
+/// without the feature with E0599 (alef#1353). The declaration is ungated and the binding-to-core
+/// match covers the gated-off case instead. ~keep
 #[test]
-fn gen_enum_attaches_host_cfg_guard_to_wrapper_declaration() {
+fn gen_enum_declares_a_host_cfg_gated_variant_without_its_guard() {
     let enum_def = EnumDef {
         name: "RenderMode".to_string(),
         rust_path: "core_crate::RenderMode".to_string(),
@@ -301,10 +296,10 @@ fn gen_enum_attaches_host_cfg_guard_to_wrapper_declaration() {
 
     let output = gen_enum(&enum_def, "Js", true, "core_crate", None, &[]);
 
+    assert!(output.contains("    Extended,"), "{output}");
     assert!(
-        output.contains("#[cfg(feature = \"extended-mode\")]\n    Extended,"),
-        "the host-owned cfg-gated variant's declaration must carry the identical #[cfg(...)] its \
-         conversion arm carries, got:\n{output}"
+        !output.contains("#[cfg(feature = \"extended-mode\")]\n    Extended,"),
+        "{output}"
     );
 }
 

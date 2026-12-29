@@ -56,21 +56,9 @@ fn method_call_arg(p: &ParamDef, opaque_types: &AHashSet<String>, default_types:
     }
 }
 
-/// The argument for a core `&[String]` or `&[&str]` parameter received as an owned `Vec<String>`.
-/// `None` for any other parameter.
+/// [`crate::codegen::str_slices::str_slice_argument`] for the NIF parameter of the same name.
 pub(super) fn string_slice_argument(p: &ParamDef) -> Option<String> {
-    let TypeRef::Vec(inner) = &p.ty else { return None };
-    if !p.is_ref || p.is_mut || !matches!(inner.as_ref(), TypeRef::String | TypeRef::Char) {
-        return None;
-    }
-    let name = &p.name;
-    let refs = "iter().map(String::as_str).collect::<Vec<_>>()";
-    Some(match (p.optional, p.vec_inner_is_ref) {
-        (false, false) => format!("&{name}"),
-        (false, true) => format!("&{name}.{refs}"),
-        (true, false) => format!("{name}.as_deref()"),
-        (true, true) => format!("{name}.as_ref().map(|v| v.{refs}).as_deref()"),
-    })
+    crate::codegen::str_slices::str_slice_argument(p, &p.name)
 }
 
 /// The NIF parameter type of the opaque handle `p` of type `name`.
@@ -94,7 +82,9 @@ pub(in crate::backends::rustler) fn opaque_argument(p: &ParamDef) -> String {
 }
 
 fn default_named_arg(p: &ParamDef) -> String {
-    if p.optional {
+    if p.optional && p.is_ref {
+        format!("{}_core.as_ref()", p.name)
+    } else if p.optional {
         format!("{}_core", p.name)
     } else if p.is_ref && p.is_mut {
         format!("&mut {}_mut", p.name)
@@ -108,7 +98,7 @@ fn default_named_arg(p: &ParamDef) -> String {
 fn plain_named_arg(p: &ParamDef) -> String {
     if p.optional {
         if p.is_ref {
-            format!("{}.as_ref().map(Into::into)", p.name)
+            format!("{}.clone().map(Into::into).as_ref()", p.name)
         } else {
             format!("{}.map(Into::into)", p.name)
         }
@@ -164,7 +154,9 @@ fn json_arg(p: &ParamDef) -> String {
 }
 
 fn named_vec_arg(p: &ParamDef) -> String {
-    if p.optional {
+    if p.optional && p.is_ref {
+        format!("{}_core.as_deref()", p.name)
+    } else if p.optional {
         format!("{}_core", p.name)
     } else if p.is_ref && p.is_mut {
         format!("&mut {}_core", p.name)

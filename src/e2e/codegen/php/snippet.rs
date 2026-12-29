@@ -77,9 +77,20 @@ pub(super) fn render_in_session(
     let options_via = override_config
         .and_then(|value| value.options_via.as_deref())
         .unwrap_or("array");
+    let typed_args = if options_via == "json" {
+        recipe.args.to_vec()
+    } else {
+        let target = recipe.clone().with_functions(session.functions()).target_params(lang);
+        crate::e2e::codegen::declared_dto_args::with_declared_dto_types(
+            recipe.args,
+            recipe.options_type,
+            target,
+            type_defs,
+        )
+    };
     let mut imports = Vec::new();
     let (mut setup_lines, mut args, _) = super::args::build_args_and_setup(
-        recipe.args,
+        &typed_args,
         &class_name,
         &HashMap::new(),
         fixture,
@@ -252,6 +263,10 @@ fn render_http_snippet(fixture: &Fixture) -> Result<String> {
         },
     ))
 }
+
+#[cfg(test)]
+#[path = "snippet_dto_tests.rs"]
+mod dto_tests;
 
 #[cfg(test)]
 mod tests {

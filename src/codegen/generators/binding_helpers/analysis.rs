@@ -23,7 +23,7 @@ pub fn can_auto_delegate_function_with_named_let_bindings(func: &FunctionDef, op
 
 /// Check if params contain any non-opaque Named types that need let bindings.
 /// This includes direct Named types, `Vec<Named>` types, `Vec<String>` params
-/// with is_ref=true (which need a `Vec<&str>` intermediate to pass as `&[&str]`),
+/// with is_ref=true (whose call argument the let-binding builders lend),
 /// and sanitized `Vec<String>` params (which are JSON-deserialized to tuples).
 pub fn has_named_params(params: &[ParamDef], opaque_types: &AHashSet<String>) -> bool {
     params.iter().any(|p| match &p.ty {

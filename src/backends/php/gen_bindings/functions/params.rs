@@ -301,13 +301,6 @@ pub(super) fn gen_php_serde_let_bindings(
                             },
                         ));
                     }
-                } else if matches!(inner.as_ref(), TypeRef::String | TypeRef::Char) && p.is_ref {
-                    out.push_str(&crate::backends::php::template_env::render(
-                        "php_let_binding_string_refs.jinja",
-                        crate::alef_context! {
-                            pname => &php_param_name,
-                        },
-                    ));
                 }
             }
             _ => {}

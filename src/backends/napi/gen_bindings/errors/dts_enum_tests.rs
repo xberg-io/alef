@@ -706,3 +706,93 @@ fn adjacent_collision_enum_declares_serde_wire_names() {
         "must not declare camelCase keys for a serde-cased passthrough:\n{dts}"
     );
 }
+
+/// A tagged-union variant keeps a key optional when the input may omit it: an `Option` field and a
+/// bare `#[serde(default)]` field. A field with neither stays required, and so does one with a
+/// `default = "path"`, whose value the binding cannot reproduce for an omitted key.
+fn optional_variant_fields(adjacent: bool) -> ApiSurface {
+    let field = |name: &str, ty: TypeRef| FieldDef {
+        name: name.to_string(),
+        ty,
+        ..Default::default()
+    };
+    ApiSurface {
+        enums: vec![EnumDef {
+            name: "Model".to_string(),
+            serde_tag: Some("type".to_string()),
+            serde_content: adjacent.then(|| "value".to_string()),
+            serde_rename_all: Some("snake_case".to_string()),
+            variants: vec![EnumVariant {
+                name: "Custom".to_string(),
+                fields: vec![
+                    field("model_id", TypeRef::String),
+                    FieldDef {
+                        optional: true,
+                        ..field("revision", TypeRef::String)
+                    },
+                    FieldDef {
+                        default: Some("/* serde(default) */".to_string()),
+                        ..field("additional_files", TypeRef::Vec(Box::new(TypeRef::String)))
+                    },
+                    FieldDef {
+                        default: Some("serde(default = \"default_pooling\")".to_string()),
+                        ..field("pooling", TypeRef::String)
+                    },
+                ],
+                ..Default::default()
+            }],
+            ..Default::default()
+        }],
+        ..Default::default()
+    }
+}
+
+fn dts_of(api: &ApiSurface) -> String {
+    gen_dts(
+        api,
+        "Js",
+        &ahash::AHashSet::new(),
+        &[],
+        &HashMap::new(),
+        &ahash::AHashMap::new(),
+        &ahash::AHashSet::new(),
+        &Default::default(),
+        "test_core",
+        None,
+    )
+}
+
+#[test]
+fn tagged_union_variants_keep_deserialization_optionality() {
+    for adjacent in [false, true] {
+        let dts = dts_of(&optional_variant_fields(adjacent));
+        assert!(
+            dts.contains("modelId: string; revision?: string; additionalFiles?: Array<string>; pooling: string }"),
+            "adjacent: {adjacent}\n{dts}"
+        );
+    }
+}
+
+#[test]
+#[ignore = "requires tsc on PATH"]
+fn a_typescript_consumer_may_omit_only_the_optional_variant_fields() {
+    let directory = tempfile::tempdir().expect("temporary directory");
+    let declarations = dts_of(&optional_variant_fields(false));
+    std::fs::write(directory.path().join("index.d.ts"), declarations).expect("declarations");
+    let consumer = "import type { Model } from './index';\n\
+                    export const ok: Model = { type: 'custom', modelId: 'm', pooling: 'mean' };\n\
+                    // @ts-expect-error a required field is missing\n\
+                    export const bad: Model = { type: 'custom', pooling: 'mean' };\n";
+    std::fs::write(directory.path().join("consumer.ts"), consumer).expect("consumer");
+    let output = std::process::Command::new("tsc")
+        .args(["--noEmit", "--strict", "consumer.ts"])
+        .current_dir(directory.path())
+        .output()
+        .expect("run tsc");
+    assert!(
+        output.status.success(),
+        "{}{}",
+        String::from_utf8_lossy(&output.stdout),
+        String::from_utf8_lossy(&output.stderr)
+    );
+}

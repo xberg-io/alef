@@ -145,10 +145,6 @@ static TEMPLATES: &[(&str, &str)] = &[
         "function_serde_named_binding.rs.jinja",
         include_str!("templates/function_serde_named_binding.rs.jinja"),
     ),
-    (
-        "function_vec_refs_binding.rs.jinja",
-        include_str!("templates/function_vec_refs_binding.rs.jinja"),
-    ),
     ("rbs_doc_block.jinja", include_str!("templates/rbs_doc_block.jinja")),
     (
         "function_sanitized_vec_binding.rs.jinja",
@@ -319,16 +315,8 @@ static TEMPLATES: &[(&str, &str)] = &[
         include_str!("templates/method_optional_named_ref_preamble.rs.jinja"),
     ),
     (
-        "method_string_vec_ref_preamble.rs.jinja",
-        include_str!("templates/method_string_vec_ref_preamble.rs.jinja"),
-    ),
-    (
         "method_bytes_ref_preamble.rs.jinja",
         include_str!("templates/method_bytes_ref_preamble.rs.jinja"),
-    ),
-    (
-        "method_optional_string_vec_ref_preamble.rs.jinja",
-        include_str!("templates/method_optional_string_vec_ref_preamble.rs.jinja"),
     ),
     (
         "method_named_vec_binding.rs.jinja",

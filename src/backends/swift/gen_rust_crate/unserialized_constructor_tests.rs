@@ -391,7 +391,8 @@ fn every_assignable_shape_compiles_with_serde() {
 fn a_list_of_shared_elements_behind_a_set_or_pointer_compiles() {
     for derives in ["", ", serde::Serialize, serde::Deserialize"] {
         for declared in SHARED_ELEMENTS {
-            let source = format!("#[derive(Clone, Default{derives})]\npub struct Config {{\n    pub value: {declared},\n}}\n");
+            let source =
+                format!("#[derive(Clone, Default{derives})]\npub struct Config {{\n    pub value: {declared},\n}}\n");
             let generated = wrappers(&sanitized(&source), &HashSet::new());
             let directory = tempfile::tempdir().unwrap();
 

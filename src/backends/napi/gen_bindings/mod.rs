@@ -924,7 +924,7 @@ impl Backend for NapiBackend {
         let output_dir = resolve_output_dir(config.output_paths.get("node"), &config.name, "crates/{name}-node/src/");
         Ok(vec![GeneratedFile {
             path: PathBuf::from(&output_dir).join("lib.rs"),
-            content,
+            content: crate::codegen::mandatory_features::widen_feature_gates(&content, config, Language::Node),
             generated_header: false,
         }])
     }

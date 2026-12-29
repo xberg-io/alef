@@ -200,11 +200,6 @@ pub(super) fn gen_function(
             let mut serde_bindings =
                 generators::gen_serde_let_bindings(&func.params, opaque_types, core_import, err_conv, "    ");
             serde_bindings.push_str(&napi_newtype_param_bindings(&func.params));
-            let vec_str_bindings: String = func.params.iter().filter(|p| {
-                p.is_ref && p.vec_inner_is_ref && matches!(&p.ty, TypeRef::Vec(inner) if matches!(inner.as_ref(), TypeRef::String | TypeRef::Char))
-            }).map(|p| {
-                format!("let {}_refs: Vec<&str> = {}.iter().map(|s| s.as_str()).collect();\n    ", p.name, p.name)
-            }).collect();
             let core_call = if func.is_async {
                 format!("Box::pin({core_fn_path}({call_args}))")
             } else {
@@ -219,7 +214,7 @@ pub(super) fn gen_function(
             let await_kw = if func.is_async { ".await" } else { "" };
 
             if matches!(func.return_type, TypeRef::Unit) {
-                format!("{vec_str_bindings}{serde_bindings}{core_call}{await_kw}{err_conv}?;\n    Ok(())")
+                format!("{serde_bindings}{core_call}{await_kw}{err_conv}?;\n    Ok(())")
             } else {
                 let value = apply_return_newtype_unwrap("val", &func.return_newtype_wrapper);
                 let wrapped = napi_wrap_return_fn(
@@ -232,7 +227,7 @@ pub(super) fn gen_function(
                     mutex_types,
                 );
                 let map = crate::backends::napi::wide_ints::map_call(&wrapped);
-                format!("{vec_str_bindings}{serde_bindings}{core_call}{await_kw}{map}{err_conv}")
+                format!("{serde_bindings}{core_call}{await_kw}{map}{err_conv}")
             }
         } else {
             generators::gen_unimplemented_body(

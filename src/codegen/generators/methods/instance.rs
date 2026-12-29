@@ -1,9 +1,10 @@
 use super::trait_names::is_trait_method_name;
 use crate::codegen::generators::binding_helpers::{
     apply_return_newtype_unwrap, gen_async_body_with_error_type as gen_async_body, gen_call_args, gen_call_args_cfg,
-    gen_call_args_with_let_bindings_json_str, gen_lossy_binding_to_core_fields, gen_lossy_binding_to_core_fields_mut,
-    gen_named_let_bindings_pub_with_paths, gen_serde_let_bindings, gen_unimplemented_body, has_named_params,
-    is_simple_non_opaque_param, resolve_err_conv, wrap_return_with_mutex_mapped,
+    gen_call_args_with_let_bindings_json_str_cast_vec, gen_lossy_binding_to_core_fields,
+    gen_lossy_binding_to_core_fields_mut, gen_named_let_bindings_pub_with_paths, gen_serde_let_bindings,
+    gen_unimplemented_body, has_named_params, is_simple_non_opaque_param, resolve_err_conv,
+    wrap_return_with_mutex_mapped,
 };
 use crate::codegen::generators::{AdapterBodies, AsyncPattern, RustBindingConfig};
 use crate::codegen::shared::{function_params_vec, function_sig_defaults};
@@ -52,11 +53,22 @@ pub fn gen_method(
     let core_import = cfg.core_import;
 
     let has_ref_named_params = has_named_params(&method.params, opaque_types);
+    let bound_params = if method.is_async {
+        crate::codegen::str_slices::owned_optional_bindings(&method.params, opaque_types)
+    } else {
+        method.params.clone()
+    };
     let (call_args, ref_let_bindings) = if has_ref_named_params {
         (
-            gen_call_args_with_let_bindings_json_str(&method.params, opaque_types),
-            gen_named_let_bindings_pub_with_paths(
+            gen_call_args_with_let_bindings_json_str_cast_vec(
                 &method.params,
+                opaque_types,
+                cfg.cast_uints_to_i32,
+                cfg.cast_large_ints_to_f64,
+            )
+            .join(", "),
+            gen_named_let_bindings_pub_with_paths(
+                &bound_params,
                 opaque_types,
                 &ahash::AHashSet::new(),
                 core_import,
@@ -75,6 +87,12 @@ pub fn gen_method(
         )
     } else {
         (gen_call_args(&method.params, opaque_types), String::new())
+    };
+
+    let call_args = if method.is_async {
+        crate::codegen::str_slices::lend_optional_bindings(call_args, &method.params, opaque_types)
+    } else {
+        call_args
     };
 
     let pyo3_err_conv = resolve_err_conv(cfg, method.error_type.as_deref());
@@ -247,7 +265,13 @@ pub fn gen_method(
                 &serde_err_conv,
                 "        ",
             );
-            let serde_call_args = gen_call_args_with_let_bindings_json_str(&method.params, opaque_types);
+            let serde_call_args = gen_call_args_with_let_bindings_json_str_cast_vec(
+                &method.params,
+                opaque_types,
+                cfg.cast_uints_to_i32,
+                cfg.cast_large_ints_to_f64,
+            )
+            .join(", ");
             let core_call = if self_needs_mutex {
                 format!("self.inner.lock().unwrap().{}({serde_call_args})", method.name)
             } else {
@@ -268,7 +292,12 @@ pub fn gen_method(
                     method.returns_cow,
                     mapper,
                 );
-                format!("{serde_bindings}let result = {core_call}{err_conv}?;\n        Ok({wrap})")
+                let cast = crate::codegen::generators::binding_helpers::primitive_return_cast_suffix(
+                    &method.return_type,
+                    cfg.cast_uints_to_i32,
+                    cfg.cast_large_ints_to_f64,
+                );
+                format!("{serde_bindings}let result = {core_call}{err_conv}?;\n        Ok({wrap}{cast})")
             }
         } else if is_functional_ref_mut {
             let field_conversions = gen_lossy_binding_to_core_fields_mut(
@@ -622,7 +651,12 @@ pub fn gen_method(
                         method.returns_cow,
                         mapper,
                     );
-                    format!("{detach_prelude}let result = {core_call}{err_conv}?;\n        Ok({wrap})")
+                    let cast = crate::codegen::generators::binding_helpers::primitive_return_cast_suffix(
+                        &method.return_type,
+                        cfg.cast_uints_to_i32,
+                        cfg.cast_large_ints_to_f64,
+                    );
+                    format!("{detach_prelude}let result = {core_call}{err_conv}?;\n        Ok({wrap}{cast})")
                 }
             } else {
                 format!("{detach_prelude}{core_call}{err_conv}")

@@ -10,6 +10,10 @@ impl From<{{ binding_name }}> for {{ core_path }} {
 {%- if has_excluded_variants %}
             _ => Default::default(),
 {%- endif %}
+{%- if gated_off %}
+            #[cfg({{ gated_off }})]
+            _ => panic!("this binding was built without the feature that provides the requested `{{ core_path }}` variant"),
+{%- endif %}
         }
     }
 }
