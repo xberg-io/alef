@@ -162,6 +162,47 @@ fn is_expected_result_assertion(line: &str, result_var: &str) -> bool {
     line.trim_start().starts_with("assert(") && line.contains(result_var) && line.contains("expected call to fail")
 }
 
+/// Check each handle right after it is allocated, releasing the ones allocated before it.
+///
+/// A handle is a top-level declaration of the client, the result or a `*_handle` argument that
+/// the body later frees. A null result is left alone when `check_result` is false. ~keep
+fn guard_handles(lines: Vec<String>, result_var: &str, check_result: bool) -> Vec<String> {
+    let releases: HashMap<&str, &String> = lines
+        .iter()
+        .filter_map(|line| Some((released_variable(line)?, line)))
+        .collect();
+    let mut allocated: Vec<&String> = Vec::new();
+    let mut guarded = Vec::with_capacity(lines.len());
+    for line in &lines {
+        guarded.push(line.clone());
+        let Some(name) = declared_variable(line).filter(|_| !line.starts_with(' ')) else {
+            continue;
+        };
+        let is_handle = name == result_var || name == "client" || name.ends_with("_handle");
+        let Some(&release) = releases.get(name).filter(|_| is_handle) else {
+            continue;
+        };
+        if name != result_var || check_result {
+            let pointer = line
+                .split_once('=')
+                .is_some_and(|(declarator, _)| declarator.contains('*'));
+            guarded.push(format!("if ({name} == {}) {{", if pointer { "NULL" } else { "0" }));
+            guarded.extend(allocated.iter().rev().map(|release| format!("    {release}")));
+            guarded.push("    return EXIT_FAILURE;".to_string());
+            guarded.push("}".to_string());
+        }
+        allocated.push(release);
+    }
+    guarded
+}
+
+/// The variable a top-level `..._free(name);` statement releases.
+fn released_variable(line: &str) -> Option<&str> {
+    let (function, name) = line.strip_suffix(");")?.split_once('(')?;
+    let releases = !line.starts_with(' ') && (function.ends_with("_free") || function.ends_with("_free_string"));
+    releases.then_some(name)
+}
+
 /// The early return that stands in for a top-level success assertion.
 fn success_guard(line: &str) -> Option<String> {
     let condition = line
@@ -227,6 +268,7 @@ fn assemble_snippet_body(
     for raw_line in function.lines().skip(2).take(body_line_count) {
         if !expects_error && raw_line.trim_start().starts_with("assert(") {
             // Documentation has no assertions, but a failed call must not exit successfully.
+            // Handles are checked where they are declared, so this covers status codes.
             if check_success && let Some(guard) = raw_line.strip_prefix("    ").and_then(success_guard) {
                 lines.push(guard);
             }
@@ -246,6 +288,9 @@ fn assemble_snippet_body(
             continue;
         }
         lines.push(line.to_string());
+    }
+    if !expects_error {
+        lines = guard_handles(lines, result_var, check_success);
     }
     Ok(standalone_success_exit(&lines.join("\n")))
 }
@@ -458,6 +503,10 @@ pub(super) fn render_snippet_body(context: SnippetContext<'_>) -> anyhow::Result
         if !cleanup.is_empty() {
             body.push('\n');
             body.push_str(&cleanup);
+        }
+        if !expects_error {
+            let lines = body.lines().map(str::to_string).collect();
+            body = guard_handles(lines, call.effective_result_var(), false).join("\n");
         }
         return Ok(crate::e2e::template_env::render(
             "c/snippet_body.jinja",

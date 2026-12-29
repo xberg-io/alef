@@ -40,6 +40,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   server URL instead of being emitted literally (#1340).
 - e2e (Node): a `json_object` argument whose `element_type` matches the call's `options_type` imports the identifier
   once, and napi object types are imported as `type` (#1343).
+- e2e (C): documentation snippets check each input, config, client and result handle after allocating it, and on
+  failure free the ones already allocated before returning `EXIT_FAILURE` (#1342).
 
 ## [1.5.0] - 2026-12-29
 

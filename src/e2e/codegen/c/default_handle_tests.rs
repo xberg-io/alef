@@ -8,6 +8,7 @@ const HEADER: &str = concat!(
     "#include <stdint.h>\n",
     "typedef uint64_t SampleHandle;\n",
     "SampleHandle sample_extract_options_default(void);\n",
+    "SampleHandle sample_extract_options_from_json(const char *json);\n",
     "void sample_extract_options_free(SampleHandle options);\n",
     "SampleHandle sample_extract(const char *text, SampleHandle options);\n",
     "void sample_extract_result_free(SampleHandle result);\n",
@@ -28,10 +29,18 @@ fn options_type() -> TypeDef {
 }
 
 fn snippet(options_is_optional: bool) -> String {
+    snippet_with(options_is_optional, None)
+}
+
+fn snippet_with(options_is_optional: bool, options: Option<serde_json::Value>) -> String {
+    let mut input = serde_json::json!({"text": "hello"});
+    if let Some(options) = options {
+        input["options"] = options;
+    }
     let fixture = Fixture {
         id: "extract_text".into(),
         description: "Extract text".into(),
-        input: serde_json::json!({"text": "hello"}),
+        input,
         ..Fixture::default()
     };
     let arg = |name: &str, arg_type: &str, optional: bool| crate::e2e::config::ArgMapping {
@@ -97,10 +106,7 @@ fn an_omitted_required_handle_is_built_from_the_type_default_and_released() {
         rendered.contains("sample_extract_options_free(options_handle);"),
         "{rendered}"
     );
-    assert!(
-        rendered.contains("if (result == 0) { return EXIT_FAILURE; }"),
-        "{rendered}"
-    );
+    assert!(rendered.contains("if (result == 0) {"), "{rendered}");
     super::snippet_regressions::compile_snippet(&rendered, "sample_ffi.h", HEADER);
 }
 
@@ -143,5 +149,29 @@ fn the_snippet_succeeds_only_when_the_extraction_does() {
         assert!(built.success(), "snippet links against the bridge");
         let run = std::process::Command::new(&binary).status().expect("run snippet");
         assert_eq!(run.success(), succeeds, "default handle {default_handle}");
+    }
+}
+
+/// GH#1342: every handle is checked before it is used, and a failure releases the ones that
+/// were already allocated.
+#[test]
+fn a_failed_handle_returns_after_freeing_the_ones_already_allocated() {
+    for (omit_options, options) in [(true, None), (false, Some(serde_json::json!({"mode": "fast"})))] {
+        let rendered = snippet_with(false, options);
+        assert_eq!(rendered.contains("_default();"), omit_options, "{rendered}");
+        let guard = rendered
+            .find("if (options_handle == 0) {")
+            .expect("options handle checked");
+        let call = rendered
+            .find("sample_extract(\"hello\", options_handle)")
+            .expect("call");
+        assert!(guard < call, "{rendered}");
+        let failed = &rendered[rendered.find("if (result == 0) {").expect("result checked")..];
+        let failed = &failed[..failed.find("return EXIT_FAILURE;").expect("failure returns")];
+        assert!(
+            failed.contains("sample_extract_options_free(options_handle);"),
+            "{rendered}"
+        );
+        super::snippet_regressions::compile_snippet(&rendered, "sample_ffi.h", HEADER);
     }
 }
