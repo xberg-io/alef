@@ -81,7 +81,12 @@ pub(super) fn render_in_session(
         recipe.args.to_vec()
     } else {
         let target = recipe.clone().with_functions(session.functions()).target_params(lang);
-        with_declared_dto_types(recipe.args, recipe.options_type, target, type_defs)
+        crate::e2e::codegen::declared_dto_args::with_declared_dto_types(
+            recipe.args,
+            recipe.options_type,
+            target,
+            type_defs,
+        )
     };
     let mut imports = Vec::new();
     let (mut setup_lines, mut args, _) = super::args::build_args_and_setup(
@@ -216,32 +221,6 @@ pub(super) fn render_in_session(
         None => body,
     };
     Ok(body)
-}
-
-/// `args` with the DTO the core signature declares filled in as the `element_type` of each
-/// `json_object` argument the configuration names no type for. The PHP facade declares that
-/// argument with the DTO class, so passing the fixture object as an array is a `TypeError`.
-fn with_declared_dto_types(
-    args: &[crate::e2e::config::ArgMapping],
-    options_type: Option<&str>,
-    target: crate::e2e::codegen::call_ir::TargetParams<'_>,
-    type_defs: &[crate::core::ir::TypeDef],
-) -> Vec<crate::e2e::config::ArgMapping> {
-    let mut typed = args.to_vec();
-    for (index, arg) in typed.iter_mut().enumerate() {
-        if arg.arg_type != "json_object" || arg.element_type.is_some() || options_type.is_some() {
-            continue;
-        }
-        arg.element_type = target
-            .declared_type_name(&arg.name, index)
-            .filter(|name| {
-                type_defs
-                    .iter()
-                    .any(|def| def.name == *name && def.has_serde && !def.is_opaque && !def.is_trait)
-            })
-            .map(str::to_string);
-    }
-    typed
 }
 
 fn render_http_snippet(fixture: &Fixture) -> Result<String> {

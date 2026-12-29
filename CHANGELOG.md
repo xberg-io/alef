@@ -16,6 +16,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Python: a documentation snippet builds a `json_object` argument with the class the core signature declares when
+  the call configures no `options_type`, instead of passing a dict the function rejects (#1356).
 - Dart: a carried map field, stored as a list of records, compares the collections inside each record by value
   (#1354).
 - Elixir: a required `&Struct` parameter no longer stubs an async NIF or a client method when the struct has no
