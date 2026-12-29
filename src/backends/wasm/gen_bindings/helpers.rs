@@ -353,7 +353,7 @@ pub(super) fn types_needing_self_delegation_reverse_impl(
                         .all(|p| !p.sanitized && shared::is_delegatable_param(&p.ty, opaque_types))
                     && shared::is_opaque_delegatable_type(&method.return_type)
             } else {
-                shared::can_auto_delegate(method, opaque_types)
+                crate::codegen::str_slices::can_delegate_lending(method, opaque_types)
             };
 
             if delegates_via_self_conversion {

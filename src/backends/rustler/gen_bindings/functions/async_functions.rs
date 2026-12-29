@@ -129,7 +129,9 @@ pub(in crate::backends::rustler::gen_bindings) fn gen_nif_async_function(
                                 &nif_fn_name,
                             ));
                         }
-                        if p.optional {
+                        if p.optional && p.is_ref {
+                            return format!("{}_core.as_ref()", p.name);
+                        } else if p.optional {
                             return format!("{}_core", p.name);
                         } else if p.is_ref && p.is_mut {
                             let mut_name = format!("{}_mut", p.name);
@@ -152,7 +154,9 @@ pub(in crate::backends::rustler::gen_bindings) fn gen_nif_async_function(
                                 &nif_fn_name,
                                 types_by_name,
                             ));
-                            return if p.is_ref && p.is_mut {
+                            return if p.optional && p.is_ref {
+                                format!("{}_core.as_deref()", p.name)
+                            } else if p.is_ref && p.is_mut {
                                 format!("&mut {}_core", p.name)
                             } else if p.is_ref {
                                 format!("&{}_core", p.name)
@@ -185,7 +189,7 @@ pub(in crate::backends::rustler::gen_bindings) fn gen_nif_async_function(
                     TypeRef::Named(_) => {
                         if p.optional {
                             if p.is_ref {
-                                format!("{}.as_ref().map(Into::into)", p.name)
+                                format!("{}.clone().map(Into::into).as_ref()", p.name)
                             } else {
                                 format!("{}.map(Into::into)", p.name)
                             }

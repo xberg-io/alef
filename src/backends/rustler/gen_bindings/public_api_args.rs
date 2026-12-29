@@ -55,31 +55,12 @@ pub(in crate::backends::rustler::gen_bindings) fn has_fallible_deserialization_p
     })
 }
 
-/// Whether every parameter converts to its core argument, counting the borrows the shared predicates
-/// reject but every call-argument builder here lends from an owned value: `&[String]`, `&[&str]` and a
-/// required `&Struct`.
-pub(in crate::backends::rustler::gen_bindings) fn params_delegate_by_borrow(
-    params: &[ParamDef],
-    opaque_types: &AHashSet<String>,
-) -> bool {
-    params.iter().all(|param| {
-        let borrowed_struct = !param.optional
-            && !param.is_mut
-            && matches!(&param.ty, TypeRef::Named(name) if !opaque_types.contains(name.as_str()));
-        !param.sanitized
-            && crate::codegen::shared::is_delegatable_param(&param.ty, opaque_types)
-            && (!crate::codegen::shared::is_named_ref_param_pub(param, opaque_types)
-                || borrowed_struct
-                || crate::codegen::str_slices::is_str_slice(param))
-    })
-}
-
 pub(in crate::backends::rustler::gen_bindings) fn function_delegates_by_borrow(
     function: &crate::core::ir::FunctionDef,
     opaque_types: &AHashSet<String>,
 ) -> bool {
     !function.sanitized
-        && params_delegate_by_borrow(&function.params, opaque_types)
+        && crate::codegen::str_slices::params_lend_by_borrow(&function.params, opaque_types)
         && crate::codegen::shared::is_delegatable_return(&function.return_type)
 }
 
@@ -93,7 +74,7 @@ pub(in crate::backends::rustler::gen_bindings) fn method_delegates_by_borrow(
         matches!(method.receiver, Some(crate::core::ir::ReceiverKind::RefMut)) && method.trait_source.is_none();
     (is_opaque || !needs_handle)
         && !method.sanitized
-        && params_delegate_by_borrow(&method.params, opaque_types)
+        && crate::codegen::str_slices::params_lend_by_borrow(&method.params, opaque_types)
         && crate::codegen::shared::is_delegatable_return(&method.return_type)
 }
 

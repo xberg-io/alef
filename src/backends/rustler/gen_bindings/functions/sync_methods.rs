@@ -189,7 +189,8 @@ pub(in crate::backends::rustler::gen_bindings) fn gen_nif_method(
             let named_params: Vec<&ParamDef> = method
                 .params
                 .iter()
-                .filter(|p| matches!(&p.ty, TypeRef::Named(n) if !opaque_types.contains(n.as_str()) && !default_types.contains(n.as_str())))
+                // A borrowed argument converts in place, so binding it first would move the value. ~keep
+                .filter(|p| !p.is_ref && matches!(&p.ty, TypeRef::Named(n) if !opaque_types.contains(n.as_str()) && !default_types.contains(n.as_str())))
                 .collect();
             if named_params.is_empty() {
                 render_method_call("rust_method_static_call.rs.jinja", core_path, &method.name, &call_args)

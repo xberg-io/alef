@@ -1,7 +1,7 @@
 use super::trait_names::is_trait_method_name;
 use crate::codegen::generators::binding_helpers::{
     apply_return_newtype_unwrap, gen_async_body_with_error_type as gen_async_body, gen_call_args, gen_call_args_cfg,
-    gen_call_args_with_let_bindings_json_str, gen_named_let_bindings_pub_with_paths, gen_unimplemented_body,
+    gen_call_args_with_let_bindings_json_str_cast_vec, gen_named_let_bindings_pub_with_paths, gen_unimplemented_body,
     has_named_params, resolve_err_conv, wrap_return_with_mutex_mapped,
 };
 use crate::codegen::generators::{AdapterBodies, AsyncPattern, RustBindingConfig};
@@ -50,11 +50,22 @@ pub fn gen_static_method(
     let core_import = cfg.core_import;
 
     let use_let_bindings = has_named_params(&method.params, opaque_types);
+    let bound_params = if method.is_async {
+        crate::codegen::str_slices::owned_optional_bindings(&method.params, opaque_types)
+    } else {
+        method.params.clone()
+    };
     let (call_args, ref_let_bindings) = if use_let_bindings {
         (
-            gen_call_args_with_let_bindings_json_str(&method.params, opaque_types),
-            gen_named_let_bindings_pub_with_paths(
+            gen_call_args_with_let_bindings_json_str_cast_vec(
                 &method.params,
+                opaque_types,
+                cfg.cast_uints_to_i32,
+                cfg.cast_large_ints_to_f64,
+            )
+            .join(", "),
+            gen_named_let_bindings_pub_with_paths(
+                &bound_params,
                 opaque_types,
                 &ahash::AHashSet::new(),
                 core_import,
@@ -73,6 +84,12 @@ pub fn gen_static_method(
         )
     } else {
         (gen_call_args(&method.params, opaque_types), String::new())
+    };
+
+    let call_args = if method.is_async {
+        crate::codegen::str_slices::lend_optional_bindings(call_args, &method.params, opaque_types)
+    } else {
+        call_args
     };
 
     let lifetime_bindings = if typ.has_lifetime_params {

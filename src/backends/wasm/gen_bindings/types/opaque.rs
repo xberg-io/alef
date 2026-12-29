@@ -145,7 +145,7 @@ fn gen_opaque_method(
     let type_is_mutex_wrapped = mutex_types.contains(type_name);
     let is_ref_mut = matches!(method.receiver.as_ref(), Some(ReceiverKind::RefMut));
 
-    let can_delegate_base = shared::can_auto_delegate(method, opaque_types);
+    let can_delegate_base = crate::codegen::str_slices::can_delegate_lending(method, opaque_types);
     let can_delegate = if is_ref_mut && type_is_mutex_wrapped && method.trait_source.is_none() {
         !method.sanitized
             && method
@@ -404,7 +404,7 @@ fn gen_opaque_static_method(method: &MethodDef, context: OpaqueStaticMethodConte
         mutex_types,
         async_held,
     } = context;
-    let can_delegate = shared::can_auto_delegate(method, opaque_types);
+    let can_delegate = crate::codegen::str_slices::can_delegate_lending(method, opaque_types);
 
     let mut class_args = ClassArgs::new(opaque_types, mapper);
     let params: Vec<String> = method

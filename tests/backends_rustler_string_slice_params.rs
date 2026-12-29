@@ -61,8 +61,8 @@ fn string_slice_parameters_keep_the_core_element_type() {
     let nif = generate_nif(SOURCE);
 
     assert!(nif.contains("sample::owned_elements(&texts, "), "{nif}");
-    assert!(nif.contains("let parts_refs: Vec<&str> = parts.iter()"), "{nif}");
-    assert!(nif.contains("sample::borrowed_elements(&parts_refs, "), "{nif}");
+    let lent = "&parts.iter().map(String::as_str).collect::<Vec<_>>()";
+    assert!(nif.contains(&format!("sample::borrowed_elements({lent}, ")), "{nif}");
 }
 
 #[test]
@@ -81,13 +81,13 @@ fn a_string_slice_parameter_alone_does_not_stub_the_nif() {
     }
     assert!(nif.contains(".send(&texts)"), "{nif}");
     assert!(nif.contains(".measure("), "{nif}");
-    assert!(
-        nif.contains("sample::count_optional_borrowed(parts_refs.as_deref())"),
-        "{nif}"
-    );
     let lent = "parts.as_ref().map(|v| v.iter().map(String::as_str).collect::<Vec<_>>()).as_deref()";
     assert!(
         nif.contains(&format!("sample::fetch_optional_borrowed({lent})")),
+        "{nif}"
+    );
+    assert!(
+        nif.contains(&format!("sample::count_optional_borrowed({lent})")),
         "{nif}"
     );
 }

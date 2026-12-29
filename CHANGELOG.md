@@ -29,13 +29,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Node, WebAssembly, Elixir, R, Ruby and Python: functions and methods taking `&Struct`, `&[Struct]` or an `Option`
+  of either delegate and compile (#1359).
+- Every Rust binding: a `&[char]` parameter is converted from the strings the binding receives, taking the first
+  character of each, and `*` for an empty one (#1360).
+- R: a method's numeric arguments are cast beside a let-bound parameter, and a fallible method returning an unsigned
+  integer casts its result (#1361).
 - Python: a documentation snippet builds a `json_object` argument with the class the core signature declares when
   the call configures no `options_type`, instead of passing a dict the function rejects (#1356).
 - Dart: a carried map field, stored as a list of records, compares the collections inside each record by value
   (#1354).
 - Elixir: a required `&Struct` parameter no longer stubs an async NIF or a client method when the struct has no
   `Default` (#1355).
-- Python, Node, Ruby, PHP and WebAssembly: a function or method taking `&[String]`, `&[&str]` or an `Option` of
+- Python, Node, Ruby, PHP, WebAssembly and R: a function or method taking `&[String]`, `&[&str]` or an `Option` of
   either delegates to the core function and compiles, instead of emitting a stub or a mismatched borrow (#1347).
 - Elixir: a function or method taking `&[String]` or `&[&str]` is delegated even without a configuration or
   named-vector parameter beside it, instead of raising `Not implemented` or failing the build, and

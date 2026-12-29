@@ -240,7 +240,7 @@ pub fn can_auto_delegate_with_named_let_bindings(method: &MethodDef, opaque_type
 }
 
 /// A Named param with is_ref=true needs a let-binding (can't inline .into() + borrow).
-/// A `Vec<String>` param with is_ref=true needs conversion to `Vec<&str>`.
+/// A `Vec<String>` param with is_ref=true is lent by `codegen::str_slices` in the call argument.
 /// A `Vec<NonOpaqueNamed>` param with is_ref=true needs a let-binding (gen_php_call_args emits
 /// `&{name}_core[..]` which is only valid when a let binding for `{name}_core` exists).
 /// Public alias for use by backend-specific codegen (e.g. napi types.rs opaque delegate check).

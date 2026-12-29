@@ -331,8 +331,10 @@ pub fn gen_extendr_json_bridged_function(
                                 && !extendr_incompatible_types.contains(n.as_str()))))
                         && (param.optional || !cfg.named_non_opaque_params_by_ref || return_type_requires_json));
             if needs_json {
-                if param.optional {
-                    format!("{}_core.as_deref().unwrap_or_default()", param.name)
+                if param.optional && param.is_ref {
+                    format!("{}_core.as_deref()", param.name)
+                } else if param.optional {
+                    format!("{}_core", param.name)
                 } else if param.is_mut {
                     format!("&mut {}_core", param.name)
                 } else if param.is_ref {

@@ -281,6 +281,11 @@ pub fn gen_function_with_mutex(
     } else {
         gen_call_args(&effective_params, opaque_types)
     };
+    let call_args = if use_let_bindings && cfg.named_non_opaque_params_by_ref {
+        crate::codegen::str_slices::lend_optional_bindings(call_args, &effective_params, opaque_types)
+    } else {
+        call_args
+    };
     let core_import = cfg.core_import;
     let mut let_bindings = if use_let_bindings {
         if cfg.named_non_opaque_params_by_ref {

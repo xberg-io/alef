@@ -1,3 +1,0 @@
-let {{ name }}_refs: Option<Vec<&str>> = {{ name }}
-    .as_ref()
-    .map(|v| v.iter().map(|s| s.as_str()).collect());

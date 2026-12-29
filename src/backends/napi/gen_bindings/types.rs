@@ -7,7 +7,7 @@ use crate::codegen::generators::{
     self, RustBindingConfig, gen_delegating_deserialize_impl, struct_wants_deserialize_delegation,
 };
 use crate::codegen::naming::to_node_name;
-use crate::codegen::shared::{binding_fields, can_auto_delegate, function_params, partition_methods};
+use crate::codegen::shared::{binding_fields, function_params, partition_methods};
 use crate::codegen::type_mapper::TypeMapper;
 use crate::core::ir::{EnumDef, FieldDef, MethodDef, TypeDef, TypeRef};
 use ahash::AHashSet;
@@ -621,7 +621,7 @@ pub(super) fn gen_static_method(
     let type_name = &typ.name;
     let core_type_path = typ.rust_path.replace('-', "_");
     let call_args = super::inputs::call_args(napi_gen_call_args(&method.params, opaque_types), inputs, &method.params);
-    let can_delegate_static = can_auto_delegate(method, opaque_types);
+    let can_delegate_static = crate::codegen::str_slices::can_delegate_lending(method, opaque_types);
 
     let async_kw = if method.is_async { "async " } else { "" };
     let mut refuses_arguments = false;

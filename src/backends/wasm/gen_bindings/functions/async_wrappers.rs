@@ -161,7 +161,11 @@ pub(super) fn gen_async_free_function<'a>(
         source_crate_remaps,
         type_paths,
     ));
-    let mut call_args = wasm_call_args(&func.params, opaque_types, has_named);
+    let mut call_args = crate::codegen::str_slices::lend_optional_bindings(
+        wasm_call_args(&func.params, opaque_types, has_named),
+        &func.params,
+        opaque_types,
+    );
     let needs_locked_call = |p: &ParamDef| {
         p.is_ref && (p.optional || p.is_mut) && matches!(&p.ty, TypeRef::Named(name) if mutex_types.contains(name))
     };

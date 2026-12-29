@@ -82,7 +82,9 @@ pub(in crate::backends::rustler) fn opaque_argument(p: &ParamDef) -> String {
 }
 
 fn default_named_arg(p: &ParamDef) -> String {
-    if p.optional {
+    if p.optional && p.is_ref {
+        format!("{}_core.as_ref()", p.name)
+    } else if p.optional {
         format!("{}_core", p.name)
     } else if p.is_ref && p.is_mut {
         format!("&mut {}_mut", p.name)
@@ -96,7 +98,7 @@ fn default_named_arg(p: &ParamDef) -> String {
 fn plain_named_arg(p: &ParamDef) -> String {
     if p.optional {
         if p.is_ref {
-            format!("{}.as_ref().map(Into::into)", p.name)
+            format!("{}.clone().map(Into::into).as_ref()", p.name)
         } else {
             format!("{}.map(Into::into)", p.name)
         }
@@ -152,7 +154,9 @@ fn json_arg(p: &ParamDef) -> String {
 }
 
 fn named_vec_arg(p: &ParamDef) -> String {
-    if p.optional {
+    if p.optional && p.is_ref {
+        format!("{}_core.as_deref()", p.name)
+    } else if p.optional {
         format!("{}_core", p.name)
     } else if p.is_ref && p.is_mut {
         format!("&mut {}_core", p.name)

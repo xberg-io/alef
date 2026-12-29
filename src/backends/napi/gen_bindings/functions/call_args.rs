@@ -146,6 +146,9 @@ pub(in crate::backends::napi::gen_bindings) fn napi_gen_call_args(
             if let Some(borrowed) = borrowed_json_call_arg(p) {
                 return borrowed;
             }
+            if let Some(borrowed) = crate::codegen::str_slices::borrowed_dto_argument(p, &p.name, opaque_types) {
+                return borrowed;
+            }
             if let Some(converted) = f32_vec_call_arg(p) {
                 return converted;
             }

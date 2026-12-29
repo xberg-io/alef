@@ -134,9 +134,8 @@ fn magnus_param_signature_type(ty: &TypeRef, _mapper: &MagnusMapper) -> String {
     crate::backends::magnus::type_map::param_type(ty)
 }
 
-/// Build let-binding preamble for non-opaque Named ref params and Vec<String> ref params.
-/// Emits `let {name}_core: core::Type = {name}.into();` for Named non-opaque is_ref params,
-/// and `let {name}_refs: Vec<&str> = ...;` for Vec<String>/Vec<Char> is_ref params.
+/// Build let-binding preamble for non-opaque Named ref params.
+/// Emits `let {name}_core: core::Type = {name}.into();` for Named non-opaque is_ref params.
 fn build_method_preamble(
     params: &[crate::core::ir::ParamDef],
     opaque_types: &AHashSet<String>,
