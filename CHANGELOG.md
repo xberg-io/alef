@@ -47,6 +47,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   allocated; each result is checked once, and two omitted parameters of one type get distinct handles (#1327, #1342).
 - e2e: C# `float` / `Float` element types cast their literals, and a Java or Kotlin `u64` above `Long.MAX_VALUE` is
   written in a form that compiles (#1338).
+- e2e (PHP): the generated `install.sh` suppresses startup diagnostics when asking PHP for its ini file and extension
+  directory, so a warning cannot be read as a path (#1330).
 
 ## [1.5.0] - 2026-12-29
 

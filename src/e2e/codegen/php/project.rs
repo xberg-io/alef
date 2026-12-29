@@ -218,7 +218,7 @@ export PATH="$pie_dir:$PATH"
 # step below. PIE itself is idempotent: re-installing overwrites the existing
 # binary cleanly. The php.ini-append guard below prevents duplicate `extension=`
 # lines so the verification step doesn't trip on "Module already loaded".
-EXT_DIR="$(php -r 'echo ini_get("extension_dir");')"
+EXT_DIR="$(php -d display_errors=0 -d display_startup_errors=0 -r 'echo ini_get("extension_dir");')"
 # PIE's `install` has no `--version` option (it parses `--version`/`-V` as
 # "print PIE's own version" and exits without installing). The target version is
 # part of the package coordinate: `vendor/package:constraint`.
@@ -229,7 +229,7 @@ test -f "$EXT_DIR/$EXTENSION_NAME.so" || test -f "$EXT_DIR/$EXTENSION_NAME.dylib
 
 # Enable the extension in php.ini (PIE with --skip-enable-extension doesn't do this automatically).
 # Find the loaded php.ini, check if already enabled, and append if missing.
-PHP_INI="$(php -r 'echo php_ini_loaded_file();')"
+PHP_INI="$(php -d display_errors=0 -d display_startup_errors=0 -r 'echo php_ini_loaded_file();')"
 if [[ -z "$PHP_INI" ]]; then
   echo "::warning::Could not locate php.ini; extension may not be auto-loaded by default" >&2
 else

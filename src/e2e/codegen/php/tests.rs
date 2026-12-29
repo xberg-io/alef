@@ -768,7 +768,9 @@ mod composer_json_tests {
         // After PIE install, script must locate php.ini and enable the extension.
         // PHP names its own file: `php --ini` quotes the path from 8.6 on.
         assert!(
-            content.contains("PHP_INI=\"$(php -r 'echo php_ini_loaded_file();')\""),
+            content.contains(
+                "PHP_INI=\"$(php -d display_errors=0 -d display_startup_errors=0 -r 'echo php_ini_loaded_file();')\""
+            ),
             "install.sh must ask PHP for its loaded php.ini, got:\n{content}"
         );
         // Script must append the extension line (idempotently).
