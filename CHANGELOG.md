@@ -7,13 +7,29 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-## [1.5.0] - 2026-12-29
-
 ### Added
 
 - `alef test --e2e --coverage` instruments the project's own `e2e` commands for Python (pytest-cov), Ruby (`Coverage`),
   C# (coverlet) and Java (JaCoCo), so these need no `e2e_coverage` command. The report names repository paths. The
   generated e2e projects depend on `pytest-cov` and `coverlet.collector`: run `alef e2e generate` once (#1297).
+
+### Fixed
+
+- Swift: a map field, an optional list or another field that crosses the bridge as JSON no longer removes the type's
+  Rust-bridge initializers and `new_with_fields`; the constructor takes such a field as a JSON string and panics on
+  invalid JSON. A field whose decode cannot be shown to compile (one naming a user type, `bytes`, a sanitized type, a
+  `'static` borrow, a type with a lifetime parameter or an `Arc`/`Cow` wrapper) still gets no initializer. Each recorded signature is declared on its own, and a signature that `exclude_fields` reduces to
+  another one is declared once (#1323).
+- `alef verify` without `poly` detects a stale Markdown page, and `alef generate`, `all`, `docs` and `readme` without
+  `poly` leave a formatted page alone while its render is unchanged. `.alef-generation.toml` records, under `[pages]`,
+  a digest of each page's render and the stamp of the file written from it: regenerate once and commit it, and resolve
+  a merge conflict in it by running `alef all`, which skips the stage caches then (#1287). A page that is not the file the record was made from is counted
+  as not checked. `docs` and `readme` leave an unreadable record unchanged.
+
+## [1.5.0] - 2026-12-29
+
+### Added
+
 - C FFI: `ALEF_FFI_ARTIFACT_DIR` names the directory where `build.rs` links the SONAME of an ABI-versioned library,
   for builds whose Cargo build directory is not the target directory.
 - `alef test --e2e --coverage` runs the e2e suite instrumented against the binding package, and `alef coverage
@@ -44,20 +60,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
-- Swift: a map field, an optional list or another field that crosses the bridge as JSON no longer removes the type's
-  Rust-bridge initializers and `new_with_fields`; the constructor takes such a field as a JSON string and panics on
-  invalid JSON. A field whose decode cannot be shown to compile (one naming a user type, `bytes`, a sanitized type, a
-  `'static` borrow, a type with a lifetime parameter or an `Arc`/`Cow` wrapper) still gets no initializer. Each recorded signature is declared on its own, and a signature that `exclude_fields` reduces to
-  another one is declared once (#1323).
 - Rustler: an `Option<&[String]>` argument keeps `None`, and a `&[String]` or `Option<&[String]>` argument is borrowed
   as owned strings instead of `&str` slices, which did not compile.
 - e2e (Java): a test backend returns the DTO its fixture supplies for a callback, not an empty default.
 - e2e (Swift): a snippet of a `"repeat"` fixture binds only the final call.
-- `alef verify` without `poly` detects a stale Markdown page, and `alef generate`, `all`, `docs` and `readme` without
-  `poly` leave a formatted page alone while its render is unchanged. `.alef-generation.toml` records, under `[pages]`,
-  a digest of each page's render and the stamp of the file written from it: regenerate once and commit it, and resolve
-  a merge conflict in it by running `alef all`, which skips the stage caches then (#1287). A page that is not the file the record was made from is counted
-  as not checked. `docs` and `readme` leave an unreadable record unchanged.
 - Go: encoding an adjacently tagged enum struct fails for a zero value, an unknown tag or a payload variant without
   content, instead of writing JSON its own decoder rejects (#1305).
 - Go: an adjacently tagged enum whose tag or content key spells `MarshalJSON` or `UnmarshalJSON` compiles; the field
