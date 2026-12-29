@@ -55,6 +55,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   and lists alike (#1351).
 - e2e (Elixir): a documentation snippet that expects a failure from a tagged call matches `{:error, reason}` instead
   of binding the tuple and ignoring it (#1352).
+- e2e (C): a `$mock_url` placeholder in a JSON argument or engine-factory config of a C e2e test is replaced at run
+  time with the fixture's mock server URL (#1349).
 
 ## [1.5.0] - 2026-12-29
 

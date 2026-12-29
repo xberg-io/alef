@@ -55,7 +55,9 @@ pub(super) fn render_engine_factory_test_function(
         }
         _ => "{}".to_string(),
     };
-    let config_escaped = escape_c(&config_json);
+    let config_value = serde_json::from_str(&config_json).unwrap_or_default();
+    let (config_setup, config_expression, _) =
+        super::docs_input::render_c_docs_json("config", &config_value, &[], checked_result, &fixture.id);
     let fixture_id = &fixture.id;
 
     // An assertion is "active" when it has a field that is valid for the result type.
@@ -75,10 +77,11 @@ pub(super) fn render_engine_factory_test_function(
     });
 
     // --- engine setup ---
+    out.push_str(&config_setup);
     let _ = writeln!(
         out,
         "    {handle_ty} config_handle = \
-         {prefix}_{config_snake}_from_json(\"{config_escaped}\");"
+         {prefix}_{config_snake}_from_json({config_expression});"
     );
     if expects_error {
         // Config parsing may legitimately fail for error fixtures (e.g. invalid config

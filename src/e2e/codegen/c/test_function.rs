@@ -991,6 +991,7 @@ pub(super) fn render_test_function_impl(
                         &normalized,
                         &fixture.docs_files_for_arg(&arg.field),
                         documentation_snippet,
+                        &fixture.id,
                     );
                     out.push_str(&docs_setup);
                     let _ = writeln!(
@@ -1951,6 +1952,13 @@ fn build_json_object_arg_handles(
             continue;
         }
         if ir_declares_a_json_string_param(target_params, &arg.name, index) {
+            // The JSON text is the argument; only a mock URL needs it written at run time.
+            if !documentation_snippet && crate::e2e::codegen::value_contains_mock_url_placeholder(val) {
+                let normalized = transform_json_keys_for_language(val, "snake_case");
+                let (setup, expression, _) = render_c_docs_json(&arg.name, &normalized, &[], false, &fixture.id);
+                out.push_str(&setup);
+                typed_arg_handles.insert(arg.name.clone(), expression);
+            }
             continue;
         }
         // A fieldless enum crosses as its discriminant and has no `_from_json` constructor. ~keep
@@ -1969,6 +1977,7 @@ fn build_json_object_arg_handles(
             &normalized,
             &fixture.docs_files_for_arg(&arg.field),
             documentation_snippet,
+            &fixture.id,
         );
         out.push_str(&docs_setup);
         // A `json_object` arg needs a type name to call the FFI `from_json` helper
