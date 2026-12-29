@@ -159,11 +159,11 @@ pub(super) fn emit_dto_coercion_section<'a>(
         gen_wire_schema_consts(api, coercible, core_import)
     };
     if schema_consts.is_empty() {
-        crate::codegen::generators::dto_coercion::pyo3_dto_coerce_helper()
+        crate::codegen::generators::dto_coercion::PYO3_DTO_COERCE_HELPER.to_string()
     } else {
         format!(
             "{}\n\n{schema_consts}",
-            crate::codegen::generators::dto_coercion::pyo3_dto_coerce_helper()
+            crate::codegen::generators::dto_coercion::PYO3_DTO_COERCE_HELPER
         )
     }
 }

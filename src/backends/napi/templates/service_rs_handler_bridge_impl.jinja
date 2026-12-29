@@ -20,7 +20,7 @@ impl {{ core_import }}::{{ trait_name }} for {{ bridge_name }} {
                     Either::A(promise) => promise.await.map_err(|e| Box::new(e) as {{ box_err }})?.0,
                     Either::B(value) => value.0,
                 };
-                serde_json::from_value(resp_json)
+                serde_json::from_value(resp_json){{ resp_path|redact_serde }}
                     .map_err(|e| Box::new(e) as {{ box_err }})
             }
             .await;

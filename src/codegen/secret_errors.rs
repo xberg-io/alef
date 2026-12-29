@@ -59,6 +59,13 @@ pub(crate) fn has_secret_bearing_types() -> bool {
     SECRET_BEARING.with_borrow(|names| !names.is_empty())
 }
 
+/// Every recorded secret-bearing type in name order, for helpers that test the type at run time.
+pub(crate) fn secret_bearing_type_names() -> Vec<String> {
+    let mut names: Vec<String> = SECRET_BEARING.with_borrow(|names| names.iter().cloned().collect());
+    names.sort();
+    names
+}
+
 /// The `format!` call that describes a refused `serde_json` document by position only.
 pub(crate) fn json_message(name: &str) -> String {
     format!("format!(\"invalid JSON for {name} at line {{}} column {{}} {OMITTED}\", e.line(), e.column())")

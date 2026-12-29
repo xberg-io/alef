@@ -20,6 +20,11 @@ public final class JsonUtil {
             .configure(MapperFeature.ACCEPT_CASE_INSENSITIVE_ENUMS, true);
     }
 
+{% if secret_classes %}
+    /** Classes that hold a secret, directly or through another. */
+    private static final java.util.Set<String> SECRET_BEARING = java.util.Set.of({{ secret_classes }});
+
+{% endif %}
     private JsonUtil() {
         // Utility class; no instances
     }
@@ -37,10 +42,31 @@ public final class JsonUtil {
         try {
             return MAPPER.readValue(json, targetClass);
         } catch (Exception e) {
+{% if secret_classes %}
+            if (isSecretBearing(targetClass)) {
+                // The parser's message can quote the input, which holds a secret.
+                throw new {{ main_class }}Exception(
+                    "Failed to parse " + targetClass.getSimpleName()
+                        + " from JSON (details omitted: they can quote a secret)"
+                );
+            }
+{% endif %}
             throw new {{ main_class }}Exception(
                 "Failed to parse " + targetClass.getSimpleName() + " from JSON: " + e.getMessage(),
                 e
             );
         }
     }
+{% if secret_classes %}
+
+    /** A nested class, such as a variant of a sealed union, holds what its enclosing class holds. */
+    private static boolean isSecretBearing(final Class<?> targetClass) {
+        for (Class<?> type = targetClass; type != null; type = type.getEnclosingClass()) {
+            if (SECRET_BEARING.contains(type.getSimpleName())) {
+                return true;
+            }
+        }
+        return false;
+    }
+{% endif %}
 }
