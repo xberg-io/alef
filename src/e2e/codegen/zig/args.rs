@@ -429,6 +429,15 @@ mod mock_url_placeholder_tests {
         }
     }
 
+    /// GH#1372: without a placeholder the config stays a literal, with no mock server lookup.
+    #[test]
+    fn a_config_without_a_placeholder_is_passed_as_a_literal() {
+        let input = serde_json::json!({"config": {"llm": {"base_url": "https://api.example.com/v1"}}});
+        let (setup, args) = render("json_object", input);
+        assert_eq!(args, r#""{\"llm\":{\"base_url\":\"https://api.example.com/v1\"}}""#);
+        assert!(setup.is_empty(), "{setup}");
+    }
+
     #[test]
     fn an_omitted_config_is_still_an_empty_object() {
         let (setup, args) = render("json_object", serde_json::json!({}));
