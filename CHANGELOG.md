@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.5.0] - 2026-12-29
+
 ### Added
 
 - C FFI: `ALEF_FFI_ARTIFACT_DIR` names the directory where `build.rs` links the SONAME of an ABI-versioned library,
@@ -27,6 +29,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Dependencies: jsonschema 0.68, flate2 1.2.0, thiserror 2.0.27.
 - CI: the comment guard skips comments by organization members and bots.
+
+### Changed (BREAKING)
+
+- **Breaking** (Python): a static method with the same name as a field is exported as `from_<name>`, so the field stays
+  readable and the stub declares each name once (#1317). Migration: call `Type.from_<name>(...)` instead of
+  `Type.<name>(...)`.
+- **Breaking** (Rust API): `EnumVariant` gains the public field `is_non_exhaustive` (#1316), `GoConfig` gains
+  `wrapper_tests` and `wrapper_test_skips`, and `TestConfig` gains `e2e_coverage` (#1297). Migration: set them in
+  struct literals, or end the literal with `..Default::default()` where the type implements `Default`.
 
 ### Fixed
 
@@ -71,15 +82,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   value (#1322).
 - Docs (Swift): an async method of a configured trait bridge is documented as the synchronous callback the generated
   protocol declares (#1324).
-
-### Changed (BREAKING)
-
-- **Breaking** (Python): a static method with the same name as a field is exported as `from_<name>`, so the field stays
-  readable and the stub declares each name once (#1317). Migration: call `Type.from_<name>(...)` instead of
-  `Type.<name>(...)`.
-- **Breaking** (Rust API): `EnumVariant` gains the public field `is_non_exhaustive` (#1316), `GoConfig` gains
-  `wrapper_tests` and `wrapper_test_skips`, and `TestConfig` gains `e2e_coverage` (#1297). Migration: set them in
-  struct literals, or end the literal with `..Default::default()` where the type implements `Default`.
 
 ## [1.4.0] - 2026-12-28
 

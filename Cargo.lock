@@ -39,7 +39,7 @@ dependencies = [
 
 [[package]]
 name = "alef"
-version = "1.4.0"
+version = "1.5.0"
 dependencies = [
  "ahash",
  "alef-component-runtime",
@@ -93,11 +93,11 @@ dependencies = [
 
 [[package]]
 name = "alef-component-abi"
-version = "1.4.0"
+version = "1.5.0"
 
 [[package]]
 name = "alef-component-runtime"
-version = "1.4.0"
+version = "1.5.0"
 dependencies = [
  "alef-component-abi",
  "base64",
