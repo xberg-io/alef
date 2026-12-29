@@ -77,3 +77,12 @@ fn configured_outputs_are_kept() {
     );
     assert_contains(&paths(&MagnusBackend, &templated), "gems/sample-lib/src/lib.rs");
 }
+
+#[test]
+fn default_source_dirs_use_forward_slashes() {
+    let config = config("");
+    for language in ["ruby", "elixir", "r"] {
+        let path = config.output_paths[language].to_string_lossy();
+        assert!(!path.contains('\\'), "{language}: {path}");
+    }
+}
