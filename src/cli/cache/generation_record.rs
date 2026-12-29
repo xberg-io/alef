@@ -184,13 +184,13 @@ fn render_generation_record(record: &GenerationRecordFile) -> String {
     body
 }
 
-/// Page entries that could not be written because the record is unreadable, per base directory.
-/// The run that repairs the record takes them along.
-static DEFERRED_PAGES: std::sync::Mutex<BTreeMap<std::path::PathBuf, BTreeMap<String, String>>> =
+/// Page and copy entries that could not be written because the record is unreadable, per base
+/// directory. The run that repairs the record takes them along.
+static DEFERRED: std::sync::Mutex<BTreeMap<std::path::PathBuf, GenerationRecordFile>> =
     std::sync::Mutex::new(BTreeMap::new());
 
-fn deferred_pages() -> std::sync::MutexGuard<'static, BTreeMap<std::path::PathBuf, BTreeMap<String, String>>> {
-    DEFERRED_PAGES.lock().unwrap_or_else(|error| error.into_inner())
+fn deferred() -> std::sync::MutexGuard<'static, BTreeMap<std::path::PathBuf, GenerationRecordFile>> {
+    DEFERRED.lock().unwrap_or_else(|error| error.into_inner())
 }
 
 /// `base_dir` in the one form the per-directory registries are keyed by, so that `.`, as
@@ -230,7 +230,7 @@ pub(super) fn update_pages(
             manifest = %GENERATION_RECORD,
             "the alef generation-inputs record is unreadable and was not changed; run `alef all` to repair it"
         );
-        change(deferred_pages().entry(root_key(base_dir)).or_default());
+        change(&mut deferred().entry(root_key(base_dir)).or_default().pages);
         return Ok(());
     }
     update_generation_record(base_dir, |record| change(&mut record.pages))
@@ -247,9 +247,13 @@ pub(crate) fn recorded_copies(base_dir: &Path) -> BTreeMap<String, String> {
 }
 
 /// Add `copies` to the record and drop the entries of copies that are gone. An unreadable record
-/// is left as it is: a copy without an entry is only overwritten once it matches again.
+/// is left as it is, and the entries wait for the run that repairs it.
 pub(crate) fn record_copies(base_dir: &Path, copies: BTreeMap<String, String>) -> anyhow::Result<()> {
-    if copies.is_empty() || unreadable_generation_record(base_dir).is_some() {
+    if copies.is_empty() {
+        return Ok(());
+    }
+    if unreadable_generation_record(base_dir).is_some() {
+        deferred().entry(root_key(base_dir)).or_default().copies.extend(copies);
         return Ok(());
     }
     update_generation_record(base_dir, |record| {
@@ -302,9 +306,9 @@ fn update_generation_record(
 pub fn record_inputs_hash(base_dir: &Path, crate_name: &str, inputs_hash: &str) -> anyhow::Result<()> {
     record_was_unreadable(base_dir);
     update_generation_record(base_dir, |record| {
-        record
-            .pages
-            .extend(deferred_pages().remove(&root_key(base_dir)).unwrap_or_default());
+        let waiting = deferred().remove(&root_key(base_dir)).unwrap_or_default();
+        record.pages.extend(waiting.pages);
+        record.copies.extend(waiting.copies);
         record
             .crates
             .insert(crate_name.to_string(), inputs_hash.to_string())
@@ -641,5 +645,18 @@ mod tests {
             recorded_pages(dir.path()),
             BTreeMap::from([("docs/a.md".to_string(), "digest".to_string())])
         );
+    }
+
+    #[test]
+    fn a_copy_written_over_an_unreadable_record_survives_the_repair() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        std::fs::write(generation_record_path(dir.path()), "<<<<<<< HEAD\n").expect("write conflicted record");
+        std::fs::write(dir.path().join("LICENSE"), "terms\n").expect("copy");
+        let copies = BTreeMap::from([("LICENSE".to_string(), "digest".to_string())]);
+
+        record_copies(dir.path(), copies.clone()).expect("record copies");
+        record_inputs_hash(dir.path(), "my-crate", "hash-a").expect("repair");
+
+        assert_eq!(recorded_copies(dir.path()), copies);
     }
 }

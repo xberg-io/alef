@@ -174,9 +174,6 @@ fn manifests(
         .collect();
     let mut directories = super::package_directories(config, languages, files);
     directories.insert(PathBuf::new());
-    if languages.contains(&Language::Node) {
-        directories.insert(PathBuf::from("packages/node"));
-    }
     for directory in directories {
         let Ok(entries) = std::fs::read_dir(base_dir.join(&directory)) else {
             continue;

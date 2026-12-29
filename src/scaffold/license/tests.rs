@@ -560,3 +560,57 @@ fn members_are_found_when_the_project_root_is_the_working_directory() {
 
     assert_eq!(found, BTreeSet::from([PathBuf::from("crates/demo-cli")]));
 }
+
+#[test]
+fn a_copy_that_lost_its_digest_is_recovered_by_adopting_it() {
+    let root = project(Some(MIT_TEXT));
+    let config = config_with(root.path(), "license = \"MIT\"");
+    write_all(root.path(), &scaffolded(&config));
+    fs::remove_file(root.path().join(".alef-generation.toml")).expect("lose the digests");
+    fs::write(root.path().join("LICENSE"), "new terms\n").expect("LICENSE");
+    let files = scaffolded(&config);
+    write_all(root.path(), &files);
+    assert_eq!(read(root.path(), "packages/go/LICENSE"), MIT_TEXT, "unproven copy is kept");
+    let copy: Vec<_> = files
+        .into_iter()
+        .filter(|file| file.path == Path::new("packages/go/LICENSE"))
+        .collect();
+    let managed = crate::cli::commands::adopt::managed_outputs(&copy, root.path());
+    let options = crate::cli::commands::adopt::AdoptOptions {
+        target: "packages/go/LICENSE".to_string(),
+        base_dir: root.path().to_path_buf(),
+        write: true,
+        converged_only: false,
+        clobber_create_once_seeds: false,
+    };
+
+    let report = crate::cli::commands::adopt::run(&options, &managed).expect("adopt");
+    write_all(root.path(), &scaffolded(&config));
+
+    assert_eq!(report.adopted, [PathBuf::from("packages/go/LICENSE")]);
+    assert_eq!(read(root.path(), "packages/go/LICENSE"), "new terms\n");
+}
+
+#[test]
+fn packages_node_receives_copies_only_when_it_is_a_publishable_package() {
+    let root = project(Some(MIT_TEXT));
+    let config = config_with(root.path(), "license = \"MIT\"");
+    let copy = Path::new("packages/node/LICENSE");
+    for (manifest, publishable) in [
+        ("{\"name\": \"demo\"}", true),
+        ("{\"name\": \"demo\", \"private\": true}", false),
+        ("{\"type\": \"module\"}", false),
+    ] {
+        put(root.path(), "packages/node/package.json", manifest);
+
+        let files = scaffolded(&config);
+        let issues = issues_for(&config, root.path());
+
+        assert_eq!(files.iter().any(|file| file.path == copy), publishable, "{manifest}");
+        assert_eq!(
+            issues.contains("packages/node/package.json: declares no licence"),
+            publishable,
+            "{manifest}: {issues}"
+        );
+    }
+}

@@ -334,7 +334,7 @@ impl<'m> AdoptSession<'m> {
             if crate::scaffold::license::Mirrors::of(&self.base_dir).names_copy(&candidate.relative) {
                 let adopted = candidate.stamped.as_deref().unwrap_or(&candidate.existing);
                 self.copies.insert(
-                    candidate.relative.to_string_lossy().replace('\\', "/"),
+                    crate::scaffold::license::copy_key(&candidate.relative),
                     crate::scaffold::license::copy_digest(adopted),
                 );
             }

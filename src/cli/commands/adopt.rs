@@ -319,6 +319,8 @@ pub(crate) fn is_create_once_seed(file: &crate::core::backend::GeneratedFile) ->
 /// subsequent `alef generate` actually does. A diff that is merely close is a diff that
 /// obtained consent for something else. ~keep
 pub fn managed_outputs(files: &[crate::core::backend::GeneratedFile], base_dir: &Path) -> Vec<ManagedOutput> {
+    // A licence copy is unmarked but follows its root file on every run, so it is no seed. ~keep
+    let mirrors = crate::scaffold::license::Mirrors::of(base_dir);
     files
         .iter()
         .map(|file| {
@@ -344,7 +346,7 @@ pub fn managed_outputs(files: &[crate::core::backend::GeneratedFile], base_dir: 
             ManagedOutput {
                 relative: file.path.clone(),
                 content,
-                create_once: is_create_once_seed(file),
+                create_once: is_create_once_seed(file) && !mirrors.contains(file),
             }
         })
         .collect()
@@ -481,6 +483,18 @@ pub fn classify(
     existing: &str,
     create_once: bool,
 ) -> AdoptCandidate {
+    if crate::scaffold::license::Mirrors::of(base_dir).names_copy(relative) {
+        return AdoptCandidate {
+            relative: relative.to_path_buf(),
+            full_path: full_path.to_path_buf(),
+            existing: existing.to_owned(),
+            generated: generated.to_owned(),
+            state: classify_copy(base_dir, relative, generated, existing),
+            stamped: None,
+            create_once,
+            binary: None,
+        };
+    }
     let stamped = stamp_for(full_path, existing, generated);
     let is_markable = crate::cli::pipeline::marker_comment_style(full_path).is_some();
     let state = if crate::core::hash::content_has_alef_marker(existing)
@@ -503,6 +517,22 @@ pub fn classify(
         stamped,
         create_once,
         binary: None,
+    }
+}
+
+/// A licence copy is verbatim and unmarked, and the writer overwrites it only while its digest
+/// is the recorded one. The ownership record lists the path either way, so it proves nothing. ~keep
+fn classify_copy(base_dir: &Path, relative: &Path, generated: &str, existing: &str) -> AdoptionState {
+    use crate::scaffold::license::{copy_digest, copy_key};
+
+    let digest = copy_digest(existing);
+    let recorded = crate::cli::cache::generation_record::recorded_copies(base_dir);
+    if recorded.get(&copy_key(relative)) == Some(&digest) {
+        AdoptionState::AlreadyOwned
+    } else if digest == copy_digest(generated) {
+        AdoptionState::Converged
+    } else {
+        AdoptionState::Drifted
     }
 }
 

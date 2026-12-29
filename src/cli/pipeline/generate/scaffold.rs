@@ -339,7 +339,7 @@ pub fn write_scaffold_files_report(
             }
             file.content.clone()
         };
-        let copy_key = file.path.to_string_lossy().replace('\\', "/");
+        let copy_key = crate::scaffold::license::copy_key(&file.path);
         let normalized = if mirror {
             content.clone()
         } else {

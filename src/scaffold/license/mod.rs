@@ -141,6 +141,17 @@ pub(crate) fn license_file_names(config: &ResolvedCrateConfig) -> Vec<String> {
         .unwrap_or_default()
 }
 
+/// What the licence handling reads from outside `alef.toml`, for the scaffold stage cache: the
+/// declared licence, which may come from Cargo, and every bundled file.
+pub(crate) fn cache_inputs(config: &ResolvedCrateConfig) -> anyhow::Result<Vec<u8>> {
+    let mut contents = BTreeMap::new();
+    for (name, source) in license_files_in(config, &root_of(config))? {
+        let content = std::fs::read(&source).with_context(|| format!("reading {}", source.display()))?;
+        contents.insert(name, content);
+    }
+    Ok(serde_json::to_vec(&(declared_license(config), contents))?)
+}
+
 /// Fail unless a licence is declared and a root licence file exists to ship with it.
 pub(crate) fn require(config: &ResolvedCrateConfig, root: &Path) -> anyhow::Result<BTreeMap<String, PathBuf>> {
     let Some(license) = declared_license(config) else {
@@ -218,6 +229,9 @@ fn package_directories(
     }
     if !languages.is_empty() {
         directories.insert(config.core_crate_root());
+        if languages.contains(&Language::Node) && is_public_npm_package(&root_of(config).join(NODE_PACKAGE)) {
+            directories.insert(PathBuf::from(NODE_PACKAGE));
+        }
         directories.extend(members::publishable(
             &root_of(config),
             declared_license(config).as_deref(),
@@ -225,6 +239,17 @@ fn package_directories(
     }
     directories.retain(|directory| !directory.as_os_str().is_empty() && directory != Path::new("."));
     directories
+}
+
+/// The hand-written npm package some projects keep beside the generated Node crate.
+const NODE_PACKAGE: &str = "packages/node";
+
+/// Whether `directory` holds a `package.json` that npm would publish: named and not private.
+fn is_public_npm_package(directory: &Path) -> bool {
+    std::fs::read_to_string(directory.join("package.json"))
+        .ok()
+        .and_then(|content| serde_json::from_str::<serde_json::Value>(&content).ok())
+        .is_some_and(|package| package["name"].is_string() && package["private"] != true)
 }
 
 /// The verbatim copies of the licence and notice files for every package directory.
@@ -396,6 +421,11 @@ impl Mirrors {
         let nested = path.parent().is_some_and(|parent| !parent.as_os_str().is_empty());
         nested && (is_bundled_root_name(name) || self.0.contains(name))
     }
+}
+
+/// The generation record's key for the copy at the project-relative `path`.
+pub(crate) fn copy_key(path: &Path) -> String {
+    path.to_string_lossy().replace('\\', "/")
 }
 
 /// What the generation record holds about a copy. Formatters reflow Markdown notices, so only
