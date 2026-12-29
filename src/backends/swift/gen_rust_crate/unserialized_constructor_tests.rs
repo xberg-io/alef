@@ -1,7 +1,6 @@
 //! A type without serde derives assigns every initializer argument, or offers no initializer (alef#1325).
 
 use super::map_field_constructor_tests::{compile_and_run, externs, extracted, initializer_count, wrappers};
-use crate::core::ir::ApiSurface;
 use std::collections::HashSet;
 
 const SOURCE: &str = r#"
@@ -76,6 +75,8 @@ struct Shape {
     declared: &'static str,
     argument: &'static str,
     expected: &'static str,
+    /// What the getter returns, for the shapes whose value alef converts itself.
+    read: Option<&'static str>,
 }
 
 const fn shape(declared: &'static str, argument: &'static str, expected: &'static str) -> Shape {
@@ -83,6 +84,14 @@ const fn shape(declared: &'static str, argument: &'static str, expected: &'stati
         declared,
         argument,
         expected,
+        read: None,
+    }
+}
+
+impl Shape {
+    const fn reads(mut self, value: &'static str) -> Self {
+        self.read = Some(value);
+        self
     }
 }
 
@@ -93,29 +102,56 @@ pub struct Tag(pub String);
 pub struct Root(pub std::path::PathBuf);
 #[derive(Clone, Debug, Default, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Wait(pub std::time::Duration);
-#[derive(Clone, Debug, Default, PartialEq, serde::Serialize, serde::Deserialize)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
 pub struct Index(pub u32);
 "#;
 
 const ASSIGNABLE: &[Shape] = &[
-    shape("Tag", r#""a".to_string()"#, r#"Tag("a".into())"#),
-    shape("Option<Tag>", r#"Some("a".to_string())"#, r#"Some(Tag("a".into()))"#),
+    shape("Tag", r#""a".to_string()"#, r#"Tag("a".into())"#).reads(r#""a""#),
+    shape("Option<Tag>", r#"Some("a".to_string())"#, r#"Some(Tag("a".into()))"#).reads(r#"Some("a".to_string())"#),
     shape("Vec<Tag>", r#"vec!["a".to_string()]"#, r#"vec![Tag("a".into())]"#),
-    shape("Box<Tag>", r#""a".to_string()"#, r#"Box::new(Tag("a".into()))"#),
-    shape("Root", r#""/r".to_string()"#, r#"Root("/r".into())"#),
-    shape("Wait", "5", "Wait(std::time::Duration::from_millis(5))"),
-    shape("Index", "7", "Index(7)"),
-    shape("Box<Index>", "7", "Box::new(Index(7))"),
-    shape("Box<u32>", "7", "Box::new(7)"),
-    shape("Option<Box<u32>>", "Some(7)", "Some(Box::new(7))"),
-    shape("std::sync::Arc<u32>", "7", "std::sync::Arc::new(7)"),
+    shape("Box<Tag>", r#""a".to_string()"#, r#"Box::new(Tag("a".into()))"#).reads(r#""a""#),
+    shape("Root", r#""/r".to_string()"#, r#"Root("/r".into())"#).reads(r#""/r""#),
+    shape(
+        "Option<Root>",
+        r#"Some("/r".to_string())"#,
+        r#"Some(Root("/r".into()))"#,
+    )
+    .reads(r#"Some("/r".to_string())"#),
+    shape("Wait", "5", "Wait(std::time::Duration::from_millis(5))").reads("5"),
+    shape(
+        "Option<Wait>",
+        "Some(5)",
+        "Some(Wait(std::time::Duration::from_millis(5)))",
+    )
+    .reads("Some(5)"),
+    shape("Index", "7", "Index(7)").reads("7"),
+    shape("Option<Index>", "Some(7)", "Some(Index(7))").reads("Some(7)"),
+    shape("Box<Index>", "7", "Box::new(Index(7))").reads("7"),
+    shape("Option<Box<Index>>", "Some(7)", "Some(Box::new(Index(7)))").reads("Some(7)"),
+    shape("std::collections::HashSet<Index>", "vec![7]", "[Index(7)].into()").reads("vec![7]"),
+    shape("Box<u32>", "7", "Box::new(7)").reads("7"),
+    shape("Option<Box<u32>>", "Some(7)", "Some(Box::new(7))").reads("Some(7)"),
+    shape("std::sync::Arc<u32>", "7", "std::sync::Arc::new(7)").reads("7"),
+    shape("Option<std::sync::Arc<u32>>", "Some(7)", "Some(std::sync::Arc::new(7))").reads("Some(7)"),
+    shape(
+        "Box<std::time::Duration>",
+        "5",
+        "Box::new(std::time::Duration::from_millis(5))",
+    )
+    .reads("5"),
     shape(
         "std::sync::Arc<std::time::Duration>",
         "5",
         "std::sync::Arc::new(std::time::Duration::from_millis(5))",
     ),
-    shape("std::sync::Arc<Vec<u32>>", "vec![1]", "std::sync::Arc::new(vec![1])"),
-    shape("std::collections::HashSet<u32>", "vec![1]", "[1].into()"),
+    shape("std::sync::Arc<Vec<u32>>", "vec![1]", "std::sync::Arc::new(vec![1])").reads("vec![1]"),
+    shape("std::collections::HashSet<u32>", "vec![1]", "[1].into()").reads("vec![1]"),
+    shape(
+        "std::collections::HashSet<String>",
+        r#"vec!["a".to_string()]"#,
+        r#"["a".to_string()].into()"#,
+    ),
     shape(
         "std::collections::BTreeSet<String>",
         r#"vec!["a".to_string()]"#,
@@ -123,6 +159,11 @@ const ASSIGNABLE: &[Shape] = &[
     ),
     shape("Box<char>", r#""c".to_string()"#, "Box::new('c')"),
     shape("Box<String>", r#""a".to_string()"#, r#"Box::new("a".to_string())"#),
+    shape(
+        "std::sync::Arc<String>",
+        r#""a".to_string()"#,
+        r#"std::sync::Arc::new("a".to_string())"#,
+    ),
     shape("std::sync::Arc<str>", r#""a".to_string()"#, r#""a".into()"#),
     shape(
         "Option<std::sync::Arc<str>>",
@@ -139,6 +180,29 @@ const ASSIGNABLE: &[Shape] = &[
         r#"vec!["a".to_string()]"#,
         r#"vec![std::sync::Arc::new("a".into())]"#,
     ),
+    shape("Vec<std::sync::Arc<u32>>", "vec![1]", "vec![std::sync::Arc::new(1)]").reads("vec![1]"),
+    shape(
+        "Option<Box<String>>",
+        r#"Some("a".to_string())"#,
+        r#"Some(Box::new("a".to_string()))"#,
+    ),
+    shape(
+        "Option<Box<std::time::Duration>>",
+        "Some(5)",
+        "Some(Box::new(std::time::Duration::from_millis(5)))",
+    ),
+    shape(
+        "Option<std::sync::Arc<std::time::Duration>>",
+        "Some(5)",
+        "Some(std::sync::Arc::new(std::time::Duration::from_millis(5)))",
+    ),
+    shape(
+        "std::sync::Arc<std::path::PathBuf>",
+        r#""/r".to_string()"#,
+        r#"std::sync::Arc::new("/r".into())"#,
+    ),
+    shape("std::sync::Arc<char>", r#""c".to_string()"#, "std::sync::Arc::new('c')"),
+    shape("Box<Vec<u32>>", "vec![1]", "Box::new(vec![1])").reads("vec![1]"),
 ];
 
 /// Shapes that a type without serde cannot be given, whatever the argument.
@@ -158,44 +222,9 @@ const UNASSIGNABLE: &[&str] = &[
     "Vec<&'a str>",
 ];
 
-/// Shapes whose getters do not compile, with or without an initializer.
-const GETTERS_DO_NOT_COMPILE: &[&str] = &[
-    "Root",
-    "Wait",
-    "Box<u32>",
-    "Option<Box<u32>>",
-    "std::sync::Arc<u32>",
-    "std::sync::Arc<Vec<u32>>",
-    "std::collections::HashSet<u32>",
-];
-
-/// The further shapes whose getters do not compile on a type with serde derives.
-const SERDE_GETTERS_DO_NOT_COMPILE: &[&str] = &["Tag", "Option<Tag>", "Box<Tag>", "Box<String>"];
-
-/// The whole generated wrapper, or only its initializer for a shape with a broken getter.
-fn generated_wrapper(api: &ApiSurface, declared: &str, serialized: bool) -> String {
-    let generated = wrappers(api, &HashSet::new());
-    let broken =
-        GETTERS_DO_NOT_COMPILE.contains(&declared) || serialized && SERDE_GETTERS_DO_NOT_COMPILE.contains(&declared);
-    if !broken {
-        return generated;
-    }
-    let start = generated.find("    pub fn new(").expect("a constructor");
-    let end = start + generated[start..].find("\n    }\n").expect("its end") + "\n    }\n".len();
-    format!(
-        "pub struct Config(pub sample_core::Config);\nimpl Config {{\n{}}}\n",
-        &generated[start..end]
-    )
-}
-
-/// Compile the wrapper of one `Config` per shape against its core type, and run it.
+/// Compile the whole wrapper of one `Config` per shape against its core type, and run it.
 fn assert_shapes_construct(derives: &str) {
-    // The probe's serde lacks the `rc` feature that an `Arc` field needs to derive.
-    let serialized = !derives.is_empty();
-    let shapes = ASSIGNABLE
-        .iter()
-        .filter(|shape| !(serialized && shape.declared.contains("Arc<")));
-    for (index, shape) in shapes.enumerate() {
+    for (index, shape) in ASSIGNABLE.iter().enumerate() {
         let source = format!(
             "{NEWTYPES}\n#[derive(Clone, Default{derives})]\npub struct Config {{\n    pub value: {},\n}}\n",
             shape.declared
@@ -205,10 +234,18 @@ fn assert_shapes_construct(derives: &str) {
         let externs = externs(&api.types[0], &HashSet::new());
         assert_eq!(initializer_count(&externs), 1, "{}: {externs}", shape.declared);
 
-        let generated = generated_wrapper(&api, shape.declared, serialized);
+        let generated = wrappers(&api, &HashSet::new());
+        let read = shape.read.map_or_else(
+            // A type without serde has no getter for some lists.
+            || match generated.contains("pub fn value(") {
+                true => "let _ = config.value();".to_string(),
+                false => String::new(),
+            },
+            |value| format!("assert_eq!(config.value(), {value});"),
+        );
         let consumer = format!(
             "#[allow(unused_imports)]\nuse sample_core::{{Index, Root, Tag, Wait}};\nfn main() {{\n    \
-             assert!(Config::new({}).0.value == {});\n}}\n",
+             let config = Config::new({});\n    {read}\n    assert!(config.0.value == {});\n}}\n",
             shape.argument, shape.expected
         );
         let directory = tempfile::tempdir().unwrap();

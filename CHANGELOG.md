@@ -24,8 +24,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   instead of dropping them, wrapping tuple newtypes. An initializer also converts into a `Box`, `Arc` or set field.
   A field that an argument cannot be shown to fill (a reference, an array, `Rc`, `VecDeque`, a pointer around an
   `Option`, a boxed list element, a boxed or `Arc` enum, or a sanitized field of a type without serde) gets no
-  initializer instead of one that does not compile; a type with serde derives still decodes what serde can. The getters
-  of some of these field types still do not compile (#1325).
+  initializer instead of one that does not compile; a type with serde derives still decodes what serde can. (#1325).
+- Swift: the getter of a tuple newtype, or of a scalar or list behind `Box`, `Arc` or a set, compiles and returns the
+  plain value. An optional scalar newtype is read by reference, so it no longer needs `Copy`.
 - Swift: a map field, an optional list or another field that crosses the bridge as JSON no longer removes the type's
   Rust-bridge initializers and `new_with_fields`; the constructor takes such a field as a JSON string and panics on
   invalid JSON. A field whose decode cannot be shown to compile (one naming a user type, `bytes`, a sanitized type, a

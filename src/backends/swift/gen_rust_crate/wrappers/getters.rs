@@ -7,6 +7,7 @@
 //!
 //! Enum wrappers live in `enums.rs`.
 
+use super::shaped_getters::shaped_getter_expr;
 use crate::backends::swift::gen_rust_crate::type_bridge::{
     bridge_type_enum_aware_ref, field_needs_json_bridge, is_enum_named, is_vec_of_enum, needs_json_bridge,
     text_projected_getter_type,
@@ -152,6 +153,15 @@ pub(super) fn emit_getters(
                 ty.has_serde && !field.serde_skip && text_projected_getter_type(field, serde_text_types).is_some(),
                 out,
             );
+        } else if let Some(expr) = shaped_getter_expr(ty, field, &ctx.name) {
+            out.push_str(&crate::backends::swift::template_env::render(
+                "getter_expression.jinja",
+                crate::alef_context! {
+                    getter_name => &ctx.getter_name,
+                    return_type => &ctx.bridge_ty_owned,
+                    expr => expr,
+                },
+            ));
         } else if let Some(rendered) = newtype_field_getter(field, &ctx) {
             out.push_str(&rendered);
         } else if field_needs_json_bridge(&field.ty, field.optional) {
@@ -250,9 +260,9 @@ fn legacy_scalar_newtype_getter(field: &FieldDef, ctx: &GetterCtx) -> String {
         }
     };
     let expr = match &field.ty {
-        TypeRef::Optional(inner) => format!("{field_access}.map(|v| v.0{})", leaf(inner)),
+        TypeRef::Optional(inner) => format!("{field_access}.as_ref().map(|v| v.0{})", leaf(inner)),
         TypeRef::Vec(inner) => format!("{field_access}.iter().map(|v| v.0{}).collect()", leaf(inner)),
-        ty if field.optional => format!("{field_access}.map(|v| v.0{})", leaf(ty)),
+        ty if field.optional => format!("{field_access}.as_ref().map(|v| v.0{})", leaf(ty)),
         ty => format!("{field_access}.0{}", leaf(ty)),
     };
     format!(

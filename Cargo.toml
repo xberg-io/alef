@@ -136,6 +136,8 @@ criterion = { version = "0.8", features = ["html_reports"] }
 insta = { version = "1.49", features = ["redactions"] }
 # The generated Ruby and PHP runtimes depend on it; their compile-and-run fixtures build offline. ~keep
 libc = "0.2"
+# The Swift constructor probes derive serde on `Arc` fields, which needs `rc`. ~keep
+serde = { version = "1", features = ["derive", "rc"] }
 stacker = "0.1"
 # The runtime template tests compile the helpers of the generated crates, and their offline fixture
 # crates resolve tokio from the registry cache, which building these test targets fills. ~keep
