@@ -124,13 +124,30 @@ fn verify_receipts(positive: &CapturedStreams) {
         .filter_map(|line| line.strip_prefix("caller_receipt="))
         .map(|line| serde_json::from_str(line).unwrap())
         .collect();
-    assert_eq!(receipts.len(), 15, "{}\n{}", positive.stdout, positive.stderr);
+    assert_eq!(receipts.len(), 20, "{}\n{}", positive.stdout, positive.stderr);
     let ids: std::collections::HashSet<_> = receipts.iter().map(|r| r["case"].as_str().unwrap()).collect();
-    assert_eq!(ids.len(), 15);
-    for kind in ["scalar", "nested", "optional_null", "signed", "u32", "usize", "json"] {
+    assert_eq!(ids.len(), 20);
+    for kind in [
+        "scalar",
+        "nested",
+        "optional_null",
+        "signed",
+        "u32",
+        "usize",
+        "isize",
+        "json",
+    ] {
         let count = receipts.iter().filter(|r| r["kind"] == kind).count();
-        assert_eq!(count, if matches!(kind, "scalar" | "nested") { 5 } else { 1 }, "{kind}");
+        assert_eq!(
+            count,
+            if matches!(kind, "scalar" | "nested" | "usize") {
+                5
+            } else {
+                1
+            },
+            "{kind}"
+        );
     }
-    assert!(positive.stdout.contains("caller_cases=15"), "{}", positive.stdout);
+    assert!(positive.stdout.contains("caller_cases=20"), "{}", positive.stdout);
     eprintln!("{}", positive.stdout);
 }

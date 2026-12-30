@@ -545,7 +545,17 @@ pub(super) fn render_test_file(
     out.push_str(&fixture_bodies);
 
     let _ = writeln!(out, "}}");
-    out
+    import_generalized_lists(out)
+}
+
+/// Import flutter_rust_bridge's `Uint64List`, which shadows `dart:typed_data`'s `int` one.
+fn import_generalized_lists(out: String) -> String {
+    if !out.contains("Uint64List.") {
+        return out;
+    }
+    let anchor = "import 'package:test/test.dart';\n";
+    let import = crate::backends::dart::type_map::DART_FRB_GENERALIZED_IMPORT;
+    out.replacen(anchor, &format!("{anchor}import '{import}';\n"), 1)
 }
 
 /// Emit the `setUpAll` body that spawns the app_harness.dart subprocess and

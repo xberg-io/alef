@@ -17,7 +17,7 @@ use crate::e2e::config::ArgMapping;
 use crate::e2e::fixture::Fixture;
 
 use super::super::stubs::emit_test_backend;
-use super::super::values::{escape_dart, mime_from_extension, type_name_to_create_from_json_dart};
+use super::super::values::{dart_scalar_list, escape_dart, mime_from_extension, type_name_to_create_from_json_dart};
 
 /// Read-only context threaded through per-argument Dart e2e call-arg rendering. Every field is
 /// exactly the free variable the extracted-from `render_test_case` loop closed over; grouping
@@ -463,7 +463,7 @@ fn render_json_object_arg(
             render_string_arg(args, arg_def, arg_index, arg_value, ctx);
             return;
         }
-        render_json_object_with_element_type(setup_lines, args, arg_def, elem_type, arg_value, ctx);
+        render_json_object_with_element_type(setup_lines, args, arg_def, arg_index, elem_type, arg_value, ctx);
     } else if ctx.options_via == "from_json" {
         render_json_object_from_json_options(setup_lines, args, arg_def, arg_value, ctx);
     } else if ctx.call_recipe.should_materialize_json_object(arg_def, arg_value) && arg_value.is_null() {
@@ -481,12 +481,13 @@ fn render_json_object_with_element_type(
     setup_lines: &mut Vec<String>,
     args: &mut Vec<String>,
     arg_def: &ArgMapping,
+    arg_index: usize,
     elem_type: &str,
     arg_value: &serde_json::Value,
     ctx: &DartArgContext<'_>,
 ) {
     if arg_value.is_object() {
-        render_json_object_element_object(setup_lines, args, arg_def, elem_type, arg_value, ctx);
+        render_json_object_element_object(setup_lines, args, arg_def, arg_index, elem_type, arg_value, ctx);
     } else if elem_type == "String" && arg_value.is_array() {
         render_json_object_string_array(setup_lines, args, arg_def, arg_value, ctx);
     } else if let Some(items) = arg_value.as_array() {
@@ -504,23 +505,11 @@ fn render_json_object_with_element_type(
     }
 }
 
-/// A list of scalars as the bridge types the parameter: the `dart:typed_data` list the binding
-/// backend maps a numeric vector to, a plain list for `bool`.
-fn dart_scalar_list(element: ScalarElement, items: &[serde_json::Value]) -> String {
-    let typed = element
-        .primitive()
-        .and_then(|primitive| crate::backends::dart::type_map::dart_typed_list_for(&TypeRef::Primitive(primitive)));
-    let values = items.iter().map(ToString::to_string).collect::<Vec<_>>().join(", ");
-    match typed {
-        Some(list) => format!("{list}.fromList([{values}])"),
-        None => format!("[{values}]"),
-    }
-}
-
 fn render_json_object_element_object(
     setup_lines: &mut Vec<String>,
     args: &mut Vec<String>,
     arg_def: &ArgMapping,
+    arg_index: usize,
     elem_type: &str,
     arg_value: &serde_json::Value,
     ctx: &DartArgContext<'_>,
@@ -544,8 +533,15 @@ fn render_json_object_element_object(
         format!("'{escaped_json}'")
     };
     setup_lines.push(format!("final {var_name} = await {dart_fn}(json: {json_source});"));
-    if ctx.is_frb_bridge_call {
-        let dart_param_name = underscore_camel_case(&arg_def.name);
+    // The wrapper's shape follows the declared parameter name, which the fixture's need not be.
+    let param_name = ctx
+        .target_params
+        .param_for(&arg_def.name, arg_index)
+        .map_or(arg_def.name.as_str(), |param| param.name.as_str());
+    let is_named =
+        crate::backends::dart::config_param_is_named_optional(param_name, elem_type, ctx.type_defs, ctx.enums);
+    if ctx.is_frb_bridge_call || is_named {
+        let dart_param_name = underscore_camel_case(param_name);
         args.push(format!("{dart_param_name}: {var_name}"));
     } else {
         args.push(var_name);

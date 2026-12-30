@@ -1,6 +1,9 @@
 {% if constructor_metadata is defined and constructor_metadata is not none %}
     // ~keep alef-constructor-default: {{ constructor_metadata }}
 {% endif %}
+{% if constructor_fallback is defined and constructor_fallback is not none %}
+    // ~keep alef-field-fallback: {{ constructor_fallback }}
+{% endif %}
 {% if constructor_default is not none %}
     #[frb(default = {{ constructor_default }})]
 {% endif %}

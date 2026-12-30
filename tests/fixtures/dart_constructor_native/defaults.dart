@@ -48,8 +48,8 @@ Future<void> main(List<String> args) async {
   }
   checked++;
   final int counted = await RangeSampleBridge.countOf(['a', 'b']);
-  final int? next = await RangeSampleBridge.nextCount(count: counted.toInt());
-  if (next != 3 || await RangeSampleBridge.nextCount() != null) {
+  final BigInt? next = await RangeSampleBridge.nextCount(count: BigInt.from(counted));
+  if (next != BigInt.from(3) || await RangeSampleBridge.nextCount() != null) {
     throw StateError('a number changed at the boundary: $counted $next');
   }
   checked++;
@@ -72,7 +72,7 @@ Future<void> main(List<String> args) async {
   final seen = await counter.seen();
   final total = await counter.add(gaps: [1, null, 2]);
   final merged = await Counter.merge(tallies: {'a': 9});
-  if (seen[0] != BigInt.from(7) || await counter.last() != 0 || total['total'] != 3 || merged[0] != 9) {
+  if (seen[0] != BigInt.from(7) || await counter.last() != BigInt.zero || total['total'] != 3 || merged[0] != 9) {
     throw StateError('an opaque method changed a number: $seen $total $merged');
   }
   checked++;

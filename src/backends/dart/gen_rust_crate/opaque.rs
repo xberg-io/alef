@@ -705,8 +705,7 @@ fn emit_opaque_method_body(
 /// `returns_ref` indicates the core method returns by reference — `&str`, `&Path`,
 /// or `&[&str]` need conversion to the owned mirror types (`String`, `Vec<String>`).
 fn build_opaque_return_wrap(ty: &TypeRef, returns_ref: bool) -> String {
-    use crate::core::ir::PrimitiveType;
-    if let Some(suffix) = conversions::nested_return_suffix(ty, returns_ref) {
+    if let Some(suffix) = conversions::widened_return_suffix(ty, returns_ref) {
         return format!("|v| v{suffix}");
     }
     match ty {
@@ -718,7 +717,6 @@ fn build_opaque_return_wrap(ty: &TypeRef, returns_ref: bool) -> String {
             }
         }
         TypeRef::Bytes => "|v| v.to_vec()".to_string(),
-        TypeRef::Duration => "|v| v.as_millis() as i64".to_string(),
         TypeRef::String if returns_ref => "|v: &str| v.to_string()".to_string(),
         TypeRef::Path => {
             if returns_ref {
@@ -734,7 +732,6 @@ fn build_opaque_return_wrap(ty: &TypeRef, returns_ref: bool) -> String {
             TypeRef::Named(mirror_name) => {
                 format!("|v| v.into_iter().map({mirror_name}::from).collect::<Vec<_>>()")
             }
-            TypeRef::Duration => "|v| v.iter().map(|d| d.as_millis() as i64).collect::<Vec<_>>()".to_string(),
             TypeRef::String if returns_ref => {
                 "|v: &[&str]| v.iter().map(|s| s.to_string()).collect::<Vec<_>>()".to_string()
             }
@@ -749,13 +746,7 @@ fn build_opaque_return_wrap(ty: &TypeRef, returns_ref: bool) -> String {
             }
             TypeRef::String if returns_ref => "|v: Option<&str>| v.map(|s| s.to_string())".to_string(),
             TypeRef::Bytes => "|v: Option<_>| v.map(|b| b.to_vec())".to_string(),
-            TypeRef::Duration => "|v: Option<_>| v.map(|d| d.as_millis() as i64)".to_string(),
             _ => String::new(),
-        },
-        TypeRef::Primitive(prim) => match prim {
-            PrimitiveType::U64 | PrimitiveType::I64 | PrimitiveType::F64 | PrimitiveType::Bool => String::new(),
-            PrimitiveType::F32 => "|v| v as f64".to_string(),
-            _ => "|v| v as i64".to_string(),
         },
         _ => String::new(),
     }

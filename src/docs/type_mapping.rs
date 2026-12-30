@@ -512,13 +512,10 @@ pub(crate) fn doc_primitive(p: &PrimitiveType, lang: Language) -> String {
         Language::Dart => match p {
             PrimitiveType::Bool => "bool".to_string(),
             PrimitiveType::F32 | PrimitiveType::F64 => "double".to_string(),
-            // ~keep flutter_rust_bridge widens usize/isize to its own portable
-            // `PlatformInt64` typedef rather than a bare `int` -- Rust's usize/isize vary in
-            // width across compile targets (32-bit vs 64-bit), the same portability hazard
-            // C#'s `nuint` has. This substitution happens inside frb itself, downstream of
-            // alef's own codegen (DartMapper in backends/dart/type_map.rs has no override
-            // for it either), so there is no in-repo canonical function to delegate to here.
-            PrimitiveType::Usize | PrimitiveType::Isize => "PlatformInt64".to_string(),
+            prim if crate::backends::dart::type_map::dart_primitive_is_bigint(prim) => "BigInt".to_string(),
+            // ~keep flutter_rust_bridge declares a signed pointer-width integer as its portable
+            // `PlatformInt64` typedef.
+            PrimitiveType::Isize => "PlatformInt64".to_string(),
             _ => "int".to_string(),
         },
         Language::Gleam => match p {

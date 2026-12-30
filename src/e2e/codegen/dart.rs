@@ -233,6 +233,8 @@ mod error_assertions;
 #[cfg(test)]
 mod error_render_tests;
 mod http;
+#[cfg(test)]
+mod named_config_tests;
 mod project;
 mod registry_isolation;
 #[cfg(test)]

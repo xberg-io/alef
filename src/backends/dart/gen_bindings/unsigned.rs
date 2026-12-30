@@ -1,13 +1,13 @@
 use std::collections::{BTreeSet, HashSet};
 
-use crate::backends::dart::{ident::dart_safe_ident, template_env};
+use crate::backends::dart::{ident::dart_safe_ident, template_env, type_map::dart_primitive_is_bigint};
 use crate::codegen::shared::binding_fields;
-use crate::core::ir::{ApiSurface, EnumDef, FunctionDef, PrimitiveType, TypeDef, TypeRef};
+use crate::core::ir::{ApiSurface, EnumDef, FunctionDef, TypeDef, TypeRef};
 use heck::ToLowerCamelCase;
 
 fn contains_u64(ty: &TypeRef, types: &[TypeDef], enums: &[EnumDef], seen: &mut HashSet<String>) -> bool {
     match ty {
-        TypeRef::Primitive(PrimitiveType::U64) => true,
+        TypeRef::Primitive(primitive) => dart_primitive_is_bigint(primitive),
         TypeRef::Optional(inner) | TypeRef::Vec(inner) => contains_u64(inner, types, enums, seen),
         TypeRef::Map(key, value) => contains_u64(key, types, enums, seen) || contains_u64(value, types, enums, seen),
         TypeRef::Named(name) if seen.insert(name.clone()) => {
@@ -43,7 +43,7 @@ fn shape(ty: &TypeRef, types: &[TypeDef], enums: &[EnumDef]) -> Option<String> {
             shape(key, types, enums).unwrap_or_else(|| "null".into()),
             shape(value, types, enums).unwrap_or_else(|| "null".into())
         ),
-        TypeRef::Primitive(PrimitiveType::U64) => "'u64'".into(),
+        TypeRef::Primitive(primitive) if dart_primitive_is_bigint(primitive) => "'u64'".into(),
         _ => "'dto'".into(),
     })
 }
@@ -107,6 +107,7 @@ pub(super) fn emit_helpers(api: &ApiSurface, excluded: &std::collections::HashSe
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::core::ir::PrimitiveType;
 
     #[test]
     fn unsigned_container_masks_preserve_signed_siblings() {

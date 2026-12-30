@@ -4,11 +4,11 @@
 //! `required` named argument, so an example has to construct values with all of them.
 
 use super::{sample_bytes_value, sample_primitive_value};
-use crate::backends::dart::type_map::DartMapper;
+use crate::backends::dart::type_map::{DartMapper, dart_primitive_is_bigint};
 use crate::codegen::naming::{dart_value_identifier, pascal_to_camel};
 use crate::codegen::type_mapper::TypeMapper;
 use crate::core::config::Language;
-use crate::core::ir::{ApiSurface, EnumDef, FieldDef, PrimitiveType, TypeRef};
+use crate::core::ir::{ApiSurface, EnumDef, FieldDef, TypeRef};
 use crate::docs::naming::type_name;
 use heck::ToLowerCamelCase;
 
@@ -20,7 +20,7 @@ pub(super) fn value<'a>(ty: &'a TypeRef, api: &'a ApiSurface, building: &mut Vec
         TypeRef::String | TypeRef::Char | TypeRef::Path => "\"value\"".to_string(),
         TypeRef::Json => "\"{}\"".to_string(),
         TypeRef::Bytes => sample_bytes_value(Language::Dart),
-        TypeRef::Primitive(PrimitiveType::U64) => "BigInt.from(42)".to_string(),
+        TypeRef::Primitive(primitive) if dart_primitive_is_bigint(primitive) => "BigInt.from(42)".to_string(),
         TypeRef::Primitive(primitive) => sample_primitive_value(primitive, Language::Dart),
         TypeRef::Duration => "Duration(seconds: 1)".to_string(),
         TypeRef::Vec(_) => match DartMapper.map_type(ty).as_str() {

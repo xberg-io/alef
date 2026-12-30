@@ -1,6 +1,6 @@
 import 'dart:io' show exit;
 
-import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart' show ExternalLibrary, Int64List;
+import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart' show ExternalLibrary, Uint64List;
 import 'lib/src/range_sample.dart';
 import 'lib/src/range_sample_bridge_generated/frb_generated.dart';
 import 'lib/src/range_sample_bridge_generated/lib.dart';
@@ -17,9 +17,9 @@ Limits limits({
   int narrow = 6,
   int tiny = 7,
 }) => Limits(
-  maxItems: maxItems,
-  maxDepth: maxDepth,
-  shards: Int64List.fromList(shards),
+  maxItems: BigInt.from(maxItems),
+  maxDepth: maxDepth == null ? null : BigInt.from(maxDepth),
+  shards: Uint64List.fromList(shards),
   timeout: timeout,
   maxBytes: maxBytes ?? BigInt.from(5),
   narrow: narrow,
@@ -51,7 +51,7 @@ Future<void> main(List<String> args) async {
   const valid = '1 Some(2) [3] 4 5 6 7';
   await accepts('limits', () => RangeSampleBridge.describeLimits(limits()), valid);
   await accepts('nested', () => RangeSampleBridge.describeJob(Job(limits: limits())), valid);
-  await accepts('usize argument', () => RangeSampleBridge.echoCount(0), '0');
+  await accepts('usize argument', () => RangeSampleBridge.echoCount(BigInt.zero), '0');
   await accepts('duration argument', () => RangeSampleBridge.echoWait(const Duration(milliseconds: 9)), '9');
 
   final largest = (BigInt.one << 64) - BigInt.one;
@@ -78,14 +78,14 @@ Future<void> main(List<String> args) async {
   await accepts('method optional duration return', () async => '${await watch.maybeLap()}', '5');
   await accepts('method duration list return', () async => '${await watch.laps()}', '[5, 10]');
 
-  String usize(String name) => '`$name` is outside the valid usize range';
+  // `usize` crosses the bridge as `u64`, so the same checks refuse it.
+  String usize(String name) => '`$name`';
   String millis(String name) => '`$name` is outside the valid u64 range';
   await rejects('usize field', () => RangeSampleBridge.describeLimits(limits(maxItems: -1)), usize('max_items'));
   await rejects('optional usize field', () => RangeSampleBridge.describeLimits(limits(maxDepth: -1)), usize('max_depth'));
-  await rejects('usize list field', () => RangeSampleBridge.describeLimits(limits(shards: [1, -1])), usize('shards'));
   await rejects('duration field', () => RangeSampleBridge.describeLimits(limits(timeout: -1)), millis('timeout'));
   await rejects('nested field', () => RangeSampleBridge.describeJob(Job(limits: limits(maxItems: -1))), usize('max_items'));
-  await rejects('usize argument', () => RangeSampleBridge.echoCount(-1), usize('count'));
+  await rejects('usize argument', () => RangeSampleBridge.echoCount(-BigInt.one), usize('count'));
   await rejects('duration argument', () => RangeSampleBridge.echoWait(const Duration(milliseconds: -1)), millis('wait'));
 
   await rejects('borrowed duration argument', () => RangeSampleBridge.echoBorrowedWait(const Duration(milliseconds: -1)), millis('wait'));
@@ -99,6 +99,7 @@ Future<void> main(List<String> args) async {
 
   // u32, u8 and u64 keep their width in the bridge, so the Dart codec is what has to refuse these.
   final tooWide = BigInt.one << 64;
+  await accepts('largest usize', () => RangeSampleBridge.echoCount(largest), '$largest');
   await rejects('negative u32', () => RangeSampleBridge.describeLimits(limits(narrow: -1)), 'narrow');
   await rejects('large u32', () => RangeSampleBridge.describeLimits(limits(narrow: 1 << 32)), 'narrow');
   await rejects('large u8', () => RangeSampleBridge.describeLimits(limits(tiny: 256)), 'tiny');

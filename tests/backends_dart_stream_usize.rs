@@ -59,12 +59,12 @@ fn stream_wire_payloads_use_the_public_usize_representation() {
     let source = generate(directory.path());
     let parsed = syn::parse_file(&source).unwrap();
     let expected = [
-        ("AlefStreamClientUsizeScalarWire", "i64"),
+        ("AlefStreamClientUsizeScalarWire", "u64"),
         ("AlefStreamClientUsizeRecordWire", "UsizeRecord"),
-        ("AlefStreamClientUsizeOptionalWire", "Option<i64>"),
-        ("AlefStreamClientUsizeVectorWire", "Vec<i64>"),
-        ("AlefStreamClientUsizeNestedWire", "Vec<Option<i64>>"),
-        ("AlefStreamClientUsizeMapWire", "std::collections::HashMap<i64,u64>"),
+        ("AlefStreamClientUsizeOptionalWire", "Option<u64>"),
+        ("AlefStreamClientUsizeVectorWire", "Vec<u64>"),
+        ("AlefStreamClientUsizeNestedWire", "Vec<Option<u64>>"),
+        ("AlefStreamClientUsizeMapWire", "std::collections::HashMap<u64,u64>"),
         ("AlefStreamClientU64ScalarWire", "u64"),
         ("AlefStreamClientU64VectorWire", "Vec<u64>"),
     ];
@@ -101,7 +101,7 @@ fn named_stream_payload_reuses_the_public_usize_mirror() {
         .iter()
         .find(|field| field.ident.as_ref().unwrap() == "count")
         .unwrap();
-    assert_eq!(count.ty.to_token_stream().to_string(), "i64");
+    assert_eq!(count.ty.to_token_stream().to_string(), "u64");
     assert!(source.contains("let value: UsizeRecord = chunk.into();"));
 }
 

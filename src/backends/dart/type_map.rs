@@ -4,18 +4,19 @@ use std::borrow::Cow;
 
 /// TypeMapper for Dart bindings.
 ///
-/// Dart uses `BigInt` for full-width `u64`, `int` for other integer widths,
+/// Dart uses `BigInt` for `u64` and `usize`, `int` for other integer widths,
 /// `double` for all floating-point, and `Uint8List` for raw byte
 /// arrays (from `dart:typed_data`). Optional types use the Dart nullable
 /// suffix `?`. The `error_wrapper` returns `"Result"` as a placeholder for
 /// the sealed-class result type that lands in Phase 2B.
 pub struct DartMapper;
 
-/// Whether the Dart binding surfaces `prim` as `BigInt` rather than `int`: FRB keeps a full-width
-/// `u64` lossless as `BigInt` and widens every other integer to a signed 64-bit `int`. The binding
-/// types, the FRB Rust signature and the e2e literals must all agree on this one answer.
+/// Whether the flutter_rust_bridge binding surfaces `prim` as `BigInt` rather than `int`: an
+/// unsigned 64-bit or pointer-width value does not fit the signed `int`, so it crosses the bridge
+/// as `u64`, and every other integer widens to `i64`. The binding types, the FRB Rust signature and
+/// the e2e literals must all agree on this one answer. The `dart:ffi` style keeps `usize` an `int`.
 pub(crate) fn dart_primitive_is_bigint(prim: &PrimitiveType) -> bool {
-    matches!(prim, PrimitiveType::U64)
+    matches!(prim, PrimitiveType::U64 | PrimitiveType::Usize)
 }
 
 impl TypeMapper for DartMapper {
@@ -118,7 +119,11 @@ pub fn needs_dart_typed_data(rendered: &str) -> bool {
     DART_TYPED_DATA_CLASSES.iter().any(|class| rendered.contains(class))
 }
 
-/// Map numeric vectors to FRB's typed lists: `u64` uses its generalized `Uint64List`,
+/// The library declaring the generalized `Uint64List` a `BigInt` vector is typed as.
+pub(crate) const DART_FRB_GENERALIZED_IMPORT: &str =
+    "package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart";
+
+/// Map numeric vectors to FRB's typed lists: `u64` and `usize` use its generalized `Uint64List`,
 /// other integer widths widen to `i64` (`Int64List`), and floats to `f64` (`Float64List`).
 /// `Vec<u8>` is special-cased to `Uint8List` because alef preserves byte arrays
 /// for FRB's binary fast path. Non-primitive elements fall back to `List<T>`.
@@ -126,14 +131,13 @@ pub(crate) fn dart_typed_list_for(inner: &TypeRef) -> Option<&'static str> {
     if let TypeRef::Primitive(p) = inner {
         match p {
             PrimitiveType::U8 => Some("Uint8List"),
-            PrimitiveType::U64 => Some("Uint64List"),
+            PrimitiveType::U64 | PrimitiveType::Usize => Some("Uint64List"),
             PrimitiveType::I8
             | PrimitiveType::U16
             | PrimitiveType::I16
             | PrimitiveType::U32
             | PrimitiveType::I32
             | PrimitiveType::I64
-            | PrimitiveType::Usize
             | PrimitiveType::Isize => Some("Int64List"),
             PrimitiveType::F32 | PrimitiveType::F64 => Some("Float64List"),
             _ => None,
@@ -154,7 +158,7 @@ mod tests {
     }
 
     #[test]
-    fn test_primitive_integers_all_map_to_int() {
+    fn test_primitive_unsigned_wide_integers_map_to_bigint_and_others_to_int() {
         assert_eq!(DartMapper.primitive(&PrimitiveType::U8), "int");
         assert_eq!(DartMapper.primitive(&PrimitiveType::I8), "int");
         assert_eq!(DartMapper.primitive(&PrimitiveType::U16), "int");
@@ -163,7 +167,7 @@ mod tests {
         assert_eq!(DartMapper.primitive(&PrimitiveType::I32), "int");
         assert_eq!(DartMapper.primitive(&PrimitiveType::U64), "BigInt");
         assert_eq!(DartMapper.primitive(&PrimitiveType::I64), "int");
-        assert_eq!(DartMapper.primitive(&PrimitiveType::Usize), "int");
+        assert_eq!(DartMapper.primitive(&PrimitiveType::Usize), "BigInt");
         assert_eq!(DartMapper.primitive(&PrimitiveType::Isize), "int");
     }
 

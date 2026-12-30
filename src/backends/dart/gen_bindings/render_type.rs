@@ -1,36 +1,10 @@
 use crate::codegen::type_mapper::TypeMapper;
-use crate::core::ir::{ParamDef, PrimitiveType, TypeRef};
+use crate::core::ir::{ParamDef, TypeRef};
 use heck::ToLowerCamelCase;
 use std::collections::BTreeSet;
 
 use crate::backends::dart::ident::dart_safe_ident;
-use crate::backends::dart::type_map::DartMapper;
-
-/// Map numeric vectors to FRB's typed lists: full-width `u64` uses generalized
-/// `Uint64List`; other integers widen to `i64` (`Int64List`) and floats to `f64`
-/// (`Float64List`). `Vec<u8>` is preserved as `Uint8List`. Trait abstract
-/// method declarations must use these typed names to satisfy the
-/// FRB-generated `create_*_dart_impl` factory signatures.
-fn dart_typed_list_for(inner: &TypeRef) -> Option<&'static str> {
-    if let TypeRef::Primitive(p) = inner {
-        match p {
-            PrimitiveType::U8 => Some("Uint8List"),
-            PrimitiveType::U64 => Some("Uint64List"),
-            PrimitiveType::I8
-            | PrimitiveType::U16
-            | PrimitiveType::I16
-            | PrimitiveType::U32
-            | PrimitiveType::I32
-            | PrimitiveType::I64
-            | PrimitiveType::Usize
-            | PrimitiveType::Isize => Some("Int64List"),
-            PrimitiveType::F32 | PrimitiveType::F64 => Some("Float64List"),
-            _ => None,
-        }
-    } else {
-        None
-    }
-}
+use crate::backends::dart::type_map::{DartMapper, dart_typed_list_for};
 
 pub(super) fn render_type(ty: &TypeRef, imports: &mut BTreeSet<String>) -> String {
     match ty {

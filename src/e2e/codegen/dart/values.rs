@@ -1,6 +1,7 @@
 //! Dart value- and type-mapping helpers for e2e generation.
 
 use crate::core::ir::TypeRef;
+use crate::e2e::codegen::scalar_element::ScalarElement;
 
 /// Render a fixture number as a Dart literal of the type the binding declares: `BigInt.parse`
 /// (exact at any width) where [`dart_primitive_is_bigint`] says the binding exposes a `BigInt`,
@@ -17,13 +18,45 @@ pub(super) fn render_numeric_value(value: &serde_json::Number, declared: Option<
     }
 }
 
+/// A list of scalars as the bridge types the parameter: the typed list the binding backend maps a
+/// numeric vector to, a plain list for `bool`.
+pub(super) fn dart_scalar_list(element: ScalarElement, items: &[serde_json::Value]) -> String {
+    let element_type = element.primitive().map(TypeRef::Primitive);
+    let typed = element_type
+        .as_ref()
+        .and_then(crate::backends::dart::type_map::dart_typed_list_for);
+    let values = items
+        .iter()
+        .map(|item| render_expected_value(item, element_type.as_ref()))
+        .collect::<Vec<_>>()
+        .join(", ");
+    match typed {
+        Some(list) => format!("{list}.fromList([{values}])"),
+        None => format!("[{values}]"),
+    }
+}
+
 /// Render a fixture value compared against a binding value of type `declared`. Only a number
 /// reaching a `BigInt`-typed value changes; every other value keeps [`super::assertions::dart_format_value`].
 pub(super) fn render_expected_value(value: &serde_json::Value, declared: Option<&TypeRef>) -> String {
     match value {
         serde_json::Value::Number(number) => render_numeric_value(number, declared),
+        serde_json::Value::Array(items) => match declared.and_then(collection_element_type) {
+            Some(element) if is_bigint_type(element) => {
+                let items = items
+                    .iter()
+                    .map(|item| render_expected_value(item, Some(element)))
+                    .collect::<Vec<_>>();
+                format!("[{}]", items.join(", "))
+            }
+            _ => super::assertions::dart_format_value(value),
+        },
         other => super::assertions::dart_format_value(other),
     }
+}
+
+fn is_bigint_type(ty: &TypeRef) -> bool {
+    matches!(ty, TypeRef::Primitive(prim) if crate::backends::dart::type_map::dart_primitive_is_bigint(prim))
 }
 
 /// The element type of a collection-typed `declared`, peeling `Option` first, for membership
@@ -102,7 +135,11 @@ fn render_native_dart_value(
                 render_native_dart_value(value, inner, type_defs, files, &format!("{pointer}/{index}"))
             })
             .collect::<Option<Vec<_>>>()
-            .map(|items| format!("[{}]", items.join(", "))),
+            // A `BigInt` vector is flutter_rust_bridge's generalized list, not a `List`.
+            .map(|items| match inner.as_ref() {
+                element if is_bigint_type(element) => format!("Uint64List.fromList([{}])", items.join(", ")),
+                _ => format!("[{}]", items.join(", ")),
+            }),
         (serde_json::Value::String(value), TypeRef::String | TypeRef::Char | TypeRef::Path) => {
             Some(format!("'{}'", escape_dart(value)))
         }
