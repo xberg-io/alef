@@ -1,0 +1,5 @@
+            MemorySegment {{ c_name }} = MemorySegment.NULL;
+            if ({{ name }} != null) {
+                {{ c_name }} = arena.allocateFrom({{ name }} instanceof String
+                    ? (String) {{ name }} : {{ mapper }}.writeValueAsString({{ name }}));
+            }

@@ -201,6 +201,7 @@ static TEMPLATES: &[(&str, &str)] = &[
     ),
     ("marshal_string.jinja", include_str!("templates/marshal_string.jinja")),
     ("marshal_path.jinja", include_str!("templates/marshal_path.jinja")),
+    ("marshal_json.jinja", include_str!("templates/marshal_json.jinja")),
     (
         "marshal_opaque_handle.jinja",
         include_str!("templates/marshal_opaque_handle.jinja"),

@@ -142,11 +142,11 @@ fn emit_unsupported_instance_param(out: &mut String, method: &MethodDef, symbols
 fn instance_method_needs_arena(method: &MethodDef, is_bytes_result: bool) -> bool {
     is_bytes_result
         || method.params.iter().any(|param| match &param.ty {
-            TypeRef::String | TypeRef::Char | TypeRef::Path | TypeRef::Named(_) => true,
+            TypeRef::String | TypeRef::Char | TypeRef::Path | TypeRef::Json | TypeRef::Named(_) => true,
             TypeRef::Optional(inner)
                 if matches!(
                     inner.as_ref(),
-                    TypeRef::String | TypeRef::Char | TypeRef::Path | TypeRef::Named(_)
+                    TypeRef::String | TypeRef::Char | TypeRef::Path | TypeRef::Json | TypeRef::Named(_)
                 ) =>
             {
                 true
@@ -222,7 +222,10 @@ fn marshal_instance_param(
             emit_string_param(out, "stream_method_string_param.jinja", &c_name, &param_name);
             Some(c_name)
         }
-        TypeRef::Json => Some(param_name),
+        TypeRef::Json => {
+            marshal_json(out, &c_name, &param_name, "STREAM_MAPPER");
+            Some(c_name)
+        }
         TypeRef::Path => {
             emit_path_param(out, "marshal_path.jinja", &c_name, &param_name);
             Some(c_name)
@@ -231,7 +234,10 @@ fn marshal_instance_param(
             emit_string_param(out, "stream_method_optional_string_param.jinja", &c_name, &param_name);
             Some(c_name)
         }
-        TypeRef::Optional(inner) if matches!(inner.as_ref(), TypeRef::Json) => Some(param_name),
+        TypeRef::Optional(inner) if matches!(inner.as_ref(), TypeRef::Json) => {
+            marshal_json(out, &c_name, &param_name, "STREAM_MAPPER");
+            Some(c_name)
+        }
         TypeRef::Optional(inner) if matches!(inner.as_ref(), TypeRef::Path) => {
             emit_path_param(out, "marshal_optional_path.jinja", &c_name, &param_name);
             Some(c_name)

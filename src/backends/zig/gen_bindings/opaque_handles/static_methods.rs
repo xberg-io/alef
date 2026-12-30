@@ -1,11 +1,12 @@
 use crate::backends::zig::gen_bindings::errors::{UNMATCHED_ERROR_SET, resolve_zig_error_type};
 use crate::backends::zig::gen_bindings::helpers::emit_cleaned_zig_doc;
 use crate::codegen::c_consumer;
-use crate::core::ir::{MethodDef, TypeDef, TypeRef};
+use crate::core::ir::{MethodDef, TypeDef};
 use heck::AsSnakeCase;
 
 use super::params::{
-    emit_method_param_conversion, method_c_arg_names, method_param_needs_from_json, param_zig_type_with_enums,
+    emit_method_param_conversion, method_c_arg_names, method_param_needs_alloc, method_param_needs_from_json,
+    param_zig_type_with_enums,
 };
 use super::{OpaqueHandleContext, null_handle_return, render, unshadowed_params};
 
@@ -44,12 +45,7 @@ pub(super) fn emit_opaque_static_method(
         .collect::<Vec<_>>()
         .join(", ");
 
-    let body_needs_try = method.params.iter().any(|p| {
-        matches!(
-            &p.ty,
-            TypeRef::String | TypeRef::Path | TypeRef::Vec(_) | TypeRef::Map(_, _) | TypeRef::Named(_)
-        )
-    });
+    let body_needs_try = method.params.iter().any(method_param_needs_alloc);
     let body_needs_invalid_json = method
         .params
         .iter()

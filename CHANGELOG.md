@@ -243,6 +243,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Breaking (Go): an error is returned as the Go type of the Rust error that raised it, not always as the crate's main
   error type, so `errors.As` and `errors.Is` work for every declared error (#1443). The FFI crate exports
   `<prefix>_last_error_type` for this: regenerate and rebuild it together with the Go package.
+- Java and Zig: a `serde_json::Value` parameter of a function, method or factory is passed to C as a NUL-terminated
+  copy of its text; Java serializes a value that is not a `String` first. Zig treats a `char` parameter the same way
+  (#1433).
 
 ### Changed (BREAKING)
 

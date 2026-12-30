@@ -3,17 +3,16 @@ use heck::AsSnakeCase;
 use std::collections::HashSet;
 
 use super::render;
-use crate::backends::zig::gen_bindings::functions::{bool_c_arg, duration_c_arg, enum_c_arg, optional_int_sentinel};
+use crate::backends::zig::gen_bindings::functions::{
+    bool_c_arg, duration_c_arg, enum_c_arg, is_c_string, optional_int_sentinel,
+};
 
 pub(super) fn method_param_needs_alloc(p: &ParamDef) -> bool {
     let inner = match &p.ty {
         TypeRef::Optional(t) => t.as_ref(),
         other => other,
     };
-    matches!(
-        inner,
-        TypeRef::String | TypeRef::Path | TypeRef::Vec(_) | TypeRef::Map(_, _) | TypeRef::Named(_)
-    )
+    is_c_string(inner) || matches!(inner, TypeRef::Vec(_) | TypeRef::Map(_, _) | TypeRef::Named(_))
 }
 
 pub(super) fn method_param_needs_from_json(p: &ParamDef, struct_names: &HashSet<String>) -> bool {
@@ -85,9 +84,13 @@ pub(super) fn param_zig_type_with_enums(
 ) -> String {
     let inner = match ty {
         TypeRef::Named(name) if enum_names.contains(name) => name.clone(),
-        TypeRef::String | TypeRef::Path | TypeRef::Bytes | TypeRef::Vec(_) | TypeRef::Map(_, _) => {
-            "[]const u8".to_string()
-        }
+        TypeRef::String
+        | TypeRef::Char
+        | TypeRef::Path
+        | TypeRef::Json
+        | TypeRef::Bytes
+        | TypeRef::Vec(_)
+        | TypeRef::Map(_, _) => "[]const u8".to_string(),
         TypeRef::Named(name) if struct_names.contains(name) => "[]const u8".to_string(),
         TypeRef::Optional(inner) => {
             let inner_str = param_zig_type_with_enums(inner, false, struct_names, enum_names);
@@ -122,21 +125,13 @@ pub(super) fn emit_method_param_conversion(
         return;
     }
 
-    let is_optional_string = p.optional
-        || matches!(
-            &p.ty,
-            TypeRef::Optional(inner)
-                if matches!(inner.as_ref(), TypeRef::String | TypeRef::Path)
-        );
+    let is_optional_string = p.optional || matches!(&p.ty, TypeRef::Optional(inner) if is_c_string(inner));
 
     if is_optional_string
-        && matches!(
-            match &p.ty {
-                TypeRef::Optional(i) => i.as_ref(),
-                other => other,
-            },
-            TypeRef::String | TypeRef::Path
-        )
+        && is_c_string(match &p.ty {
+            TypeRef::Optional(i) => i.as_ref(),
+            other => other,
+        })
     {
         out.push_str(&render(
             "opaque_param_optional_dupez.jinja",
@@ -184,7 +179,7 @@ fn emit_aggregate_param_conversion(
 ) {
     let name = &p.name;
     match &p.ty {
-        TypeRef::String | TypeRef::Path | TypeRef::Vec(_) | TypeRef::Map(_, _) => {
+        TypeRef::String | TypeRef::Char | TypeRef::Path | TypeRef::Json | TypeRef::Vec(_) | TypeRef::Map(_, _) => {
             out.push_str(&render(
                 "opaque_param_dupez.jinja",
                 crate::alef_context! {
@@ -224,21 +219,13 @@ fn emit_aggregate_param_conversion(
 
 /// Free allocations made in `emit_method_param_conversion`.
 pub(super) fn emit_method_param_free(p: &ParamDef, struct_names: &HashSet<String>) {
-    let is_optional_string = p.optional
-        || matches!(
-            &p.ty,
-            TypeRef::Optional(inner)
-                if matches!(inner.as_ref(), TypeRef::String | TypeRef::Path)
-        );
+    let is_optional_string = p.optional || matches!(&p.ty, TypeRef::Optional(inner) if is_c_string(inner));
 
     if is_optional_string
-        && matches!(
-            match &p.ty {
-                TypeRef::Optional(i) => i.as_ref(),
-                other => other,
-            },
-            TypeRef::String | TypeRef::Path
-        )
+        && is_c_string(match &p.ty {
+            TypeRef::Optional(i) => i.as_ref(),
+            other => other,
+        })
     {
         return;
     }
@@ -296,20 +283,12 @@ pub(super) fn method_c_arg_names(
         return vec![format!("{}_handle", p.name)];
     }
 
-    let is_optional_string = p.optional
-        || matches!(
-            &p.ty,
-            TypeRef::Optional(inner)
-                if matches!(inner.as_ref(), TypeRef::String | TypeRef::Path)
-        );
+    let is_optional_string = p.optional || matches!(&p.ty, TypeRef::Optional(inner) if is_c_string(inner));
     if is_optional_string
-        && matches!(
-            match &p.ty {
-                TypeRef::Optional(i) => i.as_ref(),
-                other => other,
-            },
-            TypeRef::String | TypeRef::Path
-        )
+        && is_c_string(match &p.ty {
+            TypeRef::Optional(i) => i.as_ref(),
+            other => other,
+        })
     {
         return vec![format!("if ({0}_z) |z| z.ptr else null", p.name)];
     }
@@ -336,7 +315,7 @@ pub(super) fn method_c_arg_names(
     }
 
     match &p.ty {
-        TypeRef::String | TypeRef::Path | TypeRef::Vec(_) | TypeRef::Map(_, _) => {
+        TypeRef::String | TypeRef::Char | TypeRef::Path | TypeRef::Json | TypeRef::Vec(_) | TypeRef::Map(_, _) => {
             vec![format!("{}_z", p.name)]
         }
         TypeRef::Bytes => vec![format!("{}.ptr", p.name), format!("{}.len", p.name)],

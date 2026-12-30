@@ -177,6 +177,15 @@ fn render_marshaled_value(out: &mut String, template: &str, name: &str) {
     ));
 }
 
+/// Declare `c_name` as the native copy of a JSON parameter's text, or `NULL` when it is absent.
+/// A `String` already is that text; any other value is serialized with `mapper`.
+pub(crate) fn marshal_json(out: &mut String, c_name: &str, name: &str, mapper: &str) {
+    out.push_str(&crate::backends::java::template_env::render(
+        "marshal_json.jinja",
+        crate::alef_context! { c_name, name, mapper },
+    ));
+}
+
 /// Whether a `Named` type field is an opaque handle or a value type, and whether it is wrapped
 /// in `Option<T>`. Grouped only to keep [`marshal_named`]'s parameter list short.
 struct NamedFieldShape {
@@ -313,6 +322,7 @@ fn marshal_optional(
     match inner {
         TypeRef::String | TypeRef::Char => render_marshaled_value(out, "marshal_optional_string.jinja", name),
         TypeRef::Path => render_marshaled_value(out, "marshal_optional_path.jinja", name),
+        TypeRef::Json => marshal_json(out, &format!("c{name}"), name, "MAPPER"),
         TypeRef::Bytes => render_marshaled_value(out, "marshal_optional_bytes.jinja", name),
         TypeRef::Named(type_name) => marshal_named(
             out,
@@ -388,6 +398,7 @@ pub(crate) fn marshal_param_to_ffi(
     match ty {
         TypeRef::String | TypeRef::Char => render_marshaled_value(out, "marshal_string.jinja", name),
         TypeRef::Path => render_marshaled_value(out, "marshal_path.jinja", name),
+        TypeRef::Json => marshal_json(out, &format!("c{name}"), name, "MAPPER"),
         TypeRef::Bytes => render_marshaled_value(out, "marshal_bytes.jinja", name),
         TypeRef::Named(type_name) => marshal_named(
             out,
@@ -451,18 +462,12 @@ pub(crate) fn ffi_param_args(name: &str, ty: &TypeRef, _opaque_types: &AHashSet<
             let cname = "c".to_string() + name;
             vec![cname.clone(), format!("{}Len", cname)]
         }
-        TypeRef::String | TypeRef::Char | TypeRef::Path => vec!["c".to_string() + name],
-        TypeRef::Json => {
-            vec![name.to_string()]
-        }
+        TypeRef::String | TypeRef::Char | TypeRef::Path | TypeRef::Json => vec!["c".to_string() + name],
         TypeRef::Named(_) => vec!["c".to_string() + name],
         TypeRef::Vec(_) | TypeRef::Map(_, _) => vec!["c".to_string() + name],
         TypeRef::Optional(inner) => match inner.as_ref() {
-            TypeRef::String | TypeRef::Char | TypeRef::Path | TypeRef::Named(_) => {
+            TypeRef::String | TypeRef::Char | TypeRef::Path | TypeRef::Json | TypeRef::Named(_) => {
                 vec!["c".to_string() + name]
-            }
-            TypeRef::Json => {
-                vec![name.to_string()]
             }
             TypeRef::Primitive(_) | TypeRef::Duration => vec!["c".to_string() + name],
             _ => vec![name.to_string()],
