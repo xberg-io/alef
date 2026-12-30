@@ -1,9 +1,13 @@
-    match with_handle_mut::<{{ opaque_name }}, _>(owner, |service| {
+    // Outlives the handle lock: dropping the last reference runs the caller's `context_free`.
+    let retained = Arc::clone(&handler);
+    let outcome = with_handle_mut::<{{ opaque_name }}, _>(owner, |service| {
         service
             .inner
             .as_mut()
             .map(|owner_ref| owner_ref.{{ method_name }}({{ meta_args }}handler).map(|_| ()))
-    }) {
+    });
+    drop(retained);
+    match outcome {
         Ok(Some(Ok(()))) => 0,
         Ok(Some(Err(error))) => { set_last_error_from(&error, &error.to_string()); 1 }
         Ok(None) => {

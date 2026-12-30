@@ -9,12 +9,27 @@ const DRIVER: &str = r#"
 use sample_core_ffi::service::*;
 use sample_core_ffi::*;
 use std::ffi::{CStr, CString, c_char, c_void};
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 
+static OWNER: AtomicU64 = AtomicU64::new(0);
+static REENTERED: AtomicUsize = AtomicUsize::new(0);
 static RELEASED: AtomicUsize = AtomicUsize::new(0);
 
 extern "C" fn release(_: *mut c_void) {
     RELEASED.fetch_add(1, Ordering::SeqCst);
+}
+
+/// A destructor may call back into the library, so it must not run under the handle's lock.
+extern "C" fn reenter(_: *mut c_void) {
+    let (sender, receiver) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let owner = OWNER.load(Ordering::SeqCst);
+        sample_app_register_route(owner, echo, free, std::ptr::null_mut(), c"/reentrant".as_ptr());
+        sender.send(()).ok();
+    });
+    if receiver.recv_timeout(std::time::Duration::from_secs(5)).is_ok() {
+        REENTERED.fetch_add(1, Ordering::SeqCst);
+    }
 }
 
 extern "C" fn echo(_: *mut c_void, request: *const c_char) -> *mut c_char {
@@ -72,7 +87,21 @@ fn service_registration_reports_errors_and_releases_contexts() {
     assert!(last_error().contains("handle"), "{}", last_error());
     assert_eq!(sample_app_ep_run(app), 1);
     assert!(last_error().contains("handle"), "{}", last_error());
+    OWNER.store(app, Ordering::SeqCst);
+    let late = sample_app_register_route_with_context_free(app, echo, free, context, Some(reenter), c"/late".as_ptr());
+    assert_eq!(late, 1);
+    assert!(last_error().contains("handle"), "{}", last_error());
+    assert_eq!(REENTERED.load(Ordering::SeqCst), 1, "released under the lock of a consumed service");
     sample_app_free(app);
+
+    let refusing = sample_app_new();
+    OWNER.store(refusing, Ordering::SeqCst);
+    let refused =
+        sample_app_register_route_with_context_free(refusing, echo, free, context, Some(reenter), c"no".as_ptr());
+    assert_eq!(refused, 1);
+    assert_eq!(last_error(), "path `no` must start with `/`");
+    assert_eq!(REENTERED.load(Ordering::SeqCst), 2, "released under the lock by a rejected route");
+    sample_app_free(refusing);
 
     let failing = sample_app_new();
     assert_eq!(sample_app_register_route(failing, fail, free, context, c"/ok".as_ptr()), 0);

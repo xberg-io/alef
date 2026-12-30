@@ -1,8 +1,12 @@
-    match with_handle_mut::<{{ opaque_name }}, _>(owner, |service| {
+    // Outlives the handle lock: dropping the last reference runs the caller's `context_free`.
+    let retained = Arc::clone(&handler);
+    let outcome = with_handle_mut::<{{ opaque_name }}, _>(owner, |service| {
         service.inner.as_mut().map(|owner_ref| {
             owner_ref.{{ method_name }}({{ meta_args }}handler);
         })
-    }) {
+    });
+    drop(retained);
+    match outcome {
         Ok(Some(())) => 0,
         Ok(None) => {
             set_last_error(ALEF_INVALID_HANDLE_ERROR, "the service was already consumed");
