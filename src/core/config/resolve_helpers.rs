@@ -67,7 +67,10 @@ pub(crate) fn apply_scaffolded_source_dirs(
             _ if !multi_crate => PathBuf::from("packages/r/src/rust"),
             _ => continue,
         };
-        config.output_paths.insert(key, crate_dir.join("src"));
+        // Forward slashes on every host: backends match suffixes such as `src/rust/src`. ~keep
+        let crate_dir = crate_dir.to_string_lossy().replace('\\', "/");
+        let source_dir = format!("{}/src", crate_dir.trim_end_matches('/'));
+        config.output_paths.insert(key, PathBuf::from(source_dir));
     }
 }
 

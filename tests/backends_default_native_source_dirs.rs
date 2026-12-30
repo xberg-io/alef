@@ -28,7 +28,10 @@ fn paths(backend: &dyn Backend, config: &ResolvedCrateConfig) -> Vec<String> {
     };
     let mut files = backend.generate_bindings(&api, config).expect("bindings");
     files.extend(backend.generate_public_api(&api, config).expect("public API"));
-    files.iter().map(|file| file.path.display().to_string()).collect()
+    files
+        .iter()
+        .map(|file| file.path.display().to_string().replace('\\', "/"))
+        .collect()
 }
 
 fn assert_contains(paths: &[String], expected: &str) {
@@ -73,4 +76,13 @@ fn configured_outputs_are_kept() {
          [[crates]]\nname = \"sample-lib\"\nsources = [\"src/lib.rs\"]\n",
     );
     assert_contains(&paths(&MagnusBackend, &templated), "gems/sample-lib/src/lib.rs");
+}
+
+#[test]
+fn default_source_dirs_use_forward_slashes() {
+    let config = config("");
+    for language in ["ruby", "elixir", "r"] {
+        let path = config.output_paths[language].to_string_lossy();
+        assert!(!path.contains('\\'), "{language}: {path}");
+    }
 }

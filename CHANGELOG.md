@@ -29,6 +29,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Windows: the default R source directory is spelled with forward slashes, so `alef generate` writes the R wrapper
+  files to `packages/r/R` again (#1341).
 - Node, WebAssembly, Elixir, R, Ruby and Python: functions and methods taking `&Struct`, `&[Struct]` or an `Option`
   of either delegate and compile (#1359). Other borrows of them (`&[&Struct]`, `Option<&Vec<Struct>>`, `&Box<Struct>`,
   `&Arc<Struct>`, `'static`) are not covered.
