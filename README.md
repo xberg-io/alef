@@ -165,6 +165,8 @@ Alef uses the current multi-crate schema:
   field naming, dependency extras, and language-specific generation behavior.
 - `[[crates.adapters]]`, trait bridge config, service API config, and e2e config opt into higher-level
   generated wrappers when a target supports them.
+- `[crates.core_cancellation]` names the core's own per-call token and entry points, so that
+  cancelling a call from Python, Node or a C FFI host also stops the core's blocking work.
 
 Generated binding files carry Alef hashes and are overwritten by generation commands. Scaffolded
 package files are generated once unless the command explicitly opts into overwrite behavior; generated

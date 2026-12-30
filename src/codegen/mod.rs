@@ -16,6 +16,7 @@ pub mod component_proxy;
 pub mod config_gen;
 pub mod conversions;
 pub mod coordinates;
+pub(crate) mod core_cancellation;
 pub mod crate_attributes;
 pub mod defaults;
 pub mod doc_emission;

@@ -1,0 +1,46 @@
+
+/// The core token of one call, cancelled if the call is dropped before it returns. ~keep
+#[allow(dead_code)]
+struct AlefCoreCancel {
+    token: Option<{{ token }}>,
+    options: {{ options }},
+}
+
+#[allow(dead_code)]
+impl AlefCoreCancel {
+    fn new() -> Self {
+        let token = <{{ token }}>::default();
+        let options = <{{ options }}>::default().{{ attach }}(token.clone());
+        Self {
+            token: Some(token),
+            options,
+        }
+    }
+
+    fn complete(mut self) {
+        self.token = None;
+    }
+}
+
+impl Drop for AlefCoreCancel {
+    fn drop(&mut self) {
+        if let Some(token) = self.token.take() {
+            token.cancel();
+        }
+    }
+}
+{% for call in calls %}
+
+// Without a cfg of its own: it is expanded only where a call of the function is compiled.
+#[allow(unused_macros)]
+macro_rules! {{ call.macro_name }} {
+    ($($argument:expr),* $(,)?) => {
+        async {
+            let alef_core_call = AlefCoreCancel::new();
+            let output = {{ call.entry }}($($argument,)* &alef_core_call.options).await;
+            alef_core_call.complete();
+            output
+        }
+    };
+}
+{% endfor %}

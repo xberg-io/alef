@@ -1155,6 +1155,9 @@ impl Backend for ConfiguredPyo3Backend {
             managed_runtime::apply(&mut content, config);
             content.push_str(&managed_runtime::support(config));
         }
+        crate::codegen::core_cancellation::apply(&mut content, &api.functions, config, |name| {
+            py_exclude_functions.contains(name)
+        })?;
 
         Ok(vec![GeneratedFile {
             path: PathBuf::from(&output_dir).join("lib.rs"),
