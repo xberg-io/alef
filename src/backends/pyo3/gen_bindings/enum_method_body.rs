@@ -201,6 +201,15 @@ fn binding_type(param: &ParamDef, arg: &Arg<'_>, mapper: &dyn TypeMapper) -> Str
     if arg.list { format!("Vec<{element}>") } else { element }
 }
 
+/// Whether the converted value is the `Arc` the wrapper holds rather than the core value.
+fn is_shared(arg: &Arg<'_>) -> bool {
+    match arg.leaf {
+        Leaf::Opaque(_) => true,
+        Leaf::DataEnum(e) => !e.is_clone,
+        _ => false,
+    }
+}
+
 /// The statements turning a parameter into the core value, and the argument passing it.
 fn convert_arg(param: &ParamDef, arg: &Arg<'_>, core_import: &str, env: &MethodEnv<'_>) -> (String, String) {
     let name = &param.name;
@@ -233,7 +242,7 @@ fn convert_arg(param: &ParamDef, arg: &Arg<'_>, core_import: &str, env: &MethodE
             crate::codegen::conversions::core_type_path(t, core_import)
         )),
         Leaf::DataEnum(_) => Some("__item.inner.clone()".to_string()),
-        Leaf::Opaque(_) if param.is_ref => Some("__item.inner.clone()".to_string()),
+        Leaf::Opaque(_) if param.is_ref && !arg.list => Some("__item.inner.clone()".to_string()),
         Leaf::Opaque(_) => Some("(*__item.inner).clone()".to_string()),
     };
     let fallible = matches!(arg.leaf, Leaf::Json | Leaf::Map(..));
@@ -253,7 +262,7 @@ fn convert_arg(param: &ParamDef, arg: &Arg<'_>, core_import: &str, env: &MethodE
     let argument = match (param.is_ref, arg.optional) {
         (false, _) => name.clone(),
         (true, false) => format!("&{name}"),
-        (true, true) if arg.list || matches!(arg.leaf, Leaf::Path) => format!("{name}.as_deref()"),
+        (true, true) if arg.list || matches!(arg.leaf, Leaf::Path) || is_shared(arg) => format!("{name}.as_deref()"),
         (true, true) => format!("{name}.as_ref()"),
     };
     (conversion, argument)

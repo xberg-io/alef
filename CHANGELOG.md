@@ -240,10 +240,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   A gated `#[default]` applies only where its feature is compiled in.
 - **Breaking** (Python): a type that implements `PartialEq` compares by value through the Rust implementation, and
   orders when it implements `PartialOrd` (#1365). This covers structs, data enums, fieldless enums (integers still
-  compare with the discriminant) and the `@dataclass` options types. An instance of a struct or data enum class is
+  compare with them) and the `@dataclass` options types. An instance of a struct or data enum class is
   unhashable unless the type also implements `Hash`, so it can no longer be put in a `set` or used as a `dict` key.
-  Migration: derive `Hash` on the Rust type, or key on `id(value)`. A dataclass stays hashable; without `Hash`, every
-  instance of one class hashes alike. An `impl` behind `#[cfg]` is bound under the same gate, except on a dataclass.
+  Migration: derive `Hash` on the Rust type, or key on `id(value)`. A fieldless enum equals an integer only when the
+  integer is its hash, so of several variants that are equal in Rust only the first one's discriminant matches. A
+  dataclass value that the native constructor rejects compares its fields instead and has no order. A dataclass stays
+  hashable; without `Hash`, every instance of one class hashes alike. An `impl` behind `#[cfg]` is bound under the
+  same gate, except on a dataclass.
   Not covered, with a warning: structs that cannot be rebuilt from their wrapper without loss (private, excluded or
   `#[cfg]` fields, `Duration`, paths, JSON values, `char`, newtypes).
 - **Breaking** (Python): the conversion cache of an options value holding a binding object (anything but a scalar or

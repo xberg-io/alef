@@ -572,6 +572,32 @@ impl Job {
         std::path::PathBuf::from("s")
     }
 
+    pub fn borrowed_token(&self, token: Option<&Token>) -> u32 {
+        token.map_or(0, Token::reveal)
+    }
+
+    pub fn borrowed_ticket(&self, ticket: Option<&Ticket>) -> u32 {
+        ticket.map_or(0, Ticket::number)
+    }
+
+    pub fn borrowed_badges(&self, badges: &[Badge]) -> u32 {
+        badges.iter().map(Badge::level).sum()
+    }
+
+    pub fn optional_badges(&self, badges: Option<&[Badge]>) -> usize {
+        badges.map_or(0, <[Badge]>::len)
+    }
+
+    /// Unbound: `Token` cannot be copied into a slice.
+    pub fn token_slice(&self, tokens: &[Token]) -> usize {
+        tokens.len()
+    }
+
+    /// Unbound: `Ticket` cannot be copied into a slice.
+    pub fn ticket_slice(&self, tickets: &[Ticket]) -> usize {
+        tickets.len()
+    }
+
     pub fn with_limit(&self, limit: &Limit) -> u32 {
         self.count() + limit.size
     }
@@ -625,4 +651,55 @@ pub enum Priority {
 pub enum Tier {
     Free,
     Paid,
+}
+
+/// A data enum that is not `Clone`.
+pub enum Ticket {
+    Open(Revision),
+    Closed(Revision),
+}
+
+impl Ticket {
+    pub fn number(&self) -> u32 {
+        match self {
+            Self::Open(revision) | Self::Closed(revision) => revision.number,
+        }
+    }
+}
+
+/// Opaque and `Clone`, so a slice of them can be copied out.
+#[derive(Clone)]
+pub struct Badge {
+    level: u32,
+}
+
+impl Badge {
+    pub fn level(&self) -> u32 {
+        self.level
+    }
+}
+
+pub fn make_badge(level: u32) -> Badge {
+    Badge { level }
+}
+
+#[derive(Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct Retry {
+    pub attempts: Option<u32>,
+}
+
+impl Default for Retry {
+    fn default() -> Self {
+        Self { attempts: Some(3) }
+    }
+}
+
+/// Reaches a non-`None` `Option` default only through a map.
+#[derive(Clone, Default, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct Policy {
+    pub rules: std::collections::BTreeMap<String, Retry>,
+}
+
+pub fn use_policy(policy: Policy) -> usize {
+    policy.rules.len()
 }

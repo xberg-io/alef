@@ -1,17 +1,34 @@
-    def __eq__(self, other: object) -> bool:
-        """Compare the native values."""
-        if not isinstance(other, {{ class_name }}) or other.__class__ is not self.__class__:
-            return NotImplemented
+    def _alef_native(self) -> object:
+        """Return the native value, or None where the native constructor rejects this one."""
         from .api import {{ to_native }}  # noqa: PLC0415
 
-        return bool({{ to_native }}(self) == {{ to_native }}(other))
+        try:
+            return {{ to_native }}(self)
+        except Exception:  # noqa: BLE001
+            return None
+
+    def _alef_field_values(self) -> tuple[object, ...]:
+        """Return the compared fields."""
+        import dataclasses  # noqa: PLC0415
+
+        return tuple(getattr(self, field.name) for field in dataclasses.fields(self) if field.compare)
+
+    def __eq__(self, other: object) -> bool:
+        """Compare the native values, or the fields of values without one."""
+        if not isinstance(other, {{ class_name }}) or other.__class__ is not self.__class__:
+            return NotImplemented
+        left, right = self._alef_native(), other._alef_native()
+        if left is None or right is None:
+            return left is right and self._alef_field_values() == other._alef_field_values()
+
+        return bool(left == right)
 
     def __hash__(self) -> int:
         """Hash consistently with equality."""
 {% if hashed %}
-        from .api import {{ to_native }}  # noqa: PLC0415
+        native = self._alef_native()
 
-        return hash({{ to_native }}(self))
+        return hash(self.__class__ if native is None else native)
 {% else %}
         return hash(self.__class__)
 {% endif %}
@@ -23,7 +40,9 @@
             return NotImplemented
         import operator  # noqa: PLC0415
 
-        from .api import {{ to_native }}  # noqa: PLC0415
+        left, right = self._alef_native(), other._alef_native()
+        if left is None or right is None:
+            return NotImplemented
 
-        return bool(operator.{{ operator.function }}({{ to_native }}(self), {{ to_native }}(other)))
+        return bool(operator.{{ operator.function }}(left, right))
 {% endfor %}

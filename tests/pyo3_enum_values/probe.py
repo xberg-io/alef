@@ -210,3 +210,38 @@ assert busy.limit().__class__ is sample.Limit and busy.limit() == two
 
 backends = sample.Backend.cuda(threads=4)
 assert backends.threads() == 4
+
+assert busy.borrowed_token() == 0 and busy.borrowed_token(_sample.make_token(4)) == 4
+ticket = _sample.Ticket.from_open(_sample.Revision(6))
+assert busy.borrowed_ticket() == 0 and busy.borrowed_ticket(ticket) == 6
+badges = [_sample.make_badge(2), _sample.make_badge(3)]
+assert busy.borrowed_badges(badges) == 5
+assert busy.optional_badges() == 0 and busy.optional_badges(badges) == 2
+assert not hasattr(busy, "token_slice") and not hasattr(busy, "ticket_slice")
+
+failed = []
+
+
+def check(name, holds):
+    try:
+        if not holds():
+            failed.append(name)
+    except Exception as error:
+        failed.append(f"{name}: {error!r}")
+
+
+# The native constructor rejects these, which comparing the dataclasses must not surface.
+bad, also_bad = sample.Limit(size=-1), sample.Limit(size=-1)
+check("rejected eq", lambda: bad == also_bad and bad != sample.Limit(size=-2) and bad != one and one != bad)
+check("rejected hash", lambda: hash(bad) == hash(also_bad) and len({bad, also_bad, one}) == 2)
+check("rejected order", lambda: raises_type_error(lambda: bad < one) and raises_type_error(lambda: one < bad))
+
+unset, preset = sample.Retry(attempts=None), sample.Retry(attempts=3)
+check("map default", lambda: sample.Policy(rules={"a": unset}) != sample.Policy(rules={"a": preset}))
+
+check("minimum int", lambda: minimum == 1 and minimum != 2 and hash(minimum) == hash(1))
+check(
+    "int hash",
+    lambda: all(hash(v) == hash(i) for v in (high, low, minimum) for i in range(3) if v == i),
+)
+assert failed == [], failed

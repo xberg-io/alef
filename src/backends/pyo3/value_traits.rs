@@ -2,6 +2,7 @@
 //!
 //! The bindings and the `.pyi` stubs both ask this module which types compare and how.
 
+use crate::codegen::cfg::is_host_owned_rust_path;
 use crate::codegen::generators::{enum_has_data_variants, type_needs_mutex, type_needs_tokio_mutex};
 use crate::core::config::ResolvedCrateConfig;
 use crate::core::ir::{ApiSurface, CoreWrapper, DefaultValue, EnumDef, TypeDef, TypeRef, ValueTrait};
@@ -273,17 +274,23 @@ fn defaults_replace_none<'a>(typ: &'a TypeDef, api: &'a ApiSurface, seen: &mut A
                     field.typed_default,
                     None | Some(DefaultValue::None | DefaultValue::Empty)
                 );
-            let mut ty = &field.ty;
-            while let TypeRef::Optional(inner) | TypeRef::Vec(inner) = ty {
-                ty = inner;
-            }
-            replaced
-                || matches!(ty, TypeRef::Named(name) if api
-                    .types
-                    .iter()
-                    .find(|t| &t.name == name)
-                    .is_some_and(|nested| defaults_replace_none(nested, api, seen)))
+            replaced || reaches_replaced_default(&field.ty, api, seen)
         })
+}
+
+fn reaches_replaced_default<'a>(ty: &'a TypeRef, api: &'a ApiSurface, seen: &mut AHashSet<&'a str>) -> bool {
+    match ty {
+        TypeRef::Optional(inner) | TypeRef::Vec(inner) => reaches_replaced_default(inner, api, seen),
+        TypeRef::Map(key, value) => {
+            reaches_replaced_default(key, api, seen) || reaches_replaced_default(value, api, seen)
+        }
+        TypeRef::Named(name) => api
+            .types
+            .iter()
+            .find(|t| &t.name == name)
+            .is_some_and(|nested| defaults_replace_none(nested, api, seen)),
+        _ => false,
+    }
 }
 
 /// Whether the binding's mirror of `typ` keeps every field of the core value.
@@ -338,7 +345,7 @@ fn ref_obstacle<'a>(ty: &'a TypeRef, api: &'a ApiSurface, seen: &mut AHashSet<&'
                 if enum_has_data_variants(e) {
                     e.is_clone
                 } else {
-                    e.excluded_variants.is_empty() && e.variants.iter().all(|v| !v.originally_had_data_fields)
+                    exact_fieldless(e, is_host_owned_rust_path(&api.crate_name, &e.rust_path))
                 }
             });
             (!exact).then(|| format!("`{name}` does not convert back exactly"))
@@ -511,8 +518,8 @@ impl Comparisons {
         )
     }
 
-    /// Replace the discriminant comparison of a fieldless enum wrapper with the Rust traits. Integers
-    /// still compare with the discriminant.
+    /// Replace the discriminant comparison of a fieldless enum wrapper with the Rust traits. An integer
+    /// equals a variant only when it is the variant's hash, which equal variants share.
     pub(super) fn apply_to_fieldless(&self, code: &str, enum_def: &EnumDef) -> String {
         let CoreValue::Rebuilt(path) = &self.value else {
             return code.to_string();
@@ -527,7 +534,7 @@ impl Comparisons {
         ];
         let richcmp = self.richcmp(&convert, "lhs", "rhs", discriminants).replace(
             "{fallback}",
-            "let discriminant = self.clone() as isize;
+            "let discriminant = self.__hash__();
         match (op, other.extract::<isize>()) {
             (pyo3::pyclass::CompareOp::Eq, Ok(value)) => (discriminant == value).into_py_any(py),
             (pyo3::pyclass::CompareOp::Ne, Ok(value)) => (discriminant != value).into_py_any(py),
@@ -580,5 +587,80 @@ impl Comparisons {
             lines.push("    def __hash__(self) -> int: ...".to_string());
         }
         lines.join("\n")
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{defaults_replace_none, rebuilds_exactly};
+    use crate::core::ir::DefaultValue;
+    use crate::core::ir::{ApiSurface, EnumDef, EnumVariant, FieldDef, TypeDef, TypeRef};
+    use ahash::AHashSet;
+
+    /// Whether a struct holding an enum with one variant gated in `owner` rebuilds.
+    fn rebuilds_with_gated_variant(owner: &str) -> bool {
+        let variant = |name: &str, cfg: Option<&str>| EnumVariant {
+            name: name.into(),
+            cfg: cfg.map(Into::into),
+            ..EnumVariant::default()
+        };
+        let api = ApiSurface {
+            crate_name: "host".into(),
+            enums: vec![EnumDef {
+                name: "Mode".into(),
+                rust_path: format!("{owner}::Mode"),
+                variants: vec![variant("On", None), variant("Extra", Some("feature = \"extra\""))],
+                ..EnumDef::default()
+            }],
+            ..ApiSurface::default()
+        };
+        let typ = TypeDef {
+            name: "Holder".into(),
+            fields: vec![FieldDef {
+                name: "mode".into(),
+                ty: TypeRef::Named("Mode".into()),
+                ..FieldDef::default()
+            }],
+            ..TypeDef::default()
+        };
+        rebuilds_exactly(&typ, &api)
+    }
+
+    #[test]
+    fn should_find_a_replaced_default_behind_a_map() {
+        let holder = |name: &str, field: FieldDef| TypeDef {
+            name: name.into(),
+            fields: vec![field],
+            ..TypeDef::default()
+        };
+        let retry = holder(
+            "Retry",
+            FieldDef {
+                name: "attempts".into(),
+                optional: true,
+                typed_default: Some(DefaultValue::IntLiteral(3)),
+                ..FieldDef::default()
+            },
+        );
+        let rules = TypeRef::Map(Box::new(TypeRef::String), Box::new(TypeRef::Named("Retry".into())));
+        let policy = holder(
+            "Policy",
+            FieldDef {
+                name: "rules".into(),
+                ty: rules,
+                ..FieldDef::default()
+            },
+        );
+        let api = ApiSurface {
+            types: vec![retry, policy],
+            ..ApiSurface::default()
+        };
+        assert!(defaults_replace_none(&api.types[1], &api, &mut AHashSet::new()));
+    }
+
+    #[test]
+    fn should_refuse_a_field_whose_enum_has_a_variant_gated_in_another_crate() {
+        assert!(rebuilds_with_gated_variant("host"));
+        assert!(!rebuilds_with_gated_variant("foreign"));
     }
 }

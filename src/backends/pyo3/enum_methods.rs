@@ -294,12 +294,22 @@ impl<'a> Scope<'a> {
             TypeRef::Vec(inner) => (true, inner.as_ref()),
             other => (false, other),
         };
+        // A slice holds core values, so each one is copied out of its wrapper. ~keep
+        let by_reference = param.is_ref && !list;
         let leaf = match element {
             TypeRef::Char => Leaf::Char,
             TypeRef::Path if !list => Leaf::Path,
             TypeRef::Json if !list => Leaf::Json,
             TypeRef::Map(key, value) if !list && is_scalar(key) && is_scalar(value) => Leaf::Map(key, value),
-            TypeRef::Named(name) => self.named_leaf(name, param.is_ref || list && param.is_ref)?,
+            TypeRef::Named(name) => {
+                let leaf = self.named_leaf(name, by_reference)?;
+                let copied = match leaf {
+                    Leaf::DataEnum(e) => e.is_clone,
+                    Leaf::Opaque(t) => t.is_clone,
+                    _ => true,
+                };
+                (copied || !(list && param.is_ref)).then_some(leaf)?
+            }
             _ => return None,
         };
         Some(Arg { leaf, list, optional })
