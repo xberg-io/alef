@@ -11,7 +11,7 @@
 use crate::core::backend::GeneratedFile;
 use crate::core::config::{Language, ResolvedCrateConfig};
 use crate::core::hash::{self, CommentStyle};
-use crate::e2e::config::E2eConfig;
+use crate::e2e::config::{CallConfig, E2eConfig};
 use crate::e2e::escape::{escape_csharp, sanitize_filename};
 use crate::e2e::field_access::FieldResolver;
 use crate::e2e::fixture::{Fixture, FixtureGroup};
@@ -37,6 +37,23 @@ pub(super) fn resolve_handle_config_type(
             type_defs.iter().any(|ty| ty.name == candidate).then_some(candidate)
         })
     })
+}
+
+/// The type a call's config-like arguments default to. The executable test and the documentation
+/// snippet must both resolve it here.
+fn effective_options_type<'a>(
+    e2e_config: &'a E2eConfig,
+    call: &'a CallConfig,
+    recipe: &crate::e2e::codegen::recipe::ResolvedE2eCallRecipe<'a>,
+) -> Option<&'a str> {
+    let default = e2e_config
+        .call
+        .overrides
+        .get("csharp")
+        .and_then(|value| value.options_type.as_deref());
+    recipe
+        .options_type
+        .or_else(|| crate::e2e::codegen::recipe::inherited_options_type(call, recipe.args, default))
 }
 
 fn find_default_options_literal(args_str: &str, opts_type: &str) -> Option<usize> {
@@ -605,15 +622,7 @@ fn render_test_method(
             || fn_name == "shutdown"
     };
     let extra_args_slice: &[String] = recipe.extra_args;
-    // options_type: prefer per-call override, fall back to top-level csharp override.
-    let top_level_options_type = e2e_config
-        .call
-        .overrides
-        .get("csharp")
-        .and_then(|o| o.options_type.as_deref());
-    let effective_options_type = recipe.options_type.or_else(|| {
-        crate::e2e::codegen::recipe::inherited_options_type(call_config, recipe.args, top_level_options_type)
-    });
+    let effective_options_type = effective_options_type(e2e_config, call_config, &recipe);
 
     // options_via: how to construct the options object. Supported values:
     //   "kwargs" (default) — emit a C# object initializer (`new T { ... }`).

@@ -121,3 +121,49 @@ fn a_named_calls_type_is_imported_where_the_language_imports_types() {
     }
     assert!(missing.is_empty(), "{}", missing.join("\n"));
 }
+
+/// GH#1425: a documentation snippet constructs the type the executable test constructs.
+#[test]
+fn a_snippet_and_a_test_construct_the_type_the_named_calls_argument_names() {
+    let type_defs: Vec<_> = ["GlobalConfig", "ChunkClassificationConfig"]
+        .into_iter()
+        .map(|name| crate::core::ir::TypeDef {
+            name: name.to_string(),
+            has_default: true,
+            ..Default::default()
+        })
+        .collect();
+    let fixture = serde_json::json!({
+        "id": "classify_without_config",
+        "description": "Classifying without a config",
+        "call": "classify_chunks",
+        "input": {},
+        "assertions": [{"type": "not_error"}]
+    });
+    let parsed: crate::core::config::NewAlefConfig = toml::from_str(&config("csharp")).expect("config parses");
+    let e2e = parsed.crates[0].e2e.clone().expect("e2e config");
+    let resolved = parsed.resolve().expect("config resolves").remove(0);
+
+    let snippet = codegen("csharp")
+        .render_snippet_body_with_functions(
+            &serde_json::from_value(fixture.clone()).expect("fixture parses"),
+            &e2e,
+            &resolved,
+            &type_defs,
+            &[],
+            &[],
+            &[],
+        )
+        .expect("snippet renders");
+    let test = generate_from_toml(
+        codegen("csharp").as_ref(),
+        &config("csharp"),
+        &[fixture],
+        &type_defs,
+        &[],
+    );
+
+    for out in [snippet, test] {
+        assert!(out.contains("ClassifyChunks(new ChunkClassificationConfig())"), "{out}");
+    }
+}

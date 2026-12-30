@@ -44,6 +44,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- C#: a documentation snippet defaults a config argument to the type the executable E2E test constructs, not to
+  the default call's `options_type`, which did not compile for a call whose argument names its own type (#1425).
 - Node: a call given an `AbortSignal` no longer overflows the JavaScript thread's stack ("Maximum call stack size
   exceeded", or a V8 abort) when its arguments are large. The cancellable sibling now holds the export's future on the
   heap (#1402).

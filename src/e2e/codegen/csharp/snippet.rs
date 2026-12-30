@@ -67,13 +67,7 @@ pub(super) fn render_in_session(
     if is_async && !function_name.ends_with("Async") {
         function_name.push_str("Async");
     }
-    let options_type = recipe.options_type.or_else(|| {
-        e2e_config
-            .call
-            .overrides
-            .get("csharp")
-            .and_then(|value| value.options_type.as_deref())
-    });
+    let options_type = super::effective_options_type(e2e_config, call, &recipe);
     let options_via = overrides
         .and_then(|value| value.options_via.as_deref())
         .filter(|value| *value != "from_json");
