@@ -1,5 +1,5 @@
 //! Generated e2e manifests must survive the tools that maintain them: a dependency bump by
-//! `alef update` (alef#1422).
+//! `alef update` (alef#1422) and `go mod tidy` (alef#1421).
 
 use std::path::Path;
 
@@ -126,4 +126,34 @@ fn a_committed_newer_tool_pin_survives_regeneration() {
             "{language}: the package under test is not floored"
         );
     }
+}
+
+#[test]
+fn a_go_suite_without_testify_imports_does_not_require_it() {
+    let dir = package_dir();
+    let files = generate(dir.path(), "go", r#"{"type":"not_error"}"#);
+
+    let imports_testify = files
+        .iter()
+        .any(|file| file.content.contains("github.com/stretchr/testify/"));
+    assert!(!imports_testify, "the fixture must not need testify");
+    let go_mod = content(&files, "go.mod");
+    assert!(!go_mod.contains("testify") && !go_mod.contains("objx"), "{go_mod}");
+    // `go mod tidy` writes a lone requirement on one line and drops an empty block.
+    assert!(go_mod.contains("\nrequire "), "{go_mod}");
+    assert!(!go_mod.contains("require ("), "{go_mod}");
+}
+
+#[test]
+fn a_go_suite_importing_testify_requires_it() {
+    let dir = package_dir();
+    let files = generate(dir.path(), "go", r#"{"type":"matches_regex","value":"x"}"#);
+
+    assert!(
+        files
+            .iter()
+            .any(|file| file.content.contains("github.com/stretchr/testify/assert")),
+        "the fixture must need testify"
+    );
+    assert!(content(&files, "go.mod").contains("github.com/stretchr/testify v"));
 }

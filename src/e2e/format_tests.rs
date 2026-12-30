@@ -334,8 +334,8 @@ fn registry_mode_reports_nothing_when_the_override_succeeds() {
 }
 
 /// `go mod tidy` is dependency resolution, not formatting, and in registry mode
-/// its input pins an unpublished version. It is skipped and recorded rather than
-/// run-and-failed. Driven through the override map so the test needs no Go
+/// its input may pin an unpublished version, so a failure is recorded rather than
+/// fatal. Driven through the override map so the test needs no Go
 /// toolchain: the override path proves the same defer/abort split.
 #[test]
 fn deferred_entry_renders_language_step_and_reason() {
@@ -895,5 +895,59 @@ fn poly_leaves_a_root_excluded_suite_in_its_language_directory_style() {
     assert_eq!(
         std::fs::read_to_string(&source).unwrap(),
         "int main(void) {\n  int a = 0;\n  return a;\n}\n"
+    );
+}
+
+fn go_suite(root: &Path, go_mod: &str, source: &str) -> (E2eConfig, Vec<GeneratedFile>) {
+    let out = root.join("e2e-out");
+    std::fs::create_dir_all(out.join("go")).expect("create go dir");
+    std::fs::write(out.join("go/go.mod"), go_mod).expect("write go.mod");
+    std::fs::write(out.join("go/smoke_test.go"), source).expect("write source");
+    let mut config = e2e_config_for(&out);
+    config.registry.output = config.output.clone();
+    config.dep_mode = DependencyMode::Registry;
+    (config, one_file_in(&out, "go", "smoke_test.go"))
+}
+
+/// A pinned version that resolves is tidied in registry mode too (alef#1421).
+#[test]
+fn registry_mode_tidies_a_go_module_that_resolves() {
+    if which::which("go").is_err() {
+        return;
+    }
+    let dir = tempfile::tempdir().expect("tempdir");
+    let (config, files) = go_suite(
+        dir.path(),
+        "module example.com/e2e\n\ngo 1.22\n\nrequire (\n)\n",
+        "package e2e_test\n",
+    );
+
+    let deferred = run_formatters(&files, &config, false).expect("formatting succeeds");
+
+    assert!(deferred.is_empty(), "{deferred:?}");
+    let go_mod = std::fs::read_to_string(dir.path().join("e2e-out/go/go.mod")).expect("read go.mod");
+    assert!(!go_mod.contains("require"), "tidy drops the empty block: {go_mod}");
+}
+
+/// An unresolvable pin is recorded as waiting for a publish, never fatal.
+#[test]
+fn registry_mode_defers_a_go_module_that_does_not_resolve() {
+    if which::which("go").is_err() {
+        return;
+    }
+    let dir = tempfile::tempdir().expect("tempdir");
+    let (config, files) = go_suite(
+        dir.path(),
+        "module example.com/e2e\n\ngo 1.22\n\nrequire example.invalid/sample v9.9.9\n",
+        "package e2e_test\n\nimport _ \"example.invalid/sample\"\n",
+    );
+
+    let deferred = run_formatters(&files, &config, false).expect("an unpublished pin is not fatal");
+
+    assert!(
+        deferred
+            .iter()
+            .any(|entry| entry.step == GO_MOD_TIDY_STEP && entry.reason == UNPUBLISHED_VERSION_REASON),
+        "{deferred:?}"
     );
 }

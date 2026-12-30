@@ -4,7 +4,7 @@
 //! Go's module-graph-pruning rule (go >= 1.17, go.dev/ref/mod#graph-pruning) requires the
 //! IMPORTING module's own go.mod to carry explicit `// indirect` requirements for every module
 //! that provides a package transitively imported through a directly required module. Emitting
-//! only testify's own pinned indirect deps (`super::TESTIFY_INDIRECT_DEPS`) silently drops the
+//! only testify's own pinned indirect deps (`super::go_mod::TESTIFY_INDIRECT_DEPS`) silently drops the
 //! required module's own dependency graph. `go build -mod=readonly` still passes (module pruning
 //! means the build itself doesn't need them), but `go test -mod=readonly ./...` fails with
 //! "updates to go.mod needed, disabled by -mod=readonly; to update it: go mod tidy" -- a
@@ -13,7 +13,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
-use super::TESTIFY_INDIRECT_DEPS;
+use super::go_mod::{TESTIFY_INDIRECT_DEPS, TESTIFY_MODULE};
 
 /// Every `require` pin declared in `go_mod_text`, whether written as a single-line `require
 /// module version` or inside a parenthesized `require ( ... )` block. Trailing `// indirect`
@@ -80,7 +80,12 @@ pub(super) fn resolve_indirect_requires(
     dependency_go_mod_dir: Option<&Path>,
     direct_modules: &BTreeSet<String>,
 ) -> Vec<(String, String)> {
-    let mut merged: BTreeMap<String, String> = TESTIFY_INDIRECT_DEPS
+    let testify_indirects = if direct_modules.contains(TESTIFY_MODULE) {
+        TESTIFY_INDIRECT_DEPS
+    } else {
+        &[]
+    };
+    let mut merged: BTreeMap<String, String> = testify_indirects
         .iter()
         .map(|(module, version)| ((*module).to_string(), (*version).to_string()))
         .collect();
@@ -140,7 +145,10 @@ mod tests {
 
     #[test]
     fn resolve_indirect_requires_falls_back_to_testify_only_when_dir_is_none() {
-        let resolved = resolve_indirect_requires(None, &direct_modules(&["github.com/example/mylib"]));
+        let resolved = resolve_indirect_requires(
+            None,
+            &direct_modules(&["github.com/example/mylib", "github.com/stretchr/testify"]),
+        );
         let expected: Vec<(String, String)> = TESTIFY_INDIRECT_DEPS
             .iter()
             .map(|(m, v)| ((*m).to_string(), (*v).to_string()))
@@ -152,7 +160,10 @@ mod tests {
     fn resolve_indirect_requires_falls_back_to_testify_only_when_go_mod_missing() {
         let dir = tempfile::tempdir().expect("create temp dir");
         // No go.mod written into `dir`.
-        let resolved = resolve_indirect_requires(Some(dir.path()), &direct_modules(&["github.com/example/mylib"]));
+        let resolved = resolve_indirect_requires(
+            Some(dir.path()),
+            &direct_modules(&["github.com/example/mylib", "github.com/stretchr/testify"]),
+        );
         let expected: Vec<(String, String)> = TESTIFY_INDIRECT_DEPS
             .iter()
             .map(|(m, v)| ((*m).to_string(), (*v).to_string()))
@@ -204,7 +215,10 @@ mod tests {
         )
         .expect("write fixture go.mod");
 
-        let resolved = resolve_indirect_requires(Some(dir.path()), &direct_modules(&["github.com/example/mylib"]));
+        let resolved = resolve_indirect_requires(
+            Some(dir.path()),
+            &direct_modules(&["github.com/example/mylib", "github.com/stretchr/testify"]),
+        );
         assert!(
             !resolved.iter().any(|(module, _)| module == "github.com/example/mylib"),
             "a module must not appear as its own indirect require, got: {resolved:?}"

@@ -22,7 +22,8 @@
 //! *dependency resolution*. Under [`DependencyMode::Registry`] the generated
 //! manifests pin the very version the current run produces, so any step that
 //! resolves them against a registry cannot succeed until that version is
-//! published — see [`DeferredFormatting`]. ~keep
+//! published — see [`DeferredFormatting`]. Go is the exception that tries first: `go mod tidy` runs
+//! and is deferred only when it fails. ~keep
 
 use crate::cli::pipeline::PolyCoverage;
 use crate::core::backend::GeneratedFile;
@@ -265,12 +266,7 @@ fn format_language(
     // it is dependency resolution, not formatting) so the Go suite builds.
     if lang == "go" {
         if defer_resolution {
-            warn!("skipping `go mod tidy` for {lang}: {UNPUBLISHED_VERSION_REASON}");
-            deferred.push(DeferredFormatting {
-                language: lang.to_owned(),
-                step: GO_MOD_TIDY_STEP.to_owned(),
-                reason: UNPUBLISHED_VERSION_REASON.to_owned(),
-            });
+            run_published_go_mod_tidy(&dir_path, lang, strict, deferred)?;
         } else {
             run_go_mod_tidy(&dir_path, lang, strict, deferred)?;
         }
@@ -526,11 +522,18 @@ fn report_deferred(crate_name: Option<&str>, deferred: &[DeferredFormatting]) {
 /// Letting the OS set the working directory also drops the unquoted `{dir}`
 /// interpolation, so a path containing a space no longer truncates the command. ~keep
 fn run_in_dir(program: &str, args: &[&str], dir: &Path, lang: &str) -> Result<(), ShellFailure> {
-    let step = std::iter::once(program)
-        .chain(args.iter().copied())
+    let mut command = std::process::Command::new(program);
+    command.args(args);
+    run_command_in_dir(command, dir, lang)
+}
+
+fn run_command_in_dir(mut command: std::process::Command, dir: &Path, lang: &str) -> Result<(), ShellFailure> {
+    let step = std::iter::once(command.get_program())
+        .chain(command.get_args())
+        .map(std::ffi::OsStr::to_string_lossy)
         .collect::<Vec<_>>()
         .join(" ");
-    match std::process::Command::new(program).args(args).current_dir(dir).status() {
+    match command.current_dir(dir).status() {
         Ok(status) if status.success() => Ok(()),
         Ok(status) => Err(ShellFailure {
             executable_missing: false,
@@ -551,6 +554,38 @@ fn run_go_mod_tidy(dir: &Path, lang: &str, strict: bool, deferred: &mut Vec<Defe
     match run_in_dir("go", &["mod", "tidy"], dir, "go") {
         Ok(()) => Ok(()),
         Err(failure) => resolve_shell_failure(failure, lang, GO_MOD_TIDY_STEP, strict, deferred),
+    }
+}
+
+/// `go mod tidy` for a registry-mode module, whose pin resolves only once it is published.
+///
+/// `GOPROXY=direct` asks the version control host itself: proxy.golang.org caches "unknown
+/// revision", which would hide a version tagged right after this run. ~keep
+fn run_published_go_mod_tidy(
+    dir: &Path,
+    lang: &str,
+    strict: bool,
+    deferred: &mut Vec<DeferredFormatting>,
+) -> anyhow::Result<()> {
+    let mut command = std::process::Command::new("go");
+    command
+        .args(["mod", "tidy"])
+        .env("GOPROXY", "direct")
+        .env("GOWORK", "off");
+    match run_command_in_dir(command, dir, "go") {
+        Ok(()) => Ok(()),
+        Err(failure) if failure.executable_missing => {
+            resolve_shell_failure(failure, lang, GO_MOD_TIDY_STEP, strict, deferred)
+        }
+        Err(failure) => {
+            warn!("{:#}", failure.error);
+            deferred.push(DeferredFormatting {
+                language: lang.to_owned(),
+                step: GO_MOD_TIDY_STEP.to_owned(),
+                reason: UNPUBLISHED_VERSION_REASON.to_owned(),
+            });
+            Ok(())
+        }
     }
 }
 
