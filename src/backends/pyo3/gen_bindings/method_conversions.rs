@@ -10,9 +10,10 @@ use super::types::{
     from_native_converter_name, from_native_field_expr, options_dataclass_type_names, options_return_dataclass_names,
     renders_dataclass,
 };
+use crate::backends::pyo3::enum_methods::bound_enum_methods;
 use crate::backends::pyo3::gen_bindings::enums::Wrapping;
 use crate::codegen::shared::binding_fields;
-use crate::core::config::{AdapterPattern, Language, ResolvedCrateConfig};
+use crate::core::config::{AdapterConfig, AdapterPattern, Language, ResolvedCrateConfig};
 use crate::core::ir::{ApiSurface, MethodDef, ParamDef, PrimitiveType, TypeDef, TypeRef};
 use ahash::{AHashMap, AHashSet};
 use heck::ToSnakeCase;
@@ -70,6 +71,13 @@ pub(in crate::backends::pyo3) fn converted_methods<'a>(
             if let Some(conversion) = method_conversion(typ, method, config, &public) {
                 conversions.push(conversion);
             }
+        }
+    }
+    for enum_def in &api.enums {
+        for binding in bound_enum_methods(enum_def, api, config) {
+            let method = binding.method;
+            let attribute = crate::core::keywords::python_ident(&method.name);
+            conversions.extend(convert_method(&enum_def.name, attribute, method, None, &public));
         }
     }
     conversions
@@ -130,6 +138,22 @@ fn method_conversion<'a>(
                 AdapterPattern::CallbackBridge => false,
             }
     });
+    let attribute = method
+        .is_static
+        .then(|| crate::codegen::generators::methods::python_static_export_name_in(typ, &method.name, config))
+        .flatten()
+        .unwrap_or_else(|| crate::core::keywords::python_ident(&method.name));
+    convert_method(&typ.name, attribute, method, adapter, public)
+}
+
+/// The wrapper `method` of the class `owner` needs, if any of its values is published.
+fn convert_method<'a>(
+    owner: &'a str,
+    attribute: String,
+    method: &'a MethodDef,
+    adapter: Option<&'a AdapterConfig>,
+    public: &AHashSet<String>,
+) -> Option<MethodConversion<'a>> {
     if method.sanitized && adapter.is_none() {
         return None;
     }
@@ -164,13 +188,9 @@ fn method_conversion<'a>(
         return None;
     }
     Some(MethodConversion {
-        owner: &typ.name,
+        owner,
         method,
-        attribute: method
-            .is_static
-            .then(|| crate::codegen::generators::methods::python_static_export_name_in(typ, &method.name, config))
-            .flatten()
-            .unwrap_or_else(|| crate::core::keywords::python_ident(&method.name)),
+        attribute,
         params,
         result,
         is_async: method.is_async

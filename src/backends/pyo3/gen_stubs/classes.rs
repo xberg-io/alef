@@ -401,8 +401,18 @@ pub(super) fn gen_enum_method_stubs(
     config: &ResolvedCrateConfig,
     capsule_names: &std::collections::HashSet<&str>,
 ) -> Vec<String> {
-    crate::backends::pyo3::enum_methods::exposed_enum_methods(enum_def, api, config)
-        .into_iter()
+    use crate::backends::pyo3::gen_bindings::method_conversions as conversions;
+    let owner = crate::core::ir::TypeDef {
+        name: enum_def.name.clone(),
+        methods: crate::backends::pyo3::enum_methods::exposed_enum_methods(enum_def, api, config),
+        ..Default::default()
+    };
+    // A wrapped method names the public types its wrapper accepts and returns. ~keep
+    let conversions = conversions::converted_methods(api, config);
+    let mut streaming = std::collections::HashMap::new();
+    conversions::stub_types_with_public_methods(vec![&owner], &conversions, &mut streaming)
+        .iter()
+        .flat_map(|typ| &typ.methods)
         .map(|method| {
             gen_method_stub(
                 method,

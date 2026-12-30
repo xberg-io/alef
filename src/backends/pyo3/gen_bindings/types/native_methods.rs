@@ -9,6 +9,7 @@
 //! converters of this file.
 
 use super::*;
+use crate::backends::pyo3::value_traits::{dataclass_comparisons, warn_field_wise_dataclass};
 use crate::core::ir::{MethodDef, ReceiverKind, TypeRef};
 use heck::ToSnakeCase;
 
@@ -42,7 +43,7 @@ pub(in crate::backends::pyo3::gen_bindings) fn delegating_dataclass_names(
     api.types
         .iter()
         .filter(|typ| renders_dataclass(typ, &input_names, &return_names, reexported_types))
-        .filter(|typ| !delegated_methods(typ, api).is_empty())
+        .filter(|typ| !delegated_methods(typ, api).is_empty() || dataclass_comparisons(typ, api).is_some())
         .map(|typ| typ.name.clone())
         .collect()
 }
@@ -171,6 +172,34 @@ pub(in crate::backends::pyo3::gen_bindings) fn delegated_signature_types(
     for method in delegated_methods(typ, api) {
         collect_named_types(&method.return_type, out);
     }
+}
+
+/// The comparison dunders of a dataclass whose Rust type implements the traits, each delegating to
+/// the native class. Without them the dataclass compares its fields instead.
+pub(in crate::backends::pyo3::gen_bindings) fn render_comparisons(typ: &TypeDef, api: &ApiSurface) -> String {
+    warn_field_wise_dataclass(typ, api);
+    let Some(comparisons) = dataclass_comparisons(typ, api) else {
+        return String::new();
+    };
+    let ordering =
+        comparisons
+            .ordered
+            .then_some([("__lt__", "lt"), ("__le__", "le"), ("__gt__", "gt"), ("__ge__", "ge")]);
+    let operators: Vec<_> = ordering
+        .into_iter()
+        .flatten()
+        .map(|(name, function)| crate::alef_context! { name => name, function => function })
+        .collect();
+    let rendered = crate::backends::pyo3::template_env::render(
+        "trait_bridge/options_comparisons.jinja",
+        crate::alef_context! {
+            class_name => &typ.name,
+            to_native => format!("_to_rust_{}", typ.name.to_snake_case()),
+            operators => operators,
+            hashed => comparisons.hashed,
+        },
+    );
+    format!("\n{rendered}")
 }
 
 /// The text of every forwarded method of `typ`, ready to append to the dataclass body.

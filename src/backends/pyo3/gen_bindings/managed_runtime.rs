@@ -20,6 +20,13 @@ pub(crate) fn has_async(api: &ApiSurface) -> bool {
                     .iter()
                     .any(|method| method.is_async && !method.sanitized && !method.binding_excluded)
         })
+        || api.enums.iter().any(|item| {
+            !item.binding_excluded
+                && item
+                    .methods
+                    .iter()
+                    .any(|method| method.is_async && !method.sanitized && !method.binding_excluded)
+        })
         || api
             .services
             .iter()

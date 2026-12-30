@@ -187,6 +187,7 @@ fn render_native_delegation_methods(
         ));
     }
     out.push_str(&native_methods::render_delegated_methods(typ, api, options_types));
+    out.push_str(&native_methods::render_comparisons(typ, api));
     out
 }
 

@@ -1,6 +1,6 @@
 //! Records which source types implement the comparison traits.
 
-use super::helpers::{build_rust_path, extract_binding_exclusion_reason, is_pub, is_test_gated};
+use super::helpers::{build_rust_path, extract_binding_exclusion_reason, extract_cfg_condition, is_pub, is_test_gated};
 use crate::core::ir::{ApiSurface, ValueTrait};
 
 fn value_trait(name: &str) -> Option<ValueTrait> {
@@ -27,13 +27,36 @@ pub(super) fn derived(attrs: &[syn::Attribute]) -> Vec<ValueTrait> {
         .collect()
 }
 
-/// The type and trait of an ungated `impl Trait for Type` comparing a type with itself.
+/// The traits a `#[cfg_attr(predicate, derive(..))]` adds, each with its predicate.
+pub(super) fn derived_when(attrs: &[syn::Attribute]) -> Vec<(ValueTrait, String)> {
+    let mut found = Vec::new();
+    for attr in attrs.iter().filter(|attr| attr.path().is_ident("cfg_attr")) {
+        let Ok(parts) =
+            attr.parse_args_with(syn::punctuated::Punctuated::<syn::Meta, syn::token::Comma>::parse_terminated)
+        else {
+            continue;
+        };
+        let mut parts = parts.into_iter();
+        let Some(predicate) = parts.next() else {
+            continue;
+        };
+        let predicate = quote::ToTokens::to_token_stream(&predicate).to_string();
+        for list in parts.filter_map(|meta| match meta {
+            syn::Meta::List(list) if list.path.is_ident("derive") => Some(list),
+            _ => None,
+        }) {
+            let derived = derived(&[syn::parse_quote!(#[#list])]);
+            found.extend(derived.into_iter().map(|implemented| (implemented, predicate.clone())));
+        }
+    }
+    found
+}
+
+/// The type and trait of an `impl Trait for Type` comparing a type with itself. A `#[cfg]` on it is
+/// the caller's to honor.
 pub(super) fn implemented(item: &syn::ItemImpl) -> Option<(String, ValueTrait)> {
-    let gated = item
-        .attrs
-        .iter()
-        .any(|attr| attr.path().is_ident("cfg") || attr.path().is_ident("cfg_attr"));
-    if gated || extract_binding_exclusion_reason(&item.attrs).is_some() || !item.generics.params.is_empty() {
+    let conditional = item.attrs.iter().any(|attr| attr.path().is_ident("cfg_attr"));
+    if conditional || extract_binding_exclusion_reason(&item.attrs).is_some() || !item.generics.params.is_empty() {
         return None;
     }
     let (trait_path, _) = item.trait_.as_ref()?;
@@ -74,7 +97,7 @@ pub(super) fn record(items: &[syn::Item], crate_name: &str, module_path: &str, s
             syn::Item::Enum(item) if is_pub(&item.vis) && !is_test_gated(&item.attrs) => {
                 add(&item.ident.to_string(), derived(&item.attrs));
             }
-            syn::Item::Impl(item) if !is_test_gated(&item.attrs) => {
+            syn::Item::Impl(item) if !is_test_gated(&item.attrs) && extract_cfg_condition(&item.attrs).is_none() => {
                 if let Some((name, implemented_trait)) = implemented(item)
                     && !private.contains(&name)
                 {

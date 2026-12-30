@@ -458,7 +458,12 @@ pub fn gen_stubs(
             &api.types,
         ));
         body_lines.extend(classes::gen_enum_method_stubs(enum_def, api, config, &capsule_names));
-        if let Some(comparisons) = crate::backends::pyo3::value_traits::enum_comparisons(enum_def, api) {
+        let comparisons = crate::backends::pyo3::value_traits::enum_comparisons(enum_def, api, config).or_else(|| {
+            crate::backends::pyo3::value_traits::fieldless_comparisons(enum_def, api, config)
+                .ok()
+                .flatten()
+        });
+        if let Some(comparisons) = comparisons {
             body_lines.push(comparisons.stub_methods(&enum_def.name));
         }
         body_lines.push("".to_string());
