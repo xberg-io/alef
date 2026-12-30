@@ -761,9 +761,9 @@ fn typescript_global_setup_skips_spawn_when_mock_server_url_preset() {
     assert!(
         global_setup
             .content
-            .contains("const presetUrl = process.env.MOCK_SERVER_URL ?? process.env.SUT_URL;")
+            .contains("const presetUrl = process.env.SUT_URL ?? process.env.MOCK_SERVER_URL;")
             && global_setup.content.contains("if (presetUrl)"),
-        "globalSetup.ts must honor a pre-set MOCK_SERVER_URL and skip self-spawn:\n{}",
+        "globalSetup.ts must honor a pre-set server address and skip self-spawn:\n{}",
         global_setup.content
     );
     let guard = global_setup.content.find("if (presetUrl)").expect("guard present");

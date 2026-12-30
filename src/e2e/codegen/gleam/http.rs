@@ -48,7 +48,7 @@ impl client::TestClientRenderer for GleamTestClientRenderer {
         let _ = writeln!(out, "}}");
     }
 
-    /// Emit a `gleam_httpc` request to `MOCK_SERVER_URL` + `ctx.path`.
+    /// Emit a `gleam_httpc` request to the server address + `ctx.path`.
     ///
     /// Uses `envoy.get` to read the base URL at runtime, builds the request with
     /// `gleam/http/request`, sets method, headers, cookies, and body, then sends
@@ -56,9 +56,16 @@ impl client::TestClientRenderer for GleamTestClientRenderer {
     fn render_call(&self, out: &mut String, ctx: &client::CallCtx<'_>) {
         let path = ctx.path;
 
-        let _ = writeln!(out, "  let base_url = case envoy.get(\"MOCK_SERVER_URL\") {{");
+        let _ = writeln!(out, "  let base_url = case envoy.get(\"SUT_URL\") {{");
         let _ = writeln!(out, "    Ok(u) -> u");
-        let _ = writeln!(out, "    Error(_) -> \"http://localhost:8080\"");
+        let _ = writeln!(out, "    Error(_) ->");
+        let _ = writeln!(out, "      case envoy.get(\"MOCK_SERVER_URL\") {{");
+        let _ = writeln!(out, "        Ok(u) -> u");
+        let _ = writeln!(
+            out,
+            "        Error(_) -> panic as \"SUT_URL is not set: start the server under test or export its address\""
+        );
+        let _ = writeln!(out, "      }}");
         let _ = writeln!(out, "  }}");
 
         let _ = writeln!(out, "  let assert Ok(req) = request.to(base_url <> \"{path}\")");

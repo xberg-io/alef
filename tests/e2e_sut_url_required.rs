@@ -6,7 +6,9 @@ use alef::e2e::codegen::all_generators;
 use alef::e2e::fixture::{Fixture, FixtureGroup};
 
 // Ruby is absent: with a harness configured, a consumer extension owns its spec files.
-const LANGUAGES: &[&str] = &["python", "node", "go", "java", "php", "elixir", "swift", "dart"];
+const LANGUAGES: &[&str] = &[
+    "python", "node", "go", "java", "php", "elixir", "swift", "dart", "csharp", "zig", "gleam", "kotlin",
+];
 
 const MESSAGE: &str = "SUT_URL is not set";
 
@@ -74,4 +76,34 @@ fn http_tests_fail_clearly_without_a_server_address() {
         .filter(|language| !generate(language).iter().any(|(_, content)| content.contains(MESSAGE)))
         .collect();
     assert!(silent.is_empty(), "no `{MESSAGE}` failure generated for {silent:?}");
+}
+
+#[test]
+fn an_explicit_sut_url_wins_over_the_mock_server_url() {
+    let cases = [
+        ("node", "process.env.SUT_URL || process.env.MOCK_SERVER_URL"),
+        (
+            "dart",
+            "Platform.environment['SUT_URL'] ?? Platform.environment['MOCK_SERVER_URL']",
+        ),
+        (
+            "csharp",
+            "GetEnvironmentVariable(\"SUT_URL\") ?? Environment.GetEnvironmentVariable(\"MOCK_SERVER_URL\")",
+        ),
+        (
+            "kotlin",
+            "System.getenv(\"SUT_URL\") ?: System.getProperty(\"SUT_URL\") ?: System.getenv(\"MOCK_SERVER_URL\")",
+        ),
+        (
+            "zig",
+            "getenv(\"SUT_URL\")) |v| std.mem.span(v) else if (std.c.getenv(\"MOCK_SERVER_URL\")",
+        ),
+        ("gleam", "case envoy.get(\"SUT_URL\") {"),
+    ];
+    let wrong: Vec<&str> = cases
+        .iter()
+        .filter(|(language, expected)| !generate(language).iter().any(|(_, content)| content.contains(expected)))
+        .map(|(language, _)| *language)
+        .collect();
+    assert!(wrong.is_empty(), "SUT_URL is not preferred by {wrong:?}");
 }

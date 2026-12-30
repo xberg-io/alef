@@ -11,7 +11,7 @@ use crate::e2e::codegen::client;
 // ---------------------------------------------------------------------------
 
 /// Renderer that emits xUnit `[Fact] public async Task Test_*()` methods using
-/// `System.Net.Http.HttpClient` against the mock server at `MOCK_SERVER_URL`.
+/// `System.Net.Http.HttpClient` against the server at `SUT_URL`, else `MOCK_SERVER_URL`.
 /// Satisfies [`client::TestClientRenderer`] so the shared
 /// [`client::http_call::render_http_test`] driver drives the call sequence.
 struct CSharpTestClientRenderer;
@@ -160,7 +160,9 @@ impl client::TestClientRenderer for CSharpTestClientRenderer {
         // These will be declared as placeholder variables (empty strings for now)
         let path_param_names = extract_path_param_names(ctx.path);
 
-        out.push_str("        var baseUrl = Environment.GetEnvironmentVariable(\"MOCK_SERVER_URL\") ?? \"http://localhost:8080\";\n");
+        out.push_str(
+            "        var baseUrl = Environment.GetEnvironmentVariable(\"SUT_URL\") ?? Environment.GetEnvironmentVariable(\"MOCK_SERVER_URL\") ?? throw new System.InvalidOperationException(\"SUT_URL is not set: start the server under test or export its address\");\n",
+        );
 
         // Emit declarations for any path parameters found in the URL pattern
         // These are placeholders like {id}, {date} that will be interpolated into the path
