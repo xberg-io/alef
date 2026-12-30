@@ -558,7 +558,7 @@ fn render_test_method(
     };
     let effective_is_async = cs_overrides.and_then(|o| o.r#async).unwrap_or(call_config.r#async);
     let function_name = effective_function_name.as_str();
-    let result_var = call_config.effective_result_var();
+    let result_var = fixture.result_local(call_config, "csharp");
     let is_async = effective_is_async;
     let recipe = crate::e2e::codegen::recipe::ResolvedE2eCallRecipe::resolve("csharp", fixture, call_config, type_defs)
         .with_functions(functions);

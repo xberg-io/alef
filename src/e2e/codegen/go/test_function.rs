@@ -145,7 +145,7 @@ pub(super) fn render_test_function_with_facts(
         .and_then(|o| o.function.as_deref())
         .unwrap_or(&call_config.function);
     let function_name = go_free_function_name(base_function_name, crate_facts.reserved_type_names());
-    let result_var = call_config.effective_result_var();
+    let result_var = fixture.result_local(call_config, "go");
     let recipe = crate::e2e::codegen::recipe::ResolvedE2eCallRecipe::resolve(lang, fixture, call_config, type_defs);
     let args = recipe.args;
 

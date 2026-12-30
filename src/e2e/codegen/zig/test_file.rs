@@ -312,7 +312,7 @@ fn render_test_fn(
         .and_then(|o| o.function.as_ref())
         .cloned()
         .unwrap_or_else(|| call_config.function.clone());
-    let result_var = call_config.effective_result_var();
+    let result_var = fixture.result_local(call_config, "zig");
     let recipe = crate::e2e::codegen::recipe::ResolvedE2eCallRecipe::resolve(lang, fixture, call_config, type_defs);
     let args = recipe.args;
     // A `test_backend` arg means `emit_test_backend` (stubs.rs) declared an `out_error`

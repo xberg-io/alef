@@ -311,7 +311,7 @@ pub(crate) fn render_in_session(
         super::variant_accessors::build_variant_accessor_map,
     );
     let presentation = session.resolve_with(fixture, e2e_config, lang, &field_resolver);
-    let result_var = call.effective_result_var();
+    let result_var = fixture.result_local(call, "kotlin");
     Ok(crate::e2e::template_env::render(
         "kotlin/snippet_body.jinja",
         crate::alef_context! {

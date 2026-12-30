@@ -1,6 +1,6 @@
 use super::SelectWhen;
 use super::defaults::*;
-use heck::ToSnakeCase;
+use heck::{ToLowerCamelCase, ToSnakeCase};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use std::borrow::Cow;
@@ -273,6 +273,29 @@ impl CallConfig {
         } else {
             &self.result_var
         }
+    }
+
+    /// [`Self::effective_result_var`], renamed when one of `args` already takes that name for a
+    /// local and `language` rejects declaring it twice.
+    pub(crate) fn result_var_avoiding(&self, args: &[ArgMapping], language: &str) -> &str {
+        let configured = self.effective_result_var();
+        // These rebind a local legally, and the Rust emitter also reads `field == result_var` as
+        // "the whole return value", so their names stay as configured. ~keep
+        let shadows = matches!(
+            language,
+            "rust" | "python" | "ruby" | "php" | "php_ext" | "elixir" | "gleam" | "r"
+        );
+        let taken = |candidate: &str| {
+            let candidate = candidate.to_lower_camel_case();
+            args.iter().any(|arg| arg.name.to_lower_camel_case() == candidate)
+        };
+        if shadows || !taken(configured) {
+            return configured;
+        }
+        ["outcome", "returned", "produced"]
+            .into_iter()
+            .find(|candidate| !taken(candidate))
+            .unwrap_or(configured)
     }
 
     /// Whether this call's result is a scalar/collection value rather than a struct with

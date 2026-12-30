@@ -73,7 +73,7 @@ pub(super) fn render_in_session(
     let first_class_map =
         values::build_swift_first_class_map_with_exclusions(type_defs, enums, &swift_exclude_types, e2e_config, call);
     let override_config = e2e_config.call.overrides.get("swift");
-    let result_var = call.effective_result_var();
+    let result_var = fixture.result_local(call, "swift");
     let mut call_fixture = fixture.clone();
     call_fixture.assertions.clear();
     let mut method = String::new();

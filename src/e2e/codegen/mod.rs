@@ -1088,3 +1088,6 @@ pub fn emit_test_backend(
 
 #[cfg(test)]
 pub(crate) mod test_support;
+
+#[cfg(test)]
+mod result_local_collision_tests;

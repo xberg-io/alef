@@ -199,7 +199,7 @@ pub(super) fn render_in_session(
         || setup_lines.iter().any(|line| line.contains("Environment."));
     let needs_collections = mentions("List<") || mentions("Dictionary<");
     let needs_linq = mentions(".Select(");
-    let result_var = call.effective_result_var();
+    let result_var = fixture.result_local(call, "csharp");
     // Supplying our own resolver rather than letting `presentation::resolve` build one, exactly
     // as php/snippet.rs does: `build_resolver` furnishes no per-language representation facts,
     // so a path that steps into a tagged-union variant had no way to render as anything but a
