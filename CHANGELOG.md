@@ -53,7 +53,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `go mod tidy` does. Registry mode now runs `go mod tidy` (with `GOPROXY=direct`), deferring it only when it
   fails, and the stage cache misses when an unstamped output was edited (#1421).
 - `alef e2e generate` and `alef test-apps generate` keep a newer `vitest`, `rollup` or `@types/node` pin from
-  the committed `package.json`, such as one `alef update` raised (#1422).
+  the committed `package.json`, such as one `alef update` raised. A range that cannot be compared, such as
+  `^4 || ^5`, is kept with a warning (#1422).
 - `alef scaffold` formats what it writes, so it and `alef generate` leave the same bytes in shared manifests
   such as `pyproject.toml`. Only files the run wrote are formatted (#1419).
 - Formatting no longer names a file to poly beside the directory holding it, which made `poly fmt` fail with

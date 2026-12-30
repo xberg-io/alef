@@ -102,13 +102,21 @@ pub(crate) fn floor_e2e_package_json(
         let (Some(committed), Some(emitted)) = (committed, emitted) else {
             continue;
         };
-        if requirement_floor(committed)
-            .zip(requirement_floor(emitted))
-            .is_some_and(|(committed, emitted)| committed > emitted)
-        {
+        let keep = match requirement_floor(committed) {
+            Some(committed) => requirement_floor(emitted).is_some_and(|emitted| committed > emitted),
+            // An npm range Cargo's grammar cannot order, such as `^4 || ^5`. ~keep
+            None => {
+                tracing::warn!(
+                    "{}: keeping `{name}` at `{committed}`, which cannot be compared with `{emitted}`",
+                    relative_path.display()
+                );
+                true
+            }
+        };
+        if keep {
             floored = floored.replace(
                 &format!("\"{name}\": \"{emitted}\""),
-                &format!("\"{name}\": \"{committed}\""),
+                &format!("\"{name}\": {}", serde_json::Value::from(committed)),
             );
         }
     }

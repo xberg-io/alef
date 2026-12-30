@@ -129,6 +129,23 @@ fn a_committed_newer_tool_pin_survives_regeneration() {
 }
 
 #[test]
+fn a_committed_range_that_cannot_be_compared_is_kept() {
+    for committed in ["^4.0.0 || ^5.0.0", ">=4.0.0 <5.0.0"] {
+        let dir = package_dir();
+        let package = dir.path().join("e2e/node/package.json");
+        std::fs::create_dir_all(package.parent().expect("parent")).expect("package dir");
+        std::fs::write(&package, format!(r#"{{"devDependencies":{{"vitest":"{committed}"}}}}"#))
+            .expect("committed manifest");
+
+        let files = generate(dir.path(), "node", NOT_EMPTY);
+
+        let rendered: serde_json::Value =
+            serde_json::from_str(content(&files, "package.json")).expect("package.json parses");
+        assert_eq!(rendered["devDependencies"]["vitest"], committed);
+    }
+}
+
+#[test]
 fn a_go_suite_without_testify_imports_does_not_require_it() {
     let dir = package_dir();
     let files = generate(dir.path(), "go", r#"{"type":"not_error"}"#);
