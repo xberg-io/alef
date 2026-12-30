@@ -11,7 +11,7 @@ use alef::backends::wasm::WasmBackend;
 use alef::core::backend::Backend;
 use alef::core::config::{Language, NewAlefConfig};
 use std::path::{Path, PathBuf};
-use std::process::{Command, Output};
+use std::process::Command;
 
 const CORE: &str = include_str!("fixtures/borrow_shapes/core.rs");
 const WRAPPED: &str = include_str!("fixtures/borrow_shapes/wrapped.rs");
@@ -20,6 +20,10 @@ const BARE_ENUMS: &str = include_str!("fixtures/borrow_shapes/bare_enums.rs");
 const LIFETIMES: &str = include_str!("fixtures/borrow_shapes/lifetimes.rs");
 const LIFETIME_STRINGS: &str = include_str!("fixtures/borrow_shapes/lifetime_strings.rs");
 const UNBUILDABLE: &str = include_str!("fixtures/borrow_shapes/unbuildable.rs");
+const OMITTED: &str = concat!(
+    include_str!("fixtures/borrow_shapes/lifetime_strings.rs"),
+    include_str!("fixtures/borrow_shapes/unbuildable.rs")
+);
 
 fn write(path: &Path, content: &str) {
     std::fs::create_dir_all(path.parent().expect("parent")).expect("fixture directories");
@@ -117,16 +121,6 @@ fn compile(language: Language, backend: &dyn Backend, core: &str, target: Option
 }
 
 fn compile_with(language: Language, backend: &dyn Backend, core: &str, crate_config: &str, target: Option<&str>) {
-    let result = check(language, backend, core, crate_config, target);
-    assert!(
-        result.status.success(),
-        "{language:?} binding does not compile:\n{}",
-        String::from_utf8_lossy(&result.stderr)
-    );
-}
-
-/// `cargo check` of the binding crate `backend` generates for `core`.
-fn check(language: Language, backend: &dyn Backend, core: &str, crate_config: &str, target: Option<&str>) -> Output {
     let temporary = tempfile::tempdir().expect("tempdir");
     let root = temporary.path();
     let manifest = generate_with(root, language, backend, core, crate_config);
@@ -148,7 +142,12 @@ fn check(language: Language, backend: &dyn Backend, core: &str, crate_config: &s
     if let Some(target) = target {
         cargo.args(["--target", target]);
     }
-    cargo.output().expect("spawns cargo")
+    let result = cargo.output().expect("spawns cargo");
+    assert!(
+        result.status.success(),
+        "{language:?} binding does not compile:\n{}",
+        String::from_utf8_lossy(&result.stderr)
+    );
 }
 
 macro_rules! compiles {
@@ -222,7 +221,7 @@ compiles_lifetimes! { LIFETIME_STRINGS:
 }
 
 #[test]
-fn every_rust_binding_lends_a_lifetime_type_only_where_it_can_build_it() {
+fn every_rust_binding_omits_a_lifetime_type_only_when_it_has_no_constructor() {
     for (language, backend) in backends() {
         let root = tempfile::tempdir().expect("tempdir");
         generate(root.path(), language, backend, &format!("{LIFETIMES}{UNBUILDABLE}"));
@@ -233,7 +232,7 @@ fn every_rust_binding_lends_a_lifetime_type_only_where_it_can_build_it() {
                 "{language:?} does not call {function}"
             );
         }
-        for function in ["bare", "bare_all", "viewed"] {
+        for function in ["bare", "bare_all"] {
             assert!(
                 !binding.contains(&format!("sample_core::{function}(")),
                 "{language:?} calls {function}"
@@ -455,223 +454,73 @@ pub fn kind() -> Kind { Kind::Plain }
     assert_php_formats_with_debug(core, "kind");
 }
 
-/// The bindings whose conversion of a constructor argument compiles.
-#[derive(Clone, Copy)]
-enum Lends {
-    Everywhere,
-    /// R holds an integer narrower than 32 bits, or unsigned, as `i32`, and casts it back.
-    ExceptR,
-    /// PHP and R hold a 64-bit unsigned integer as a signed or float type, and cast it back.
-    ExceptPhpAndR,
-    Nowhere,
+// Node and PHP are left out: they write the `compile_error!` conversion of `Bare` whether or not any
+// function takes one.
+compiles_lifetimes! { OMITTED:
+    python_omitted_lifetime_borrows, Python, Pyo3Backend, None;
+    ruby_omitted_lifetime_borrows, Ruby, MagnusBackend, None;
+    wasm_omitted_lifetime_borrows, Wasm, WasmBackend, Some("wasm32-unknown-unknown");
+    r_omitted_lifetime_borrows, R, ExtendrBackend, None;
+    elixir_omitted_lifetime_borrows, Elixir, RustlerBackend, None;
 }
 
-impl Lends {
-    fn to(self, language: Language) -> bool {
-        match self {
-            Self::Everywhere => true,
-            Self::ExceptR => language != Language::R,
-            Self::ExceptPhpAndR => !matches!(language, Language::Php | Language::R),
-            Self::Nowhere => false,
-        }
-    }
-}
+/// A type with a lifetime: its name, its one field and the items of its `impl`.
+type Constructed = (&'static str, &'static str, &'static str);
 
-/// A type with a lifetime and the constructor `build(params) -> returns { body }`.
-struct Constructor {
-    name: &'static str,
-    field: &'static str,
-    params: &'static str,
-    body: &'static str,
-    lends: Lends,
-    /// Bindings whose wrapper of `build` itself does not compile, whatever its conversion does.
-    broken_wrapper: &'static [Language],
-}
-
-const fn row(name: &'static str, field: &'static str, params: &'static str, lends: Lends) -> Constructor {
-    Constructor {
-        name,
-        field,
-        params,
-        body: "",
-        lends,
-        broken_wrapper: &[],
-    }
-}
-
-const SIZE: &str = "size: u32";
-
-const CONSTRUCTORS: &[Constructor] = &[
-    row("Sized", SIZE, SIZE, Lends::Everywhere),
-    row("Words", "words: Vec<String>", "words: Vec<String>", Lends::Everywhere),
-    row(
-        "Label",
-        "label: Option<String>",
-        "label: Option<String>",
-        Lends::Everywhere,
+/// Types with a constructor the conversion calls, whether or not the call type-checks. 1.5.0 emitted each.
+const CALLED: &[Constructed] = &[
+    ("Sized", "size: u32", "pub fn build(size: u32)"),
+    ("Named", "settings: Settings", "pub fn build(settings: Settings)"),
+    ("Counts", "counts: Vec<u32>", "pub fn build(counts: Vec<u32>)"),
+    ("Blob", "data: bytes::Bytes", "pub fn build(data: bytes::Bytes)"),
+    (
+        "File",
+        "path: std::path::PathBuf",
+        "pub fn build(path: std::path::PathBuf)",
     ),
-    row("Signed", "count: Option<i32>", "count: Option<i32>", Lends::Everywhere),
-    row("Narrow", "count: Option<u32>", "count: Option<u32>", Lends::ExceptR),
-    row("Wide", "count: Option<u64>", "count: Option<u64>", Lends::ExceptPhpAndR),
-    row(
-        "Defaulted",
-        SIZE,
-        "size: u32, bytes: Vec<u8>, flag: bool, limit: Option<u64>, settings: &Settings, owned: Settings, \
-         perhaps: Option<Settings>",
-        Lends::Everywhere,
+    (
+        "Table",
+        "map: std::collections::BTreeMap<String, u32>",
+        "pub fn build(map: std::collections::BTreeMap<String, u32>)",
     ),
-    Constructor {
-        broken_wrapper: &[Language::Python, Language::Wasm, Language::R],
-        ..row("TextExtra", SIZE, "size: u32, label: String", Lends::Everywhere)
-    },
-    Constructor {
-        broken_wrapper: &[Language::Elixir],
-        ..row(
-            "MapExtra",
-            SIZE,
-            "size: u32, map: std::collections::BTreeMap<String, String>",
-            Lends::Everywhere,
-        )
-    },
-    Constructor {
-        broken_wrapper: &[Language::Php, Language::Elixir],
-        ..row("RefExtra", SIZE, "size: u32, number: &u32", Lends::Everywhere)
-    },
-    Constructor {
-        body: "title: title.to_string()",
-        ..row("Slice", "title: String", "title: &str", Lends::Nowhere)
-    },
-    Constructor {
-        body: "words: words.to_vec()",
-        ..row("Borrowed", "words: Vec<String>", "words: &[String]", Lends::Nowhere)
-    },
-    row("StrExtra", SIZE, "size: u32, title: &str", Lends::Nowhere),
-    row(
-        "HashExtra",
-        SIZE,
-        "size: u32, map: std::collections::HashMap<String, String>",
-        Lends::Nowhere,
-    ),
-    row("OptionRefExtra", SIZE, "size: u32, other: Option<&u32>", Lends::Nowhere),
-    row("NoDefaultExtra", SIZE, "size: u32, kind: Kind", Lends::Nowhere),
-    row("Fallible", SIZE, SIZE, Lends::Nowhere),
+    ("Narrow", "count: Option<u64>", "pub fn build(count: Option<u64>)"),
+    ("Borrowing", "title: String", "pub fn build(title: &str)"),
+    ("Extra", "size: u32", "pub fn build(size: u32, other: Option<&u32>)"),
 ];
 
-/// A core crate with each of `rows` and a function borrowing it.
-fn constructed<'a>(rows: impl IntoIterator<Item = &'a Constructor>) -> String {
-    let mut source = "use std::marker::PhantomData;\n\
-        #[derive(Clone, Default, serde::Serialize, serde::Deserialize)]\npub struct Settings { pub depth: u32 }\n\
-        #[derive(Clone, serde::Serialize, serde::Deserialize)]\npub enum Kind { First, Second }\n"
-        .to_string();
-    for Constructor {
-        name,
-        field,
-        params,
-        body,
-        ..
-    } in rows
-    {
-        let (field_name, _) = field.split_once(':').expect("field");
-        let body = if body.is_empty() { field_name } else { body };
-        let built = format!("{name} {{ {body}, marker: PhantomData }}");
-        let (returns, built) = if *name == "Fallible" {
-            (format!("Result<{name}<'a>, String>"), format!("Ok({built})"))
-        } else {
-            (format!("{name}<'a>"), built)
+/// Types with no constructor the conversion can call, so it is `compile_error!`.
+const WITHOUT_CONSTRUCTOR: &[Constructed] = &[
+    ("Missing", "size: u32", ""),
+    ("Partial", "size: u32", "pub fn build(other: u32)"),
+    // The extractor takes a `new` returning `Self` for the binding's own constructor.
+    ("Constructed", "size: u32", "pub fn new(size: u32)"),
+];
+
+#[test]
+fn every_rust_binding_calls_each_constructor_and_omits_a_type_without_one() {
+    let mut source = "#[derive(Clone, Default)]\npub struct Settings { pub depth: u32 }\n".to_string();
+    for (name, field, constructor) in CALLED.iter().chain(WITHOUT_CONSTRUCTOR) {
+        let constructor = match *constructor {
+            "" => String::new(),
+            signature => format!("{signature} -> Self {{ todo!() }}"),
         };
         source.push_str(&format!(
-            "#[derive(Clone, serde::Serialize, serde::Deserialize)]\n\
-             pub struct {name}<'a> {{ pub {field}, marker: PhantomData<&'a str> }}\n\
-             impl<'a> {name}<'a> {{ #[doc(hidden)] pub fn build({params}) -> {returns} {{ {built} }} }}\n\
+            "#[derive(Clone)]\npub struct {name}<'a> {{ pub {field}, marker: std::marker::PhantomData<&'a str> }}\n\
+             impl<'a> {name}<'a> {{ {constructor} }}\n\
              pub fn lent_{}(value: &{name}<'_>) -> u32 {{ 0 }}\n",
             name.to_lowercase()
         ));
     }
-    source
-}
-
-#[test]
-fn every_rust_binding_lends_exactly_the_types_whose_constructor_it_can_call() {
-    let source = constructed(CONSTRUCTORS);
     for (language, backend) in backends() {
         let root = tempfile::tempdir().expect("tempdir");
         generate(root.path(), language, backend, &source);
         let binding = binding_sources(root.path());
-        for row in CONSTRUCTORS {
-            let call = format!("sample_core::lent_{}(", row.name.to_lowercase());
-            assert_eq!(
-                binding.contains(&call),
-                row.lends.to(language),
-                "{language:?} {}",
-                row.name
-            );
+        let calls = |name: &str| binding.contains(&format!("sample_core::lent_{}(", name.to_lowercase()));
+        for (name, ..) in CALLED {
+            assert!(calls(name), "{language:?} does not lend {name}");
+        }
+        for (name, ..) in WITHOUT_CONSTRUCTOR {
+            assert!(!calls(name), "{language:?} lends {name}");
         }
     }
-}
-
-fn compile_accepted_constructors(language: Language, backend: &dyn Backend, target: Option<&str>) {
-    let accepted = CONSTRUCTORS.iter().filter(|row| row.lends.to(language));
-    let (broken, sound): (Vec<_>, Vec<_>) = accepted.partition(|row| row.broken_wrapper.contains(&language));
-    compile(language, backend, &constructed(sound), target);
-    for row in broken {
-        let result = check(language, backend, &constructed([row]), "", target);
-        assert!(!result.status.success(), "{language:?} now compiles {}", row.name);
-    }
-}
-
-/// Each rejected constructor on its own must break the binding, or the rejection omits working API.
-fn rejected_constructors_do_not_compile(language: Language, backend: &dyn Backend) {
-    for row in CONSTRUCTORS.iter().filter(|row| !row.lends.to(language)) {
-        // An owned parameter is never omitted, so its conversion is written whatever the borrow's is.
-        let by_value = format!("pub fn take(value: {}<'_>) -> u32 {{ 0 }}\n", row.name);
-        let source = constructed([row]) + &by_value;
-        let result = check(language, backend, &source, "", None);
-        let errors = String::from_utf8_lossy(&result.stderr);
-        assert!(!result.status.success(), "{language:?} compiles {}", row.name);
-        assert!(errors.contains("error"), "{language:?} {}: {errors}", row.name);
-    }
-}
-
-macro_rules! constructor_tables {
-    ($($name:ident, $language:ident, $backend:ident, $target:expr;)*) => {$(
-        #[test]
-        #[ignore = "compiles the generated binding and needs the host toolchain"]
-        fn $name() {
-            compile_accepted_constructors(Language::$language, &$backend, $target);
-        }
-    )*};
-}
-
-constructor_tables! {
-    python_accepted_constructors, Python, Pyo3Backend, None;
-    node_accepted_constructors, Node, NapiBackend, None;
-    ruby_accepted_constructors, Ruby, MagnusBackend, None;
-    php_accepted_constructors, Php, PhpBackend, None;
-    wasm_accepted_constructors, Wasm, WasmBackend, Some("wasm32-unknown-unknown");
-    r_accepted_constructors, R, ExtendrBackend, None;
-    elixir_accepted_constructors, Elixir, RustlerBackend, None;
-}
-
-#[test]
-#[ignore = "compiles the generated binding and needs the host toolchain"]
-fn python_rejected_constructors() {
-    rejected_constructors_do_not_compile(Language::Python, &Pyo3Backend);
-}
-
-#[test]
-#[ignore = "compiles the generated binding and needs the host toolchain"]
-fn node_rejected_constructors() {
-    rejected_constructors_do_not_compile(Language::Node, &NapiBackend);
-}
-
-#[test]
-#[ignore = "compiles the generated binding and needs the host toolchain"]
-fn php_rejected_constructors() {
-    rejected_constructors_do_not_compile(Language::Php, &PhpBackend);
-}
-
-#[test]
-#[ignore = "compiles the generated binding and needs the host toolchain"]
-fn r_rejected_constructors() {
-    rejected_constructors_do_not_compile(Language::R, &ExtendrBackend);
 }

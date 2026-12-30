@@ -4,10 +4,10 @@
 //! The IR of such a parameter looks like a plain `&T` or `&[T]`, so every call-argument builder writes
 //! the plain argument and [`rewrap`] converts that into what the core signature spells.
 
-use crate::codegen::conversions::helpers::{needs_f64_cast, needs_i32_cast, needs_i64_cast};
+use crate::codegen::conversions::helpers::is_newtype;
 use crate::codegen::conversions::select_constructor;
 use crate::core::config::{Language, ResolvedCrateConfig};
-use crate::core::ir::{ApiSurface, CoreWrapper, FieldDef, ParamDef, PrimitiveType, TypeDef, TypeRef};
+use crate::core::ir::{ApiSurface, ParamDef, TypeDef, TypeRef};
 use ahash::{AHashMap, AHashSet};
 
 /// The owning pointer a core parameter spells around a value.
@@ -171,12 +171,11 @@ fn covers(language: Language) -> bool {
 #[derive(Debug, Clone, Copy)]
 struct Mirrored {
     is_clone: bool,
-    is_enum: bool,
-    /// Whether the conversion back to the core value compiles.
-    buildable: bool,
+    /// Whether the conversion back to the core value is a `compile_error!`.
+    unbuildable: bool,
 }
 
-fn mirrored_types(api: &ApiSurface, language: Language) -> AHashMap<&str, Mirrored> {
+fn mirrored_types(api: &ApiSurface) -> AHashMap<&str, Mirrored> {
     let structs = api
         .types
         .iter()
@@ -184,107 +183,30 @@ fn mirrored_types(api: &ApiSurface, language: Language) -> AHashMap<&str, Mirror
         .map(|typ| {
             let mirrored = Mirrored {
                 is_clone: typ.is_clone,
-                is_enum: false,
-                buildable: buildable(api, typ, language),
+                unbuildable: unbuildable(typ),
             };
             (typ.name.as_str(), mirrored)
         });
     let enums = api.enums.iter().map(|item| {
         let mirrored = Mirrored {
             is_clone: item.is_clone,
-            is_enum: true,
-            buildable: true,
+            unbuildable: false,
         };
         (item.name.as_str(), mirrored)
     });
     structs.chain(enums).collect()
 }
 
-/// A type with generics is converted by calling its constructor with the binding's own values, so the
-/// constructor has to exist and the conversion has to write each argument with the declared type.
-fn buildable(api: &ApiSurface, typ: &TypeDef, language: Language) -> bool {
-    if !typ.has_lifetime_params {
-        return true;
-    }
-    select_constructor(typ).is_some_and(|constructor| {
-        !constructor.is_async
-            && constructor.error_type.is_none()
-            && constructor.return_type == TypeRef::Named(typ.name.clone())
-            && constructor.params.iter().all(|param| {
-                if param.sanitized || param.newtype_wrapper.is_some() {
-                    return false;
-                }
-                match typ.fields.iter().find(|field| field.name == param.name) {
-                    Some(field) => passes_field(field, param, language),
-                    None => passes_default(api, param),
-                }
-            })
-    })
-}
-
-/// Whether the field of the binding's value, as the conversion writes it, has the parameter's type.
-fn passes_field(field: &FieldDef, param: &ParamDef, language: Language) -> bool {
-    let same = !param.is_ref
-        && field.ty == param.ty
-        && field.optional == param.optional
-        && !field.binding_excluded
-        && !field.sanitized
-        && !field.is_boxed
-        && field.newtype_wrapper.is_none();
-    let owned = field.core_wrapper == CoreWrapper::None;
-    same && match &param.ty {
-        TypeRef::String => {
-            let takes_cow = param
-                .original_type
-                .as_deref()
-                .is_some_and(|spelled| spelled.contains("Cow"));
-            field.core_wrapper == CoreWrapper::Cow || (owned && !takes_cow)
-        }
-        // An integer the binding holds as another type is cast back, which an `Option` cannot be.
-        TypeRef::Primitive(primitive) => owned && !(param.optional && casts(language, primitive)),
-        TypeRef::Vec(inner) => owned && **inner == TypeRef::String,
-        _ => false,
-    }
-}
-
-/// Whether the binding of `language` holds `primitive` as a type that needs an `as` cast back.
-fn casts(language: Language, primitive: &PrimitiveType) -> bool {
-    match language {
-        Language::Php => needs_i64_cast(primitive),
-        Language::R => needs_i32_cast(primitive) || needs_f64_cast(primitive),
-        _ => false,
-    }
-}
-
-/// Whether the `Default::default()` the conversion writes for a parameter with no field of its name
-/// has the parameter's type.
-fn passes_default(api: &ApiSurface, param: &ParamDef) -> bool {
-    let named_default = |name: &str| {
-        api.types.iter().any(|typ| typ.name == name && typ.has_default)
-            || api.enums.iter().any(|item| item.name == name && item.has_default)
-    };
-    // A reference is written as `&Default::default()`, which only a sized referent can satisfy.
-    if param.is_ref {
-        return !param.optional
-            && match &param.ty {
-                TypeRef::Primitive(_) => true,
-                TypeRef::Named(name) => named_default(name),
-                _ => false,
-            };
-    }
-    match &param.ty {
-        // A map is written as `BTreeMap::new()`, whatever its `Option` or map type.
-        TypeRef::Map(..) => !param.optional && param.map_is_btree,
-        _ if param.optional => true,
-        TypeRef::Named(name) => named_default(name),
-        TypeRef::Unit => false,
-        _ => true,
-    }
+/// A type with generics is converted by calling its constructor, and without one the conversion is
+/// `compile_error!`. Whether a call to an existing constructor type-checks is not predicted: a binding
+/// that emits it loses nothing, and one that omits it can lose a working function.
+fn unbuildable(typ: &TypeDef) -> bool {
+    typ.has_lifetime_params && !is_newtype(typ) && select_constructor(typ).is_none()
 }
 
 /// Whether a binding has no way to produce `param`: a struct, enum, string slice or char slice borrowed
 /// in a spelling [`rewrap`] does not cover, one that would clone a type that is not `Clone`, or a type
-/// with generics that the binding cannot rebuild.
+/// with generics and no constructor.
 fn is_unlendable(param: &ParamDef, mirrored: &AHashMap<&str, Mirrored>) -> bool {
     let borrow = classify(param);
     let (element, is_vec) = match &param.ty {
@@ -293,11 +215,7 @@ fn is_unlendable(param: &ParamDef, mirrored: &AHashMap<&str, Mirrored>) -> bool 
     };
     match element {
         TypeRef::Named(name) => mirrored.get(name.as_str()).is_some_and(|known| {
-            // An enum's generics are not recorded, so only its spelling shows them. ~keep
-            let generic_enum = known.is_enum && param.original_type.as_deref().is_some_and(|t| t.contains("<'"));
-            borrow == Borrow::Unsupported
-                || (borrow.clones() && !known.is_clone)
-                || (param.is_ref && (!known.buildable || generic_enum))
+            borrow == Borrow::Unsupported || (borrow.clones() && !known.is_clone) || (param.is_ref && known.unbuildable)
         }),
         // `codegen::str_slices` lends `&[&String]` and `&[&char]` itself. ~keep
         TypeRef::String | TypeRef::Char if is_vec => !matches!(
@@ -318,12 +236,8 @@ pub(crate) struct Omission<'a> {
 /// Every function and method a covered binding cannot call. An item with an adapter keeps the
 /// adapter's body, a trait keeps every method because a bridge implements them rather than calling
 /// them, and an item marked `binding_excluded` is in no binding to begin with.
-pub(crate) fn omissions<'a>(
-    api: &'a ApiSurface,
-    config: &ResolvedCrateConfig,
-    language: Language,
-) -> Vec<Omission<'a>> {
-    let mirrored = mirrored_types(api, language);
+pub(crate) fn omissions<'a>(api: &'a ApiSurface, config: &ResolvedCrateConfig) -> Vec<Omission<'a>> {
+    let mirrored = mirrored_types(api);
     let functions = api
         .functions
         .iter()
@@ -361,10 +275,7 @@ pub(crate) fn omit_unlendable(
     if !covers(language) {
         return None;
     }
-    let omitted: AHashSet<(Option<&str>, &str)> = omissions(api, config, language)
-        .iter()
-        .map(|o| (o.owner, o.name))
-        .collect();
+    let omitted: AHashSet<(Option<&str>, &str)> = omissions(api, config).iter().map(|o| (o.owner, o.name)).collect();
     if omitted.is_empty() {
         return None;
     }

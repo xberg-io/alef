@@ -252,7 +252,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   cannot borrow from its own value is left out of that binding, with an `unsupported_borrow_shape` warning (#1368): a
   `'static` borrow of a struct, enum, string slice or char slice, `&Rc<T>`, deeper nestings such as `&[&Box<T>]`, and a
   pointer or `Option` around a type that is not `Clone`; also a borrow of a type with lifetimes that has no
-  constructor the binding can call with its own values. Trait methods are kept. Migration: take `&T`, `&[T]` or
+  static constructor with a parameter named after each field, which did not compile before either. Trait methods are kept. Migration: take `&T`, `&[T]` or
   `Option` of either, derive `Clone`, or give the item an adapter; remove calls to it from the host code.
 - **Breaking** (Rust API): `ResolvedCrateConfig::trait_bridge_language_surface` now also removes those functions and
   methods, so it returns `Some` for a surface without trait bridges too. Migration: do not read `Some` as "a bridge

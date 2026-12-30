@@ -87,8 +87,7 @@ fn should_call_a_shape_unlendable_only_when_no_conversion_exists() {
     let input = |is_clone| {
         let mirrored = Mirrored {
             is_clone,
-            is_enum: false,
-            buildable: true,
+            unbuildable: false,
         };
         AHashMap::from_iter([("Input", mirrored)])
     };
@@ -171,19 +170,17 @@ fn should_keep_every_method_of_a_trait() {
 }
 
 #[test]
-fn should_not_lend_a_generic_enum_or_a_type_the_binding_cannot_rebuild() {
-    let known = |is_enum, buildable| {
+fn should_not_lend_a_type_whose_conversion_cannot_be_written() {
+    let known = |unbuildable| {
         let mirrored = Mirrored {
             is_clone: true,
-            is_enum,
-            buildable,
+            unbuildable,
         };
         AHashMap::from_iter([("Input", mirrored)])
     };
-    let elided = param(single(), "&Input", false);
-    let spelled = param(single(), "&Input<'_>", false);
-    assert!(is_unlendable(&elided, &known(false, false)));
-    assert!(is_unlendable(&spelled, &known(true, true)));
-    assert!(!is_unlendable(&spelled, &known(false, true)));
-    assert!(!is_unlendable(&elided, &known(true, true)));
+    for original in ["&Input", "&Input<'_>"] {
+        let param = param(single(), original, false);
+        assert!(is_unlendable(&param, &known(true)), "{original}");
+        assert!(!is_unlendable(&param, &known(false)), "{original}");
+    }
 }
