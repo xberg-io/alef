@@ -1,0 +1,117 @@
+
+/// The core's own per-call cancellation token.
+#[cfg_attr(alef, alef(skip))]
+#[derive(Clone, Default)]
+pub struct CancelSignal(std::sync::Arc<std::sync::atomic::AtomicBool>);
+
+impl CancelSignal {
+    pub fn cancel(&self) {
+        self.0.store(true, std::sync::atomic::Ordering::SeqCst);
+    }
+
+    pub fn is_cancelled(&self) -> bool {
+        self.0.load(std::sync::atomic::Ordering::SeqCst)
+    }
+}
+
+#[cfg_attr(alef, alef(skip))]
+#[derive(Default)]
+pub struct ScanOptions {
+    signal: Option<CancelSignal>,
+}
+
+impl ScanOptions {
+    pub fn with_cancel(mut self, signal: CancelSignal) -> Self {
+        self.signal = Some(signal);
+        self
+    }
+}
+
+#[derive(Debug, thiserror::Error)]
+pub enum ScanError {
+    #[error("scan failed")]
+    Failed,
+}
+
+static SCANS_STARTED: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+static SCANS_STOPPED: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+static FINISHED_SIGNAL: std::sync::Mutex<Option<CancelSignal>> = std::sync::Mutex::new(None);
+
+/// Blocking work on its own thread, which dropping the future cannot stop: only the token can.
+async fn read_until_cancelled(signal: CancelSignal) {
+    let (done, finished) = (CancelSignal::default(), signal);
+    let reader_done = done.clone();
+    std::thread::spawn(move || {
+        SCANS_STARTED.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        for _ in 0..3000 {
+            if finished.is_cancelled() {
+                SCANS_STOPPED.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+        reader_done.cancel();
+    });
+    while !done.is_cancelled() {
+        tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+    }
+}
+
+pub async fn scan(label: String) -> Result<u32, ScanError> {
+    scan_with_options(label, &ScanOptions::default()).await
+}
+
+/// Returns at once for the label `quick`, and otherwise reads until the call is cancelled.
+#[cfg_attr(alef, alef(skip))]
+pub async fn scan_with_options(label: String, options: &ScanOptions) -> Result<u32, ScanError> {
+    let signal = options.signal.clone().unwrap_or_default();
+    if label == "quick" {
+        *FINISHED_SIGNAL.lock().unwrap() = Some(signal);
+    } else {
+        read_until_cancelled(signal).await;
+    }
+    Ok(label.len() as u32)
+}
+
+pub async fn scan_batch(labels: Vec<String>) -> Result<u32, ScanError> {
+    scan_batch_with_options(labels, &ScanOptions::default()).await
+}
+
+#[cfg_attr(alef, alef(skip))]
+pub async fn scan_batch_with_options(labels: Vec<String>, options: &ScanOptions) -> Result<u32, ScanError> {
+    scan_with_options(labels.concat(), options).await
+}
+
+#[derive(Clone, Default, serde::Serialize, serde::Deserialize)]
+pub struct ScanLimits {
+    pub depth: u32,
+}
+
+/// Compiled in every binding for the shapes of its signature: a borrowed DTO, an optional
+/// argument and an optional result.
+pub async fn scan_limited(limits: &ScanLimits, tag: Option<String>) -> Result<Option<u32>, ScanError> {
+    scan_limited_with_options(limits, tag, &ScanOptions::default()).await
+}
+
+#[cfg_attr(alef, alef(skip))]
+pub async fn scan_limited_with_options(
+    limits: &ScanLimits,
+    tag: Option<String>,
+    options: &ScanOptions,
+) -> Result<Option<u32>, ScanError> {
+    let label = tag.unwrap_or_else(|| "quick".to_string());
+    scan_with_options(label, options).await.map(|length| Some(length + limits.depth))
+}
+
+pub fn scans_started() -> u32 {
+    SCANS_STARTED.load(std::sync::atomic::Ordering::SeqCst)
+}
+
+pub fn scans_stopped() -> u32 {
+    SCANS_STOPPED.load(std::sync::atomic::Ordering::SeqCst)
+}
+
+/// Whether the token of the last finished call was cancelled, which it must never be.
+pub fn finished_scan_cancelled() -> bool {
+    FINISHED_SIGNAL.lock().unwrap().as_ref().is_none_or(CancelSignal::is_cancelled)
+}

@@ -1569,6 +1569,38 @@
       ],
       "type": "object"
     },
+    "CoreCancellationConfig": {
+      "additionalProperties": false,
+      "description": "Routes exported async functions to a core entry point that takes per-call options, so that a\nhost that cancels a call also signals the core's token.\n\nThe generated Python, Node and C FFI bindings (and the hosts built on the FFI) create one token\nfor each call and cancel it when the call's future is dropped before it returns.\n\n```toml\n[crates.core_cancellation]\ntoken = \"my_crate::CancellationToken\"\noptions = \"my_crate::CallOptions\"\n\n[crates.core_cancellation.functions]\nprocess = \"my_crate::process_with_options\"\n```",
+      "properties": {
+        "attach": {
+          "default": "with_cancel",
+          "description": "Method of the options type that takes the token by value and returns the options.",
+          "type": "string"
+        },
+        "functions": {
+          "additionalProperties": {
+            "type": "string"
+          },
+          "description": "Exported async function name to the Rust path of its per-call entry point, which takes the\nsame parameters followed by `&options`.",
+          "type": "object"
+        },
+        "options": {
+          "description": "Rust path of the per-call options type. It implements `Default`.",
+          "type": "string"
+        },
+        "token": {
+          "description": "Rust path of the token type. It implements `Default` and `Clone` and has `cancel(&self)`.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "token",
+        "options",
+        "functions"
+      ],
+      "type": "object"
+    },
     "CsharpDtoStyle": {
       "enum": [
         "record"
@@ -6085,6 +6117,18 @@
             "$ref": "#/$defs/ComponentConfig"
           },
           "type": "array"
+        },
+        "core_cancellation": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/CoreCancellationConfig"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "The core's own per-call cancellation token, signalled when a host cancels a call."
         },
         "core_import": {
           "default": null,

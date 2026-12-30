@@ -9,6 +9,7 @@
 //! pipelines), but they do not share crate-shaped state (sources,
 //! per-language module names, publish settings, e2e fixtures).
 
+use crate::core::config::core_cancellation::CoreCancellationConfig;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
@@ -229,6 +230,9 @@ pub struct RawCrateConfig {
     pub services: Vec<ServiceConfig>,
     #[serde(default)]
     pub handler_contracts: Vec<HandlerContractConfig>,
+    /// The core's own per-call cancellation token, signalled when a host cancels a call.
+    #[serde(default)]
+    pub core_cancellation: Option<CoreCancellationConfig>,
     #[serde(default)]
     pub scaffold: Option<ScaffoldConfig>,
     #[serde(default)]
