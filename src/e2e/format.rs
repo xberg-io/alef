@@ -569,9 +569,14 @@ fn run_go_mod_tidy(dir: &Path, lang: &str, strict: bool, deferred: &mut Vec<Defe
 /// What `go mod tidy` prints when the pinned version is not there yet.
 const UNPUBLISHED_MARKERS: [&str; 4] = ["unknown revision", "no matching versions", "404 Not Found", "410 Gone"];
 
-/// The checksum database's lookup, which `go` makes only for a module it has already downloaded,
-/// so a 404 or 410 from it says nothing about publication.
-const CHECKSUM_LOOKUP: &str = "sum.golang.org/lookup/";
+/// Whether `go` names a checksum database lookup, on any `GOSUMDB` host. `go` makes it only for a
+/// module it has already downloaded, so a 404 or 410 from it says nothing about publication. A
+/// module proxy URL for a path containing `lookup` has an `/@v/` or `/@latest` segment. ~keep
+fn reports_checksum_lookup(stderr: &str) -> bool {
+    stderr
+        .split_whitespace()
+        .any(|word| word.contains("/lookup/") && !word.contains("/@"))
+}
 
 /// What it prints when a download does not match its checksum.
 const CHECKSUM_MARKERS: [&str; 2] = ["SECURITY ERROR", "checksum mismatch"];
@@ -614,7 +619,7 @@ fn run_published_go_mod_tidy(
     );
     let reported = |markers: &[&str]| markers.iter().any(|marker| stderr.contains(marker));
     let checksum_failed = reported(&CHECKSUM_MARKERS);
-    let unpublished = !checksum_failed && !stderr.contains(CHECKSUM_LOOKUP) && reported(&UNPUBLISHED_MARKERS);
+    let unpublished = !checksum_failed && !reports_checksum_lookup(stderr.as_ref()) && reported(&UNPUBLISHED_MARKERS);
     if checksum_failed || (strict && !unpublished) {
         anyhow::bail!(failure);
     }

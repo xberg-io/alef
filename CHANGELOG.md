@@ -320,7 +320,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `[workspace.ownership] user_owned` to keep it (#1421).
 - Registry-mode `go mod tidy` defers only a version that is not published yet. A checksum failure is fatal, other
   failures are reported as themselves and are fatal under `--strict`, and a `GOPROXY` you set, `off` included, is
-  left alone. A 404 or 410 from the checksum database's lookup is not read as unpublished (#1421).
+  left alone. A 404 or 410 from a lookup on any `GOSUMDB` checksum
+  database is not read as unpublished (#1421).
 - `alef e2e generate` and `alef test-apps generate` keep a newer `vitest`, `rollup` or `@types/node` pin from
   the committed `package.json`, such as one `alef update` raised. A range that cannot be compared, such as
   `^4 || ^5`, is kept with a warning (#1422).

@@ -71,6 +71,7 @@ fn registry_tidy_defers_an_unpublished_version() {
     for stderr in [
         "reading example.com/sample/go.mod at revision v9.9.9: unknown revision v9.9.9",
         "reading https://proxy.golang.org/example.com/sample/@v/v9.9.9.info: 404 Not Found",
+        "reading https://proxy.example.com/example.com/lookup/@v/v9.9.9.info: 404 Not Found",
     ] {
         for strict in [false, true] {
             let (outcome, _) = tidy_with_fake_go(DEFAULT_PROXY, stderr, strict);
@@ -99,10 +100,18 @@ fn registry_tidy_fails_on_a_checksum_mismatch() {
 #[cfg(unix)]
 #[test]
 fn registry_tidy_does_not_read_a_checksum_lookup_failure_as_unpublished() {
-    for status in ["404 Not Found", "410 Gone"] {
+    let databases = [
+        "https://sum.golang.org",
+        "https://sum.golang.google.cn",
+        "https://sumdb.example.com/private",
+    ];
+    for (database, status) in databases
+        .iter()
+        .flat_map(|database| ["404 Not Found", "410 Gone"].map(|status| (database, status)))
+    {
         let stderr = format!(
             "verifying module: example.com/sample@v1.0.0: reading \
-             https://sum.golang.org/lookup/example.com/sample@v1.0.0: {status}: unknown revision v1.0.0"
+             {database}/lookup/example.com/sample@v1.0.0: {status}: unknown revision v1.0.0"
         );
 
         let (outcome, _) = tidy_with_fake_go(DEFAULT_PROXY, &stderr, false);
