@@ -61,6 +61,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   is an error, and the handler bridge follows `dispatch_extra_params` (#1434).
 - Dart services: a rejected registration is an error, the generated crate no longer imports types of one consumer,
   and an async `run` no longer panics (#1434).
+- Swift services: a handler that registers or configures while `run` is calling it gets "service already consumed"
+  instead of aborting the process (#1434).
 - PHP services: `service.rs` compiles and is part of the extension, and the owner class no longer declares the
   registration and entrypoint methods it cannot implement (#1438).
 - Zig services: the service module imports every type it names and is reachable from the module root as

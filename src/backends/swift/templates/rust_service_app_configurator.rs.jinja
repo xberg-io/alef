@@ -11,7 +11,7 @@ pub fn {{ name }}(client: &mut {{ service_name }}
         Err(error) => return error.to_string(),
     };
 {%- endif %}
-    let mut guard = client.inner.blocking_lock();
+    let mut guard = client.inner.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
 {%- if owned %}
     let Some(service) = guard.take() else {
 {%- else %}

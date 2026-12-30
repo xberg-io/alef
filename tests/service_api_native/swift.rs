@@ -18,7 +18,23 @@ _ = try app.config(host: "localhost", port: 80)
 let echo: (String) -> String = { request in
   request.replacingOccurrences(of: "path", with: "body")
 }
-try app.route(echo, path: "/ok")
+// Called by `run`, so the service is already consumed and must say so rather than abort.
+let reentrant: (String) -> String = { request in
+  do {
+    try app.route(echo, path: "/late")
+    fatalError("a registration during run did not throw")
+  } catch {
+    precondition("\(error)".contains("consumed"), "\(error)")
+  }
+  do {
+    _ = try app.config(host: "localhost", port: 80)
+    fatalError("a configurator during run did not throw")
+  } catch {
+    precondition("\(error)".contains("consumed"), "\(error)")
+  }
+  return echo(request)
+}
+try app.route(reentrant, path: "/ok")
 do {
   try app.route(echo, path: "no")
   fatalError("a rejected route did not throw")

@@ -1,7 +1,7 @@
 //! Emits service App struct wrappers for the swift-bridge crate.
 //!
 //! Each service with registrations gets a wrapper struct that exposes:
-//! - `App { inner: tokio::sync::Mutex<Option<source_crate::App>> }`
+//! - `App { inner: std::sync::Mutex<Option<source_crate::App>> }`
 //! - `pub fn new() -> Self`
 //! - one free function per service configurator Swift can call
 //! - `pub fn run(self) -> Result<(), String>`

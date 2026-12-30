@@ -50,7 +50,7 @@ pub extern "C" fn {{ service_snake }}_{{ reg_snake }}_via_callback(
     // Named metadata params arrive as swift-bridge tuple-struct wrappers; `.0` unwraps to
     // the inner library type the service method expects. Opaque-wrapper params are borrowed
     // (see above), so `.clone()` is required to move an owned value into the call.
-    let mut guard = app.inner.blocking_lock();
+    let mut guard = app.inner.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
     let Some(service) = guard.as_mut() else {
         return swift_error_string("the service was already consumed");
     };

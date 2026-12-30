@@ -1,15 +1,16 @@
 /// Wrapper for {{ service_name }} service instance.
-/// Holds the inner service in a blocking mutex to allow mutable access
-/// across FFI boundaries.
+/// Holds the inner service in a mutex to allow mutable access across FFI boundaries.
 pub struct {{ service_name }} {
-    pub inner: tokio::sync::Mutex<Option<{{ service_path }}>>,
+    // ~keep A std mutex: handlers reach the registrations and configurators from inside `run`'s
+    // runtime, where tokio's `blocking_lock` panics.
+    pub inner: std::sync::Mutex<Option<{{ service_path }}>>,
 }
 
 impl {{ service_name }} {
     /// Create a new service instance.
     pub fn new() -> Self {
         Self {
-            inner: tokio::sync::Mutex::new(Some({{ service_path }}::{{ constructor }}())),
+            inner: std::sync::Mutex::new(Some({{ service_path }}::{{ constructor }}())),
         }
     }
 
@@ -29,16 +30,14 @@ impl {{ service_name }} {
             Ok(rt) => rt,
             Err(e) => return format!("runtime error: {:?}", e),
         };
-        rt.block_on(async {
-            let mut guard = self.inner.lock().await;
-            if let Some(app) = guard.take() {
-                match app.run().await {
-                    Ok(()) => String::new(),
-                    Err(e) => format!("{:?}", e),
-                }
-            } else {
-                "service already consumed".to_string()
-            }
-        })
+        // Released before the service runs, so a handler calling back finds it consumed.
+        let service = self.inner.lock().unwrap_or_else(std::sync::PoisonError::into_inner).take();
+        let Some(app) = service else {
+            return "service already consumed".to_string();
+        };
+        match rt.block_on(app.run()) {
+            Ok(()) => String::new(),
+            Err(e) => format!("{:?}", e),
+        }
     }
 }
