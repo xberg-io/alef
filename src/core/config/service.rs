@@ -191,7 +191,8 @@ pub struct ServiceConfig {
     /// Entrypoints — run or finalize methods.
     #[serde(default)]
     pub entrypoints: Vec<EntrypointSpec>,
-    /// Language backends that should NOT generate a service API for this entry.
+    /// Languages that get no host wrapper files for this service (`App.java`, `Service.php`,
+    /// `service.ts` and the like). The native glue is still generated.
     /// Values must match canonical language names (`"python"`, `"node"`, etc.).
     #[serde(default)]
     pub skip_languages: Vec<String>,

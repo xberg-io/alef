@@ -9,6 +9,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Extensions can rewrite, add or remove the service API files of each language through
+  `Extension::transform_service_api_files` (#1432).
 - `alef test --e2e --coverage` instruments the project's own `e2e` commands for Python (pytest-cov), Ruby (`Coverage`),
   C# (coverlet) and Java (JaCoCo), so these need no `e2e_coverage` command. The report names repository paths. The
   generated e2e projects depend on `pytest-cov` and `coverlet.collector`: run `alef e2e generate` once (#1297).
@@ -33,11 +35,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **Breaking:** Swift services: `ServiceError.registrationFailed` carries the message, and only the configurators
+  listed in `[[crates.services]]` exist. Dart service registrations throw instead of returning a status (#1434).
 - **Breaking:** generated e2e HTTP tests no longer fall back to a built-in server address. They use `SUT_URL`, else
   `MOCK_SERVER_URL` (Java also reads the `SUT_URL` and `mockServerUrl` system properties), and fail when none is
   set. PHP and Java tests now reach the server their harness starts (#1442).
-- **Breaking:** Swift services: `ServiceError.registrationFailed` carries the message, and only the configurators
-  listed in `[[crates.services]]` exist. Dart service registrations throw instead of returning a status (#1434).
+- `[[crates.services]] skip_languages` leaves out the host wrapper files (`App.java`, `Service.php`, `service.ts`,
+  the Zig service module and the like) for that language; the native glue is still generated. It had no effect
+  before (#1432).
+- Node: the unused second `service.ts` under `packages/node` is no longer written (#1432).
 - Ruby, Elixir and R: without `[crates.output]` or `[workspace.output_template]`, the sources are written into the
   crate the scaffold creates and the Elixir modules under `lib/`, not into the package root (#1341). Delete the
   files an earlier run left in `packages/ruby`, `packages/elixir`, `packages/r` and `packages/rR`, and any
@@ -49,15 +55,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
-- Dart services: a rejected registration is an error, the generated crate no longer imports types of one consumer,
-  and an async `run` no longer panics (#1434).
 - Swift services: `config(host:port:)` applies both and throws on failure, a rejected registration throws
   `ServiceError.registrationFailed`, a `String` registration argument no longer crashes, an unreadable handler reply
   is an error, and the handler bridge follows `dispatch_extra_params` (#1434).
-- Zig services: the service module imports every type it names and is reachable from the module root as
-  `service_api` (#1438).
+- Dart services: a rejected registration is an error, the generated crate no longer imports types of one consumer,
+  and an async `run` no longer panics (#1434).
 - PHP services: `service.rs` compiles and is part of the extension, and the owner class no longer declares the
   registration and entrypoint methods it cannot implement (#1438).
+- Zig services: the service module imports every type it names and is reachable from the module root as
+  `service_api` (#1438).
 - PHP: `config.m4` builds and installs a loadable extension with `phpize`, and passes `[crates.php] feature_gate` to
   cargo (#1441).
 - FFI services: a configurator that changes the service in place (`&mut self`), or that can fail, compiles and

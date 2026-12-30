@@ -543,7 +543,8 @@ impl Backend for ZigBackend {
             }
         }
 
-        if !api.services.is_empty() {
+        let wrapped = config.service_wrapper_surface(&api, Language::Zig);
+        if !wrapped.as_ref().unwrap_or(&api).services.is_empty() {
             content.push_str(&crate::backends::zig::template_env::render(
                 "service_reexport.jinja",
                 crate::alef_context! { module_name => &module_name },
