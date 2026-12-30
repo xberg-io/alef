@@ -47,6 +47,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Ruby: a `#[non_exhaustive]` tagged data enum gets the `impl Default` its conversion falls back to, so the binding
   crate compiles (#1448).
 - PHP: free functions that take or return a `transparent_string` type compile (#1449).
+- Elixir: `on_load` no longer registers streaming handles a second time; their `resource_impl` already does.
 - **Breaking:** PHP: a tagged enum class rejects a tag no variant has when it is deserialized, instead of panicking
   later or silently using the core default. Elixir: a resource type that cannot be registered fails the NIF load
   instead of panicking (#1444).

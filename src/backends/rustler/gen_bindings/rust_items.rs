@@ -1,5 +1,4 @@
 use crate::backends::rustler::template_env;
-use crate::codegen::naming::{PublicIdentifierKind, cased_public_type_name, public_host_identifier};
 use crate::core::config::{Language, ResolvedCrateConfig};
 use crate::core::ir::ApiSurface;
 use ahash::AHashSet;
@@ -116,27 +115,6 @@ fn nif_exports(
     exports
 }
 
-/// Resource struct names for the streaming adapters' handle types.
-fn streaming_handle_type_names(config: &ResolvedCrateConfig) -> Vec<String> {
-    config
-        .adapters
-        .iter()
-        .filter(|a| matches!(a.pattern, crate::core::config::AdapterPattern::Streaming))
-        .filter_map(|a| {
-            let owner = a.owner_type.as_deref()?;
-            Some(format!(
-                "{}{}Handle",
-                streaming_handle_type_component(owner),
-                // ~keep `a.name` is a config adapter name (e.g. `crawl_stream`), snake_case --
-                // not an already-PascalCase IR type name -- so it must go through the "case an
-                // arbitrary name" entry point, not the "already PascalCase, leave alone" one
-                // `streaming_handle_type_component` uses for `owner`. See issue #455.
-                cased_public_type_name(Language::Elixir, &a.name)
-            ))
-        })
-        .collect()
-}
-
 /// Generate the rustler::init! macro invocation.
 pub(super) fn gen_nif_init(
     api: &ApiSurface,
@@ -156,10 +134,9 @@ pub(super) fn gen_nif_init(
         .map(|t| t.name.as_str())
         .collect();
 
-    let streaming_handle_types = streaming_handle_type_names(config);
-
-    if !opaque_types.is_empty() || !streaming_handle_types.is_empty() {
-        let mut registrations: Vec<String> = opaque_types
+    // Streaming handles carry `#[rustler::resource_impl()]`, which `rustler::init!` registers itself. ~keep
+    if !opaque_types.is_empty() {
+        let registrations: Vec<String> = opaque_types
             .iter()
             .map(|name| {
                 template_env::render(
@@ -172,18 +149,6 @@ pub(super) fn gen_nif_init(
                 .to_string()
             })
             .collect();
-        for name in &streaming_handle_types {
-            registrations.push(
-                template_env::render(
-                    "rustler_resource_registration.rs.jinja",
-                    crate::alef_context! {
-                        type_name => name,
-                    },
-                )
-                .trim_end()
-                .to_string(),
-            );
-        }
         let reg_body = registrations.join("\n");
         template_env::render(
             "rustler_init_with_load.rs.jinja",
@@ -206,13 +171,6 @@ pub(super) fn gen_nif_init(
         .trim_end()
         .to_string()
     }
-}
-
-/// Return the public type-name component used in generated Rustler resource structs, for a name
-/// that is already a PascalCase Rust IR type name (an `owner_type`). See issue #455 --
-/// `cased_public_type_name` is the sibling entry point for a name that still needs casing.
-fn streaming_handle_type_component(name: &str) -> String {
-    public_host_identifier(Language::Elixir, PublicIdentifierKind::Type, name)
 }
 
 /// Patch a generated streaming `_start` NIF so its first parameter — when typed as
@@ -259,8 +217,36 @@ pub(super) fn patch_streaming_default_param(
 
 #[cfg(test)]
 mod tests {
-    use super::gen_from_json_nif;
-    use crate::core::ir::TypeDef;
+    use super::{gen_from_json_nif, gen_nif_init};
+    use crate::core::config::NewAlefConfig;
+    use crate::core::ir::{ApiSurface, TypeDef};
+
+    #[test]
+    fn on_load_leaves_streaming_handles_to_their_resource_impl() {
+        let raw: NewAlefConfig = toml::from_str(
+            "[workspace]\nlanguages = [\"elixir\"]\n[[crates]]\nname = \"sample\"\nsources = [\"src/lib.rs\"]\n\
+             [[crates.adapters]]\nname = \"test_stream\"\npattern = \"streaming\"\ncore_path = \"test_stream\"\n\
+             owner_type = \"TestClient\"\nitem_type = \"TestChunk\"\n",
+        )
+        .expect("configuration");
+        let config = raw.resolve().expect("resolves").remove(0);
+        let api = ApiSurface {
+            types: vec![TypeDef {
+                name: "TestClient".to_string(),
+                is_opaque: true,
+                ..TypeDef::default()
+            }],
+            ..ApiSurface::default()
+        };
+
+        let code = gen_nif_init(&api, &config, &Default::default(), &Default::default());
+
+        assert_eq!(code.matches("env.register::<").count(), 1, "{code}");
+        assert!(
+            code.contains("if env.register::<TestClient>().is_err() {\n        return false;"),
+            "{code}"
+        );
+    }
 
     /// The shim decodes a whole JSON document; on a normal scheduler that decode blocks every
     /// process scheduled on the same thread.
