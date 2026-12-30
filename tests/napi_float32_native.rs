@@ -160,7 +160,7 @@ fn generated_float32_arguments_are_accepted_by_the_addon() {
     );
     std::fs::copy(binding.join(library), binding.join("index.node")).expect("native addon");
     let probe = format!(
-        "const {{ rank, echoWeights }} = require('./index.node');\n\
+        "const {{ rank, echoWeights, ownedMap, scalarMap, borrowedMap, sortedMap, optionalMap, optionalBorrowedMap, checkedMap, laterMap, Store }} = require('./index.node');\n\
          const weights = {{ byName: {{ a: [0.5] }}, sorted: {{ b: [0.25] }}, rows: {{ c: [[1.5], []] }}, scalars: {{ f: 0.5 }} }};\n\
          console.log(JSON.stringify(rank({argument})));\n\
          console.log(JSON.stringify(echoWeights(weights)));\n\

@@ -1,3 +1,4 @@
+use crate::codegen::conversions::cast_f32_leaves;
 use crate::codegen::handle_locks::{HeldHandle, borrow_handles};
 use crate::core::ir::{CoreWrapper, ParamDef, TypeRef};
 use ahash::AHashSet;
@@ -99,6 +100,9 @@ pub(in crate::backends::napi::gen_bindings) fn napi_apply_primitive_casts_to_cal
             if let Some(converted) = f32_vec_call_arg(p) {
                 return converted;
             }
+            if let Some(converted) = f32_map_call_arg(p) {
+                return converted;
+            }
             let arg_is_bare_name = *arg == p.name;
             match &p.ty {
                 TypeRef::Primitive(prim) if needs_napi_cast(prim) => {
@@ -150,6 +154,9 @@ pub(in crate::backends::napi::gen_bindings) fn napi_gen_call_args(
                 return borrowed;
             }
             if let Some(converted) = f32_vec_call_arg(p) {
+                return converted;
+            }
+            if let Some(converted) = f32_map_call_arg(p) {
                 return converted;
             }
             typed_call_arg(p, opaque_types)
@@ -305,6 +312,37 @@ fn f32_vec_call_arg(p: &ParamDef) -> Option<String> {
         (true, false) => format!("{}.map(|v| v.to_vec())", p.name),
         (false, true) => format!("&{}", p.name),
         (false, false) => format!("{}.to_vec()", p.name),
+    })
+}
+
+/// Narrow a map parameter's `f64` values, which JavaScript numbers arrive as, to the core's `f32`.
+fn f32_map_call_arg(p: &ParamDef) -> Option<String> {
+    let (map, optional) = match &p.ty {
+        TypeRef::Optional(inner) => (inner.as_ref(), true),
+        other => (other, p.optional),
+    };
+    let TypeRef::Map(_, value) = map else {
+        return None;
+    };
+    if !value.contains_f32() {
+        return None;
+    }
+    let collect = if p.map_is_btree {
+        "collect::<std::collections::BTreeMap<_, _>>()"
+    } else {
+        "collect()"
+    };
+    let source = if optional { "m" } else { p.name.as_str() };
+    let narrowed = format!(
+        "{source}.into_iter().map(|(k, v)| (k.into(), {})).{collect}",
+        cast_f32_leaves(value, "v", "f32")
+    );
+    let name = &p.name;
+    Some(match (optional, p.is_ref) {
+        (true, true) => format!("{name}.map(|m| {narrowed}).as_ref()"),
+        (true, false) => format!("{name}.map(|m| {narrowed})"),
+        (false, true) => format!("&{narrowed}"),
+        (false, false) => narrowed,
     })
 }
 

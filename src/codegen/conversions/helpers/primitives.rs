@@ -25,7 +25,8 @@ pub(crate) fn f32_map_conversion(name: &str, ty: &TypeRef, optional: bool, targe
     })
 }
 
-fn cast_f32_leaves(ty: &TypeRef, expr: &str, target: &str) -> String {
+/// `expr`, of type `ty`, with every `f32` leaf cast to `target`.
+pub(crate) fn cast_f32_leaves(ty: &TypeRef, expr: &str, target: &str) -> String {
     match ty {
         TypeRef::Primitive(PrimitiveType::F32) => format!("{expr} as {target}"),
         TypeRef::Optional(inner) => format!("{expr}.map(|o| {})", cast_f32_leaves(inner, "o", target)),

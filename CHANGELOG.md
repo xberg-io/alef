@@ -53,6 +53,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   (#1408).
 - Node: a struct field that is a map with `Vec<f32>` or `f32` values compiles. Its values cross as
   `Array<number>` and `number`, as the `.d.ts` declares them, not as `Float32Array` (#1411).
+- Node: functions and methods that take or return such a map compile, converting each value between `f64` and `f32`
+  (#1411).
 - Dart e2e tests pass `dart analyze` with trait-bridge stubs: a numeric vector return is a typed list,
   an optional parameter is nullable, `Uint64List` comes from flutter_rust_bridge and `dart:typed_data` is imported
   only when used. Error field checks compare `u64` and `usize` values as `BigInt`.

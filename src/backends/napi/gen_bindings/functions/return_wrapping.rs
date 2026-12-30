@@ -1,5 +1,6 @@
 use super::call_args::needs_napi_cast;
 use crate::backends::napi::wide_ints::wrap_core_value;
+use crate::codegen::conversions::cast_f32_leaves;
 use crate::codegen::generators;
 use crate::core::ir::TypeRef;
 use ahash::AHashSet;
@@ -21,6 +22,26 @@ fn json_value_return(expr: &str, returns_ref: bool) -> String {
     }
 }
 
+/// Widen a returned map's `f32` values to the `f64` the binding declares.
+fn f32_map_return(expr: &str, return_type: &TypeRef, returns_ref: bool) -> Option<String> {
+    let (map, optional) = match return_type {
+        TypeRef::Optional(inner) => (inner.as_ref(), true),
+        other => (other, false),
+    };
+    let TypeRef::Map(_, value) = map else {
+        return None;
+    };
+    if !value.contains_f32() {
+        return None;
+    }
+    let owned = if returns_ref { ".clone()" } else { "" };
+    Some(if optional {
+        format!("{expr}.map(|m| {})", cast_f32_leaves(map, &format!("m{owned}"), "f64"))
+    } else {
+        cast_f32_leaves(map, &format!("{expr}{owned}"), "f64")
+    })
+}
+
 #[allow(clippy::too_many_arguments)]
 /// NAPI-specific return wrapping for opaque instance methods.
 /// Extends the shared `wrap_return` with the u64/usize wrappers and the isize cast.
@@ -35,6 +56,9 @@ pub(in crate::backends::napi::gen_bindings) fn napi_wrap_return(
     mutex_types: &AHashSet<String>,
 ) -> String {
     if let Some(wrapped) = wrap_core_value(expr, return_type, returns_ref) {
+        return wrapped;
+    }
+    if let Some(wrapped) = f32_map_return(expr, return_type, returns_ref) {
         return wrapped;
     }
     match return_type {
@@ -192,6 +216,9 @@ pub(in crate::backends::napi::gen_bindings) fn napi_wrap_return_fn(
     mutex_types: &AHashSet<String>,
 ) -> String {
     if let Some(wrapped) = wrap_core_value(expr, return_type, returns_ref) {
+        return wrapped;
+    }
+    if let Some(wrapped) = f32_map_return(expr, return_type, returns_ref) {
         return wrapped;
     }
     match return_type {
