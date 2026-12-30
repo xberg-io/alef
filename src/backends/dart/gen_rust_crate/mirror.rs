@@ -680,14 +680,17 @@ pub(super) mod tests {
         );
         assert!(out.contains("-> Option<i64>"), "{out}");
         assert!(
-            out.contains("real.retry_after().map(|x| x.as_millis() as i64)"),
+            out.contains("real.retry_after().map(|x| x.as_millis().try_into().unwrap_or(i64::MAX))"),
             "{out}"
         );
 
         let mut bare = String::new();
         emit_mirror_error(&mut bare, &duration_error(TypeRef::Duration), "demo");
         assert!(bare.contains("-> i64"), "{bare}");
-        assert!(bare.contains("real.retry_after().as_millis() as i64"), "{bare}");
+        assert!(
+            bare.contains("real.retry_after().as_millis().try_into().unwrap_or(i64::MAX)"),
+            "{bare}"
+        );
     }
 
     #[test]
@@ -719,7 +722,7 @@ pub(super) mod tests {
                 generated.contains(&format!("pub fn {expected}(&self)")),
                 "{fields:?}: {generated}"
             );
-            assert!(generated.contains("real.retry_after().map(|x| x.as_millis() as i64)"));
+            assert!(generated.contains("real.retry_after().map(|x| x.as_millis().try_into().unwrap_or(i64::MAX))"));
             for field in fields {
                 assert!(
                     generated.contains(&format!("{field}: i64")),
@@ -800,8 +803,8 @@ pub(super) mod tests {
             1,
             "{generated}"
         );
-        assert!(generated.contains("real.retry_after().as_millis() as i64"));
-        assert!(generated.contains("real.get_retry_after().as_millis() as i64"));
+        assert!(generated.contains("real.retry_after().as_millis().try_into().unwrap_or(i64::MAX)"));
+        assert!(generated.contains("real.get_retry_after().as_millis().try_into().unwrap_or(i64::MAX)"));
     }
 
     /// The regression this task fixes: an opaque wrapper's `inner` field names the host path

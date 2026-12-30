@@ -6,3 +6,15 @@ int _alefUnsigned(BigInt value, String name, int bits) {
   }
   return value.toSigned(64).toInt();
 }
+{% if optional %}
+/// C reads the largest value of the type as "absent", so a caller cannot pass that value itself.
+int _alefOptionalUnsigned(BigInt? value, String name, int bits) {
+  if (value == null) {
+    return -1;
+  }
+  if (value == (BigInt.one << bits) - BigInt.one) {
+    throw RangeError('$name cannot be $value, which C reads as absent');
+  }
+  return _alefUnsigned(value, name, bits);
+}
+{% endif %}

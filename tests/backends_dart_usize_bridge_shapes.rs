@@ -13,6 +13,14 @@ use quote::ToTokens;
 
 const CORE: &str = r#"
 use std::collections::HashMap;
+use std::time::Duration;
+
+#[derive(Debug)]
+pub struct Error(String);
+impl From<String> for Error {
+    fn from(message: String) -> Error { Error(message) }
+}
+pub type Result<T> = std::result::Result<T, Error>;
 
 #[derive(Clone)]
 pub struct Table {
@@ -33,6 +41,7 @@ pub fn echo_index(index: Index) -> Index { index }
 pub struct Store {}
 impl Store {
     pub fn new() -> Store { Store {} }
+    pub fn forever(&self) -> Duration { Duration::MAX }
     pub fn from_sizes(_sizes: Vec<usize>) -> Store { Store {} }
     pub fn total(&self, values: Vec<usize>) -> usize { values.iter().sum() }
     pub fn borrowed(&self, values: &[usize]) -> usize { values.iter().sum() }
@@ -44,6 +53,12 @@ pub trait Sizer: 'static {
     fn lent(&self, values: &[usize], keyed: HashMap<usize, usize>, narrow: Option<u32>) -> Option<usize>;
     fn shared(&self, keyed: &HashMap<usize, usize>) -> HashMap<usize, usize>;
     fn nested(&self, rows: Vec<Option<usize>>) -> Option<Vec<usize>>;
+    fn pause(&self) -> Duration;
+    fn wait(&self) -> Result<Duration>;
+    fn pauses(&self) -> Vec<Vec<Duration>>;
+    fn gaps(&self) -> Vec<Vec<Option<usize>>>;
+    fn cube(&self) -> Vec<Vec<Vec<usize>>>;
+    fn pages(&self) -> Vec<Vec<HashMap<usize, usize>>>;
 }
 "#;
 
@@ -83,7 +98,21 @@ fn main() {
     assert_eq!(store.maybe(Some(vec![wide])), wide);
     assert_eq!(store.maybe(None), 0);
 
+    assert_eq!(store.forever(), i64::MAX);
+
     let bridge = SizerDartCallbacks {
+        pause: std::sync::Arc::new(|| -> DartFnFuture<i64> { Box::pin(async { 5 }) }),
+        wait: std::sync::Arc::new(|| -> DartFnFuture<i64> { Box::pin(async { -1 }) }),
+        pauses: std::sync::Arc::new(|| -> DartFnFuture<Vec<Vec<i64>>> { Box::pin(async { vec![vec![5]] }) }),
+        gaps: std::sync::Arc::new(move || -> DartFnFuture<Vec<Vec<Option<u64>>>> {
+            Box::pin(async move { vec![vec![Some(wide), None]] })
+        }),
+        cube: std::sync::Arc::new(move || -> DartFnFuture<Vec<Vec<Vec<u64>>>> {
+            Box::pin(async move { vec![vec![vec![wide]]] })
+        }),
+        pages: std::sync::Arc::new(move || -> DartFnFuture<Vec<Vec<std::collections::HashMap<u64, u64>>>> {
+            Box::pin(async move { vec![vec![[(wide, wide)].into()]] })
+        }),
         owned: std::sync::Arc::new(|values: Vec<u64>, limit: Option<u64>| -> DartFnFuture<u64> {
             Box::pin(async move { limit.unwrap_or(values[0]) })
         }),
@@ -108,6 +137,14 @@ fn main() {
     assert_eq!(bridge.lent(&[big], keyed.clone(), Some(1)), Some(big - 1));
     assert_eq!(bridge.shared(&keyed), keyed);
     assert_eq!(bridge.nested(vec![Some(big), None]), Some(vec![big]));
+    let five = std::time::Duration::from_millis(5);
+    assert_eq!(bridge.pause(), five);
+    let refused = bridge.wait().expect_err("a negative duration is refused");
+    assert!(format!("{refused:?}").contains("valid duration range"), "{refused:?}");
+    assert_eq!(bridge.pauses(), vec![vec![five]]);
+    assert_eq!(bridge.gaps(), vec![vec![Some(big), None]]);
+    assert_eq!(bridge.cube(), vec![vec![vec![big]]]);
+    assert_eq!(bridge.pages(), vec![vec![keyed.clone()]]);
     println!("usize_shapes_ok");
 }
 "#;

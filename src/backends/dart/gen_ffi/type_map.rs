@@ -45,7 +45,7 @@ pub(super) fn call_arg_name(p: &ParamDef) -> String {
         TypeRef::String | TypeRef::Path | TypeRef::Json | TypeRef::Vec(_) | TypeRef::Map(_, _) => {
             format!("{name}Native.cast<Utf8>()")
         }
-        TypeRef::Primitive(prim) if unsigned_bits(prim).is_some() => format!("{name}Native"),
+        _ if unsigned_param(p).is_some() => format!("{name}Native"),
         _ => name,
     }
 }
@@ -58,6 +58,18 @@ pub(super) fn unsigned_bits(prim: &PrimitiveType) -> Option<&'static str> {
         PrimitiveType::Usize => Some("sizeOf<Size>() * 8"),
         _ => None,
     }
+}
+
+/// The width and optionality of a parameter typed `BigInt` or `BigInt?`.
+pub(super) fn unsigned_param(p: &ParamDef) -> Option<(&'static str, bool)> {
+    let (ty, optional) = match &p.ty {
+        TypeRef::Optional(inner) => (inner.as_ref(), true),
+        ty => (ty, p.optional),
+    };
+    let TypeRef::Primitive(prim) = ty else {
+        return None;
+    };
+    unsigned_bits(prim).map(|bits| (bits, optional))
 }
 
 /// `raw`, the `int` C returned, read back as the unsigned value of its bits.

@@ -185,7 +185,7 @@ fn core_error_converts_into_every_mirror_variant_shape() {
         "the core error must convert into the mirror: {lib}"
     );
     assert!(
-        lib.contains("retry_after: retry_after.map(|value| value.as_millis() as i64)"),
+        lib.contains("retry_after: retry_after.map(|value| value.as_millis().try_into().unwrap_or(i64::MAX))"),
         "an optional duration must stay optional in the conversion: {lib}"
     );
     assert!(

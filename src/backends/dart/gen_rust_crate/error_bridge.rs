@@ -203,7 +203,7 @@ fn field_expression(binding: &str, field: &FieldDef, source_crate: &str, static_
         return optional_field_expression(binding, "", &inner, source_crate, static_text_module);
     }
     if let TypeRef::Duration = field.ty {
-        return format!("{binding}.as_millis() as i64");
+        return format!("{binding}.as_millis().try_into().unwrap_or(i64::MAX)");
     }
     if field.sanitized {
         return format!("{binding}.to_string()");

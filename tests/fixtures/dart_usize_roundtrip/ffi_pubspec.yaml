@@ -4,3 +4,8 @@ environment:
 dependencies:
   ffi: ^2.1.0
   freezed_annotation: ^3.1.0
+  json_annotation: ^4.9.0
+dev_dependencies:
+  freezed: ^4.0.2
+  build_runner: ^2.15.0
+  json_serializable: ^6.9.0

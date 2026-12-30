@@ -289,18 +289,19 @@ fn nested_return_conversion(method: &MethodDef, error_constructor: &str) -> Stri
     recover_range_error(method, target, &conversion, error, error_constructor)
 }
 
-/// Whether the return shape is one the direct conversions do not reach: an optional or map of
-/// widened numbers, a vector of either, or a duration.
+/// Whether the return shape is one the direct conversions do not reach: any widened shape but a
+/// number, a vector of numbers or a vector of such vectors.
 fn needs_nested_check(ty: &TypeRef) -> bool {
-    let nested = match ty {
-        TypeRef::Optional(_) | TypeRef::Map(_, _) | TypeRef::Duration => true,
-        TypeRef::Vec(element) => matches!(
-            element.as_ref(),
-            TypeRef::Optional(_) | TypeRef::Map(_, _) | TypeRef::Duration
-        ),
+    let direct = match ty {
+        TypeRef::Primitive(_) => true,
+        TypeRef::Vec(element) => match element.as_ref() {
+            TypeRef::Primitive(_) => true,
+            TypeRef::Vec(row) => matches!(row.as_ref(), TypeRef::Primitive(_)),
+            _ => false,
+        },
         _ => false,
     };
-    nested && needs_widening(ty)
+    !direct && needs_widening(ty)
 }
 
 /// `value`, a callback result as FRB carries it, as a `Result` of the trait's type.
@@ -317,7 +318,8 @@ fn checked_from_frb(ty: &TypeRef, value: &str) -> String {
             format!("{}::try_from({value})", primitive_name(prim))
         }
         TypeRef::Primitive(prim) => format!("{OK}({value} as {})", primitive_name(prim)),
-        TypeRef::Duration => format!("u64::try_from({value}).map(std::time::Duration::from_millis)"),
+        // A method call rather than `u64::try_from`, so it also reads as a suffix.
+        TypeRef::Duration => format!("{value}.try_into().map(std::time::Duration::from_millis)"),
         TypeRef::Optional(inner) => format!("{value}.map(|x| {}).transpose()", checked_from_frb(inner, "x")),
         TypeRef::Vec(element) => format!(
             "{value}.into_iter().map(|x| {}).collect::<Result<Vec<_>, _>>()",

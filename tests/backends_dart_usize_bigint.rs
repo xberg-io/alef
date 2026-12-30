@@ -259,12 +259,24 @@ fn usize_fields_and_arguments_round_trip_at_full_width_through_actual_frb() {
     );
 }
 
+const EXTENDED_OPTIONS: &str = r#"
+#[derive(Clone, serde::Serialize, serde::Deserialize)]
+#[serde(default)]
+#[alef(legacy_constructor_fields = ["enabled"])]
+pub struct Options { pub enabled: bool, pub limit: usize, pub extra: Option<usize> }
+impl Default for Options { fn default() -> Self { Self { enabled: false, limit: 7, extra: Some(9) } } }
+"#;
+
 /// Stands in for the C library: the symbols the generated `dart:ffi` calls look up.
 const FFI_STUB: &str = r#"
 #[no_mangle]
 pub extern "C" fn size_sample_echo_size(value: usize) -> usize { value }
 #[no_mangle]
 pub extern "C" fn size_sample_echo_wide(value: u64) -> u64 { value }
+#[no_mangle]
+pub extern "C" fn size_sample_or_largest(value: usize) -> usize { value }
+#[no_mangle]
+pub extern "C" fn size_sample_or_widest(value: u64) -> u64 { value }
 #[no_mangle]
 pub extern "C" fn size_sample_largest(_present: u32) -> usize { usize::MAX }
 #[no_mangle]
@@ -282,10 +294,12 @@ fn usize_and_u64_cross_the_dart_ffi_style_unsigned() {
 pub fn echo_size(value: usize) -> usize { value }
 pub fn echo_wide(value: u64) -> u64 { value }
 pub fn largest(present: u32) -> Option<usize> { (present != 0).then_some(usize::MAX) }
+pub fn or_largest(value: Option<usize>) -> usize { value.unwrap_or(usize::MAX) }
+pub fn or_widest(value: Option<u64>) -> u64 { value.unwrap_or(u64::MAX) }
 "#;
     let directory = tempfile::tempdir().unwrap();
     let root = directory.path();
-    std::fs::write(root.join("lib.rs"), CORE).unwrap();
+    std::fs::write(root.join("lib.rs"), format!("{CORE}{EXTENDED_OPTIONS}")).unwrap();
     let api = alef::extract::extractor::extract(&[&root.join("lib.rs")], "size-sample", "1.0.0", None).unwrap();
     let config: NewAlefConfig = toml::from_str(
         "[workspace]\nlanguages = [\"dart\"]\n[[crates]]\nname = \"size-sample\"\nsources = [\"src/lib.rs\"]\n\
@@ -299,24 +313,19 @@ pub fn largest(present: u32) -> Option<usize> { (present != 0).then_some(usize::
         .iter()
         .find(|file| file.path.to_string_lossy().ends_with("_ffi.dart"))
         .unwrap();
-    // The `part` files come from `build_runner`, which a library of functions gives nothing to do,
-    // and a hardened Dart VM refuses the bare library name, so the probe loads it by path.
+    // A hardened Dart VM refuses the bare library name, so the probe loads it by path.
     let library = format!(
         "{}size_sample_ffi{}",
         std::env::consts::DLL_PREFIX,
         std::env::consts::DLL_SUFFIX
     );
     let path = root.join(&library).display().to_string().replace('\\', "/");
-    let dart: String = generated
+    let dart = generated
         .content
-        .lines()
-        .filter(|line| !line.starts_with("part "))
-        .map(|line| format!("{line}\n"))
-        .collect::<String>()
         .replace(&format!("return '{library}';"), &format!("return '{path}';"));
     assert!(dart.contains(&path), "the loader names another library:\n{dart}");
     for (name, content) in [
-        ("generated.dart", dart.as_str()),
+        ("lib/size_sample_ffi.dart", dart.as_str()),
         ("stub.rs", FFI_STUB),
         (
             "check.dart",
@@ -327,7 +336,9 @@ pub fn largest(present: u32) -> Option<usize> { (present != 0).then_some(usize::
             include_str!("fixtures/dart_usize_roundtrip/ffi_pubspec.yaml"),
         ),
     ] {
-        std::fs::write(root.join(name), content).unwrap();
+        let destination = root.join(name);
+        std::fs::create_dir_all(destination.parent().unwrap()).unwrap();
+        std::fs::write(destination, content).unwrap();
     }
     let run = |program: &str, arguments: &[&str]| {
         let output = std::process::Command::new(program)
@@ -348,6 +359,8 @@ pub fn largest(present: u32) -> Option<usize> { (present != 0).then_some(usize::
         &["--edition=2021", "--crate-type=cdylib", "stub.rs", "-o", &library],
     );
     run("dart", &["pub", "get"]);
+    // The data classes are `@freezed`, so their parts have to be built.
+    run("dart", &["run", "build_runner", "build"]);
     let stdout = run("dart", &["run", "check.dart"]);
-    assert_eq!(stdout.matches("usize_ffi_cases=9").count(), 1, "{stdout}");
+    assert_eq!(stdout.matches("usize_ffi_cases=17").count(), 1, "{stdout}");
 }

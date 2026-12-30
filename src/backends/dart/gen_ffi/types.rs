@@ -10,6 +10,18 @@ use crate::backends::dart::template_env;
 /// The Dart type of `Vec<u8>`.
 pub(super) const BYTES_TYPE: &str = "Uint8List";
 
+/// The default of the argument of `field`: the recorded Rust one, else that of a constructor
+/// extension, as a constant or, for a `BigInt`, a fallback.
+fn default_of(ty: &TypeDef, field: &FieldDef, field_defaults: Option<&FieldDefaults<'_>>) -> Option<FieldDefault> {
+    if let Some(default) = field_defaults.and_then(|defaults| defaults.default_for(ty, field)) {
+        return Some(default);
+    }
+    ty.constructor_extension_value(field)?;
+    super::super::constructor_defaults::literal(field, Surface::Ffi)
+        .map(FieldDefault::Const)
+        .or_else(|| super::super::constructor_defaults::fallback(field, Surface::Ffi).map(FieldDefault::Dart))
+}
+
 /// Emit a Dart class for a struct-style type.
 ///
 /// For types with no fields (opaque handles), the class wraps an opaque
@@ -40,16 +52,10 @@ pub(super) fn emit_type(
 
     let visible_fields: Vec<_> = binding_fields(&ty.fields).collect();
 
-    let default_of = |field: &FieldDef| {
-        field_defaults
-            .and_then(|defaults| defaults.default_for(ty, field))
-            .or_else(|| {
-                ty.constructor_extension_value(field)
-                    .and_then(|_| super::super::constructor_defaults::literal(field, Surface::Ffi))
-                    .map(FieldDefault::Const)
-            })
-    };
-    let defaults: Vec<_> = visible_fields.iter().map(|field| default_of(field)).collect();
+    let defaults: Vec<_> = visible_fields
+        .iter()
+        .map(|field| default_of(ty, field, field_defaults))
+        .collect();
 
     let holds_bytes = visible_fields
         .iter()
@@ -143,7 +149,8 @@ fn emit_fallback_class(
             Some(FieldDefault::Const(value)) => format!("this.{name} = {value}"),
             Some(FieldDefault::Dart(value)) => {
                 initializers.push(format!("{name} = {name} ?? {value}"));
-                format!("{ty_str}? {name}")
+                // An optional field's type is nullable already.
+                format!("{}? {name}", ty_str.trim_end_matches('?'))
             }
             Some(FieldDefault::Rust) | None => format!("required this.{name}"),
         });

@@ -13,15 +13,13 @@ pub(super) fn literal(field: &FieldDef, surface: Surface) -> Option<String> {
     render(&field.ty, value, surface)
 }
 
-/// The expression a flutter_rust_bridge constructor falls back to for a `BigInt` argument, which
-/// has no constant form.
+/// The expression a constructor falls back to for a `BigInt` argument, which has no constant form.
 pub(super) fn fallback(field: &FieldDef, surface: Surface) -> Option<String> {
     let ty = match &field.ty {
         TypeRef::Optional(inner) => inner.as_ref(),
         ty => ty,
     };
-    if surface != Surface::Frb
-        || literal(field, surface).is_some()
+    if literal(field, surface).is_some()
         || !matches!(ty, TypeRef::Primitive(primitive) if dart_primitive_is_bigint(primitive))
     {
         return None;

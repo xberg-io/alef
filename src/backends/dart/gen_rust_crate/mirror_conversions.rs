@@ -346,9 +346,9 @@ fn field_from_expr(field: &FieldDef, source_crate_name: &str) -> String {
         TypeRef::Map(k, v_ty) => map_from_expr(name, k, v_ty, field.optional, field.core_wrapper.clone()),
         TypeRef::Duration => {
             if field.optional {
-                format!("v.{name}.map(|d| d.as_millis() as i64)")
+                format!("v.{name}.map(|d| d.as_millis().try_into().unwrap_or(i64::MAX))")
             } else {
-                format!("v.{name}.as_millis() as i64")
+                format!("v.{name}.as_millis().try_into().unwrap_or(i64::MAX)")
             }
         }
         TypeRef::Primitive(_) | TypeRef::Unit => {
@@ -772,7 +772,7 @@ fn map_from_expr(name: &str, k: &TypeRef, v_ty: &TypeRef, optional: bool, core_w
             return map_named_from_expr(name, key_conv, mirror_name, optional, core_wrapper);
         }
         TypeRef::Primitive(_) => "v as _".to_string(),
-        TypeRef::Duration => "v.as_millis() as i64".to_string(),
+        TypeRef::Duration => "v.as_millis().try_into().unwrap_or(i64::MAX)".to_string(),
         TypeRef::Path => "v.to_string_lossy().into_owned()".to_string(),
         nested if needs_widening(nested) => to_frb(nested, "v", Held::Owned),
         _ => "v.into()".to_string(),

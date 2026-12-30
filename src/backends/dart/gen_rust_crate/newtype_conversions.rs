@@ -169,7 +169,7 @@ fn fallback(expr: &str, ty: &TypeRef, direction: Direction, name: &str) -> Strin
         (Direction::ToCore, TypeRef::Char) => format!("({expr}).chars().next().unwrap_or_default()"),
         (Direction::FromCore, TypeRef::Path) => format!("({expr}).to_string_lossy().into_owned()"),
         (Direction::ToCore, TypeRef::Path) => format!("std::path::PathBuf::from({expr})"),
-        (Direction::FromCore, TypeRef::Duration) => format!("({expr}).as_millis() as i64"),
+        (Direction::FromCore, TypeRef::Duration) => format!("({expr}).as_millis().try_into().unwrap_or(i64::MAX)"),
         (Direction::ToCore, TypeRef::Duration) => crate::codegen::checked_int::checked_millis_expr(expr, name),
         (Direction::ToCore, TypeRef::Primitive(primitive)) if super::conversions::frb_narrows_integer(primitive) => {
             super::conversions::from_frb_cast(expr, primitive, name, "_")

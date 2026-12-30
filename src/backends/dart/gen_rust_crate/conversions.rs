@@ -330,7 +330,7 @@ pub(super) fn to_frb(ty: &TypeRef, value: &str, held: Held) -> String {
             let deref = if owned { "" } else { "*" };
             format!("{deref}{value} as {}", frb_rust_type_inner(ty))
         }
-        TypeRef::Duration => format!("{value}.as_millis() as i64"),
+        TypeRef::Duration => format!("{value}.as_millis().try_into().unwrap_or(i64::MAX)"),
         TypeRef::Optional(inner) => {
             let borrow = if matches!(held, Held::Borrowed) {
                 ".as_ref()"

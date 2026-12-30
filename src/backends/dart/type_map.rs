@@ -14,7 +14,7 @@ pub struct DartMapper;
 /// Whether the flutter_rust_bridge binding surfaces `prim` as `BigInt` rather than `int`: an
 /// unsigned 64-bit or pointer-width value does not fit the signed `int`, so it crosses the bridge
 /// as `u64`, and every other integer widens to `i64`. The binding types, the FRB Rust signature and
-/// the e2e literals must all agree on this one answer. The `dart:ffi` style keeps `usize` an `int`.
+/// the e2e literals must all agree on this one answer.
 pub(crate) fn dart_primitive_is_bigint(prim: &PrimitiveType) -> bool {
     matches!(prim, PrimitiveType::U64 | PrimitiveType::Usize)
 }
@@ -24,17 +24,8 @@ impl TypeMapper for DartMapper {
         match prim {
             PrimitiveType::Bool => Cow::Borrowed("bool"),
             prim if dart_primitive_is_bigint(prim) => Cow::Borrowed("BigInt"),
-            PrimitiveType::U8
-            | PrimitiveType::I8
-            | PrimitiveType::U16
-            | PrimitiveType::I16
-            | PrimitiveType::U32
-            | PrimitiveType::I32
-            | PrimitiveType::U64
-            | PrimitiveType::I64
-            | PrimitiveType::Usize
-            | PrimitiveType::Isize => Cow::Borrowed("int"),
             PrimitiveType::F32 | PrimitiveType::F64 => Cow::Borrowed("double"),
+            _ => Cow::Borrowed("int"),
         }
     }
 

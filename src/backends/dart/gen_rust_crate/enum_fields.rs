@@ -112,10 +112,12 @@ pub(super) fn enum_variant_field_conv(binding: &str, field: &FieldDef, source_cr
         TypeRef::String => binding.to_string(),
         TypeRef::Char => format!("{binding}.to_string()"),
         TypeRef::Path => format!("{binding}.to_string_lossy().into_owned()"),
-        TypeRef::Duration => format!("{binding}.as_millis() as i64"),
+        TypeRef::Duration => format!("{binding}.as_millis().try_into().unwrap_or(i64::MAX)"),
         TypeRef::Map(key, value) if matches!(value.as_ref(), TypeRef::Duration) => {
             let key = map_key_to_frb(key);
-            format!("{binding}.into_iter().map(|(k, v)| ({key}, v.as_millis() as i64)).collect()")
+            format!(
+                "{binding}.into_iter().map(|(k, v)| ({key}, v.as_millis().try_into().unwrap_or(i64::MAX))).collect()"
+            )
         }
         TypeRef::Map(key, value) if matches!(value.as_ref(), TypeRef::Path) => {
             let key = map_key_to_frb(key);
@@ -152,7 +154,9 @@ fn vector_field_expression(binding: &str, inner: &TypeRef, vec_inner_core_wrappe
             }
         }
         TypeRef::String => binding.to_string(),
-        TypeRef::Duration => format!("{binding}.into_iter().map(|d| d.as_millis() as i64).collect()"),
+        TypeRef::Duration => {
+            format!("{binding}.into_iter().map(|d| d.as_millis().try_into().unwrap_or(i64::MAX)).collect()")
+        }
         TypeRef::Path => format!("{binding}.into_iter().map(|p| p.to_string_lossy().into_owned()).collect()"),
         _ => format!("{binding}.into_iter().map(|s| s.into()).collect()"),
     }

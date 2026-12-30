@@ -5,7 +5,7 @@ use crate::core::ir::{FunctionDef, ParamDef, TypeRef};
 use super::result_presence::{PrimarySignature, emit_presence_lookup, indent_fragment, presence_gate};
 use super::type_map::{
     call_arg_name, dart_callable_return, dart_callable_type, dart_param_name, dart_public_return, dart_wrapper_param,
-    native_param_type, native_return_type, unsigned_bits, unwrap_return_expr,
+    native_param_type, native_return_type, unsigned_param, unwrap_return_expr,
 };
 
 /// Emit a Dart function that resolves its C symbol via `_lib.lookupFunction`.
@@ -169,13 +169,14 @@ pub(super) fn emit_function(
 /// not leave an allocation behind.
 fn emit_params_setup(params: &[ParamDef], out: &mut String) {
     for p in params {
-        if let TypeRef::Primitive(prim) = &p.ty
-            && let Some(bits) = unsigned_bits(prim)
-        {
+        if let Some((bits, optional)) = unsigned_param(p) {
             let name = dart_param_name(&p.name);
-            out.push_str(&format!(
-                "  final {name}Native = _alefUnsigned({name}, '{name}', {bits});\n"
-            ));
+            let check = if optional {
+                "_alefOptionalUnsigned"
+            } else {
+                "_alefUnsigned"
+            };
+            out.push_str(&format!("  final {name}Native = {check}({name}, '{name}', {bits});\n"));
         }
     }
     for p in params {

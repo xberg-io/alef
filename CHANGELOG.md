@@ -218,6 +218,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Dart (flutter_rust_bridge style): the generated Rust crate compiles when trait callbacks, opaque method parameters or
   map keys carry `usize` or another widened integer. Callback results that are optional, maps or nested are range-checked,
   and callback `Duration` parameters and results are converted (#1400).
+- Dart (flutter_rust_bridge style): a `Duration` above `i64::MAX` milliseconds saturates instead of wrapping.
 
 ### Changed (BREAKING)
 
@@ -269,7 +270,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   wrap. Migrate callers as for `u64`. `isize` is unchanged (#1386).
 - **Breaking** (Dart, `dart:ffi` style): `usize` is `BigInt` instead of `int`, so values above `i64::MAX` no longer read
   as negative. `u64` and `usize` arguments and results now convert between `BigInt` and the C integer, and an argument
-  outside the C type's range throws `RangeError`; before, a `u64` function did not compile in Dart (#1386).
+  outside the C type's range throws `RangeError`; before, a `u64` function did not compile in Dart. An optional argument
+  refuses the type's largest value, which C reads as absent. A `usize` or `u64` constructor extension field keeps its
+  default and no longer has a `const` constructor; an explicit `null` for an optional one takes the default too. Another
+  `usize` field's recorded default has no `BigInt` constant: an optional field starts `null`, and a field defaulted only
+  by serde is `required` (#1386).
 
 ## [1.5.0] - 2026-12-29
 
