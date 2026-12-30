@@ -461,3 +461,15 @@ fn test_scaffold_java_javadoc_plugin_fails_build_on_javadoc_warning() {
         String::from_utf8_lossy(&broken_output.stderr),
     );
 }
+
+/// A class file built with preview features loads only on the JDK release that built it, and the
+/// foreign function and memory API the bindings use is final since JDK 22 (#1445).
+#[test]
+fn test_scaffold_java_pom_enables_no_preview_features() {
+    let all_files = scaffold(&test_api(), &test_config(), &[Language::Java]).unwrap();
+    let files = language_files(&all_files);
+    let pom = files.iter().find(|f| f.path.ends_with("pom.xml")).unwrap();
+
+    assert!(pom.content.contains("<release>"), "{}", pom.content);
+    assert!(!pom.content.contains("--enable-preview"), "{}", pom.content);
+}

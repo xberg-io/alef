@@ -246,6 +246,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Java and Zig: a `serde_json::Value` parameter of a function, method or factory is passed to C as a NUL-terminated
   copy of its text; Java serializes a value that is not a `String` first. Zig treats a `char` parameter the same way
   (#1433).
+- Java: the scaffolded `pom.xml` and the Java and Kotlin e2e projects no longer pass `--enable-preview`, so the
+  published jar loads on any JDK from the release it targets on, without the flag (#1445). An existing `pom.xml` is
+  not rewritten unless the scaffold rewrites it: remove the flag there.
 
 ### Changed (BREAKING)
 
