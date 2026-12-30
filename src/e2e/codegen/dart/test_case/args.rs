@@ -463,7 +463,7 @@ fn render_json_object_arg(
             render_string_arg(args, arg_def, arg_index, arg_value, ctx);
             return;
         }
-        render_json_object_with_element_type(setup_lines, args, arg_def, elem_type, arg_value, ctx);
+        render_json_object_with_element_type(setup_lines, args, arg_def, arg_index, elem_type, arg_value, ctx);
     } else if ctx.options_via == "from_json" {
         render_json_object_from_json_options(setup_lines, args, arg_def, arg_value, ctx);
     } else if ctx.call_recipe.should_materialize_json_object(arg_def, arg_value) && arg_value.is_null() {
@@ -481,12 +481,13 @@ fn render_json_object_with_element_type(
     setup_lines: &mut Vec<String>,
     args: &mut Vec<String>,
     arg_def: &ArgMapping,
+    arg_index: usize,
     elem_type: &str,
     arg_value: &serde_json::Value,
     ctx: &DartArgContext<'_>,
 ) {
     if arg_value.is_object() {
-        render_json_object_element_object(setup_lines, args, arg_def, elem_type, arg_value, ctx);
+        render_json_object_element_object(setup_lines, args, arg_def, arg_index, elem_type, arg_value, ctx);
     } else if elem_type == "String" && arg_value.is_array() {
         render_json_object_string_array(setup_lines, args, arg_def, arg_value, ctx);
     } else if let Some(items) = arg_value.as_array() {
@@ -521,6 +522,7 @@ fn render_json_object_element_object(
     setup_lines: &mut Vec<String>,
     args: &mut Vec<String>,
     arg_def: &ArgMapping,
+    arg_index: usize,
     elem_type: &str,
     arg_value: &serde_json::Value,
     ctx: &DartArgContext<'_>,
@@ -544,8 +546,15 @@ fn render_json_object_element_object(
         format!("'{escaped_json}'")
     };
     setup_lines.push(format!("final {var_name} = await {dart_fn}(json: {json_source});"));
-    if ctx.is_frb_bridge_call {
-        let dart_param_name = underscore_camel_case(&arg_def.name);
+    // The wrapper's shape follows the declared parameter name, which the fixture's need not be.
+    let param_name = ctx
+        .target_params
+        .param_for(&arg_def.name, arg_index)
+        .map_or(arg_def.name.as_str(), |param| param.name.as_str());
+    let is_named =
+        crate::backends::dart::config_param_is_named_optional(param_name, elem_type, ctx.type_defs, ctx.enums);
+    if ctx.is_frb_bridge_call || is_named {
+        let dart_param_name = underscore_camel_case(param_name);
         args.push(format!("{dart_param_name}: {var_name}"));
     } else {
         args.push(var_name);
