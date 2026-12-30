@@ -44,6 +44,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   crate the scaffold creates and the Elixir modules under `lib/`, not into the package root (#1341). Delete the
   files an earlier run left in `packages/ruby`, `packages/elixir`, `packages/r` and `packages/rR`, and any
   hand-written shim that includes one of them, such as `packages/ruby/lib.rs`.
+- Java: the generated `pom.xml` pins checkstyle 14.6.0, maven-enforcer-plugin 3.8.0 and
+  maven-source-plugin 3.5.0 (#1416).
 
 ### Fixed
 
@@ -254,6 +256,25 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Dart (flutter_rust_bridge style): trait callbacks taking or returning a mirrored type inside an option or container
   compile.
 - Dart (flutter_rust_bridge style): a `Duration` above `i64::MAX` milliseconds saturates instead of wrapping.
+- Go e2e and test apps require testify only when a generated file imports it and spell `go.mod` as
+  `go mod tidy` does. Registry mode now runs `go mod tidy` (with `GOPROXY=direct`), deferring it only when it
+  fails, and the stage cache misses when an unstamped output was edited, so a hand edit to such an e2e or test-app
+  output (a `go.mod`, a `package.json`) is now reverted on the next run; declare the file under
+  `[workspace.ownership] user_owned` to keep it (#1421).
+- Registry-mode `go mod tidy` defers only a version that is not published yet. A checksum failure is fatal, other
+  failures are reported as themselves and are fatal under `--strict`, and a `GOPROXY` you set, `off` included, is
+  left alone (#1421).
+- `alef e2e generate` and `alef test-apps generate` keep a newer `vitest`, `rollup` or `@types/node` pin from
+  the committed `package.json`, such as one `alef update` raised. A range that cannot be compared, such as
+  `^4 || ^5`, is kept with a warning (#1422).
+- `alef scaffold` formats what it writes, so it and `alef generate` leave the same bytes in shared manifests
+  such as `pyproject.toml`. Only files the run wrote are formatted (#1419).
+- Formatting no longer names a file to poly beside the directory holding it, which made `poly fmt` fail with
+  "file changed while it was being processed", for example on `.cargo/config.toml` (#1418).
+- `alef update` runs composer at the repository root when it holds `composer.json`, not in the PHP output
+  directory, which has none (#1420).
+- `alef update` with pnpm ends with `pnpm install --no-frozen-lockfile`, so the lockfile no longer records the
+  `up` step's peer overrides, which a frozen install rejected where `autoInstallPeers: true` (#1413).
 
 ### Changed (BREAKING)
 

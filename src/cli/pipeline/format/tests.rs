@@ -847,3 +847,33 @@ fn failed_convergence_dry_run_is_recorded_not_treated_as_dirty() {
     assert_eq!(pass.skipped.len(), 1);
     escalate_missing_toolchains(pass.skipped, false).expect_err("a failed dry run must be fatal");
 }
+
+/// poly refuses a file that two of its workers process at once, which is what naming a file beside
+/// the directory holding it does (alef#1418). Repeated because the race is not deterministic.
+#[test]
+fn a_file_named_beside_its_directory_is_not_formatted_twice_at_once() {
+    if !is_tool_available("poly") {
+        return;
+    }
+    let dir = tempfile::tempdir().expect("tempdir");
+    let root = dir.path().canonicalize().expect("canonical root");
+    let cargo_config = root.join(".cargo/config.toml");
+    std::fs::create_dir_all(root.join(".cargo")).expect("create .cargo");
+
+    for run in 0..30 {
+        std::fs::write(
+            &cargo_config,
+            "[target.wasm32-unknown-unknown]\nrustflags = [\n  \"-C\",\n  \"a\",\n]\n",
+        )
+        .expect("write unformatted config");
+
+        poly_format_strict(&[root.clone(), cargo_config.clone(), cargo_config.clone()], &root)
+            .unwrap_or_else(|error| panic!("run {run}: {error:#}"));
+
+        let formatted = std::fs::read_to_string(&cargo_config).expect("read config");
+        assert!(
+            formatted.contains("rustflags = [\"-C\", \"a\"]"),
+            "run {run}: {formatted}"
+        );
+    }
+}

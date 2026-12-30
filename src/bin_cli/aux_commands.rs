@@ -171,7 +171,9 @@ pub(crate) fn handle(command: Commands, context: &DispatchContext) -> Result<Opt
                         let count = report.expected_count();
                         let managed_files = pipeline::managed_generated_files(&files);
 
-                        if managed_files
+                        // An unmanaged `go.mod` can change on its own and still needs
+                        // `go mod tidy`. ~keep
+                        if files
                             .iter()
                             .any(|file| report.changed_paths.contains(&base_dir.join(&file.path)))
                         {
@@ -496,7 +498,9 @@ pub(crate) fn handle(command: Commands, context: &DispatchContext) -> Result<Opt
                             }
                         }
 
-                        if managed_files
+                        // An unmanaged `go.mod` can change on its own and still needs
+                        // `go mod tidy`. ~keep
+                        if files
                             .iter()
                             .any(|file| report.changed_paths.contains(&base_dir.join(&file.path)))
                         {

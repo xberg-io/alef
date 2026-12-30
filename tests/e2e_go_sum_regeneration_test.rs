@@ -104,8 +104,8 @@ fn test_go_e2e_generation_includes_go_mod() {
         "go.mod must define the e2e submodule"
     );
     assert!(
-        go_mod_file.content.contains("require ("),
-        "go.mod must have a require block"
+        go_mod_file.content.contains("\nrequire "),
+        "go.mod must have a require directive"
     );
     assert!(
         go_mod_file.content.contains("github.com/test/testlib"),

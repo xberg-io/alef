@@ -165,9 +165,27 @@ pub(crate) fn handle(command: Commands, context: &DispatchContext) -> Result<Opt
                     tracing::info!("Generating scaffolding for: {}", format_languages(&languages));
                 }
                 let files = pipeline::scaffold(&api, resolved_cfg, &languages, config_path)?;
-                let count = pipeline::write_scaffold_files(&files, &base_dir)?;
+                let report = pipeline::write_scaffold_files_report(&files, &base_dir, false)?;
+                let count = report.changed_count();
                 let scaffold_paths = pipeline::stampable_output_paths(&files, &base_dir);
-                pipeline::finalize_hashes(&scaffold_paths, &sources_hash, &alef_toml_bytes)?;
+                // Only what this run wrote: a skipped, refused or user-owned file keeps its
+                // bytes. A licence copy stays verbatim. ~keep
+                let mirrors = crate::scaffold::license::Mirrors::of(&base_dir);
+                let written: std::collections::BTreeSet<_> = files
+                    .iter()
+                    .filter(|file| !mirrors.contains(file))
+                    .map(|file| base_dir.join(&file.path))
+                    .filter(|path| report.changed_paths.contains(path))
+                    .collect();
+                // poly skips a stamped file, so the stamps come off before formatting.
+                pipeline::unstamp_before_formatting(&written.iter().cloned().collect());
+                let formatted = pipeline::format_scaffolded_paths(&base_dir, &written);
+                let stamped = scaffold_paths
+                    .into_iter()
+                    .filter(|path| !report.user_owned_paths.contains(path))
+                    .collect();
+                pipeline::finalize_hashes(&stamped, &sources_hash, &alef_toml_bytes)?;
+                formatted?;
                 // The stage manifest passed to `write_stage_hash` is deliberately every path
                 // `pipeline::scaffold` returned, not `scaffold_paths`'s marker-filtered subset.
                 // `is_stage_cached`'s disk-presence check (`cache::outputs_exist`) only ever

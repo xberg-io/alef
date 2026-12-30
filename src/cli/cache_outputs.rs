@@ -3,7 +3,8 @@
 //! Split out of [`crate::cli::cache`] because it answers a different question from the rest of
 //! that module. A cache key ([`crate::cli::cache_identity`]) says *what* was generated and by
 //! which alef build; these two predicates say whether the files that generation produced are
-//! still on disk and still unmodified. Both must hold before a skip is honest.
+//! still on disk and still unmodified. Both must hold before a skip is honest. The stage seed list,
+//! which vouches for the unmarked outputs, is written and verified here too.
 //!
 //! [`outputs_exist`] alone was the whole check, and existence turned out not to be enough: a
 //! consumer appended a line to a generated file, re-ran `alef generate` with `.alef/` intact,
@@ -12,7 +13,10 @@
 //! [`stamped_outputs_agree_with_disk`] is what makes the hit mean something. ~keep
 
 use std::fs;
-use std::path::Path;
+use std::path::{Path, PathBuf};
+
+use crate::cli::cache::{hashes_dir, write_manifest};
+use crate::core::backend::GeneratedFile;
 
 /// Check that all files listed in a manifest exist on disk. False if any listed file is missing,
 /// if the manifest is empty, or if the manifest could not be read at all.
@@ -102,8 +106,63 @@ pub(crate) fn stamped_outputs_agree_with_disk(manifest_path: &Path) -> bool {
     true
 }
 
-/// Whether every create-once seed recorded in `record_path` is still on disk. No record means the
-/// stage emitted none, or predates the record.
+/// Record the unmarked files a stage emitted, with the content the stage left them with, so that
+/// deleting or editing one misses the cache. An unmarked file carries no stamp to disagree with.
+///
+/// Kept apart from the output manifest, whose paths alef formats, stamps and sweeps.
+pub fn write_stage_seeds(
+    crate_name: &str,
+    stage: &str,
+    files: &[GeneratedFile],
+    base_dir: &Path,
+) -> anyhow::Result<()> {
+    let seeds: Vec<PathBuf> = files
+        .iter()
+        .filter(|file| !file.carries_alef_marker())
+        .map(|file| base_dir.join(&file.path))
+        .filter(|path| path.exists())
+        .collect();
+    let record = hashes_dir(crate_name).join(format!("{stage}.seeds"));
+    let digests = digest_record(&record);
+    if seeds.is_empty() {
+        for stale in [&record, &digests] {
+            if stale.exists() {
+                fs::remove_file(stale)?;
+            }
+        }
+        return Ok(());
+    }
+    write_manifest(&record, &seeds)?;
+    let lines: Vec<String> = seeds
+        .iter()
+        .filter_map(|path| Some(format!("{}\t{}", content_digest(path)?, path.to_string_lossy())))
+        .collect();
+    fs::write(digests, lines.join("\n"))?;
+    Ok(())
+}
+
+fn digest_record(seed_record: &Path) -> PathBuf {
+    seed_record.with_extension("seed-digests")
+}
+
+fn content_digest(path: &Path) -> Option<String> {
+    fs::read(path)
+        .ok()
+        .map(|bytes| blake3::hash(&bytes).to_hex().to_string())
+}
+
+/// Whether every seed recorded by [`write_stage_seeds`] is still on disk, unedited. No record means
+/// the stage emitted none, or predates the record.
 pub(crate) fn seeds_exist(record_path: &Path) -> bool {
-    !record_path.exists() || outputs_exist(record_path)
+    if !record_path.exists() {
+        return true;
+    }
+    let Ok(digests) = fs::read_to_string(digest_record(record_path)) else {
+        return false;
+    };
+    outputs_exist(record_path)
+        && digests
+            .lines()
+            .filter_map(|line| line.split_once('\t'))
+            .all(|(digest, path)| content_digest(Path::new(path)).as_deref() == Some(digest))
 }

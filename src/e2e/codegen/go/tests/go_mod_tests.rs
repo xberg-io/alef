@@ -7,11 +7,18 @@
 //!
 //! Split out of `tests.rs`, which is over the 1000-line cap and may not grow.
 
-use super::render_go_mod;
+use super::{Testify, render_go_mod};
 
 #[test]
 fn render_go_mod_without_extras() {
-    let out = render_go_mod("github.com/example/mylib", None, "v1.0.0", None, None);
+    let out = render_go_mod(
+        "github.com/example/mylib",
+        None,
+        "v1.0.0",
+        None,
+        None,
+        Testify::Imported,
+    );
     assert!(
         out.contains("github.com/example/mylib v1.0.0"),
         "should contain main module require"
@@ -32,7 +39,14 @@ fn render_go_mod_includes_testify_indirect_deps() {
     // abort with "updates to go.mod needed; ... go mod tidy". The generated
     // test_app must carry a complete dependency graph so it builds without a
     // manual tidy (and offline).
-    let out = render_go_mod("github.com/example/mylib", None, "v1.0.0", None, None);
+    let out = render_go_mod(
+        "github.com/example/mylib",
+        None,
+        "v1.0.0",
+        None,
+        None,
+        Testify::Imported,
+    );
     for indirect in [
         "github.com/stretchr/objx v0.5.3 // indirect",
         "go.yaml.in/yaml/v3 v3.0.5 // indirect",
@@ -49,7 +63,14 @@ fn render_go_mod_registry_mode_uses_sibling_module_path() {
     // Registry mode (no replace): the main module must NOT be a subpath of the
     // module under test, or Go ignores the `require` directive and resolves a
     // stray upstream tag instead of the pinned version.
-    let out = render_go_mod("github.com/example/mylib", None, "v1.0.0", None, None);
+    let out = render_go_mod(
+        "github.com/example/mylib",
+        None,
+        "v1.0.0",
+        None,
+        None,
+        Testify::Imported,
+    );
     assert!(
         out.contains("module github.com/example/mylib-e2e"),
         "registry-mode main module must be a sibling path, got: {out}"
@@ -70,6 +91,7 @@ fn render_go_mod_local_mode_uses_nested_module_path() {
         "v0.0.0",
         None,
         None,
+        Testify::Imported,
     );
     assert!(
         out.contains("module github.com/example/mylib/e2e"),
@@ -85,7 +107,14 @@ fn render_go_mod_with_extras_includes_requires() {
         "github.com/tree-sitter/go-tree-sitter".to_string(),
         ExtraDepSpec::Simple("v0.24.0".to_string()),
     );
-    let out = render_go_mod("github.com/example/mylib", None, "v1.0.0", Some(&extras), None);
+    let out = render_go_mod(
+        "github.com/example/mylib",
+        None,
+        "v1.0.0",
+        Some(&extras),
+        None,
+        Testify::Imported,
+    );
     assert!(
         out.contains("github.com/tree-sitter/go-tree-sitter v0.24.0"),
         "should include tree-sitter extra, got: {out}"
@@ -110,6 +139,7 @@ fn render_go_mod_extras_with_replace_directive() {
         "v0.0.0",
         Some(&extras),
         None,
+        Testify::Imported,
     );
     assert!(
         out.contains("github.com/upstream/lib v0.5.0"),
@@ -125,8 +155,22 @@ fn render_go_mod_extras_with_replace_directive() {
 fn render_go_mod_empty_extras_matches_no_extras() {
     use crate::core::config::manifest_extras::ManifestExtras;
     let extras = ManifestExtras::default();
-    let without_empty = render_go_mod("github.com/example/mylib", None, "v1.0.0", None, None);
-    let with_empty = render_go_mod("github.com/example/mylib", None, "v1.0.0", Some(&extras), None);
+    let without_empty = render_go_mod(
+        "github.com/example/mylib",
+        None,
+        "v1.0.0",
+        None,
+        None,
+        Testify::Imported,
+    );
+    let with_empty = render_go_mod(
+        "github.com/example/mylib",
+        None,
+        "v1.0.0",
+        Some(&extras),
+        None,
+        Testify::Imported,
+    );
     assert_eq!(without_empty, with_empty, "empty extras should be equivalent to None");
 }
 
@@ -146,7 +190,14 @@ fn render_go_mod_extras_are_sorted_deterministically() {
         "github.com/m-middle/lib".to_string(),
         ExtraDepSpec::Simple("v3.0.0".to_string()),
     );
-    let out = render_go_mod("github.com/example/mylib", None, "v1.0.0", Some(&extras), None);
+    let out = render_go_mod(
+        "github.com/example/mylib",
+        None,
+        "v1.0.0",
+        Some(&extras),
+        None,
+        Testify::Imported,
+    );
     let first_idx = out.find("github.com/a-first/lib").expect("should find a-first");
     let middle_idx = out.find("github.com/m-middle/lib").expect("should find m-middle");
     let last_idx = out.find("github.com/z-last/lib").expect("should find z-last");
@@ -167,7 +218,14 @@ fn render_go_mod_extras_handles_detailed_form_with_version() {
         "github.com/example/with-features".to_string(),
         ExtraDepSpec::Detailed(table),
     );
-    let out = render_go_mod("github.com/example/mylib", None, "v1.0.0", Some(&extras), None);
+    let out = render_go_mod(
+        "github.com/example/mylib",
+        None,
+        "v1.0.0",
+        Some(&extras),
+        None,
+        Testify::Imported,
+    );
     assert!(
         out.contains("github.com/example/with-features v0.25.0"),
         "should extract version from detailed form, got: {out}"
@@ -187,7 +245,14 @@ fn render_go_mod_extras_skips_entries_without_version() {
         "github.com/example/no-version".to_string(),
         ExtraDepSpec::Detailed(table),
     );
-    let out = render_go_mod("github.com/example/mylib", None, "v1.0.0", Some(&extras), None);
+    let out = render_go_mod(
+        "github.com/example/mylib",
+        None,
+        "v1.0.0",
+        Some(&extras),
+        None,
+        Testify::Imported,
+    );
     assert!(
         !out.contains("github.com/example/no-version"),
         "should skip extras without version field, got: {out}"
@@ -202,8 +267,22 @@ fn render_go_mod_extras_idempotent() {
         "github.com/tree-sitter/go-tree-sitter".to_string(),
         ExtraDepSpec::Simple("v0.24.0".to_string()),
     );
-    let first = render_go_mod("github.com/example/mylib", None, "v1.0.0", Some(&extras), None);
-    let second = render_go_mod("github.com/example/mylib", None, "v1.0.0", Some(&extras), None);
+    let first = render_go_mod(
+        "github.com/example/mylib",
+        None,
+        "v1.0.0",
+        Some(&extras),
+        None,
+        Testify::Imported,
+    );
+    let second = render_go_mod(
+        "github.com/example/mylib",
+        None,
+        "v1.0.0",
+        Some(&extras),
+        None,
+        Testify::Imported,
+    );
     assert_eq!(first, second, "re-rendering with same extras should be stable");
 }
 
@@ -218,6 +297,7 @@ fn render_go_mod_direct_require_block_is_alphabetical() {
         "v1.16.2",
         None,
         None,
+        Testify::Imported,
     );
     let testify_idx = out
         .find("github.com/stretchr/testify")
@@ -254,6 +334,7 @@ fn render_go_mod_merges_dependency_go_mod_indirect_requires() {
         "v1.16.2",
         None,
         Some(dir.path()),
+        Testify::Imported,
     );
 
     // (a) direct require block is alphabetical: testify before the xberg module.
@@ -319,6 +400,7 @@ fn render_go_mod_excludes_extra_that_duplicates_dependency_direct_require() {
         "v0.0.0",
         Some(&extras),
         Some(dir.path()),
+        Testify::Imported,
     );
 
     let occurrences = out.matches("github.com/tree-sitter/go-tree-sitter").count();
@@ -354,6 +436,7 @@ fn render_go_mod_dependency_with_no_extra_requires_matches_testify_only() {
         "v1.0.0",
         None,
         Some(dir.path()),
+        Testify::Imported,
     );
     let without_dependency_dir = render_go_mod(
         "github.com/xberg-io/example/packages/go",
@@ -361,6 +444,7 @@ fn render_go_mod_dependency_with_no_extra_requires_matches_testify_only() {
         "v1.0.0",
         None,
         None,
+        Testify::Imported,
     );
     assert_eq!(
         with_dependency_dir, without_dependency_dir,
