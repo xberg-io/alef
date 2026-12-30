@@ -640,7 +640,7 @@ fn apply_client_method_shape(
     info.result_is_option = configured_result_is_option(call, lang) || is_optional_bytes(&method.return_type);
     if info.result_is_bytes && matches!(info.result_type_name, ResultTypeName::Unresolvable { .. }) {
         info.result_type_name = ResultTypeName::Unverified {
-            name: call.function.to_pascal_case(),
+            name: name.to_pascal_case(),
             basis: UnverifiedBasis::DeclaredNonStruct,
         };
     }
