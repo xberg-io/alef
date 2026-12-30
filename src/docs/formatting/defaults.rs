@@ -369,12 +369,10 @@ fn format_empty_map(inner_ty: &TypeRef, lang: Language, ffi_prefix: &str) -> Str
         Language::Rust => "`HashMap::new()`".to_string(),
         Language::Ffi | Language::C | Language::Jni => "`NULL`".to_string(),
         Language::R => "`list()`".to_string(),
-        Language::Kotlin
-        | Language::KotlinAndroid
-        | Language::Swift
-        | Language::Dart
-        | Language::Gleam
-        | Language::Zig => "`{}`".to_string(),
+        Language::Kotlin | Language::KotlinAndroid | Language::Swift | Language::Dart | Language::Gleam => {
+            "`{}`".to_string()
+        }
+        Language::Zig => "`.{}`".to_string(),
     }
 }
 

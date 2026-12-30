@@ -158,7 +158,7 @@ pub fn doc_type(ty: &TypeRef, lang: Language, ffi_prefix: &str) -> String {
                 Language::Swift => format!("[{kty}: {vty}]"),
                 Language::Dart => format!("Map<{kty}, {vty}>"),
                 Language::Gleam => format!("Dict({kty}, {vty})"),
-                Language::Zig => format!("std.StringHashMap({vty})"),
+                Language::Zig => format!("std.json.ArrayHashMap({vty})"),
             }
         }
         TypeRef::Named(name) if name.starts_with('(') && name.ends_with(')') => {
