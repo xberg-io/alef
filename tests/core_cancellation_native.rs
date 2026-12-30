@@ -36,7 +36,8 @@ scan_limited = "sample_core::scan_limited_with_options"
 const PASSED: &str = "core cancellation: passed";
 
 const CORE_MANIFEST: &str = "[package]\nname='sample-core'\nversion='0.1.0'\nedition='2024'\n\
-    [dependencies]\nserde={version='1',features=['derive']}\nthiserror='2'\ntokio={version='1',features=['time']}\n";
+    [dependencies]\nserde={version='1',features=['derive']}\nthiserror='2'\ntokio={version='1',features=['time']}\n\
+    [lints.rust]\nunexpected_cfgs={level='warn',check-cfg=['cfg(alef)']}\n";
 
 fn prepare(root: &Path, language: &str) -> (ApiSurface, ResolvedCrateConfig) {
     let source = root.join("crates/sample-core/src/lib.rs");
