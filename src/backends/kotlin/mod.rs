@@ -30,3 +30,5 @@ pub use gen_bindings::jni_emitter::{
 };
 
 pub use gen_bindings::literal_normalizer;
+
+pub(crate) use gen_bindings::redacted_decode;

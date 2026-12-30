@@ -194,10 +194,12 @@ pub(crate) fn gen_jni_dispatcher_file_with_exceptions(
                 .map(|p| {
                     let ty_ref = substitute_trait_carrier_type(api, bridge_cfg, &p.ty);
                     let ty = kotlin_type_str_visible(&ty_ref, p.optional, &visible_type_names, &mut imports);
-                    format!(
+                    let decode = format!(
                         "mapper.convertValue(args.get(\"{}\"), object : com.fasterxml.jackson.core.type.TypeReference<{}>() {{}})",
                         p.name, ty
-                    )
+                    );
+                    let rust_type = crate::codegen::secret_errors::named_in(&ty_ref);
+                    crate::backends::kotlin::redacted_decode(&decode, &rust_type)
                 })
                 .collect::<Vec<_>>()
                 .join(", ");
@@ -234,6 +236,14 @@ pub(crate) fn gen_jni_dispatcher_file_with_exceptions(
         imports.insert("kotlinx.coroutines.runBlocking".to_string());
     }
 
+    let param_types = own_methods
+        .iter()
+        .flat_map(|method| &method.params)
+        .map(|p| crate::codegen::secret_errors::named_in(&substitute_trait_carrier_type(api, bridge_cfg, &p.ty)))
+        .collect::<Vec<_>>()
+        .join(", ");
+    let read_args = crate::backends::kotlin::redacted_decode("mapper.readTree(argsJson)", &param_types);
+
     let mut implemented: Vec<minijinja::Value> = own_methods
         .iter()
         .map(|method| {
@@ -260,6 +270,7 @@ pub(crate) fn gen_jni_dispatcher_file_with_exceptions(
         crate::alef_context! {
             trait_name => trait_name,
             has_super_trait => bridge_cfg.super_trait.is_some(),
+            read_args => read_args,
             methods => methods,
             implemented => implemented,
             has_defaulted_methods => has_defaulted_methods,

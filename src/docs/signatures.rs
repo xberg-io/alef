@@ -1,7 +1,7 @@
 use crate::core::config::Language;
 use crate::core::ir::{ApiSurface, FunctionDef, MethodDef, TypeRef};
 use crate::docs::formatting::{IdentifierPosition, report_identifier_violation};
-use crate::docs::naming::{field_name, method_name, to_camel_case, type_name};
+use crate::docs::naming::{field_name, method_name, param_name, to_camel_case, type_name};
 use crate::docs::rust_types::{rust_param_type_in, rust_receiver, rust_return_type_in};
 use crate::docs::type_mapping::{FFI_HANDLE_TYPE_NAME, doc_type};
 use heck::ToSnakeCase;
@@ -187,7 +187,7 @@ pub(crate) fn render_method_signature_with_override(
                 .params
                 .iter()
                 .map(|p| {
-                    let pname = field_name(&p.name, lang);
+                    let pname = param_name(&p.name, lang);
                     let pty = doc_type(&p.ty, lang, ffi_prefix);
                     format!("{pname}: {pty}")
                 })

@@ -8,7 +8,7 @@ use crate::docs::doc_cleaning::{
 use crate::docs::examples::render_function_example;
 use crate::docs::examples::{render_function_example_with_api, render_positional_elixir_example};
 use crate::docs::formatting::{doc_type_with_optional, escape_table_cell, format_error_phrase};
-use crate::docs::naming::{field_name, func_name, lang_code_fence};
+use crate::docs::naming::{func_name, lang_code_fence, param_name};
 use crate::docs::rust_types::{rust_param_type_in, rust_return_type_in};
 use crate::docs::signatures::{render_elixir_fn_sig, render_function_signature, takes_abort_signal};
 use crate::docs::{doc_type, template_env, version_labels};
@@ -169,7 +169,7 @@ pub(super) fn push_parameters_table(
     out.push_str("| Name | Type | Required | Description |\n");
     out.push_str("|------|------|----------|-------------|\n");
     for (idx, param) in params.iter().enumerate() {
-        let pname = field_name(&param.name, lang);
+        let pname = param_name(&param.name, lang);
         // An Elixir method has no keyword lowering or generated arities.
         let optional = if lang == Language::Elixir && !free_function {
             param.optional

@@ -79,7 +79,7 @@ class {{ trait_name }}JniDispatcher(private val impl: I{{ trait_name }}) {
 {% else %}
         try {
 {% endif %}
-            val args = mapper.readTree(argsJson)
+            val args = {{ read_args }}
             val result: Any? =
                 when (method) {
 {% for m in methods %}

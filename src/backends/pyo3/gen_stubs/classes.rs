@@ -425,29 +425,25 @@ fn gen_method_stub(
     streaming_return_types: &std::collections::HashMap<(Option<String>, String), String>,
     owner_shadowed_builtins: &[&str],
 ) -> String {
-    let (required, optional): (Vec<_>, Vec<_>) = method.params.iter().partition(|p| !p.optional);
-
-    let mut params: Vec<String> = required
-        .iter()
-        .map(|p| {
-            let param_type = substitute_capsule_type(&python_type(&p.ty), capsule_names);
-            let param_type = qualify_parameter_type(&p.name, &param_type);
-            let param_type = qualify_shadowed_builtin_types(&param_type, owner_shadowed_builtins);
-            format!("{}: {}", p.name, param_type)
+    // Declaration order with the native signature's defaults: reordering would rebind positional
+    // calls (#1384). ~keep
+    let params: Vec<String> = crate::backends::pyo3::py_signature::python_signature_params(&method.params, |_| false)
+        .into_iter()
+        .map(|entry| {
+            let p = entry.param;
+            let type_str = substitute_capsule_type(&python_type(&p.ty), capsule_names);
+            let type_str = qualify_parameter_type(&p.name, &type_str);
+            let type_str = qualify_shadowed_builtin_types(&type_str, owner_shadowed_builtins);
+            if !entry.defaulted {
+                return format!("{}: {}", p.name, type_str);
+            }
+            if type_str.ends_with("| None") {
+                format!("{}: {type_str} = None", p.name)
+            } else {
+                format!("{}: {type_str} | None = None", p.name)
+            }
         })
         .collect();
-
-    params.extend(optional.iter().map(|p| {
-        let type_str = substitute_capsule_type(&python_type(&p.ty), capsule_names);
-        let type_str = qualify_parameter_type(&p.name, &type_str);
-        let type_str = qualify_shadowed_builtin_types(&type_str, owner_shadowed_builtins);
-        let param_type = if !type_str.ends_with("| None") {
-            format!("{} | None", type_str)
-        } else {
-            type_str
-        };
-        format!("{}: {} = None", p.name, param_type)
-    }));
 
     let streaming_key = (owner_type.map(str::to_string), method.name.clone());
     let is_streaming = streaming_return_types.contains_key(&streaming_key);

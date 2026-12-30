@@ -520,6 +520,18 @@ pub(crate) fn qualify_shadowed_type(java_type: &str, package: &str, variant_name
     result
 }
 
+/// The Jackson decode of `json` into `token`, which spells the Rust type expression `rust_type`.
+///
+/// Jackson quotes the value it refuses, so a type that holds a secret is read through `JsonUtil`,
+/// which replaces the parser's exception before a caller, a log or native code sees it. ~keep
+pub(crate) fn read_json(mapper: &str, json: &str, token: &str, rust_type: &str) -> String {
+    if crate::codegen::secret_errors::is_secret_bearing(rust_type) {
+        format!("JsonUtil.readRedacted({mapper}, {json}, {token})")
+    } else {
+        format!("{mapper}.readValue({json}, {token})")
+    }
+}
+
 /// Generate the JsonUtil class for centralized JSON deserialization.
 pub(crate) fn gen_json_util_class(package: &str, main_class: &str) -> String {
     let header = crate::core::hash::header(crate::core::hash::CommentStyle::DoubleSlash);

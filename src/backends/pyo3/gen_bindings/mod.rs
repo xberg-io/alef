@@ -49,6 +49,7 @@ pub(crate) fn probe_python() -> String {
 mod components;
 mod config;
 mod configured;
+use crate::backends::pyo3::keyword_params::rename_keyword_parameters;
 use crate::backends::pyo3::trait_bridge::scoped_context::lazy_readers;
 use crate::codegen::private_accessors::{with_private_accessor_fields_except, with_private_accessor_methods};
 use configured::ConfiguredPyo3Backend;
@@ -134,6 +135,7 @@ impl Backend for ConfiguredPyo3Backend {
         // wrapper, so two same-named entries would otherwise produce duplicate `#[pyfunction]`
         self.validate_host_aliases(api, config)?;
         let sorted_api = crate::backends::ir_order::with_sorted_items(api).with_deduped_functions();
+        let sorted_api = rename_keyword_parameters(&sorted_api);
         let deduped_api = with_private_accessor_fields_except(&sorted_api, lazy_readers(config));
         let api = &deduped_api;
         let active_trait_bridges: Vec<crate::core::config::TraitBridgeConfig> = config
@@ -1169,6 +1171,7 @@ impl Backend for ConfiguredPyo3Backend {
         let _class_names = crate::codegen::error_gen::reserve_python_class_names(config, &api.types, &api.enums);
         // Rust binding does — Python has no `#[cfg]`, so two same-named defs in the `.pyi`
         let sorted_api = crate::backends::ir_order::with_sorted_items(api).with_deduped_functions();
+        let sorted_api = rename_keyword_parameters(&sorted_api);
         let deduped_api = with_private_accessor_methods(&sorted_api, lazy_readers(config));
         public_files::generate_type_stubs(&deduped_api, config)
     }
@@ -1181,6 +1184,7 @@ impl Backend for ConfiguredPyo3Backend {
         let _secrets = crate::codegen::secret_errors::record_secret_bearing_types(api);
         let _class_names = crate::codegen::error_gen::reserve_python_class_names(config, &api.types, &api.enums);
         let sorted_api = crate::backends::ir_order::with_sorted_items(api).with_deduped_functions();
+        let sorted_api = rename_keyword_parameters(&sorted_api);
         let deduped_api = with_private_accessor_methods(&sorted_api, lazy_readers(config));
         public_files::generate_public_api(&deduped_api, config)
     }
@@ -1191,7 +1195,8 @@ impl Backend for ConfiguredPyo3Backend {
         config: &ResolvedCrateConfig,
     ) -> anyhow::Result<Vec<GeneratedFile>> {
         let _secrets = crate::codegen::secret_errors::record_secret_bearing_types(api);
-        let mut files = service_api::generate(&crate::backends::ir_order::with_sorted_items(api), config)?;
+        let sorted_api = crate::backends::ir_order::with_sorted_items(api);
+        let mut files = service_api::generate(&rename_keyword_parameters(&sorted_api), config)?;
         if managed_runtime::has_async(api) {
             for file in files
                 .iter_mut()

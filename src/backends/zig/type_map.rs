@@ -10,7 +10,9 @@ use std::borrow::Cow;
 ///   is recovered at the wrapper boundary via the alef-backend-ffi `_len()` companion
 ///   functions, so no NUL-terminator sentinel is required
 /// - Optionals use Zig's `?T` syntax
-/// - Collections use `[]const T` for arrays and `std.StringHashMap(T)` for maps
+/// - `std.json.ArrayHashMap` is unmanaged, so `.{}` is an empty map that needs no allocator, and
+///   `std.json` can read and write it
+/// - Collections use `[]const T` for arrays and `std.json.ArrayHashMap(T)` for maps
 pub struct ZigMapper;
 
 impl TypeMapper for ZigMapper {
@@ -66,7 +68,7 @@ impl TypeMapper for ZigMapper {
     }
 
     fn map(&self, _key: &str, value: &str) -> String {
-        format!("std.StringHashMap({value})")
+        format!("std.json.ArrayHashMap({value})")
     }
 
     fn error_wrapper(&self) -> &str {

@@ -240,8 +240,8 @@ fn should_keep_the_parameter_order_and_defaults_of_the_native_stub() {
     let message = class_body(&options_py, "Message");
 
     assert!(
-        message.contains("    def describe(self, prefix: str, suffix: str | None = None) -> str:"),
-        "required parameters come first, as in the stub:\n{message}"
+        message.contains("    def describe(self, suffix: str | None = None, prefix: str | None = None) -> str:"),
+        "declaration order with the native defaults, as in the stub:\n{message}"
     );
     assert!(
         message.contains("_to_rust_message(self).describe(suffix=suffix, prefix=prefix)"),

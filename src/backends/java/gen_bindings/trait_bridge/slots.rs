@@ -137,6 +137,11 @@ pub(super) fn direct_return_for(ty: &TypeRef) -> Option<DirectReturn> {
 /// bounds the `reinterpret()` call so the full binary payload is readable even when
 /// it contains embedded NUL bytes (fixes issue #114).
 pub(super) fn format_unmarshal_param(local: &str, segment: &str, ty: &TypeRef, bytes_len: Option<&str>) -> String {
+    let read = |json: &str, token: &str| {
+        let rust_type = crate::codegen::secret_errors::named_in(ty);
+        crate::backends::java::gen_bindings::helpers::read_json("JSON", json, token, &rust_type)
+    };
+    let local_json = format!("{local}_json");
     match ty {
         TypeRef::Primitive(_) => String::new(),
         TypeRef::Bytes => {
@@ -153,19 +158,24 @@ pub(super) fn format_unmarshal_param(local: &str, segment: &str, ty: &TypeRef, b
         }
         TypeRef::Named(type_name) => {
             format!(
-                "String {local}_json = {segment}.reinterpret(Long.MAX_VALUE).getString(0);\n            {type_name} {local} = JSON.readValue({local}_json, {type_name}.class);"
+                "String {local}_json = {segment}.reinterpret(Long.MAX_VALUE).getString(0);\n            {type_name} {local} = {};",
+                read(&local_json, &format!("{type_name}.class"))
             )
         }
         TypeRef::Optional(_) => {
             let java_ty = java_type(ty);
+            let token = format!("new com.fasterxml.jackson.core.type.TypeReference<{java_ty}>() {{ }}");
             format!(
-                "{java_ty} {local} = {segment}.equals(MemorySegment.NULL) ? null : JSON.readValue({segment}.reinterpret(Long.MAX_VALUE).getString(0), new com.fasterxml.jackson.core.type.TypeReference<{java_ty}>() {{ }});"
+                "{java_ty} {local} = {segment}.equals(MemorySegment.NULL) ? null : {};",
+                read(&format!("{segment}.reinterpret(Long.MAX_VALUE).getString(0)"), &token)
             )
         }
         TypeRef::Vec(_) | TypeRef::Map(_, _) => {
             let java_ty = java_type(ty);
+            let token = format!("new com.fasterxml.jackson.core.type.TypeReference<{java_ty}>() {{ }}");
             format!(
-                "String {local}_json = {segment}.reinterpret(Long.MAX_VALUE).getString(0);\n            {java_ty} {local} = JSON.readValue({local}_json, new com.fasterxml.jackson.core.type.TypeReference<{java_ty}>() {{ }});"
+                "String {local}_json = {segment}.reinterpret(Long.MAX_VALUE).getString(0);\n            {java_ty} {local} = {};",
+                read(&local_json, &token)
             )
         }
         TypeRef::Json | TypeRef::Duration | TypeRef::Char | TypeRef::Unit => {

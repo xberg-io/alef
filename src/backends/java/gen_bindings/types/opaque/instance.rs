@@ -509,16 +509,16 @@ fn emit_json_named_result(out: &mut String, return_type_name: &str, context: &Re
 }
 
 fn named_return_expressions(return_type_name: &str, optional: bool) -> (String, String) {
+    let token = format!("{return_type_name}.class");
+    let read =
+        crate::backends::java::gen_bindings::helpers::read_json("STREAM_MAPPER", "json", &token, return_type_name);
     if optional {
         return (
             "java.util.Optional.empty()".to_owned(),
-            format!("return java.util.Optional.of(STREAM_MAPPER.readValue(json, {return_type_name}.class));"),
+            format!("return java.util.Optional.of({read});"),
         );
     }
-    (
-        "null".to_owned(),
-        format!("return STREAM_MAPPER.readValue(json, {return_type_name}.class);"),
-    )
+    ("null".to_owned(), format!("return {read};"))
 }
 
 fn emit_string_result(out: &mut String, context: &ResultMarshalling<'_>) {

@@ -77,7 +77,7 @@
                     throw failure("failed to serialize chunk", null);
                 }
                 String json = jsonPtr.reinterpret(Long.MAX_VALUE).getString(0);
-                return STREAM_MAPPER.readValue(json, {{ item_type }}.class);
+                return {{ read }};
             } catch (Throwable error) {
                 primary = error instanceof {{ exception_class }} || error instanceof RuntimeException
                     ? error

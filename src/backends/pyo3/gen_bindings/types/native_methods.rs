@@ -182,21 +182,18 @@ pub(in crate::backends::pyo3::gen_bindings) fn render_delegated_methods(
     let mut out = String::new();
     let to_native = format!("_to_rust_{}", typ.name.to_snake_case());
     for method in delegated_methods(typ, api) {
-        let (required, optional): (Vec<_>, Vec<_>) = method.params.iter().partition(|p| !p.optional);
         let mut signature = vec!["self".to_string()];
-        signature.extend(
-            required
-                .iter()
-                .map(|p| format!("{}: {}", p.name, crate::backends::pyo3::type_map::python_type(&p.ty))),
-        );
-        signature.extend(optional.iter().map(|p| {
-            let hint = crate::backends::pyo3::type_map::python_type(&p.ty);
-            let hint = if hint.ends_with("| None") {
-                hint
+        let entries = crate::backends::pyo3::py_signature::python_signature_params(&method.params, |_| false);
+        signature.extend(entries.into_iter().map(|entry| {
+            let hint = crate::backends::pyo3::type_map::python_type(&entry.param.ty);
+            if !entry.defaulted {
+                return format!("{}: {hint}", entry.param.name);
+            }
+            if hint.ends_with("| None") {
+                format!("{}: {hint} = None", entry.param.name)
             } else {
-                format!("{hint} | None")
-            };
-            format!("{}: {hint} = None", p.name)
+                format!("{}: {hint} | None = None", entry.param.name)
+            }
         }));
         let call_args = method
             .params

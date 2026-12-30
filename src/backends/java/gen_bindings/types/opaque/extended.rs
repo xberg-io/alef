@@ -468,6 +468,12 @@ pub(super) fn gen_streaming_method(
         crate::alef_context! {
             iterator_class => format!("{}StreamingIterator", crate::codegen::naming::to_class_name(&adapter.name)),
             item_type => symbols.item_type,
+            read => crate::backends::java::gen_bindings::helpers::read_json(
+                "STREAM_MAPPER",
+                "json",
+                &format!("{}.class", symbols.item_type),
+                &symbols.item_type,
+            ),
             method_name => symbols.method_name,
             request_type => symbols.request_type,
             request_param => symbols.request_param,
