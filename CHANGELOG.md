@@ -42,16 +42,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
-- **Breaking:** Swift services: `ServiceError.registrationFailed` carries the message, and only the configurators
-  listed in `[[crates.services]]` exist. Dart service registrations throw instead of returning a status (#1434).
-- **Breaking:** generated e2e HTTP tests no longer fall back to a built-in server address. They use `SUT_URL`, else
-  `MOCK_SERVER_URL` (Java also reads the `SUT_URL` and `mockServerUrl` system properties), and fail when none is
-  set. An explicit `SUT_URL` wins in every language. PHP and Java tests now reach the server their harness starts, and
-  the unused Kotlin `SutServerSetup.kt` is no longer generated (#1442).
 - The TypeScript e2e global setup keeps a preset `MOCK_SERVER_URL` when `SUT_URL` names another server (#1442).
-- **Breaking:** `[[crates.services]] skip_languages` leaves out the host wrapper files (`App.java`, `Service.php`, `service.ts`,
-  the Zig service module and the like) for that language; the native glue is still generated. It had no effect
-  before (#1432).
 - Node: the unused second `service.ts` under `packages/node` is no longer written (#1432).
 - Ruby, Elixir and R: without `[crates.output]` or `[workspace.output_template]`, the sources are written into the
   crate the scaffold creates and the Elixir modules under `lib/`, not into the package root (#1341). Delete the
@@ -101,9 +92,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   crate compiles (#1448).
 - PHP: free functions that take or return a `transparent_string` type compile (#1449).
 - Elixir: `on_load` no longer registers streaming handles a second time; their `resource_impl` already does.
-- **Breaking:** PHP: a tagged enum class rejects a tag no variant has when it is deserialized, instead of panicking
-  later or silently using the core default. Elixir: a resource type that cannot be registered fails the NIF load
-  instead of panicking (#1444).
 - Scaffold: `poly.toml` keeps, or regains, `[engines.rumdl.lang.markdown.format]` when a Markdown file has MkDocs /
   Zensical admonitions or content tabs, whose indented bodies poly's default formatter flattens (#1447).
 - Dart e2e tests pass `dart analyze` with trait-bridge stubs: a numeric vector return is a typed list,
@@ -451,6 +439,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   entrypoint parameters must be `Send`, also for a synchronous entrypoint. The thread that polls the server has a 16 MiB
   stack. Migration: code that calls `Native`
   directly receives that message; match `{:error, _}`. Scaffolded crates need `tokio` with the `sync` feature.
+- **Breaking:** Swift services: `ServiceError.registrationFailed` carries the message, and only the configurators
+  listed in `[[crates.services]]` exist. Dart service registrations throw instead of returning a status (#1434).
+- **Breaking:** generated e2e HTTP tests no longer fall back to a built-in server address. They use `SUT_URL`, else
+  `MOCK_SERVER_URL` (Java also reads the `SUT_URL` and `mockServerUrl` system properties), and fail when none is
+  set. An explicit `SUT_URL` wins in every language. PHP and Java tests now reach the server their harness starts, and
+  the unused Kotlin `SutServerSetup.kt` is no longer generated (#1442).
+- **Breaking:** `[[crates.services]] skip_languages` leaves out the host wrapper files (`App.java`, `Service.php`, `service.ts`,
+  the Zig service module and the like) for that language; the native glue is still generated. It had no effect
+  before (#1432).
+- **Breaking:** PHP: a tagged enum class rejects a tag no variant has when it is deserialized, instead of panicking
+  later or silently using the core default. Elixir: a resource type that cannot be registered fails the NIF load
+  instead of panicking (#1444).
 
 ## [1.5.0] - 2026-12-29
 
