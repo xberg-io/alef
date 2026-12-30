@@ -210,6 +210,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `alef all` validates the Rust call module and function that the generated tests import (#1379).
 - Generated e2e tests and snippets no longer declare `result` twice when a fixture argument is also named `result`
   (#1387).
+- Dart e2e tests and snippets pass a typed `config` object by name when the wrapper declares `{T? config}` (#1393).
+- Dart e2e builds `u64` and `usize` lists as `Uint64List` with `BigInt` elements, opaque methods returning `Option` or
+  `Vec` of widened integers convert them, and the Dart API docs show `BigInt` for `u64`.
 
 ### Changed (BREAKING)
 
@@ -256,6 +259,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   the native signature, stubs and facade, and method stubs and forwarded dataclass methods list parameters in
   declaration order. Check positional calls through a forwarded dataclass method (#1384).
 - **Breaking** (Rust API): `ResolvedCrateConfig` and `RawCrateConfig` gain the public field `core_cancellation`.
+- **Breaking** (Dart, flutter_rust_bridge style): `usize`, `Option<usize>` and containers of `usize` are `BigInt`,
+  `BigInt?`, `Uint64List` and `BigInt` containers instead of `int` and `Int64List`, so values above `i64::MAX` no longer
+  wrap. Migrate callers as for `u64`. `isize` and the `dart:ffi` style are unchanged; trait callbacks, opaque `Vec`
+  parameters and map keys are not converted yet (#1386, #1400).
 
 ## [1.5.0] - 2026-12-29
 
