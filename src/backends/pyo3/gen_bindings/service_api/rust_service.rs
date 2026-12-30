@@ -28,6 +28,13 @@ pub(super) fn gen_service_rs(api: &ApiSurface, config: &ResolvedCrateConfig) -> 
             .collect()
     };
 
+    if !referenced_contracts.is_empty() {
+        out.push_str(&crate::backends::pyo3::template_env::render(
+            "service_api_rs_event_loop.rs.jinja",
+            crate::alef_context! {},
+        ));
+    }
+
     for contract in &referenced_contracts {
         gen_handler_bridge(&mut out, contract, &core_import);
     }
@@ -177,6 +184,13 @@ fn gen_run_pyfunction(
     ));
     out.push('\n');
 
+    if service
+        .registrations
+        .iter()
+        .any(|reg| find_contract(api, &reg.callback_contract).is_some())
+    {
+        out.push_str("    let event_loop = AlefEventLoop::start(_py)?;\n");
+    }
     out.push_str("    for entry in registrations.iter() {\n");
     out.push_str("        let tuple: &Bound<'_, PyTuple> = entry.cast()?;\n");
     out.push_str("        let method_name: String = tuple.get_item(0)?.extract()?;\n");

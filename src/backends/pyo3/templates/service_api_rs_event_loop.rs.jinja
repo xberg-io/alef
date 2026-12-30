@@ -1,0 +1,61 @@
+/// The asyncio loop that runs `async def` handlers for one entrypoint call, on its own
+/// thread: the calling thread is blocked in the Rust server until the entrypoint returns.
+struct AlefEventLoop {
+    event_loop: Py<PyAny>,
+    thread: Py<PyAny>,
+}
+
+impl AlefEventLoop {
+    const SOURCE: &'static std::ffi::CStr = cr#"
+import asyncio
+import threading
+
+
+def _serve(loop):
+    asyncio.set_event_loop(loop)
+    try:
+        loop.run_forever()
+    finally:
+        try:
+            tasks = asyncio.all_tasks(loop)
+            for task in tasks:
+                task.cancel()
+            loop.run_until_complete(asyncio.gather(*tasks, return_exceptions=True))
+            loop.run_until_complete(loop.shutdown_asyncgens())
+        finally:
+            loop.close()
+
+
+def start():
+    loop = asyncio.new_event_loop()
+    thread = threading.Thread(target=_serve, args=(loop,), name="alef-event-loop", daemon=True)
+    thread.start()
+    return loop, thread
+"#;
+
+    fn start(py: Python<'_>) -> PyResult<Self> {
+        let module = pyo3::types::PyModule::from_code(py, Self::SOURCE, c"alef_event_loop.py", c"alef_event_loop")?;
+        let (event_loop, thread) = module.getattr("start")?.call0()?.extract::<(Py<PyAny>, Py<PyAny>)>()?;
+        Ok(Self { event_loop, thread })
+    }
+
+    fn task_locals(&self, py: Python<'_>) -> pyo3_async_runtimes::TaskLocals {
+        pyo3_async_runtimes::TaskLocals::new(self.event_loop.bind(py).clone())
+    }
+}
+
+impl Drop for AlefEventLoop {
+    fn drop(&mut self) {
+        Python::attach(|py| {
+            let stopped = self.event_loop.bind(py).getattr("stop").and_then(|stop| {
+                self.event_loop
+                    .call_method1(py, "call_soon_threadsafe", (stop,))
+            });
+            // Joining a loop that was never told to stop would hang. ~keep
+            if let Err(error) = stopped.and_then(|_| self.thread.call_method0(py, "join")) {
+                error.write_unraisable(py, None);
+            }
+        });
+    }
+}
+

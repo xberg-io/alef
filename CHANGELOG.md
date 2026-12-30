@@ -238,6 +238,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   fields are not in the IR no longer has unknown keys refused.
 - C: a call named by its prefixed export is looked up in the core signature under its Rust name everywhere, so the
   status of a fallible `returns_void` call is checked (#1404).
+- Python: an `async def` service handler runs on an asyncio loop of its own thread, started for the entrypoint call,
+  so it can await; it used to fail with "no running event loop" (#1435).
 
 ### Changed (BREAKING)
 
