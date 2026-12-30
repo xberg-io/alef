@@ -86,6 +86,13 @@ pub fn error_code_type(prefix: &str) -> String {
     format!("{}ErrorCode", prefix.to_pascal_case())
 }
 
+/// Return the symbol that releases a byte buffer written through the out-pointer triple.
+///
+/// Format: `{prefix}_free_bytes`.
+pub fn free_bytes_symbol(prefix: &str) -> String {
+    format!("{prefix}_free_bytes")
+}
+
 /// Whether a Rust type name already starts with the PascalCase `[ffi] prefix`, so prepending the
 /// export prefix would spell it twice (`KITKitError`).
 pub fn carries_type_prefix(prefix: &str, name: &str) -> bool {

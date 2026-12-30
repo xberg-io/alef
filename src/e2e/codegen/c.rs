@@ -547,15 +547,17 @@ fn resolve_call_info(
         .or_else(|| return_shape::resolve_raw_c_result_type(call, lang, ir));
     let c_free_fn = overrides.and_then(|o| o.c_free_fn.clone());
     let c_engine_factory = overrides.and_then(|o| o.c_engine_factory.clone());
-    let result_is_option = overrides
-        .and_then(|o| if o.result_is_option { Some(true) } else { None })
-        .unwrap_or(call.result_is_option);
+    let result_is_option = configured_result_is_option(call, lang);
     let returns_void = call.returns_void;
-    // result_is_bytes is read from either the call-level config (preferred —
-    // the byte-buffer FFI shape is identical across languages that use the
-    // same FFI crate) or the per-language override (back-compat with the
-    // pattern used by Java / PHP / etc.).
-    let result_is_bytes = call.result_is_bytes || overrides.is_some_and(|o| o.result_is_bytes);
+    // The header follows the core signature, so it decides wherever it resolves; `result_is_bytes`
+    // (call-level or per-language) covers a call the IR does not name. ~keep
+    let declared = call.core_lookup_name(lang).and_then(|name| ir.signature(&name));
+    let result_is_bytes = declared.as_ref().map_or_else(
+        || call.effective_result_is_bytes(lang),
+        |signature| signature.return_type.returns_bytes_out_params(),
+    );
+    let result_is_option =
+        result_is_option || declared.is_some_and(|signature| is_optional_bytes(signature.return_type));
     let extra_args = overrides.map(|o| o.extra_args.clone()).unwrap_or_default();
     let mut args = call.args.clone();
     // `ir` is the Rust core's IR, so this lookup wants the Rust identity and must NOT
@@ -593,6 +595,54 @@ fn resolve_call_info(
         result_is_bytes,
         streaming: call.streaming_enabled(),
         extra_args,
+    }
+}
+
+fn configured_result_is_option(call: &CallConfig, lang: &str) -> bool {
+    call.result_is_option || call.overrides.get(lang).is_some_and(|o| o.result_is_option)
+}
+
+fn is_optional_bytes(return_type: &crate::core::ir::TypeRef) -> bool {
+    matches!(return_type, crate::core::ir::TypeRef::Optional(_)) && return_type.returns_bytes_out_params()
+}
+
+/// Re-read the byte-buffer shape of a client call from the method on the client's own type.
+///
+/// [`CallIr::signature`] matches by name alone and prefers a free function, which is a different
+/// export from `{prefix}_default_client_{name}` when the two share a name. ~keep
+fn apply_client_method_shape(
+    info: &mut ResolvedCallInfo,
+    call: &CallConfig,
+    lang: &str,
+    config: &ResolvedCrateConfig,
+    ir: CallIr<'_>,
+) {
+    if info.client_factory.is_none() {
+        return;
+    }
+    let Some(owner) = streaming::resolve_c_client_owner_type(config, ir.type_defs, &info.function_name) else {
+        return;
+    };
+    let Some(name) = call.core_lookup_name(lang) else {
+        return;
+    };
+    let Some(method) = ir
+        .type_defs
+        .iter()
+        .filter(|type_def| type_def.name == owner)
+        .flat_map(|type_def| &type_def.methods)
+        .find(|method| method.name == name)
+    else {
+        return;
+    };
+    info.result_is_bytes = method.return_type.returns_bytes_out_params();
+    // Replaces what a same-named free function said, rather than adding to it. ~keep
+    info.result_is_option = configured_result_is_option(call, lang) || is_optional_bytes(&method.return_type);
+    if info.result_is_bytes && matches!(info.result_type_name, ResultTypeName::Unresolvable { .. }) {
+        info.result_type_name = ResultTypeName::Unverified {
+            name: call.function.to_pascal_case(),
+            basis: UnverifiedBasis::DeclaredNonStruct,
+        };
     }
 }
 
@@ -879,7 +929,7 @@ fn unresolved_result_type_name(
             basis: UnverifiedBasis::IrAbsent,
         };
     }
-    if call_declares_non_struct_result(call, lang) {
+    if call_declares_non_struct_result(call, lang) || super::call_ir::call_returns_bytes(call, lang, ir) {
         tracing::debug!(
             call = %call.function,
             language = %lang,
@@ -1039,6 +1089,8 @@ fn resolve_fixture_call_info(
         info.c_engine_factory = Some(factory.clone());
     }
 
+    apply_client_method_shape(&mut info, call, lang, config, ir);
+
     info
 }
 
@@ -1065,6 +1117,9 @@ fn c_visitor_fixture_has_typed_call(fixture: &Fixture, e2e_config: &E2eConfig, i
 mod allocation_check_tests;
 mod assertion_mock_capture;
 mod assertions;
+mod byte_buffer;
+#[cfg(test)]
+mod byte_result_precedence_tests;
 mod bytes_arg;
 #[cfg(test)]
 mod bytes_len_arg_regression_tests;

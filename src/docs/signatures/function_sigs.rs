@@ -1,5 +1,5 @@
 use crate::core::config::Language;
-use crate::core::ir::{ApiSurface, FunctionDef, TypeRef};
+use crate::core::ir::{ApiSurface, FunctionDef, ParamDef, TypeRef};
 use crate::docs::formatting::{IdentifierPosition, report_identifier_violation};
 use crate::docs::naming::{func_name, to_camel_case, type_name};
 use crate::docs::rust_types::{rust_param_type_in, rust_return_type_in};
@@ -192,18 +192,32 @@ pub(crate) fn render_ruby_fn_sig(func: &FunctionDef) -> String {
     format!("def self.{}({})", name, params.join(", "))
 }
 
+/// The C declarations of an export's parameters, after `this`: each byte slice is followed by
+/// its `{name}_len`, and a byte-buffer return appends the out-pointer triple.
+pub(crate) fn c_lowered_params(
+    params: &[ParamDef],
+    return_type: &TypeRef,
+    lang: Language,
+    ffi_prefix: &str,
+) -> Vec<String> {
+    let mut lowered = Vec::with_capacity(params.len());
+    for p in params {
+        let pname = p.name.to_snake_case();
+        lowered.push(format!("{} {pname}", doc_type(&p.ty, lang, ffi_prefix)));
+        if matches!(p.ty, TypeRef::Bytes) {
+            lowered.push(format!("uintptr_t {pname}_len"));
+        }
+    }
+    if return_type.returns_bytes_out_params() {
+        lowered.extend(["uint8_t** out_ptr", "uintptr_t* out_len", "uintptr_t* out_cap"].map(str::to_string));
+    }
+    lowered
+}
+
 pub(crate) fn render_c_fn_sig(func: &FunctionDef, ffi_prefix: &str) -> String {
     let name = crate::codegen::c_consumer::free_function_symbol(&ffi_prefix.to_snake_case(), &func.name);
     let ret = doc_type(&func.return_type, Language::Ffi, ffi_prefix);
-    let params: Vec<String> = func
-        .params
-        .iter()
-        .map(|p| {
-            let pname = p.name.to_snake_case();
-            let pty = doc_type(&p.ty, Language::Ffi, ffi_prefix);
-            format!("{pty} {pname}")
-        })
-        .collect();
+    let params = c_lowered_params(&func.params, &func.return_type, Language::Ffi, ffi_prefix);
     // ~keep `doc_type` already renders `TypeRef::Named` as the scalar `AlefHandle` token
     // for Ffi/C (see type_mapping.rs), so no pointer suffix belongs here -- adding one
     // was the bug that put a `TYPE*` signature above an `AlefHandle result = ...` example.
@@ -214,7 +228,10 @@ pub(crate) fn render_c_fn_sig(func: &FunctionDef, ffi_prefix: &str) -> String {
     // functions/orchestration.rs) emit `i32` -- not `void` -- whenever
     // `has_error && is_void_return(&func.return_type)`, which cbindgen renders as
     // `int32_t`. Documenting `void` there tells a caller they can skip the check.
+    // A byte-buffer return is the same shape: the status comes back and the bytes leave through
+    // the trailing out-pointer triple.
     let ret_str = match &func.return_type {
+        ty if ty.returns_bytes_out_params() => "int32_t".to_string(),
         TypeRef::Unit if func.error_type.is_some() => "int32_t".to_string(),
         TypeRef::Unit => "void".to_string(),
         _ => ret,
