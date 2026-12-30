@@ -361,7 +361,9 @@ fn jni_client_types<'a>(
                     .methods
                     .iter()
                     .any(|method| !method.sanitized && !method.is_static)
-                    || streaming_owners.contains(type_def.name.as_str()))
+                    || streaming_owners.contains(type_def.name.as_str())
+                    // The Bridge declares `nativeNew<Type>` whatever methods are left. ~keep
+                    || config.client_constructors.contains_key(&type_def.name))
         })
         .collect()
 }

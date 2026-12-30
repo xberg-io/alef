@@ -288,6 +288,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - JNI: no `nativeFree<Type>` export is generated for a type `exclude_types` removes, nor for one only a removed
   function or method returns, matching the Kotlin Android bridge. The desktop Kotlin JNI bridge and client classes
   drop the same types and the methods that use them, instead of declaring externals with no export (#1424).
+- JNI: an opaque type with a `client_constructors` entry keeps its `nativeNew<Type>` and `nativeFree<Type>` exports
+  when exclusions leave it no instance method, and the Kotlin bridge declares both (#1424).
 
 ### Changed (BREAKING)
 

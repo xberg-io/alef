@@ -36,7 +36,7 @@ pub fn emit_jni_bridge_object(api: &ApiSurface, config: &ResolvedCrateConfig) ->
         &inputs.package,
         &native_names,
     );
-    emit_handle_only_destructors(api, &inputs, &mut body, &mut destructor_names);
+    emit_handle_only_destructors(api, config, &inputs, &mut body, &mut destructor_names);
     render_jni_bridge_file(config, &inputs, body)
 }
 
@@ -209,6 +209,7 @@ fn emit_fallback_type_methods(type_def: &crate::core::ir::TypeDef, inputs: &JniB
 
 fn emit_handle_only_destructors(
     api: &ApiSurface,
+    config: &ResolvedCrateConfig,
     inputs: &JniBridgeInputs<'_>,
     body: &mut String,
     destructor_names: &mut std::collections::HashSet<String>,
@@ -227,13 +228,21 @@ fn emit_handle_only_destructors(
         .map(|type_def| type_def.name.as_str())
         .collect();
     let capsule_type_names: std::collections::HashSet<&str> = inputs.capsule_types.keys().map(String::as_str).collect();
-    let returns = handle_only_type_names(
+    let mut returns = handle_only_type_names(
         api,
         &inputs.visible_functions,
         &inputs.exclude_functions,
         &inputs.opaque_type_names,
         &capsule_type_names,
         &client_types,
+    );
+    // A constructed handle needs freeing even when no method or return reaches its type. ~keep
+    returns.extend(
+        config
+            .client_constructors
+            .keys()
+            .filter(|name| inputs.opaque_type_names.contains(name.as_str()))
+            .cloned(),
     );
     if returns.is_empty() {
         return;

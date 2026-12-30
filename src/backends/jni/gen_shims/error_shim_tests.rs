@@ -1017,6 +1017,9 @@ package = "dev.sample_crate"
 
 [crates.ffi]
 exclude_types = ["RouteBuilder"]
+
+[workspace.client_constructors.Session]
+body = "{source_path}::new()"
 "#,
         )
         .unwrap();
@@ -1043,6 +1046,8 @@ exclude_types = ["RouteBuilder"]
                 ),
                 opaque("RouteBuilder", vec![]),
                 opaque("Kept", vec![]),
+                // Not a client type once the exclusion removes its only method, yet constructible. ~keep
+                opaque("Session", vec![returns("route", "RouteBuilder")]),
             ],
             ..ApiSurface::default()
         };
@@ -1060,7 +1065,10 @@ exclude_types = ["RouteBuilder"]
             .skip(1)
             .filter_map(|rest| rest.split('(').next())
             .collect();
-        assert!(declared.contains(&"nativeFreeKept"), "{kotlin}");
+        for name in ["nativeFreeKept", "nativeNewSession", "nativeFreeSession"] {
+            assert!(declared.contains(&name), "{name}: {kotlin}");
+            assert_eq!(rust.matches(&format!("_{name}(")).count(), 1, "{name}:\n{rust}");
+        }
         for name in declared {
             assert!(rust.contains(&format!("_{name}(")), "{name} has no export:\n{rust}");
         }
