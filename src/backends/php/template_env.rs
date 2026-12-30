@@ -328,16 +328,12 @@ static TEMPLATES: &[(&str, &str)] = &[
         include_str!("templates/php_flat_enum_variant_field.jinja"),
     ),
     (
+        "php_flat_enum_gated_factory_body.jinja",
+        include_str!("templates/php_flat_enum_gated_factory_body.jinja"),
+    ),
+    (
         "php_flat_enum_variant_constructor.jinja",
         include_str!("templates/php_flat_enum_variant_constructor.jinja"),
-    ),
-    (
-        "php_flat_enum_unit_variant_constructor.jinja",
-        include_str!("templates/php_flat_enum_unit_variant_constructor.jinja"),
-    ),
-    (
-        "php_flat_enum_label_variant_constructor.jinja",
-        include_str!("templates/php_flat_enum_label_variant_constructor.jinja"),
     ),
     (
         "php_flat_enum_tag_assignment.jinja",

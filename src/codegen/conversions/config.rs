@@ -294,6 +294,9 @@ pub struct ConversionConfig<'a> {
     /// when the paired declaration this `ConversionConfig` feeds has actually been taught to
     /// drop, as pyo3's and magnus's own construction sites now do. ~keep
     pub declaration_drops_unreachable_foreign_variants: bool,
+    /// The paired enum declaration keeps a host-owned gated variant without its `#[cfg(...)]`, so the
+    /// binding-to-core match needs an arm for the build that compiles the variant's own arm out. ~keep
+    pub declaration_keeps_gated_host_variants: bool,
     /// This binding's own declared Cargo feature names, used to narrow a cfg-gated field's
     /// `#[cfg(...)]` gate (see `restrict_field_gate`) before it is copied onto a conversion's
     /// field reference -- see `codegen::cfg::restrict_cfg_gate_to_declared` for why a verbatim
