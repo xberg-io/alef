@@ -195,7 +195,10 @@ pub(in crate::backends::pyo3::gen_bindings) fn gen_api_py(
         .iter()
         .flat_map(|conversion| conversion.param_types().map(str::to_string))
         .collect();
-    for name in forwarding.iter().chain(&method_param_types) {
+    // A native class's constructor converts the public dataclasses it is given through these. ~keep
+    let accepted_natively =
+        crate::backends::pyo3::gen_bindings::types::natively_accepted_dataclasses(api, dto, reexported_types);
+    for name in forwarding.iter().chain(&method_param_types).chain(&accepted_natively) {
         collect_needed(name, &walk_types, &mut needed_converters, &mut visited);
     }
     let mut converter_types = default_types.clone();

@@ -1,0 +1,43 @@
+/// Extracts a constructor argument after replacing every public dataclass in it with its native
+/// class, so that a class published as native accepts the values the package's own names build.
+fn alef_from_public<'py, T>(value: &pyo3::Bound<'py, pyo3::PyAny>) -> pyo3::PyResult<T>
+where
+    T: for<'a> pyo3::FromPyObject<'a, 'py>,
+{
+    alef_public_to_native(value, 0)?.extract::<T>().map_err(Into::into)
+}
+
+fn alef_public_to_native<'py>(
+    value: &pyo3::Bound<'py, pyo3::PyAny>,
+    depth: u8,
+) -> pyo3::PyResult<pyo3::Bound<'py, pyo3::PyAny>> {
+    use pyo3::types::{PyAnyMethods as _, PyDictMethods as _, PyListMethods as _, PyStringMethods as _, PyTypeMethods as _};
+    // Containers nest only as deep as the declared type, so this bound stops a list that holds itself.
+    if depth < 16 {
+        if let Ok(map) = value.cast::<pyo3::types::PyDict>() {
+            let native = pyo3::types::PyDict::new(value.py());
+            for (key, item) in map.iter() {
+                native.set_item(key, alef_public_to_native(&item, depth + 1)?)?;
+            }
+            return Ok(native.into_any());
+        }
+        if let Ok(list) = value.cast::<pyo3::types::PyList>() {
+            let items = list
+                .iter()
+                .map(|item| alef_public_to_native(&item, depth + 1))
+                .collect::<pyo3::PyResult<Vec<_>>>()?;
+            return Ok(pyo3::types::PyList::new(value.py(), items)?.into_any());
+        }
+    }
+    let class = value.get_type();
+    if class.module()?.to_str()? != "{{ package }}.options" {
+        return Ok(value.clone());
+    }
+    let converter = match class.name()?.to_str()? {
+{% for dataclass in dataclasses %}
+        "{{ dataclass.name }}" => "_to_rust_{{ dataclass.snake }}",
+{% endfor %}
+        _ => return Ok(value.clone()),
+    };
+    value.py().import("{{ package }}.api")?.call_method1(converter, (value,))
+}

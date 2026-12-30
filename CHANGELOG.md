@@ -56,6 +56,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   dataclasses; the shared Rust backends convert the map values into their core types (#1454).
 - A required map of structs after an optional parameter panics when omitted instead of passing an
   empty map, and NAPI, Magnus and PHP keep such a map argument intact (#1454).
+- Python: the constructor of a returned struct accepts the public dataclasses of its nested types as
+  well as the native classes, and the `.pyi` stub declares both (#1459).
 - Python: a dataclass field holding a map of dataclasses or enums, including `HashMap<String, Vec<Nested>>`, converts
   to the native class instead of raising `TypeError` (#1415).
 - Python: the accessors of a data enum with a single variant no longer emit an unreachable `_` arm, which failed the

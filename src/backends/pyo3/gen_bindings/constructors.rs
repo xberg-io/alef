@@ -1,3 +1,4 @@
+use crate::backends::pyo3::gen_bindings::types::collect_named_types;
 use crate::codegen::generators::methods::has_field_constructor;
 use crate::codegen::shared::binding_fields;
 use crate::codegen::type_mapper::{TypeMapper, map_binding_type};
@@ -130,6 +131,7 @@ pub(super) fn replace_constructor_with_serde_rename(
     trait_bridges: &[TraitBridgeConfig],
     never_skip_cfg_field_names: &[String],
     api: &ApiSurface,
+    public_dataclasses: &std::collections::BTreeSet<String>,
 ) -> String {
     // emit a second field-based `#[new]` constructor — the static method will be emitted
     // as `#[staticmethod] pub fn new(...)` and PyO3 forbids two `new` registrations in
@@ -190,7 +192,16 @@ pub(super) fn replace_constructor_with_serde_rename(
                 } else {
                     binding_ty
                 };
-            format!("{}: {}", param_ident, ty)
+            let mut nested = ahash::AHashSet::new();
+            collect_named_types(&f.ty, &mut nested);
+            let extract = if !public_dataclasses.contains(&typ.name)
+                && nested.iter().any(|name| public_dataclasses.contains(name))
+            {
+                "#[pyo3(from_py_with = alef_from_public)] "
+            } else {
+                ""
+            };
+            format!("{extract}{param_ident}: {ty}")
         })
         .collect();
 
@@ -411,6 +422,7 @@ mod tests {
             &[],
             &[],
             &ApiSurface::default(),
+            &Default::default(),
         )
     }
 
@@ -536,6 +548,7 @@ mod tests {
             &[],
             &[],
             &ApiSurface::default(),
+            &Default::default(),
         );
 
         assert!(
@@ -583,6 +596,7 @@ mod tests {
             &[],
             &[],
             &ApiSurface::default(),
+            &Default::default(),
         );
 
         assert!(

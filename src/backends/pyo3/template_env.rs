@@ -10,6 +10,10 @@ static TEMPLATES: &[(&str, &str)] = &[
         include_str!("templates/method_wrapper.py.jinja"),
     ),
     (
+        "public_dataclass_argument.rs.jinja",
+        include_str!("templates/public_dataclass_argument.rs.jinja"),
+    ),
+    (
         "json_checked_constructor.rs.jinja",
         include_str!("templates/json_checked_constructor.rs.jinja"),
     ),

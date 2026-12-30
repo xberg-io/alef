@@ -83,7 +83,7 @@ mod support_items;
 mod tests;
 mod transparent_strings;
 pub mod types;
-pub(in crate::backends::pyo3) use types::type_has_from_json;
+pub(in crate::backends::pyo3) use types::{natively_accepted_dataclasses, type_has_from_json};
 // pub(crate): e2e::codegen::python calls `crate_has_serde` to mirror the pyo3 backend's
 // crate-level serde detection, and `options_dataclass_type_names`/`options_return_dataclass_names`
 // to know which type names `__init__.py` exports as the `options.py` dataclass (fields and forwarded instance methods, no static helpers) rather
@@ -311,6 +311,22 @@ impl Backend for ConfiguredPyo3Backend {
             if mutex_types.iter().any(|n| !tokio_mutex_types.contains(n)) {
                 builder.add_import("std::sync::Mutex");
             }
+        }
+
+        let public_dataclasses =
+            natively_accepted_dataclasses(api, &config.dto, &public_files::python_reexported_types(config));
+        if !public_dataclasses.is_empty() {
+            let dataclasses: Vec<_> = public_dataclasses
+                .iter()
+                .map(|name| minijinja::context! { name => name, snake => heck::ToSnakeCase::to_snake_case(name.as_str()) })
+                .collect();
+            builder.add_item(&crate::backends::pyo3::template_env::render(
+                "public_dataclass_argument.rs.jinja",
+                crate::alef_context! {
+                    package => public_files::python_package_name(config),
+                    dataclasses => dataclasses,
+                },
+            ));
         }
 
         let type_ref_is_map = functions::holds_map;
@@ -687,6 +703,7 @@ impl Backend for ConfiguredPyo3Backend {
                     &active_trait_bridges,
                     type_cfg.never_skip_cfg_field_names,
                     api,
+                    &public_dataclasses,
                 );
                 if constructors::has_field_constructor_beside_new(typ, api, config) {
                     let mut fields_only = typ.clone();
@@ -708,6 +725,7 @@ impl Backend for ConfiguredPyo3Backend {
                         &active_trait_bridges,
                         type_cfg.never_skip_cfg_field_names,
                         api,
+                        &public_dataclasses,
                     );
                     impl_block = constructors::add_beside_static_new(&impl_block, &block);
                 }
