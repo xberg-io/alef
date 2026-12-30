@@ -268,7 +268,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   the committed `package.json`, such as one `alef update` raised. A range that cannot be compared, such as
   `^4 || ^5`, is kept with a warning (#1422).
 - `alef scaffold` formats what it writes, so it and `alef generate` leave the same bytes in shared manifests
-  such as `pyproject.toml`. Only files the run wrote are formatted (#1419).
+  such as `pyproject.toml`. The files the run wrote are formatted, and so are unchanged files alef owns, which
+  an earlier failed format can have left as rendered (#1419).
 - Formatting no longer names a file to poly beside the directory holding it, which made `poly fmt` fail with
   "file changed while it was being processed", for example on `.cargo/config.toml` (#1418).
 - `alef update` runs composer at the repository root when it holds `composer.json`, not in the PHP output

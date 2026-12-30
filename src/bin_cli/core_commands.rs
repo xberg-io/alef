@@ -168,14 +168,15 @@ pub(crate) fn handle(command: Commands, context: &DispatchContext) -> Result<Opt
                 let report = pipeline::write_scaffold_files_report(&files, &base_dir, false)?;
                 let count = report.changed_count();
                 let scaffold_paths = pipeline::stampable_output_paths(&files, &base_dir);
-                // Only what this run wrote: a skipped, refused or user-owned file keeps its
-                // bytes. A licence copy stays verbatim. ~keep
+                // What this run wrote, and what alef owns and an earlier failed format may have
+                // left as rendered. A refused or user-owned file keeps its bytes, and a licence
+                // copy stays verbatim. ~keep
                 let mirrors = crate::scaffold::license::Mirrors::of(&base_dir);
                 let written: std::collections::BTreeSet<_> = files
                     .iter()
                     .filter(|file| !mirrors.contains(file))
                     .map(|file| base_dir.join(&file.path))
-                    .filter(|path| report.changed_paths.contains(path))
+                    .filter(|path| report.changed_paths.contains(path) || report.unchanged_owned_paths.contains(path))
                     .collect();
                 // poly skips a stamped file, so the stamps come off before formatting.
                 pipeline::unstamp_before_formatting(&written.iter().cloned().collect());

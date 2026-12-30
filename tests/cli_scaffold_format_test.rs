@@ -122,3 +122,53 @@ fn scaffold_leaves_files_it_did_not_write_alone() {
         assert_eq!(after, hand_written, "{case}");
     }
 }
+
+/// A file an earlier run wrote and then failed to format is unchanged on the next run, which must
+/// still format it.
+#[cfg(unix)]
+#[test]
+fn scaffold_formats_what_an_earlier_failed_format_left_behind() {
+    use std::os::unix::fs::PermissionsExt;
+
+    if which::which("poly").is_err() {
+        return;
+    }
+    let dir = tempfile::tempdir().expect("tempdir");
+    let root = dir.path().join("project");
+    write_fixture(&root);
+    let broken = dir.path().join("bin");
+    fs::create_dir_all(&broken).expect("create bin");
+    fs::write(broken.join("poly"), "#!/bin/sh\nexit 2\n").expect("write poly stub");
+    fs::set_permissions(broken.join("poly"), fs::Permissions::from_mode(0o755)).expect("make executable");
+    let inherited = std::env::var_os("PATH").unwrap_or_default();
+    let path = std::env::join_paths(std::iter::once(broken).chain(std::env::split_paths(&inherited))).expect("PATH");
+    // Its status is not the point: only that nothing got formatted. ~keep
+    Command::new(alef_binary())
+        .arg("scaffold")
+        .current_dir(&root)
+        .env("PATH", path)
+        .output()
+        .expect("run alef scaffold");
+
+    let manifest = "packages/python/pyproject.toml";
+    let formatter_accepts = || {
+        Command::new("poly")
+            .args(["fmt", "--fix-generated", manifest])
+            .current_dir(&root)
+            .output()
+            .expect("run poly fmt")
+            .status
+            .success()
+    };
+    assert!(
+        !formatter_accepts(),
+        "the failed run must leave the manifest unformatted"
+    );
+    let _ = fs::remove_dir_all(root.join(".alef"));
+
+    scaffold(&root);
+
+    let written = fs::read_to_string(root.join(manifest)).expect("read pyproject.toml");
+    assert!(formatter_accepts(), "{written}");
+    assert!(written.contains("# alef:hash:"), "{written}");
+}

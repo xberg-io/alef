@@ -373,6 +373,15 @@ pub fn write_scaffold_files_report(
                 pages.note(&full_path, &normalized, existing_text.as_deref());
                 apply_shebang_chmod(&full_path, &normalized)?;
                 debug!("  unchanged: {}", full_path.display());
+                if !mirror
+                    && !declared.matches(base_dir, &full_path)
+                    && (existing_text
+                        .as_deref()
+                        .is_some_and(crate::core::hash::content_has_alef_marker)
+                        || super::write::is_owned_by_ownership_record(base_dir, &full_path))
+                {
+                    report.unchanged_owned_paths.insert(full_path.clone());
+                }
                 // Deliberately records nothing. Byte-equality with this run's output is not
                 // evidence of authorship — it is exactly the coincidence the founding
                 // incident (`e2e/go/helpers_test.go`) turned on — so recording here is the

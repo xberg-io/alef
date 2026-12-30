@@ -793,6 +793,8 @@ pub fn write_files_report(files: &[(Language, Vec<GeneratedFile>)], base_dir: &P
             .into_inner()
             .expect("refused-drifted-path mutex poisoned"),
         user_owned_paths: user_owned_paths.into_inner().expect("user-owned-path mutex poisoned"),
+        // Only `alef scaffold` formats by this set, and it does not come through here. ~keep
+        unchanged_owned_paths: std::collections::BTreeSet::new(),
         refused_create_once_paths: refused_create_once_paths
             .into_inner()
             .expect("refused-create-once-path mutex poisoned"),
