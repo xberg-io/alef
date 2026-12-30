@@ -46,6 +46,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- `alef e2e generate` and `alef test-apps generate` keep a newer `vitest`, `rollup` or `@types/node` pin from
+  the committed `package.json`, such as one `alef update` raised (#1422).
 - `alef scaffold` formats what it writes, so it and `alef generate` leave the same bytes in shared manifests
   such as `pyproject.toml` (#1419).
 - Formatting no longer names a file to poly beside the directory holding it, which made `poly fmt` fail with
