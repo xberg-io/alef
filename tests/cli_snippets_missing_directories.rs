@@ -194,6 +194,9 @@ languages = ["python"]
 dirs = ["snippets"]
 inline_dirs = ["docs/guides-removed-after-generation"]
 
+[workspace.package_metadata]
+license = "MIT"
+
 [[crates]]
 name = "verify-missing-dir-fixture"
 sources = ["src/lib.rs"]
@@ -222,6 +225,7 @@ fn verify_reports_a_configured_snippet_root_that_does_not_exist() {
     fs::write(root.join("src/lib.rs"), FIXTURE_SOURCE).expect("write fixture source");
     fs::write(root.join("Cargo.toml"), FIXTURE_CARGO_TOML).expect("write fixture Cargo.toml");
     fs::write(root.join("alef.toml"), FIXTURE_ALEF_TOML).expect("write fixture alef.toml");
+    std::fs::write(root.join("LICENSE"), "license text\n").expect("write LICENSE");
     write_snippet_root(&root);
     // Generated with the root in place, then removed: this is the drift `verify` exists to
     // catch -- a directory that was renamed or deleted after the last successful generation.

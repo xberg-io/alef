@@ -32,12 +32,13 @@ fn an_edited_create_once_file_is_not_reported_as_a_pending_change() {
     fs::write(
         root.join("alef.toml"),
         format!(
-            "[workspace]\nalef_version = \"{}\"\nlanguages = [\"node\"]\n\n[[crates]]\nname = \"sample\"\n\
+            "[workspace]\nalef_version = \"{}\"\nlanguages = [\"node\"]\n\n[workspace.package_metadata]\nlicense = \"MIT\"\n\n[[crates]]\nname = \"sample\"\n\
              sources = [\"src/lib.rs\"]\nversion_from = \"Cargo.toml\"\n",
             env!("CARGO_PKG_VERSION")
         ),
     )
     .expect("write alef.toml");
+    std::fs::write(root.join("LICENSE"), "license text\n").expect("write LICENSE");
     alef(root, "scaffold");
     let seed = root.join("crates/sample-node/package.json");
     let edited = fs::read_to_string(&seed)

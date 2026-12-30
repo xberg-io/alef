@@ -152,11 +152,17 @@ pub(super) fn run(context: &DispatchContext, report_only: bool) -> Result<Option
     // formatter is a loud, counted gap rather than a silent pass: a comparison that examined
     // nothing must never look identical to one that found a clean tree. ~keep
     let mut managed_version_manifests: Vec<String> = Vec::new();
+    let mut license_issues: Vec<String> = Vec::new();
     let mut format_drift_stats = crate::bin_cli::helpers::FormatDriftStats::default();
     for resolved_cfg in &crates_to_process {
         let languages = resolve_languages(resolved_cfg, None)?;
         let api = pipeline::extract(resolved_cfg, config_path, false)?;
         let scaffold_files = pipeline::scaffold(&api, resolved_cfg, &languages, config_path)?;
+        license_issues.extend(
+            crate::scaffold::license::verify_license(resolved_cfg, &languages, &scaffold_files, &base_dir)?
+                .into_iter()
+                .map(|issue| format!("[{}] {issue}", resolved_cfg.name)),
+        );
         managed_version_manifests.extend(super::verify_informational::managed_dependency_version_findings(
             &resolved_cfg.name,
             &languages,
@@ -221,6 +227,10 @@ pub(super) fn run(context: &DispatchContext, report_only: bool) -> Result<Option
     missing_generated_files.dedup();
     missing_gitignored_generated_files.sort();
     missing_gitignored_generated_files.dedup();
+    let has_license_issues = !license_issues.is_empty();
+    if has_license_issues {
+        crate::bin_cli::output::line(format_args!("Licence problems:\n  {}", license_issues.join("\n  ")));
+    }
     frozen_generated_files.sort_by(|a, b| a.path.cmp(&b.path));
     frozen_generated_files.dedup_by(|a, b| a.path == b.path);
     drifted_generated_files.sort();
@@ -443,6 +453,7 @@ pub(super) fn run(context: &DispatchContext, report_only: bool) -> Result<Option
         && !has_abi_disagreement
         && !has_frb_generated_drift
         && !has_dart_bridge_field_drift
+        && !has_license_issues
         && !has_version_issues
         && snippet_coverage_issues.is_empty()
         && untracked_records.is_empty()
@@ -599,6 +610,7 @@ pub(super) fn run(context: &DispatchContext, report_only: bool) -> Result<Option
             || has_abi_disagreement
             || has_frb_generated_drift
             || has_dart_bridge_field_drift
+            || has_license_issues
             || has_stage_failures,
         has_version_issues,
         snippet_coverage_issues.len(),
@@ -818,9 +830,9 @@ mod docs_drift_tests {
     use super::super::super::args::Commands;
     use super::super::super::dispatch::DispatchContext;
 
-    const DRIFT_FIXTURE_CARGO_TOML: &str = "[package]\nname = \"docslib\"\nversion = \"0.1.0\"\nedition = \"2024\"\n";
-    const DRIFT_FIXTURE_ALEF_TOML: &str =
-        "[workspace]\nlanguages = [\"python\"]\n\n[[crates]]\nname = \"docslib\"\nsources = [\"src/lib.rs\"]\n";
+    const DRIFT_FIXTURE_CARGO_TOML: &str =
+        "[package]\nname = \"docslib\"\nversion = \"0.1.0\"\nedition = \"2024\"\nlicense = \"MIT\"\n";
+    const DRIFT_FIXTURE_ALEF_TOML: &str = "[workspace]\nlanguages = [\"python\"]\n\n[workspace.package_metadata]\nlicense = \"MIT\"\n\n[[crates]]\nname = \"docslib\"\nsources = [\"src/lib.rs\"]\n";
 
     /// alef#1060's fixture: a `sync.text_replacements` rule aimed at a rendered API reference
     /// page. `[workspace.docs]` is present but empty purely to disable the docs stage cache, so
@@ -835,6 +847,9 @@ languages = ["python"]
 path = "docs/reference/api-python.md"
 search = "Python API Reference"
 replace = "Python API Reference (corrected by sync.text_replacements)"
+
+[workspace.package_metadata]
+license = "MIT"
 
 [[crates]]
 name = "docslib"
@@ -863,6 +878,7 @@ sources = ["src/lib.rs"]
         write_source(&root, doc_comment);
         std::fs::write(root.join("Cargo.toml"), DRIFT_FIXTURE_CARGO_TOML).expect("write Cargo.toml");
         std::fs::write(root.join("alef.toml"), alef_toml).expect("write alef.toml");
+        std::fs::write(root.join("LICENSE"), "license text\n").expect("write LICENSE");
         let config_path = root.join("alef.toml");
         rerun_alef_docs(&root, &config_path);
         (dir, config_path)

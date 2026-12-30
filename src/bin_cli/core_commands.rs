@@ -143,7 +143,8 @@ pub(crate) fn handle(command: Commands, context: &DispatchContext) -> Result<Opt
                 // though that one write was refused. ~keep
                 crate::scaffold::repair_missing_cfg_binding_features(&api, resolved_cfg, &languages);
                 let ir_json = serde_json::to_string(&api)?;
-                let stage_hash = cache::compute_stage_hash(&ir_json, "scaffold", &config_toml, &[]);
+                let license_inputs = crate::scaffold::license::cache_inputs(resolved_cfg)?;
+                let stage_hash = cache::compute_stage_hash(&ir_json, "scaffold", &config_toml, &license_inputs);
                 let sources_hash = cache::sources_hash(&resolved_cfg.sources)?;
                 let alef_toml_bytes = cache::read_alef_toml_bytes(config_path);
                 if cache::is_stage_cached(&resolved_cfg.name, "scaffold", &stage_hash) {

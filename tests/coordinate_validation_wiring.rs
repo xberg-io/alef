@@ -25,6 +25,7 @@ fn write_project(dir: &Path, java_package: &str, csharp_namespace: &str) {
     )
     .expect("write Cargo.toml");
     std::fs::write(dir.join("alef.toml"), config_toml(java_package, csharp_namespace)).expect("write alef.toml");
+    std::fs::write(dir.join("LICENSE"), "license text\n").expect("write LICENSE");
 }
 
 fn config_toml(java_package: &str, csharp_namespace: &str) -> String {
@@ -215,7 +216,7 @@ fn coordinate_validation_is_reachable_from_resolution_for_every_wired_language()
     ] {
         let toml = format!(
             "[workspace]\nlanguages = [{language:?}]\n\n\
-             [[crates]]\nname = \"sample-core\"\nsources = [\"src/lib.rs\"]\n\n{table}\n"
+             [workspace.package_metadata]\nlicense = \"MIT\"\n\n[[crates]]\nname = \"sample-core\"\nsources = [\"src/lib.rs\"]\n\n{table}\n"
         );
         let config: NewAlefConfig = toml::from_str(&toml).expect("fixture parses");
         let error = config
@@ -229,7 +230,7 @@ fn coordinate_validation_is_reachable_from_resolution_for_every_wired_language()
 fn kotlin_only_toml(java_package: &str) -> String {
     format!(
         "[workspace]\nlanguages = [\"kotlin\"]\n\n\
-         [[crates]]\nname = \"sample-core\"\nsources = [\"src/lib.rs\"]\n\n\
+         [workspace.package_metadata]\nlicense = \"MIT\"\n\n[[crates]]\nname = \"sample-core\"\nsources = [\"src/lib.rs\"]\n\n\
          [crates.java]\npackage = {java_package:?}\n"
     )
 }
@@ -270,7 +271,7 @@ fn kotlin_only_build_accepts_a_valid_java_package() {
 fn kotlin_android_toml(package: &str, namespace: &str, group_id: &str, artifact_id: &str) -> String {
     format!(
         "[workspace]\nlanguages = [\"kotlin_android\"]\n\n\
-         [[crates]]\nname = \"sample-core\"\nsources = [\"src/lib.rs\"]\n\n\
+         [workspace.package_metadata]\nlicense = \"MIT\"\n\n[[crates]]\nname = \"sample-core\"\nsources = [\"src/lib.rs\"]\n\n\
          [crates.kotlin_android]\npackage = {package:?}\nnamespace = {namespace:?}\n\
          group_id = {group_id:?}\nartifact_id = {artifact_id:?}\n"
     )

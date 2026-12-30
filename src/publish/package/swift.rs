@@ -156,7 +156,9 @@ pub fn package_swift(
     fs::create_dir_all(&linux_dir).context("creating linux build instructions directory")?;
     fs::write(linux_dir.join("BUILDING.md"), LINUX_BUILDING_MD).context("writing linux/BUILDING.md")?;
 
-    for filename in ["README.md", "CHANGELOG.md", "LICENSE"] {
+    crate::scaffold::license::stage(config, workspace_root, &staging)?;
+
+    for filename in ["README.md", "CHANGELOG.md"] {
         copy_optional_file(workspace_root, filename, &staging)
             .with_context(|| format!("staging {filename} for Swift package"))?;
     }

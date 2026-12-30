@@ -30,9 +30,15 @@ include = ["src/**", "build.rs"]
     let file = emit_cargo_toml("packages/dart/rust", &ApiSurface::default(), &config, "sample_lib");
     let manifest = toml::from_str::<toml::Value>(&file.content).expect("valid generated Cargo.toml");
 
+    let mut include = manifest["package"]["include"]
+        .as_array()
+        .expect("package.include")
+        .clone();
+    // The bundled licence files come from whichever directory the test process is in. ~keep
+    include.retain(|entry| entry.as_str() != Some("/LICENSE"));
     assert_eq!(
-        manifest["package"]["include"].as_array().expect("package.include"),
-        &vec![
+        include,
+        vec![
             toml::Value::String("src/**".into()),
             toml::Value::String("build.rs".into()),
         ]

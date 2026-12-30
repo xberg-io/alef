@@ -117,7 +117,7 @@ pub fn render_csharp_csproj(config: &ResolvedCrateConfig, version: &str) -> Stri
     <FileVersion>{assembly_version}</FileVersion>
     <InformationalVersion>{version}</InformationalVersion>
     <Description>{description}</Description>
-    <PackageLicenseFile>LICENSE</PackageLicenseFile>
+    {license_property}
 {repository}{authors}{project_url}{tags}{company}    <Product>{namespace}</Product>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <Nullable>enable</Nullable>
@@ -139,7 +139,7 @@ pub fn render_csharp_csproj(config: &ResolvedCrateConfig, version: &str) -> Stri
   </PropertyGroup>
 
   <ItemGroup>
-    <None Include="../../../LICENSE" Pack="true" PackagePath="/" />
+{license_items}
     <!-- Thin meta-package: no runtimes/** payload here. Native closures ship in the
          per-RID {package_id}.runtime.<rid> packages (see ../{namespace}.Runtime); this
          package only carries the managed assembly plus runtime.json, which tells
@@ -173,6 +173,8 @@ pub fn render_csharp_csproj(config: &ResolvedCrateConfig, version: &str) -> Stri
         tags = tags_csproj,
         company = company_csproj,
         capsule_package_refs = capsule_package_refs(config),
+        license_property = crate::scaffold::license::nuget_license_property(config),
+        license_items = crate::scaffold::license::nuget_license_items(config),
     )
 }
 
@@ -307,7 +309,7 @@ pub fn render_csharp_runtime_csproj(config: &ResolvedCrateConfig, version: &str)
     <FileVersion>{assembly_version}</FileVersion>
     <InformationalVersion>{version}</InformationalVersion>
     <Description>{description} — native runtime assets for $(PublishedRID).</Description>
-    <PackageLicenseFile>LICENSE</PackageLicenseFile>
+    {license_property}
 {repository}{authors}{project_url}{tags}{company}    <Product>{namespace}</Product>
     <!-- No managed assembly ships: this package carries only the RID's native
          payload under runtimes/<rid>/native/. Suppress the build output, its
@@ -322,7 +324,7 @@ pub fn render_csharp_runtime_csproj(config: &ResolvedCrateConfig, version: &str)
   </PropertyGroup>
 
   <ItemGroup>
-    <None Include="../../../LICENSE" Pack="true" PackagePath="/" />
+{license_items}
     <None Include="../{namespace}/runtimes/$(PublishedRID)/native/**" Pack="true" PackagePath="runtimes/$(PublishedRID)/native/" />
   </ItemGroup>
 
@@ -336,6 +338,8 @@ pub fn render_csharp_runtime_csproj(config: &ResolvedCrateConfig, version: &str)
 </Project>
 "#,
         target_framework = target_framework,
+        license_property = crate::scaffold::license::nuget_license_property(config),
+        license_items = crate::scaffold::license::nuget_license_items(config),
         namespace = namespace,
         package_id = package_id,
         version = version,

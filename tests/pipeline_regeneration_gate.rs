@@ -121,6 +121,9 @@ const FIXTURE_ALEF_TOML: &str = r#"
 [workspace]
 languages = ["ffi", "python", "node", "wasm"]
 
+[workspace.package_metadata]
+license = "MIT"
+
 [[crates]]
 name = "gatelib"
 sources = ["src/lib.rs"]
@@ -288,6 +291,7 @@ fn write_fixture_workspace(root: &Path, sabotage: Sabotage) {
         Sabotage::UnknownCallFunction => config.replace("function = \"complete\"", "function = \"no_such_export\""),
     };
     std::fs::write(root.join("alef.toml"), config).expect("write fixture alef.toml");
+    std::fs::write(root.join("LICENSE"), "license text\n").expect("write LICENSE");
 }
 
 // ---------------------------------------------------------------------------

@@ -137,6 +137,9 @@ pub(crate) struct AdoptSession<'m> {
     /// call per target is one full parse and rewrite per target. Accumulated here and
     /// flushed once by [`Self::finish`]. ~keep
     to_record: Vec<PathBuf>,
+    /// Digests of adopted licence copies: the writer overwrites a copy only while it holds what
+    /// the generation record says. ~keep
+    copies: std::collections::BTreeMap<String, String>,
     classification_passes: usize,
 }
 
@@ -148,6 +151,7 @@ impl<'m> AdoptSession<'m> {
             cache: HashMap::new(),
             diff_bodies: HashMap::new(),
             to_record: Vec::new(),
+            copies: std::collections::BTreeMap::new(),
             classification_passes: 0,
         }
     }
@@ -327,6 +331,13 @@ impl<'m> AdoptSession<'m> {
                 continue;
             }
             apply(candidate, &mut report, &mut self.to_record)?;
+            if crate::scaffold::license::Mirrors::of(&self.base_dir).names_copy(&candidate.relative) {
+                let adopted = candidate.stamped.as_deref().unwrap_or(&candidate.existing);
+                self.copies.insert(
+                    crate::scaffold::license::copy_key(&candidate.relative),
+                    crate::scaffold::license::copy_digest(adopted),
+                );
+            }
             self.refresh_after_apply(candidate);
             if candidate.state == AdoptionState::Drifted {
                 // Per-file at DEBUG for converged paths and INFO only for drifted ones: a
@@ -404,7 +415,8 @@ impl<'m> AdoptSession<'m> {
     /// Write the accumulated ownership record once for the whole invocation.
     pub(crate) fn finish(self) -> Result<()> {
         let record_refs: Vec<&Path> = self.to_record.iter().map(PathBuf::as_path).collect();
-        crate::cli::cache::record_scaffold_owned_paths(&self.base_dir, &record_refs)
+        crate::cli::cache::record_scaffold_owned_paths(&self.base_dir, &record_refs)?;
+        crate::cli::cache::generation_record::record_copies(&self.base_dir, self.copies)
     }
 }
 

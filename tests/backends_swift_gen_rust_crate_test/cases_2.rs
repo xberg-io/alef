@@ -550,7 +550,7 @@ fn cargo_toml_has_license_field() {
 }
 
 #[test]
-fn cargo_toml_license_defaults_to_mit_when_scaffold_absent() {
+fn cargo_toml_omits_the_license_when_none_is_configured() {
     let api = ApiSurface {
         docs_only: Default::default(),
         unresolved_modules: Vec::new(),
@@ -571,8 +571,8 @@ fn cargo_toml_license_defaults_to_mit_when_scaffold_absent() {
     let cargo = files.iter().find(|f| f.path.ends_with("Cargo.toml")).unwrap();
 
     assert!(
-        cargo.content.contains("license = \"MIT\""),
-        "Cargo.toml must default license to MIT when scaffold config is absent; got:\n{}",
+        !cargo.content.contains("license ="),
+        "Cargo.toml must not invent a licence when none is configured; got:\n{}",
         cargo.content
     );
 }

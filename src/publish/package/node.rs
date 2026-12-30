@@ -79,6 +79,7 @@ pub fn package_node(
     };
     let (pkg_os, pkg_cpu, pkg_libc) = platform_to_os_cpu_libc(&platform);
     let metadata = package_metadata(config);
+    let license_names = crate::scaffold::license::stage(config, workspace_root, &platform_dir)?;
     let pkg_json = generate_sub_package_json(
         &sub_pkg_name,
         SubPackageJsonOptions {
@@ -90,6 +91,7 @@ pub fn package_node(
             metadata: &metadata,
         },
     );
+    let pkg_json = add_to_files_array(&pkg_json, &license_names);
     fs::write(platform_dir.join("package.json"), pkg_json)?;
 
     let readme = format!("# {sub_pkg_name}\n\nNative binary for {platform}.\n");
@@ -111,6 +113,10 @@ pub fn package_node(
         name: tgz_name,
         checksum: None,
     })
+}
+
+fn add_to_files_array(package_json: &str, names: &[String]) -> String {
+    crate::scaffold::license::add_to_array(package_json, "\"files\": [", "", names)
 }
 
 /// Return the configured npm subpackage platforms for Node, or the default set.

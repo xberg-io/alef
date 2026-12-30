@@ -108,11 +108,7 @@ fn cargo_manifest(
 ) -> String {
     let core = core_dependency(api, config);
     let swift = config.swift.clone().unwrap_or_default();
-    let license = config
-        .scaffold
-        .as_ref()
-        .and_then(|s| s.license.as_deref())
-        .unwrap_or("MIT");
+    let license = crate::scaffold::license::declared_license(config).unwrap_or_default();
     let streaming = config
         .adapters
         .iter()
@@ -154,7 +150,7 @@ fn cargo_manifest(
         &core.path,
         features,
         &dependencies,
-        license,
+        &license,
         streaming,
         &swift.target_dep_overrides,
         api,
@@ -169,12 +165,7 @@ fn cargo_manifest(
 }
 
 fn package_metadata(config: &ResolvedCrateConfig) -> String {
-    let filters = crate::scaffold::render_cargo_package_file_filters(
-        config
-            .package_metadata
-            .as_ref()
-            .and_then(|metadata| metadata.cargo.as_ref()),
-    );
+    let filters = crate::scaffold::license::cargo_file_filters(config);
     let meta = crate::scaffold::scaffold_meta(config);
     let publish = if meta.unpublished { "publish = false\n" } else { "" };
     let authors = meta.authors;

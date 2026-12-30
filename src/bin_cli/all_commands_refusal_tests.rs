@@ -39,6 +39,9 @@ const WIDGET_LIB_ALEF_TOML: &str = r#"
 [workspace]
 languages = ["dart"]
 
+[workspace.package_metadata]
+license = "MIT"
+
 [[crates]]
 name = "widget-lib"
 sources = ["src/lib.rs"]
@@ -81,6 +84,7 @@ fn write_widget_lib_fixture(root: &std::path::Path) {
     std::fs::write(root.join("src/lib.rs"), WIDGET_LIB_SOURCE).expect("write fixture source");
     std::fs::write(root.join("Cargo.toml"), WIDGET_LIB_CARGO_TOML).expect("write fixture Cargo.toml");
     std::fs::write(root.join("alef.toml"), WIDGET_LIB_ALEF_TOML).expect("write fixture alef.toml");
+    std::fs::write(root.join("LICENSE"), "license text\n").expect("write LICENSE");
 
     let rust_dir = root.join("packages/dart/rust");
     std::fs::create_dir_all(&rust_dir).expect("create dart rust crate directory");

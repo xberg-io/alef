@@ -33,10 +33,13 @@ fn context(output: &Output) -> String {
 
 const FIXTURE_SOURCE: &str = "pub fn greet(name: String) -> String {\n    name\n}\n";
 const FIXTURE_CARGO_TOML: &str =
-    "[package]\nname = \"managed-versions-fixture\"\nversion = \"0.1.0\"\nedition = \"2024\"\n";
+    "[package]\nname = \"managed-versions-fixture\"\nversion = \"0.1.0\"\nedition = \"2024\"\nlicense = \"MIT\"\n";
 const FIXTURE_ALEF_TOML: &str = r#"
 [workspace]
 languages = ["python"]
+
+[workspace.package_metadata]
+license = "MIT"
 
 [[crates]]
 name = "managed-versions-fixture"
@@ -64,6 +67,7 @@ fn verify_names_the_managed_manifests_without_failing_the_run() {
     fs::write(root.join("src/lib.rs"), FIXTURE_SOURCE).expect("write fixture source");
     fs::write(root.join("Cargo.toml"), FIXTURE_CARGO_TOML).expect("write fixture Cargo.toml");
     fs::write(root.join("alef.toml"), FIXTURE_ALEF_TOML).expect("write fixture alef.toml");
+    std::fs::write(root.join("LICENSE"), "license text\n").expect("write LICENSE");
 
     let generated = run_alef(&root, &["all", "--skip-frb"]);
     assert!(

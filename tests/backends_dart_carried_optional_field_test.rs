@@ -118,6 +118,9 @@ const ALEF_CONFIG: &str = r#"
 alef_version = "__ALEF_VERSION__"
 languages = ["dart"]
 
+[workspace.package_metadata]
+license = "MIT"
+
 [[crates]]
 name = "sample"
 core_import = "sample"
@@ -144,6 +147,7 @@ fn fixture_for(core: &str) -> tempfile::TempDir {
         ALEF_CONFIG.replace("__ALEF_VERSION__", env!("CARGO_PKG_VERSION")),
     )
     .unwrap();
+    std::fs::write(root.path().join("LICENSE"), "license text\n").expect("write LICENSE");
     root
 }
 

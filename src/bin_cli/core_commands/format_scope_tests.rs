@@ -24,6 +24,9 @@ const FIXTURE_ALEF_TOML: &str = r#"
 [workspace]
 languages = ["python"]
 
+[workspace.package_metadata]
+license = "MIT"
+
 [[crates]]
 name = "test-lib"
 sources = ["src/lib.rs"]
@@ -50,6 +53,7 @@ fn write_fixture_workspace(root: &Path) {
     std::fs::write(root.join("src/lib.rs"), FIXTURE_SOURCE).expect("write fixture source");
     std::fs::write(root.join("Cargo.toml"), FIXTURE_CARGO_TOML).expect("write fixture Cargo.toml");
     std::fs::write(root.join("alef.toml"), FIXTURE_ALEF_TOML).expect("write fixture alef.toml");
+    std::fs::write(root.join("LICENSE"), "license text\n").expect("write LICENSE");
 }
 
 /// `alef generate` must format the generated PyO3 glue crate, not only the wheel package.
@@ -150,6 +154,9 @@ const CARGO_CONFIG_FIXTURE_ALEF_TOML: &str = r#"
 [workspace]
 languages = ["python"]
 
+[workspace.package_metadata]
+license = "MIT"
+
 [[crates]]
 name = "test-lib"
 sources = ["src/lib.rs"]
@@ -194,6 +201,7 @@ fn generate_formats_a_workspace_root_scaffold_file_no_language_owns() {
     let root = dir.path().canonicalize().unwrap_or_else(|_| dir.path().to_path_buf());
     write_fixture_workspace(&root);
     std::fs::write(root.join("alef.toml"), CARGO_CONFIG_FIXTURE_ALEF_TOML).expect("write fixture alef.toml");
+    std::fs::write(root.join("LICENSE"), "license text\n").expect("write LICENSE");
 
     let _cwd = crate::test_support::CwdGuard::enter(&root);
 
@@ -243,6 +251,7 @@ fn write_java_fixture_workspace(root: &Path, alef_toml: &str) {
     std::fs::write(root.join("src/lib.rs"), FIXTURE_SOURCE).expect("write fixture source");
     std::fs::write(root.join("Cargo.toml"), FIXTURE_CARGO_TOML).expect("write fixture Cargo.toml");
     std::fs::write(root.join("alef.toml"), alef_toml).expect("write fixture alef.toml");
+    std::fs::write(root.join("LICENSE"), "license text\n").expect("write LICENSE");
 }
 
 fn run_java_generate(root: &Path) {
@@ -300,6 +309,7 @@ fn generate_formats_a_scaffold_manifest_changed_by_a_config_only_edit() {
     // binding content, changed at all.
     let updated_alef_toml = JAVA_FIXTURE_ALEF_TOML.replace("license = \"MIT\"", "license = \"Apache-2.0\"");
     std::fs::write(root.join("alef.toml"), &updated_alef_toml).expect("rewrite alef.toml with the new license");
+    std::fs::write(root.join("LICENSE"), "license text\n").expect("write LICENSE");
 
     run_java_generate(&root);
 

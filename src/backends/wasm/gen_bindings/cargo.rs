@@ -61,7 +61,9 @@ pub(super) fn gen_cargo_toml_for_source(api: &ApiSurface, config: &ResolvedCrate
     let version = &api.version;
 
     let scaffold = config.scaffold.as_ref();
-    let license = scaffold.and_then(|s| s.license.as_deref()).unwrap_or("MIT");
+    let license_line = crate::scaffold::license::declared_license(config)
+        .map(|license| format!("license = \"{license}\"\n"))
+        .unwrap_or_default();
     let description = scaffold
         .and_then(|s| s.description.as_deref())
         .unwrap_or(crate_name.as_str());
@@ -84,12 +86,7 @@ pub(super) fn gen_cargo_toml_for_source(api: &ApiSurface, config: &ResolvedCrate
         let quoted: Vec<String> = keywords.iter().map(|k| format!("\"{k}\"")).collect();
         format!("keywords = [{}]\n", quoted.join(", "))
     };
-    let package_file_filters = crate::scaffold::render_cargo_package_file_filters(
-        config
-            .package_metadata
-            .as_ref()
-            .and_then(|metadata| metadata.cargo.as_ref()),
-    );
+    let package_file_filters = crate::scaffold::license::cargo_file_filters(config);
     let package_file_filters_line = if package_file_filters.is_empty() {
         String::new()
     } else {
@@ -302,8 +299,7 @@ pub(super) fn gen_cargo_toml_for_source(api: &ApiSurface, config: &ResolvedCrate
 name = "{pkg_prefix}-wasm"
 version = "{version}"
 edition = "2024"
-license = "{license}"
-{authors_line}description = "{description}"
+{license_line}{authors_line}description = "{description}"
 repository = "{repository}"
 {publish_line}{keywords_toml}
 {package_file_filters_line}
@@ -334,7 +330,7 @@ getrandom = {{ version = "0.4", features = ["wasm_js"] }}
         header = header,
         pkg_prefix = pkg_prefix,
         version = version,
-        license = license,
+        license_line = license_line,
         authors_line = authors_line,
         description = description,
         repository = repository,

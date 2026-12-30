@@ -113,7 +113,7 @@ fn run_native(aliased: bool) -> (Output, Vec<Output>) {
     let configured =
         Pyo3Backend::with_host_aliases(&toml::from_str("[traits.Counter]\nchecked_count='count'\n").unwrap()).unwrap();
     let config = toml::from_str::<NewAlefConfig>(
-        "[workspace]\nlanguages=['python']\n[[crates]]\nname='sample'\n\
+        "[workspace]\nlanguages=['python']\n[workspace.package_metadata]\nlicense = \"MIT\"\n\n[[crates]]\nname='sample'\n\
          sources=[]\ncore_import='sample'\nerror_type='Error'\n\
          error_constructor='sample::Error::from({msg})'\n\
          [crates.python]\nmodule_name='_sample'\n\

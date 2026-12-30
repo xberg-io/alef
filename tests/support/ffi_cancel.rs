@@ -51,6 +51,9 @@ pub(crate) fn prepare_with(root: &Path, extra: &str, extra_config: &str) -> (Api
 [workspace]
 languages = ["ffi", "java", "csharp", "kotlin"]
 
+[workspace.package_metadata]
+license = "MIT"
+
 [[crates]]
 name = "sample-core"
 sources = ["crates/sample-core/src/lib.rs"]

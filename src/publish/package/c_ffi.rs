@@ -56,14 +56,7 @@ pub fn package_c_ffi(
     let pub_config = publish_lang_config(config);
     write_build_system_artifacts(&pub_config, &staging, crate_name, version, &lib_name, &header_name)?;
 
-    // Copy LICENSE if present.
-    for name in &["LICENSE", "LICENSE-MIT", "LICENSE-APACHE"] {
-        let license = workspace_root.join(name);
-        if license.exists() {
-            fs::copy(&license, staging.join(name))?;
-            break;
-        }
-    }
+    crate::scaffold::license::stage(config, workspace_root, &staging)?;
 
     let archive_name = format!("{pkg_name}.tar.gz");
     let archive_path = output_dir.join(&archive_name);

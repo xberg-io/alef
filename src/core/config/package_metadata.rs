@@ -19,6 +19,12 @@ pub struct PackageMetadataConfig {
     /// example the license of a bundled native library).
     #[serde(default)]
     pub additional_licenses: Vec<AdditionalLicenseConfig>,
+    /// Workspace-root-relative notice files bundled into every generated package and
+    /// published artifact, in addition to the root `LICENSE*`, `NOTICE*`,
+    /// `ATTRIBUTIONS.md` and `THIRD_PARTY_LICENSES*` files (for example the notices of
+    /// code compiled into the binaries). Each file is copied under its own file name.
+    #[serde(default)]
+    pub notice_files: Vec<String>,
     #[serde(default)]
     pub repository: Option<String>,
     #[serde(default)]
@@ -55,6 +61,7 @@ impl PackageMetadataConfig {
             description: krate.description.clone().or_else(|| workspace.description.clone()),
             license: krate.license.clone().or_else(|| workspace.license.clone()),
             additional_licenses: non_empty_or(&krate.additional_licenses, &workspace.additional_licenses),
+            notice_files: non_empty_or(&krate.notice_files, &workspace.notice_files),
             repository: krate.repository.clone().or_else(|| workspace.repository.clone()),
             homepage: krate.homepage.clone().or_else(|| workspace.homepage.clone()),
             documentation: krate.documentation.clone().or_else(|| workspace.documentation.clone()),

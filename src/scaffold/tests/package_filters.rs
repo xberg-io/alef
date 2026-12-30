@@ -29,10 +29,15 @@ include = ["src/**", "!src/**/tests.rs", "src/required/tests.rs"]
     );
     for manifest in manifests {
         let parsed = toml::from_str::<toml::Value>(&manifest.content).expect("valid generated Cargo.toml");
-        let include = parsed["package"]["include"].as_array().expect("package.include");
+        let mut include = parsed["package"]["include"]
+            .as_array()
+            .expect("package.include")
+            .clone();
+        // The bundled licence files come from whichever directory the test process is in. ~keep
+        include.retain(|entry| entry.as_str() != Some("/LICENSE"));
         assert_eq!(
             include,
-            &vec![
+            vec![
                 toml::Value::String("src/**".into()),
                 toml::Value::String("!src/**/tests.rs".into()),
                 toml::Value::String("src/required/tests.rs".into()),
