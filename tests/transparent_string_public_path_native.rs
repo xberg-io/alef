@@ -55,7 +55,8 @@ fn compile(language: Language, backend: &dyn Backend, target: Option<&str>) {
     write(
         &root.join("crates/sample/Cargo.toml"),
         "[package]\nname = \"sample\"\nversion = \"0.1.0\"\nedition = \"2024\"\n\
-         [dependencies]\nserde = { version = \"1\", features = [\"derive\"] }\n",
+         [dependencies]\nserde = { version = \"1\", features = [\"derive\"] }\n\
+         [lints.rust]\nunexpected_cfgs = { level = \"warn\", check-cfg = [\"cfg(alef)\"] }\n",
     );
     let api = alef::extract::extractor::extract(&[source.as_path()], "sample", "0.1.0", None).expect("extracts");
     let raw: NewAlefConfig = toml::from_str(

@@ -338,6 +338,7 @@ impl Source {
     pub fn open() -> Source { Source { size: 0 } }
     pub fn read(&self) -> Read { Read::Second }
     pub fn written(&self) -> Written { Written::Second }
+    pub fn size(&self) -> u32 { self.size }
 }
 
 pub fn read() -> Read { Read::Second }
