@@ -42,6 +42,23 @@ pub fn source(source: KeySource) -> KeySource {
     source
 }
 
+#[derive(Clone, Default, serde::Serialize, serde::Deserialize)]
+pub struct Text {
+    pub content: String,
+}
+
+#[derive(Clone, serde::Serialize, serde::Deserialize)]
+#[serde(tag = "role", rename_all = "snake_case")]
+pub enum Message {
+    System(Text),
+    User(Text),
+    Silent,
+}
+
+pub fn message(message: Message) -> Message {
+    message
+}
+
 pub fn accept(_secret: SecretString) {}
 
 pub fn produce() -> SecretString {
