@@ -49,9 +49,9 @@
 {% endif %}
 {% elif assertion_type == "contains" %}
 {% if field_is_array and is_string_val and element_is_non_string_scalar %}
-    expect({{ field_expr }}.some((item) => String(item) === {{ js_val }})).toBe(true);
+    expect({{ field_expr }}.some((item: unknown) => String(item) === {{ js_val }})).toBe(true);
 {% elif field_is_array and is_string_val %}
-    expect({{ field_expr }}.some((item) => _alefE2eItemTexts(item).some((text) => text.includes({{ js_val }})))).toBe(true);
+    expect({{ field_expr }}.some((item: unknown) => _alefE2eItemTexts(item).some((text) => text.includes({{ js_val }})))).toBe(true);
 {% elif field_is_optional and is_string_val %}
     expect({{ field_expr }} ?? "").toContain({{ js_val }});
 {% else %}
@@ -60,18 +60,18 @@
 {% elif assertion_type == "contains_all" %}
 {% for val in values_js %}
 {% if field_is_array and is_string_val and element_is_non_string_scalar %}
-    expect({{ field_expr }}.some((item) => String(item) === {{ val }})).toBe(true);
+    expect({{ field_expr }}.some((item: unknown) => String(item) === {{ val }})).toBe(true);
 {% elif field_is_array and is_string_val %}
-    expect({{ field_expr }}.some((item) => _alefE2eItemTexts(item).some((text) => text.includes({{ val }})))).toBe(true);
+    expect({{ field_expr }}.some((item: unknown) => _alefE2eItemTexts(item).some((text) => text.includes({{ val }})))).toBe(true);
 {% else %}
     expect({{ field_expr }}).toContain({{ val }});
 {% endif %}
 {% endfor %}
 {% elif assertion_type == "not_contains" %}
 {% if field_is_array and is_string_val and element_is_non_string_scalar %}
-    expect({{ field_expr }}.some((item) => String(item) === {{ js_val }})).toBe(false);
+    expect({{ field_expr }}.some((item: unknown) => String(item) === {{ js_val }})).toBe(false);
 {% elif field_is_array and is_string_val %}
-    expect({{ field_expr }}.some((item) => _alefE2eItemTexts(item).some((text) => text.includes({{ js_val }})))).toBe(false);
+    expect({{ field_expr }}.some((item: unknown) => _alefE2eItemTexts(item).some((text) => text.includes({{ js_val }})))).toBe(false);
 {% else %}
     expect({{ field_expr }}).not.toContain({{ js_val }});
 {% endif %}
@@ -91,9 +91,9 @@
     expect(({{ field_expr }} ?? "").length).toBe(0);
 {% elif assertion_type == "contains_any" %}
 {% if field_is_array and is_string_val and element_is_non_string_scalar %}
-    expect([{{ values_js|join(", ") }}].some((v) => {{ field_expr }}.some((item) => String(item) === v))).toBe(true);
+    expect([{{ values_js|join(", ") }}].some((v) => {{ field_expr }}.some((item: unknown) => String(item) === v))).toBe(true);
 {% elif field_is_array and is_string_val %}
-    expect([{{ values_js|join(", ") }}].some((v) => {{ field_expr }}.some((item) => _alefE2eItemTexts(item).some((text) => text.includes(v))))).toBe(true);
+    expect([{{ values_js|join(", ") }}].some((v) => {{ field_expr }}.some((item: unknown) => _alefE2eItemTexts(item).some((text) => text.includes(v))))).toBe(true);
 {% else %}
     expect([{{ values_js|join(", ") }}].some((v) => {{ field_expr }}.includes(v))).toBe(true);
 {% endif %}

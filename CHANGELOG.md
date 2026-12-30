@@ -48,6 +48,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   path, also under `path_mappings`, not by the module that declares it (`cannot find \`secret\` in ...`) (#1429).
 - `alef build --lang swift` builds the swift-bridge crate and materializes its Swift files before it compiles the
   package, so a regeneration that changed the bridge surface no longer fails before reaching that step (#1431).
+- WebAssembly: the generated e2e suite type-checks. Trait stubs import the enums they name, a field read off a
+  discriminated union is narrowed on its discriminant, a unit enum argument is its member instead of a cast string,
+  and element callbacks are annotated, in Node suites too (#1430).
 - Node: a call given an `AbortSignal` no longer overflows the JavaScript thread's stack ("Maximum call stack size
   exceeded", or a V8 abort) when its arguments are large. The cancellable sibling now holds the export's future on the
   heap (#1402).

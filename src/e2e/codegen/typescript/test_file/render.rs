@@ -772,8 +772,9 @@ pub fn render_test_file(
         }
 
         if lang == "wasm" {
-            for definition in type_defs {
-                let name = wasm_class_name(&definition.name, wasm_type_prefix);
+            let declared = type_defs.iter().map(|definition| &definition.name);
+            for declared_name in declared.chain(enums.iter().map(|definition| &definition.name)) {
+                let name = wasm_class_name(declared_name, wasm_type_prefix);
                 if !imports.contains(&name) && super::snippet::references_identifier(&fixtures_body, &name) {
                     imports.push(name);
                 }

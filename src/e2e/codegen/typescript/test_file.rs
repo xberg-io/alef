@@ -86,6 +86,8 @@ mod wasm_options_type_import_prefix_tests;
 mod wasm_snippet_prefix_tests;
 #[cfg(test)]
 mod wasm_trait_bridge_import_tests;
+#[cfg(test)]
+mod wasm_typecheck_tests;
 
 pub use render::render_test_file;
 #[cfg(test)]
@@ -96,6 +98,7 @@ pub(in crate::e2e::codegen::typescript::test_file) use args::build_args_and_setu
 pub(in crate::e2e::codegen::typescript::test_file) use builders::{
     node_bigint_literal, node_enum_string_literal, node_typed_value_expression, rename_napi_serde_tags_to_kind,
     ts_builder_expression, ts_builder_expression_inner, wasm_owner_field_is_emitted, wasm_scalar_value_expression,
+    wasm_unit_enum_member,
 };
 pub(in crate::e2e::codegen::typescript::test_file) use bytes::ts_bytes_value_expression;
 pub(in crate::e2e::codegen::typescript::test_file) use cache::{
