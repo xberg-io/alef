@@ -106,15 +106,16 @@ pub(super) fn render_in_session(
     // of its class names come from `dart:typed_data` is answered where that mapping lives.
     // Spot-checking `Uint8List` here missed `Float64List`/`Int64List` — the stub named the
     // class and the snippet never imported its library. ~keep
-    let needs_typed_data = crate::backends::dart::type_map::needs_dart_typed_data(&stub_classes)
-        || statements
-            .iter()
-            .any(|statement| crate::backends::dart::type_map::needs_dart_typed_data(statement));
-    // Not `dart:typed_data`'s class of the same name, which holds `int`.
-    let frb_import = statements
-        .iter()
-        .any(|statement| statement.contains("Uint64List."))
+    let frb_import = std::iter::once(&stub_classes)
+        .chain(&statements)
+        .any(|code| code.contains("Uint64List"))
         .then_some(crate::backends::dart::type_map::DART_FRB_GENERALIZED_IMPORT);
+    // flutter_rust_bridge's library re-exports `dart:typed_data`, so importing both leaves one
+    // unused.
+    let needs_typed_data = frb_import.is_none()
+        && std::iter::once(&stub_classes)
+            .chain(&statements)
+            .any(|code| crate::backends::dart::type_map::needs_dart_typed_data(code));
     // Own resolver rather than `presentation::resolve`'s, for the same reason php/snippet.rs
     // does it: `build_resolver` furnishes no per-language representation facts, so a path
     // stepping into a tagged-union variant rendered as `format?.html?` -- a getter a freezed

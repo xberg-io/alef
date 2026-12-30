@@ -1,6 +1,6 @@
 use crate::core::config::ResolvedCrateConfig;
 use crate::core::hash::{self, CommentStyle};
-use crate::e2e::codegen::scalar_element::{ScalarElement, scalar_element};
+use crate::e2e::codegen::scalar_element::scalar_element;
 use crate::e2e::config::E2eConfig;
 use crate::e2e::fixture::Fixture;
 use std::fmt::Write as FmtWrite;
@@ -43,23 +43,6 @@ pub(super) fn render_test_file(
 
     // Check if any fixture needs the http package (HTTP server tests).
     let has_http_fixtures = fixtures.iter().any(|f| f.is_http_test());
-
-    // Check if any fixture needs `dart:typed_data`: trait_bridge stubs may use Uint8List in
-    // method params, and a list of numbers is passed as a typed list.
-    let has_batch_byte_items = fixtures.iter().any(|f| {
-        let call_config =
-            e2e_config.resolve_call_for_fixture(f.call.as_deref(), &f.id, &f.resolved_category(), &f.tags, &f.input);
-        f.resolved_args(call_config).iter().any(|a| {
-            a.arg_type == "test_backend"
-                || a.element_type
-                    .as_deref()
-                    .and_then(scalar_element)
-                    .is_some_and(|element| {
-                        !matches!(element, ScalarElement::String | ScalarElement::Bool)
-                            && f.resolve_field(&a.field).is_array()
-                    })
-        })
-    });
 
     let file_input_scan = super::super::file_inputs::FileInputScan::new(type_defs, enums);
     // Detect file-backed values, including byte fields nested in typed request objects, so
@@ -157,9 +140,6 @@ pub(super) fn render_test_file(
     // triggers `unused_import` warnings.
     if has_http_fixtures || needs_chdir || has_mock_url_refs {
         let _ = writeln!(out, "import 'dart:io';");
-    }
-    if has_batch_byte_items {
-        let _ = writeln!(out, "import 'dart:typed_data';");
     }
     let _ = writeln!(out, "import 'package:{pkg_name}/{pkg_name}.dart';");
     // RustLib is the flutter_rust_bridge entrypoint; must be initialized before any FRB call.
@@ -545,17 +525,21 @@ pub(super) fn render_test_file(
     out.push_str(&fixture_bodies);
 
     let _ = writeln!(out, "}}");
-    import_generalized_lists(out)
+    import_typed_lists(out, pkg_name)
 }
 
-/// Import flutter_rust_bridge's `Uint64List`, which shadows `dart:typed_data`'s `int` one.
-fn import_generalized_lists(out: String) -> String {
-    if !out.contains("Uint64List.") {
+/// Import the library of the typed lists the finished file spells, if any: an unused import fails
+/// `dart analyze`. `Uint64List` is flutter_rust_bridge's, which also re-exports `dart:typed_data`.
+fn import_typed_lists(out: String, pkg_name: &str) -> String {
+    let library = if out.contains("Uint64List") {
+        crate::backends::dart::type_map::DART_FRB_GENERALIZED_IMPORT
+    } else if crate::backends::dart::type_map::needs_dart_typed_data(&out) {
+        "dart:typed_data"
+    } else {
         return out;
-    }
-    let anchor = "import 'package:test/test.dart';\n";
-    let import = crate::backends::dart::type_map::DART_FRB_GENERALIZED_IMPORT;
-    out.replacen(anchor, &format!("{anchor}import '{import}';\n"), 1)
+    };
+    let anchor = format!("import 'package:{pkg_name}/{pkg_name}.dart';\n");
+    out.replacen(&anchor, &format!("import '{library}';\n{anchor}"), 1)
 }
 
 /// Emit the `setUpAll` body that spawns the app_harness.dart subprocess and
