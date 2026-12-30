@@ -47,6 +47,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Python: **Breaking** an awaited `async` method or function returning `()` or `Result<(), E>` gives `None`, not an
+  empty tuple (#1409).
 - Node: a call given an `AbortSignal` no longer overflows the JavaScript thread's stack ("Maximum call stack size
   exceeded", or a V8 abort) when its arguments are large. The cancellable sibling now holds the export's future on the
   heap (#1402).

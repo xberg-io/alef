@@ -53,18 +53,18 @@ pub fn gen_async_body_with_error_type(
     let pattern_body = match cfg.async_pattern {
         AsyncPattern::Pyo3FutureIntoPy => {
             let err_conv = super::resolve_err_conv(cfg, error_type);
-            let result_handling = if has_error {
-                format!(
-                    "let result = {core_call}.await\n            \
-                     {err_conv}?;"
-                )
-            } else if is_unit_return {
-                format!("{core_call}.await;")
+            let awaited = if has_error {
+                format!("{core_call}.await\n            {err_conv}?")
             } else {
-                format!("let result = {core_call}.await;")
+                format!("{core_call}.await")
             };
-            let (ok_expr, extra_binding) = if is_unit_return && !has_error {
-                ("()".to_string(), String::new())
+            let result_handling = if is_unit_return {
+                format!("{awaited};")
+            } else {
+                format!("let result = {awaited};")
+            };
+            let (ok_expr, extra_binding) = if is_unit_return {
+                (super::PYO3_ASYNC_UNIT.to_string(), String::new())
             } else if return_wrap.contains(".into()") || return_wrap.contains("::from(") {
                 let wrapped_var = "wrapped_result";
                 let binding = if let Some(ret_type) = return_type {

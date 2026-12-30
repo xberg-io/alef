@@ -280,9 +280,8 @@ fn async_block(
 ) -> String {
     let error = error.map_or_else(String::new, |error| format!("{error}?"));
     let bind = if unit || mutated { "" } else { "let result = " };
-    // A future's `()` reaches Python as an empty tuple, not `None`. ~keep
     let tail = if unit {
-        "Ok(None::<()>)".to_string()
+        format!("Ok({})", crate::codegen::generators::binding_helpers::PYO3_ASYNC_UNIT)
     } else {
         let question = if fallible { "?" } else { "" };
         format!("let converted: {return_type} = {expr}{question};\n            Ok(converted)")

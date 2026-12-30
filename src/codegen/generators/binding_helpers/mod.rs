@@ -29,3 +29,7 @@ pub use returns::{
     wrap_return_with_mutex_mapped,
 };
 pub use unimplemented::gen_unimplemented_body;
+
+/// What a PyO3 future resolves to for a Rust `()`: a future hands `()` to Python as an empty
+/// tuple, where a plain return would give `None`. ~keep
+pub(crate) const PYO3_ASYNC_UNIT: &str = "None::<()>";
