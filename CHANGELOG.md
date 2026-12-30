@@ -240,9 +240,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   status of a fallible `returns_void` call is checked (#1404).
 - Go: no `FromHandle` decoder is generated for a type that `exclude_types` removes, or for a type with a field naming
   one, so a package excluding a type with a byte field compiles (#1440).
-- Breaking (Go): an error is returned as the Go type of the Rust error that raised it, not always as the crate's main
-  error type, so `errors.As` and `errors.Is` work for every declared error (#1443). The FFI crate exports
-  `<prefix>_last_error_type` for this: regenerate and rebuild it together with the Go package.
 - Java and Zig: a `serde_json::Value` parameter of a function, method or factory is passed to C as a NUL-terminated
   copy of its text; Java serializes a value that is not a `String` first. Zig treats a `char` parameter the same way
   (#1433).
@@ -254,6 +251,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed (BREAKING)
 
+- **Breaking** (Go): an error is returned as the Go type of the Rust error that raised it, not always as the crate's main
+  error type, so `errors.As` and `errors.Is` work for every declared error (#1443). The FFI crate exports
+  `<prefix>_last_error_type` for this: regenerate and rebuild it together with the Go package.
 - **Breaking** (Rust API): `SerdeDeserializationPolicy` gains the public fields `static_borrow_fields` (#1323),
   `unassignable_fields` (#1325), `opaque_fields` (#1367), and `wrapped_value_fields` (#1325). Migration: end a struct literal with `..Default::default()`.
 - **Breaking** (Rust API): `PackageMetadataConfig` gains the public field `notice_files`, `DocsOnly` gains
