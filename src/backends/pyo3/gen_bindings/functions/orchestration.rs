@@ -144,9 +144,15 @@ pub(in crate::backends::pyo3::gen_bindings) fn gen_api_py(
         }
         if let Some(typ) = default_types.get(type_name) {
             for field in binding_fields(&typ.fields) {
-                if let Some((name, _)) = classify_param_type(&field.ty)
-                    && default_types.contains_key(name)
-                {
+                let mut names = AHashSet::new();
+                if super::map_fields::holds_map(&field.ty) {
+                    collect_named_types(&field.ty, &mut names);
+                } else if let Some((name, _)) = classify_param_type(&field.ty) {
+                    names.insert(name.to_string());
+                }
+                let mut names: Vec<_> = names.into_iter().collect();
+                names.sort();
+                for name in names.iter().filter(|name| default_types.contains_key(*name)) {
                     collect_needed(name, default_types, needed, visited);
                 }
             }

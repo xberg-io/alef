@@ -635,6 +635,31 @@ pub(super) fn emit_converters(
                 }
             }
 
+            if super::map_fields::holds_map(&field.ty) {
+                let names = super::map_fields::NativeNames {
+                    dataclasses: default_types,
+                    enums: enum_names,
+                    data_enums: data_enum_names,
+                };
+                let accessor = field_access(&field.name);
+                if let Some(converted) = names.convert(&field.ty, &accessor, 0) {
+                    // `None` stays `None`: the constructor applies the Rust default. ~keep
+                    let guarded = if field.optional || defers_to_rust_default(field) {
+                        format!("None if {accessor} is None else ({converted})")
+                    } else {
+                        converted
+                    };
+                    out.push_str(&crate::backends::pyo3::template_env::render(
+                        "converters/field_accessor.jinja",
+                        crate::alef_context! {
+                            field_name => &field.name,
+                            accessor => guarded,
+                        },
+                    ));
+                    continue;
+                }
+            }
+
             let vec_field = match &field.ty {
                 TypeRef::Vec(inner) => Some((inner, matches!(&field.ty, TypeRef::Optional(_)) || field.optional)),
                 TypeRef::Optional(opt_inner) => match opt_inner.as_ref() {
