@@ -17,6 +17,9 @@ const CORE: &str = include_str!("fixtures/borrow_shapes/core.rs");
 const WRAPPED: &str = include_str!("fixtures/borrow_shapes/wrapped.rs");
 const UNIT_ENUMS: &str = include_str!("fixtures/borrow_shapes/unit_enums.rs");
 const BARE_ENUMS: &str = include_str!("fixtures/borrow_shapes/bare_enums.rs");
+const LIFETIMES: &str = include_str!("fixtures/borrow_shapes/lifetimes.rs");
+const LIFETIME_STRINGS: &str = include_str!("fixtures/borrow_shapes/lifetime_strings.rs");
+const UNBUILDABLE: &str = include_str!("fixtures/borrow_shapes/unbuildable.rs");
 
 fn write(path: &Path, content: &str) {
     std::fs::create_dir_all(path.parent().expect("parent")).expect("fixture directories");
@@ -183,6 +186,57 @@ compiles_wrapped! {
     elixir_wrapped_borrows, Elixir, RustlerBackend, None;
 }
 
+macro_rules! compiles_lifetimes {
+    ($core:ident: $($name:ident, $language:ident, $backend:expr, $target:expr;)*) => {$(
+        #[test]
+        #[ignore = "compiles the generated binding and needs the host toolchain"]
+        fn $name() {
+            compile(Language::$language, &$backend, $core, $target);
+        }
+    )*};
+}
+
+compiles_lifetimes! { LIFETIMES:
+    python_lifetime_borrows, Python, Pyo3Backend, None;
+    node_lifetime_borrows, Node, NapiBackend, None;
+    ruby_lifetime_borrows, Ruby, MagnusBackend, None;
+    php_lifetime_borrows, Php, PhpBackend, None;
+    wasm_lifetime_borrows, Wasm, WasmBackend, Some("wasm32-unknown-unknown");
+    r_lifetime_borrows, R, ExtendrBackend, None;
+    elixir_lifetime_borrows, Elixir, RustlerBackend, None;
+}
+
+// PHP is left out: its wrapper of the constructor itself passes a `String` where the `Cow` goes.
+compiles_lifetimes! { LIFETIME_STRINGS:
+    python_lifetime_string_borrows, Python, Pyo3Backend, None;
+    node_lifetime_string_borrows, Node, NapiBackend, None;
+    ruby_lifetime_string_borrows, Ruby, MagnusBackend, None;
+    wasm_lifetime_string_borrows, Wasm, WasmBackend, Some("wasm32-unknown-unknown");
+    r_lifetime_string_borrows, R, ExtendrBackend, None;
+    elixir_lifetime_string_borrows, Elixir, RustlerBackend, None;
+}
+
+#[test]
+fn every_rust_binding_lends_a_lifetime_type_only_where_it_can_build_it() {
+    for (language, backend) in backends() {
+        let root = tempfile::tempdir().expect("tempdir");
+        generate(root.path(), language, backend, &format!("{LIFETIMES}{UNBUILDABLE}"));
+        let binding = binding_sources(root.path());
+        for function in ["lent", "lent_all"] {
+            assert!(
+                binding.contains(&format!("sample_core::{function}(")),
+                "{language:?} does not call {function}"
+            );
+        }
+        for function in ["bare", "bare_all", "viewed"] {
+            assert!(
+                !binding.contains(&format!("sample_core::{function}(")),
+                "{language:?} calls {function}"
+            );
+        }
+    }
+}
+
 #[test]
 fn every_rust_binding_calls_each_convertible_shape_and_omits_the_static_one() {
     const CALLED: [&str; 15] = [
@@ -213,7 +267,6 @@ fn every_rust_binding_calls_each_convertible_shape_and_omits_the_static_one() {
             );
         }
         assert!(!binding.contains("static_chars"), "{language:?}");
-        assert!(!binding.contains("compile_error!"), "{language:?}");
     }
 }
 

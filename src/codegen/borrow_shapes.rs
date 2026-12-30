@@ -4,8 +4,9 @@
 //! The IR of such a parameter looks like a plain `&T` or `&[T]`, so every call-argument builder writes
 //! the plain argument and [`rewrap`] converts that into what the core signature spells.
 
+use crate::codegen::conversions::select_constructor;
 use crate::core::config::{Language, ResolvedCrateConfig};
-use crate::core::ir::{ApiSurface, ParamDef, TypeRef};
+use crate::core::ir::{ApiSurface, CoreWrapper, ParamDef, TypeDef, TypeRef};
 use ahash::{AHashMap, AHashSet};
 
 /// The owning pointer a core parameter spells around a value.
@@ -165,28 +166,100 @@ fn covers(language: Language) -> bool {
     )
 }
 
-/// The names of the structs and enums a binding mirrors, with whether each is `Clone`.
-fn mirrored_types(api: &ApiSurface) -> AHashMap<&str, bool> {
-    api.types
+/// What a binding knows about a struct or enum it mirrors.
+#[derive(Debug, Clone, Copy)]
+struct Mirrored {
+    is_clone: bool,
+    is_enum: bool,
+    /// Whether the conversion back to the core value compiles.
+    buildable: bool,
+}
+
+fn mirrored_types(api: &ApiSurface) -> AHashMap<&str, Mirrored> {
+    let structs = api
+        .types
         .iter()
         .filter(|typ| !typ.is_opaque && !typ.is_trait)
-        .map(|typ| (typ.name.as_str(), typ.is_clone))
-        .chain(api.enums.iter().map(|item| (item.name.as_str(), item.is_clone)))
-        .collect()
+        .map(|typ| {
+            let mirrored = Mirrored {
+                is_clone: typ.is_clone,
+                is_enum: false,
+                buildable: buildable(typ),
+            };
+            (typ.name.as_str(), mirrored)
+        });
+    let enums = api.enums.iter().map(|item| {
+        let mirrored = Mirrored {
+            is_clone: item.is_clone,
+            is_enum: true,
+            buildable: true,
+        };
+        (item.name.as_str(), mirrored)
+    });
+    structs.chain(enums).collect()
+}
+
+/// A type with generics is converted by calling its constructor with the binding's own values, so the
+/// constructor has to exist and take each of them as the binding holds it.
+fn buildable(typ: &TypeDef) -> bool {
+    if !typ.has_lifetime_params {
+        return true;
+    }
+    select_constructor(typ).is_some_and(|constructor| {
+        !constructor.is_async
+            && constructor.error_type.is_none()
+            && constructor.return_type == TypeRef::Named(typ.name.clone())
+            && constructor.params.iter().all(|param| takes_binding_value(typ, param))
+    })
+}
+
+/// Whether the argument the conversion writes for `param`, the field of the same name or a default,
+/// has the type the constructor declares. Only strings and primitives are known to.
+fn takes_binding_value(typ: &TypeDef, param: &ParamDef) -> bool {
+    let is_primitive = matches!(param.ty, TypeRef::Primitive(_));
+    let known = param.ty == TypeRef::String || (is_primitive && !param.optional);
+    if !known || param.is_ref || param.sanitized || param.newtype_wrapper.is_some() {
+        return false;
+    }
+    let takes_cow = param
+        .original_type
+        .as_deref()
+        .is_some_and(|spelled| spelled.contains("Cow"));
+    typ.fields
+        .iter()
+        .find(|field| field.name == param.name)
+        .is_none_or(|field| {
+            let held = match field.core_wrapper {
+                CoreWrapper::Cow => true,
+                CoreWrapper::None => !takes_cow,
+                _ => false,
+            };
+            held && field.ty == param.ty
+                && field.optional == param.optional
+                && !field.binding_excluded
+                && !field.sanitized
+                && !field.is_boxed
+                && field.newtype_wrapper.is_none()
+        })
 }
 
 /// Whether a binding has no way to produce `param`: a struct, enum, string slice or char slice borrowed
-/// in a spelling [`rewrap`] does not cover, or one that would clone a type that is not `Clone`.
-pub(crate) fn is_unlendable(param: &ParamDef, mirrored: &AHashMap<&str, bool>) -> bool {
+/// in a spelling [`rewrap`] does not cover, one that would clone a type that is not `Clone`, or a type
+/// with generics that the binding cannot rebuild.
+fn is_unlendable(param: &ParamDef, mirrored: &AHashMap<&str, Mirrored>) -> bool {
     let borrow = classify(param);
     let (element, is_vec) = match &param.ty {
         TypeRef::Vec(inner) => (inner.as_ref(), true),
         other => (other, false),
     };
     match element {
-        TypeRef::Named(name) => mirrored
-            .get(name.as_str())
-            .is_some_and(|&is_clone| borrow == Borrow::Unsupported || (borrow.clones() && !is_clone)),
+        TypeRef::Named(name) => mirrored.get(name.as_str()).is_some_and(|known| {
+            // An enum's generics are not recorded, so only its spelling shows them. ~keep
+            let generic_enum = known.is_enum && param.original_type.as_deref().is_some_and(|t| t.contains("<'"));
+            borrow == Borrow::Unsupported
+                || (borrow.clones() && !known.is_clone)
+                || (param.is_ref && (!known.buildable || generic_enum))
+        }),
         // `codegen::str_slices` lends `&[&String]` and `&[&char]` itself. ~keep
         TypeRef::String | TypeRef::Char if is_vec => !matches!(
             borrow,

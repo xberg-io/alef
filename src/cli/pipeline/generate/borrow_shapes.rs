@@ -77,7 +77,8 @@ fn diagnostic(config: &ResolvedCrateConfig, language: Language, item: &str, para
             param.name
         ),
         suggested_fix: format!(
-            "take `&T`, `&[T]` or `Option` of either, make the type `Clone`, or exclude the item with {exclusion}"
+            "take `&T`, `&[T]` or `Option` of either, make the type `Clone`, give a type with lifetimes a constructor that takes owned values, or \
+             exclude the item with {exclusion}"
         ),
         note: None,
     }

@@ -84,8 +84,15 @@ fn should_leave_an_opaque_argument_alone() {
 
 #[test]
 fn should_call_a_shape_unlendable_only_when_no_conversion_exists() {
-    let cloneable = AHashMap::from_iter([("Input", true)]);
-    let not_cloneable = AHashMap::from_iter([("Input", false)]);
+    let input = |is_clone| {
+        let mirrored = Mirrored {
+            is_clone,
+            is_enum: false,
+            buildable: true,
+        };
+        AHashMap::from_iter([("Input", mirrored)])
+    };
+    let (cloneable, not_cloneable) = (input(true), input(false));
     for (ty, original, unlendable_without_clone, unlendable) in [
         (single(), "&Input", false, false),
         (single(), "&Box<Input>", true, false),
@@ -161,4 +168,22 @@ fn should_keep_every_method_of_a_trait() {
         ..ApiSurface::default()
     };
     assert!(omit_unlendable(&api, &ResolvedCrateConfig::default(), Language::Python).is_none());
+}
+
+#[test]
+fn should_not_lend_a_generic_enum_or_a_type_the_binding_cannot_rebuild() {
+    let known = |is_enum, buildable| {
+        let mirrored = Mirrored {
+            is_clone: true,
+            is_enum,
+            buildable,
+        };
+        AHashMap::from_iter([("Input", mirrored)])
+    };
+    let elided = param(single(), "&Input", false);
+    let spelled = param(single(), "&Input<'_>", false);
+    assert!(is_unlendable(&elided, &known(false, false)));
+    assert!(is_unlendable(&spelled, &known(true, true)));
+    assert!(!is_unlendable(&spelled, &known(false, true)));
+    assert!(!is_unlendable(&elided, &known(true, true)));
 }
