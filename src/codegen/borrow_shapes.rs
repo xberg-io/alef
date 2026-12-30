@@ -4,9 +4,10 @@
 //! The IR of such a parameter looks like a plain `&T` or `&[T]`, so every call-argument builder writes
 //! the plain argument and [`rewrap`] converts that into what the core signature spells.
 
+use crate::codegen::conversions::helpers::{needs_f64_cast, needs_i32_cast, needs_i64_cast};
 use crate::codegen::conversions::select_constructor;
 use crate::core::config::{Language, ResolvedCrateConfig};
-use crate::core::ir::{ApiSurface, CoreWrapper, ParamDef, TypeDef, TypeRef};
+use crate::core::ir::{ApiSurface, CoreWrapper, FieldDef, ParamDef, PrimitiveType, TypeDef, TypeRef};
 use ahash::{AHashMap, AHashSet};
 
 /// The owning pointer a core parameter spells around a value.
@@ -175,7 +176,7 @@ struct Mirrored {
     buildable: bool,
 }
 
-fn mirrored_types(api: &ApiSurface) -> AHashMap<&str, Mirrored> {
+fn mirrored_types(api: &ApiSurface, language: Language) -> AHashMap<&str, Mirrored> {
     let structs = api
         .types
         .iter()
@@ -184,7 +185,7 @@ fn mirrored_types(api: &ApiSurface) -> AHashMap<&str, Mirrored> {
             let mirrored = Mirrored {
                 is_clone: typ.is_clone,
                 is_enum: false,
-                buildable: buildable(typ),
+                buildable: buildable(api, typ, language),
             };
             (typ.name.as_str(), mirrored)
         });
@@ -200,8 +201,8 @@ fn mirrored_types(api: &ApiSurface) -> AHashMap<&str, Mirrored> {
 }
 
 /// A type with generics is converted by calling its constructor with the binding's own values, so the
-/// constructor has to exist and take each of them as the binding holds it.
-fn buildable(typ: &TypeDef) -> bool {
+/// constructor has to exist and the conversion has to write each argument with the declared type.
+fn buildable(api: &ApiSurface, typ: &TypeDef, language: Language) -> bool {
     if !typ.has_lifetime_params {
         return true;
     }
@@ -209,38 +210,76 @@ fn buildable(typ: &TypeDef) -> bool {
         !constructor.is_async
             && constructor.error_type.is_none()
             && constructor.return_type == TypeRef::Named(typ.name.clone())
-            && constructor.params.iter().all(|param| takes_binding_value(typ, param))
+            && constructor.params.iter().all(|param| {
+                if param.sanitized || param.newtype_wrapper.is_some() {
+                    return false;
+                }
+                match typ.fields.iter().find(|field| field.name == param.name) {
+                    Some(field) => passes_field(field, param, language),
+                    None => passes_default(api, param),
+                }
+            })
     })
 }
 
-/// Whether the argument the conversion writes for `param`, the field of the same name or a default,
-/// has the type the constructor declares. Only strings and primitives are known to.
-fn takes_binding_value(typ: &TypeDef, param: &ParamDef) -> bool {
-    let is_primitive = matches!(param.ty, TypeRef::Primitive(_));
-    let known = param.ty == TypeRef::String || (is_primitive && !param.optional);
-    if !known || param.is_ref || param.sanitized || param.newtype_wrapper.is_some() {
-        return false;
+/// Whether the field of the binding's value, as the conversion writes it, has the parameter's type.
+fn passes_field(field: &FieldDef, param: &ParamDef, language: Language) -> bool {
+    let same = !param.is_ref
+        && field.ty == param.ty
+        && field.optional == param.optional
+        && !field.binding_excluded
+        && !field.sanitized
+        && !field.is_boxed
+        && field.newtype_wrapper.is_none();
+    let owned = field.core_wrapper == CoreWrapper::None;
+    same && match &param.ty {
+        TypeRef::String => {
+            let takes_cow = param
+                .original_type
+                .as_deref()
+                .is_some_and(|spelled| spelled.contains("Cow"));
+            field.core_wrapper == CoreWrapper::Cow || (owned && !takes_cow)
+        }
+        // An integer the binding holds as another type is cast back, which an `Option` cannot be.
+        TypeRef::Primitive(primitive) => owned && !(param.optional && casts(language, primitive)),
+        TypeRef::Vec(inner) => owned && **inner == TypeRef::String,
+        _ => false,
     }
-    let takes_cow = param
-        .original_type
-        .as_deref()
-        .is_some_and(|spelled| spelled.contains("Cow"));
-    typ.fields
-        .iter()
-        .find(|field| field.name == param.name)
-        .is_none_or(|field| {
-            let held = match field.core_wrapper {
-                CoreWrapper::Cow => true,
-                CoreWrapper::None => !takes_cow,
+}
+
+/// Whether the binding of `language` holds `primitive` as a type that needs an `as` cast back.
+fn casts(language: Language, primitive: &PrimitiveType) -> bool {
+    match language {
+        Language::Php => needs_i64_cast(primitive),
+        Language::R => needs_i32_cast(primitive) || needs_f64_cast(primitive),
+        _ => false,
+    }
+}
+
+/// Whether the `Default::default()` the conversion writes for a parameter with no field of its name
+/// has the parameter's type.
+fn passes_default(api: &ApiSurface, param: &ParamDef) -> bool {
+    let named_default = |name: &str| {
+        api.types.iter().any(|typ| typ.name == name && typ.has_default)
+            || api.enums.iter().any(|item| item.name == name && item.has_default)
+    };
+    // A reference is written as `&Default::default()`, which only a sized referent can satisfy.
+    if param.is_ref {
+        return !param.optional
+            && match &param.ty {
+                TypeRef::Primitive(_) => true,
+                TypeRef::Named(name) => named_default(name),
                 _ => false,
             };
-            held && field.ty == param.ty
-                && field.optional == param.optional
-                && !field.binding_excluded
-                && !field.sanitized
-                && !field.is_boxed
-                && field.newtype_wrapper.is_none()
-        })
+    }
+    match &param.ty {
+        // A map is written as `BTreeMap::new()`, whatever its `Option` or map type.
+        TypeRef::Map(..) => !param.optional && param.map_is_btree,
+        _ if param.optional => true,
+        TypeRef::Named(name) => named_default(name),
+        TypeRef::Unit => false,
+        _ => true,
+    }
 }
 
 /// Whether a binding has no way to produce `param`: a struct, enum, string slice or char slice borrowed
@@ -279,8 +318,12 @@ pub(crate) struct Omission<'a> {
 /// Every function and method a covered binding cannot call. An item with an adapter keeps the
 /// adapter's body, a trait keeps every method because a bridge implements them rather than calling
 /// them, and an item marked `binding_excluded` is in no binding to begin with.
-pub(crate) fn omissions<'a>(api: &'a ApiSurface, config: &ResolvedCrateConfig) -> Vec<Omission<'a>> {
-    let mirrored = mirrored_types(api);
+pub(crate) fn omissions<'a>(
+    api: &'a ApiSurface,
+    config: &ResolvedCrateConfig,
+    language: Language,
+) -> Vec<Omission<'a>> {
+    let mirrored = mirrored_types(api, language);
     let functions = api
         .functions
         .iter()
@@ -318,7 +361,10 @@ pub(crate) fn omit_unlendable(
     if !covers(language) {
         return None;
     }
-    let omitted: AHashSet<(Option<&str>, &str)> = omissions(api, config).iter().map(|o| (o.owner, o.name)).collect();
+    let omitted: AHashSet<(Option<&str>, &str)> = omissions(api, config, language)
+        .iter()
+        .map(|o| (o.owner, o.name))
+        .collect();
     if omitted.is_empty() {
         return None;
     }

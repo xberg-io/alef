@@ -15,13 +15,12 @@ pub(super) fn borrow_shape_diagnostics(
     if config.suppress_validation_codes.contains(&code) {
         return Vec::new();
     }
-    let omitted = omissions(api, config);
     let mut diagnostics = Vec::new();
     for &language in languages {
         let Some((excluded_functions, excluded_types)) = exclusions(config, language) else {
             continue;
         };
-        for omission in &omitted {
+        for omission in &omissions(api, config, language) {
             let item = match omission.owner {
                 Some(owner) if excluded_types.iter().any(|t| t == owner) => continue,
                 Some(owner) => format!("method {owner}.{}", omission.name),
@@ -77,7 +76,7 @@ fn diagnostic(config: &ResolvedCrateConfig, language: Language, item: &str, para
             param.name
         ),
         suggested_fix: format!(
-            "take `&T`, `&[T]` or `Option` of either, make the type `Clone`, give a type with lifetimes a constructor that takes owned values, or \
+            "take `&T`, `&[T]` or `Option` of either, make the type `Clone`, give a type with lifetimes a constructor that takes its fields by value, or \
              exclude the item with {exclusion}"
         ),
         note: None,
