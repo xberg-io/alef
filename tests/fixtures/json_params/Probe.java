@@ -1,5 +1,6 @@
 import java.util.List;
 import java.util.Map;
+import sample.Catalog;
 import sample.Route;
 import sample.SampleCoreRs;
 
@@ -35,6 +36,9 @@ public final class Probe {
         }
         try (Route route = Route.withOptionalSchema(text)) {
             check(route.stored(), text);
+        }
+        try (Catalog catalog = Catalog.fromSchema(value)) {
+            check(String.valueOf(catalog != null), "true");
         }
         System.out.println("json parameters: " + checks + " checks passed");
     }

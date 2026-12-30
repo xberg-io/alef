@@ -72,7 +72,7 @@ fn should_pass_json_parameters_from_java() {
         .arg(classpath)
         .arg("Probe"));
 
-    assert_eq!(output.trim_end(), "json parameters: 12 checks passed");
+    assert_eq!(output.trim_end(), "json parameters: 13 checks passed");
 }
 
 #[test]

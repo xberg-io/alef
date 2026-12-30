@@ -33,6 +33,19 @@ impl Route {
     }
 }
 
+/// An opaque type whose only member is an ordinary static factory.
+pub struct Catalog {
+    schema: String,
+}
+
+impl Catalog {
+    pub fn from_schema(schema: serde_json::Value) -> Self {
+        Self {
+            schema: schema.to_string(),
+        }
+    }
+}
+
 fn schema_text(schema: Option<serde_json::Value>) -> String {
     schema.map_or_else(|| "none".to_string(), |schema| schema.to_string())
 }
