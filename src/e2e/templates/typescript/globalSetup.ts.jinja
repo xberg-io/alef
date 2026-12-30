@@ -18,7 +18,7 @@ export async function setup() {
   // spawning a local binary entirely. Only self-spawn when both are unset.
   const presetUrl = process.env.SUT_URL ?? process.env.MOCK_SERVER_URL;
   if (presetUrl) {
-    process.env.MOCK_SERVER_URL = presetUrl;
+    process.env.MOCK_SERVER_URL ??= presetUrl;
     process.env.SUT_URL = presetUrl;
     (globalThis as unknown as { app: ReturnType<typeof createApp> }).app = createApp(presetUrl);
     return;

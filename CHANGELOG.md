@@ -41,6 +41,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `MOCK_SERVER_URL` (Java also reads the `SUT_URL` and `mockServerUrl` system properties), and fail when none is
   set. An explicit `SUT_URL` wins in every language. PHP and Java tests now reach the server their harness starts, and
   the unused Kotlin `SutServerSetup.kt` is no longer generated (#1442).
+- The TypeScript e2e global setup keeps a preset `MOCK_SERVER_URL` when `SUT_URL` names another server (#1442).
 - **Breaking:** `[[crates.services]] skip_languages` leaves out the host wrapper files (`App.java`, `Service.php`, `service.ts`,
   the Zig service module and the like) for that language; the native glue is still generated. It had no effect
   before (#1432).
