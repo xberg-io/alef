@@ -163,14 +163,19 @@ pub fn default_update_config(lang: Language, output_dir: &str, ctx: &LangContext
                 upgrade: Some(StringOrVec::Single(command)),
             }
         }
-        Language::Php => UpdateConfig {
-            precondition: Some(require_tool("composer")),
-            before: None,
-            update: Some(StringOrVec::Single(format!("cd {output_dir} && composer update"))),
-            upgrade: Some(StringOrVec::Single(format!(
-                "cd {output_dir} && composer update --with-all-dependencies"
-            ))),
-        },
+        Language::Php => {
+            // The scaffold writes `composer.json` at the repository root; `output_dir` is often the
+            // binding crate's source directory, which has none (alef#1420). ~keep
+            let enter = format!("[ -f composer.json ] || cd {output_dir}");
+            UpdateConfig {
+                precondition: Some(require_tool("composer")),
+                before: None,
+                update: Some(StringOrVec::Single(format!("{enter} && composer update"))),
+                upgrade: Some(StringOrVec::Single(format!(
+                    "{enter} && composer update --with-all-dependencies"
+                ))),
+            }
+        }
         Language::Go => UpdateConfig {
             precondition: Some(require_tool("go")),
             before: None,
@@ -699,6 +704,54 @@ mod tests {
             "precondition should search for project file, got: {pre}"
         );
         assert!(pre.contains("dotnet"), "precondition should still require dotnet CLI");
+    }
+
+    /// Runs the PHP update command through a real `sh` against a stand-in `composer` that records
+    /// its working directory (alef#1420).
+    #[cfg(unix)]
+    fn composer_working_dirs(root: &std::path::Path, output_dir: &str) -> Vec<String> {
+        let config = cfg(Language::Php, output_dir);
+        let mut dirs = Vec::new();
+        for commands in [config.update, config.upgrade] {
+            for command in commands.expect("php command").commands() {
+                let script = format!("composer() {{ pwd -P; }}; {command}");
+                let output = std::process::Command::new("sh")
+                    .args(["-c", &script])
+                    .current_dir(root)
+                    .output()
+                    .expect("shell should start");
+                assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+                dirs.push(String::from_utf8_lossy(&output.stdout).trim().to_string());
+            }
+        }
+        dirs
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn php_update_runs_composer_beside_the_root_composer_json() {
+        let root = tempfile::tempdir().expect("tempdir");
+        let base = root.path().canonicalize().expect("canonical root");
+        std::fs::create_dir_all(base.join("crates/sample-php/src")).expect("source dir");
+        std::fs::write(base.join("composer.json"), "{}\n").expect("root manifest");
+
+        let dirs = composer_working_dirs(&base, "crates/sample-php/src");
+
+        let expected = base.to_string_lossy().into_owned();
+        assert_eq!(dirs, [expected.clone(), expected]);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn php_update_uses_the_package_directory_without_a_root_composer_json() {
+        let root = tempfile::tempdir().expect("tempdir");
+        let base = root.path().canonicalize().expect("canonical root");
+        std::fs::create_dir_all(base.join("packages/php")).expect("package dir");
+
+        let dirs = composer_working_dirs(&base, "packages/php");
+
+        let expected = base.join("packages/php").to_string_lossy().into_owned();
+        assert_eq!(dirs, [expected.clone(), expected]);
     }
 
     #[test]

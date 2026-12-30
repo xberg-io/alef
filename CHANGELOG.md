@@ -46,6 +46,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- `alef update` runs composer at the repository root when it holds `composer.json`, not in the PHP output
+  directory, which has none (#1420).
 - `alef update` with pnpm ends with `pnpm install --no-frozen-lockfile`, so the lockfile no longer records the
   `up` step's peer overrides, which a frozen install rejected where `autoInstallPeers: true` (#1413).
 - Node: a call given an `AbortSignal` no longer overflows the JavaScript thread's stack ("Maximum call stack size
