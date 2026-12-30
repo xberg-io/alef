@@ -37,6 +37,34 @@ fn unwrap_or_else_default(binding_name: &str, field_name: &str, default_val: &st
     format!("{binding_name}: {field_name}.unwrap_or_else(|| {default_val})")
 }
 
+/// Split a comma-joined call-argument list on top-level commas only, ignoring commas nested inside
+/// angle brackets (`<...>`), parentheses or square brackets. A naive `split(',')` would break an
+/// argument such as `x.into_iter().collect::<BTreeMap<_, _>>()` into pieces at the inner comma.
+pub(crate) fn split_top_level_commas(args: &str) -> Vec<&str> {
+    let mut out = Vec::new();
+    let mut depth: i32 = 0;
+    let mut start = 0usize;
+    let mut previous = ' ';
+    for (idx, ch) in args.char_indices() {
+        match ch {
+            '>' if matches!(previous, '-' | '=') => {}
+            '<' | '(' | '[' => depth += 1,
+            '>' | ')' | ']' => depth -= 1,
+            ',' if depth == 0 => {
+                out.push(args[start..idx].trim());
+                start = idx + 1;
+            }
+            _ => {}
+        }
+        previous = ch;
+    }
+    let tail = args[start..].trim();
+    if !tail.is_empty() || !out.is_empty() {
+        out.push(tail);
+    }
+    out
+}
+
 /// Recursively replace `Named(n)` references where `n` is excluded from the binding's public surface
 /// (e.g. `InternalDocument`) with `TypeRef::Json`. An excluded type is never emitted as a binding
 /// declaration, so a trait-bridge interface/stub method referencing it would be an undefined name;
@@ -967,3 +995,27 @@ fn config_constructor_parts_inner(
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+mod split_tests {
+    use super::split_top_level_commas;
+
+    #[test]
+    fn split_ignores_commas_nested_in_angle_brackets() {
+        let args = "&preset_core, custom_schema, &context.into_iter().collect::<std::collections::BTreeMap<_, _>>()";
+        assert_eq!(
+            split_top_level_commas(args),
+            vec![
+                "&preset_core",
+                "custom_schema",
+                "&context.into_iter().collect::<std::collections::BTreeMap<_, _>>()",
+            ],
+        );
+    }
+
+    #[test]
+    fn split_handles_simple_and_empty_arglists() {
+        assert_eq!(split_top_level_commas("a, b, c"), vec!["a", "b", "c"]);
+        assert!(split_top_level_commas("").is_empty());
+    }
+}

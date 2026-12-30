@@ -1,4 +1,5 @@
 use crate::codegen::handle_locks::{HeldHandle, borrow_handles};
+use crate::codegen::shared::split_top_level_commas;
 use crate::core::ir::{CoreWrapper, ParamDef, TypeRef};
 use ahash::AHashSet;
 
@@ -51,31 +52,6 @@ pub(in crate::backends::napi::gen_bindings) fn napi_newtype_param_bindings(param
             format!("let {mut_kw}{}_newtype = {converted};\n    ", param.name)
         })
         .collect()
-}
-
-/// Split a comma-joined call-argument list on top-level commas only, ignoring commas nested inside
-/// angle brackets (`<...>`), parentheses or square brackets. A naive `split(',')` would break an
-/// argument such as `x.into_iter().collect::<BTreeMap<_, _>>()` into pieces at the inner comma.
-fn split_top_level_commas(args: &str) -> Vec<&str> {
-    let mut out = Vec::new();
-    let mut depth: i32 = 0;
-    let mut start = 0usize;
-    for (idx, ch) in args.char_indices() {
-        match ch {
-            '<' | '(' | '[' => depth += 1,
-            '>' | ')' | ']' => depth -= 1,
-            ',' if depth == 0 => {
-                out.push(args[start..idx].trim());
-                start = idx + 1;
-            }
-            _ => {}
-        }
-    }
-    let tail = args[start..].trim();
-    if !tail.is_empty() || !out.is_empty() {
-        out.push(tail);
-    }
-    out
 }
 
 pub(in crate::backends::napi::gen_bindings) fn napi_apply_primitive_casts_to_call_args(
@@ -150,6 +126,9 @@ pub(in crate::backends::napi::gen_bindings) fn napi_gen_call_args(
                 return borrowed;
             }
             if let Some(converted) = f32_vec_call_arg(p) {
+                return converted;
+            }
+            if let Some(converted) = crate::codegen::generators::named_map_argument(p, opaque_types, false) {
                 return converted;
             }
             typed_call_arg(p, opaque_types)
@@ -409,24 +388,21 @@ pub(super) fn async_core_call(
 
 #[cfg(test)]
 mod tests {
-    use super::split_top_level_commas;
+    use super::napi_gen_call_args;
 
     #[test]
-    fn split_ignores_commas_nested_in_angle_brackets() {
-        let args = "&preset_core, custom_schema, &context.into_iter().collect::<std::collections::BTreeMap<_, _>>()";
+    fn a_map_of_structs_is_converted_to_core_values() {
+        let param = crate::core::ir::ParamDef {
+            name: "retries".to_string(),
+            ty: crate::core::ir::TypeRef::Map(
+                Box::new(crate::core::ir::TypeRef::String),
+                Box::new(crate::core::ir::TypeRef::Named("Retry".to_string())),
+            ),
+            ..Default::default()
+        };
         assert_eq!(
-            split_top_level_commas(args),
-            vec![
-                "&preset_core",
-                "custom_schema",
-                "&context.into_iter().collect::<std::collections::BTreeMap<_, _>>()",
-            ],
+            napi_gen_call_args(&[param], &ahash::AHashSet::new()),
+            "retries.into_iter().map(|(k, v)| (k, v.into())).collect::<std::collections::HashMap<_, _>>()",
         );
-    }
-
-    #[test]
-    fn split_handles_simple_and_empty_arglists() {
-        assert_eq!(split_top_level_commas("a, b, c"), vec!["a", "b", "c"]);
-        assert!(split_top_level_commas("").is_empty());
     }
 }

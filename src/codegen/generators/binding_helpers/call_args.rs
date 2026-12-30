@@ -73,7 +73,7 @@ fn apply_param_newtype_argument(expr: &str, param: &ParamDef, promoted: bool) ->
 /// The argument for a map whose values are binding structs or enums, or lists of them, which the
 /// core function takes as their core types. Each value is converted on the way into a map of the
 /// kind the core declares.
-fn named_map_argument(p: &ParamDef, opaque_types: &AHashSet<String>, promoted: bool) -> Option<String> {
+pub(crate) fn named_map_argument(p: &ParamDef, opaque_types: &AHashSet<String>, promoted: bool) -> Option<String> {
     let TypeRef::Map(_, value) = &p.ty else {
         return None;
     };
@@ -114,7 +114,10 @@ fn named_map_argument(p: &ParamDef, opaque_types: &AHashSet<String>, promoted: b
             _ => mapped,
         }
     } else if promoted {
-        format!("{borrow}{}", collect(&format!("{}.unwrap_or_default()", p.name)))
+        format!(
+            "{borrow}{}",
+            collect(&format!("{0}.expect(\"'{0}' is required\")", p.name))
+        )
     } else {
         format!("{borrow}{}", collect(&p.name))
     })

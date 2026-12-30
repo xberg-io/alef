@@ -510,6 +510,7 @@ pub(super) const TRAIT_METHOD_NAMES: &[&str] = &[
     "neg", "not", "index", "deref",
 ];
 
+pub(crate) use binding_helpers::named_map_argument;
 pub use binding_helpers::{
     can_auto_delegate_function_with_named_let_bindings, core_bytes_from_owned, gen_async_body, gen_call_args,
     gen_call_args_no_promote, gen_call_args_with_let_bindings, gen_call_args_with_let_bindings_json_str,

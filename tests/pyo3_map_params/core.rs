@@ -39,3 +39,7 @@ pub async fn count_later(retries: HashMap<String, Retry>) -> u32 {
 pub fn count_slow(modes: HashMap<String, Mode>) -> u32 {
     modes.values().filter(|mode| matches!(mode, Mode::Slow)).count() as u32
 }
+
+pub fn count_after(limit: Option<u32>, retries: HashMap<String, Retry>) -> u32 {
+    sum(retries.values()).min(limit.unwrap_or(u32::MAX))
+}

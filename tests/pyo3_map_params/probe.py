@@ -1,4 +1,4 @@
-# ruff: noqa: S101, INP001, D103 ~keep A test probe asserts.
+# ruff: noqa: S101, INP001, D103, F821, PT017 ~keep A test probe asserts.
 import asyncio
 
 import sample
@@ -17,3 +17,12 @@ async def main() -> None:
 
 
 asyncio.run(main())
+
+assert sample.count_after(retries=retries) == 5
+# A required parameter after an optional one must not arrive as an empty map.
+try:
+    _sample.count_after()
+except BaseException as error:  # ~keep A Rust panic is not an Exception.
+    assert "'retries' is required" in str(error), error
+else:
+    raise AssertionError("an omitted required map was accepted")
