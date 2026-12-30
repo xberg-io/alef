@@ -1,0 +1,22 @@
+
+use std::collections::HashMap;
+
+pub fn headers() -> HashMap<String, String> {
+    HashMap::from([("accept".to_string(), "text/plain".to_string())])
+}
+
+pub fn nested(n: u32) -> HashMap<u32, Vec<u32>> {
+    HashMap::from([(n, vec![n, n + 1])])
+}
+
+pub fn maybe_headers(present: bool) -> Option<HashMap<String, String>> {
+    present.then(headers)
+}
+
+pub fn checked_headers(fail: bool) -> Result<HashMap<String, String>, NapError> {
+    if fail { Err(NapError::Failed) } else { Ok(headers()) }
+}
+
+pub async fn headers_later() -> Result<HashMap<String, String>, NapError> {
+    Ok(headers())
+}
