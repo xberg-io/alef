@@ -53,6 +53,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   to the native class instead of raising `TypeError` (#1415).
 - Python: the accessors of a data enum with a single variant no longer emit an unreachable `_` arm, which failed the
   binding crate under `-D warnings` (#1414).
+- Python: value comparisons judge a `#[cfg]`-gated enum variant by `core_import`, not by the configured crate name, so
+  a type holding such an enum of the core crate gets its `==` when the two differ (#1417).
 - Node: a call given an `AbortSignal` no longer overflows the JavaScript thread's stack ("Maximum call stack size
   exceeded", or a V8 abort) when its arguments are large. The cancellable sibling now holds the export's future on the
   heap (#1402).

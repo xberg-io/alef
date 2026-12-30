@@ -181,10 +181,14 @@ pub(in crate::backends::pyo3::gen_bindings) fn gen_api_py(
         .collect();
     let mut walk_types = default_types.clone();
     walk_types.extend(rendered_types.iter().map(|(name, typ)| (name.clone(), *typ)));
-    let mut forwarding: Vec<String> =
-        crate::backends::pyo3::gen_bindings::types::delegating_dataclass_names(api, dto, reexported_types)
-            .into_iter()
-            .collect();
+    let mut forwarding: Vec<String> = crate::backends::pyo3::gen_bindings::types::delegating_dataclass_names(
+        api,
+        dto,
+        reexported_types,
+        &config.core_import_name(),
+    )
+    .into_iter()
+    .collect();
     forwarding.sort();
     let method_conversions = crate::backends::pyo3::gen_bindings::method_conversions::converted_methods(api, config);
     let method_param_types: Vec<String> = method_conversions

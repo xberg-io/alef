@@ -146,6 +146,7 @@ pub(super) fn generate_public_api(
     let has_serde = types::crate_has_serde(config);
     let options_content = types::gen_options_py(
         api,
+        &config.core_import_name(),
         &module_name,
         &config.dto,
         &reexported_types,

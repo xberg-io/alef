@@ -6,6 +6,7 @@ use crate::backends::pyo3::gen_stubs::{SHADOWABLE_BUILTIN_TYPES, qualify_shadowe
 #[allow(clippy::too_many_arguments)]
 pub(in crate::backends::pyo3::gen_bindings) fn gen_options_py(
     api: &ApiSurface,
+    core_import: &str,
     module_name: &str,
     dto: &DtoConfig,
     reexported_types: &[String],
@@ -382,7 +383,8 @@ pub(in crate::backends::pyo3::gen_bindings) fn gen_options_py(
         ));
         out.push('\n');
 
-        let native_delegation_py = render_native_delegation_methods(typ, api, has_serde, module_name, &options_types);
+        let native_delegation_py =
+            render_native_delegation_methods(typ, api, has_serde, module_name, &options_types, core_import);
 
         if ordered_fields.is_empty() {
             out.push_str(&native_delegation_py);

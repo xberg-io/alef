@@ -32,10 +32,11 @@ mod probe {
 /// Runs `probe_py` against the binding of `core_rs` after `clippy -D warnings` passes on it.
 ///
 /// The script gets the native module as `_sample` and may `import sample`, the public package.
-/// `extra_config` is appended to the `[[crates]]` table and `core_crate` is the core's package name.
-pub(crate) fn run(name: &str, core_crate: &str, extra_config: &str, core_rs: &str, probe_py: &str) {
+/// `config_name` is the `[[crates]]` name, `extra_config` is appended to that table, and the core crate
+/// is always the package `sample-core`.
+pub(crate) fn run(name: &str, config_name: &str, extra_config: &str, core_rs: &str, probe_py: &str) {
     let config = toml::from_str::<NewAlefConfig>(&format!(
-        "[workspace]\nlanguages=['python']\n[[crates]]\nname='{core_crate}'\nsources=[]\n{extra_config}\n[crates.python]\nmodule_name='_sample'\n[crates.python.stubs]\noutput='sample'\n"
+        "[workspace]\nlanguages=['python']\n[[crates]]\nname='{config_name}'\nsources=[]\n{extra_config}\n[crates.python]\nmodule_name='_sample'\n[crates.python.stubs]\noutput='sample'\n"
     ))
     .unwrap()
     .resolve()
@@ -43,23 +44,22 @@ pub(crate) fn run(name: &str, core_crate: &str, extra_config: &str, core_rs: &st
     .remove(0);
     let root = tempfile::tempdir().unwrap();
     let root = root.path();
-    let crate_ident = core_crate.replace('-', "_");
     write(
         root,
         "core/Cargo.toml",
-        &format!(
-            "[package]\nname='{core_crate}'\nversion='0.0.0'\nedition='2024'\n[features]\nextra=[]\n[dependencies]\nserde={{version='1',features=['derive']}}\nserde_json='1'\n"
-        ),
+        "[package]\nname='sample-core'\nversion='0.0.0'\nedition='2024'\n[features]\nextra=[]\n[dependencies]\nserde={version='1',features=['derive']}\nserde_json='1'\n",
     );
     write(root, "core/src/lib.rs", core_rs);
     let source = root.join("core/src/lib.rs");
-    let api = alef::extract::extractor::extract(&[source.as_path()], &crate_ident, "0.0.0", None).unwrap();
+    let mut api = alef::extract::extractor::extract(&[source.as_path()], "sample_core", "0.0.0", None).unwrap();
+    // The pipeline names the merged surface after the config, not after the source crate. ~keep
+    api.crate_name = config_name.to_string();
 
     write(
         root,
         "py/Cargo.toml",
         &format!(
-            "[package]\nname='{name}-probe'\nversion='0.0.0'\nedition='2024'\n[dependencies]\n{core_crate}={{path='../core'}}\npyo3={{version='0.30',features=['auto-initialize']}}\nserde={{version='1',features=['derive']}}\nserde_json='1'\ntokio={{version='1',features=['rt-multi-thread']}}\npyo3-async-runtimes={{version='0.30',features=['tokio-runtime']}}\n[features]\nextra=['{core_crate}/extra']\n"
+            "[package]\nname='{name}-probe'\nversion='0.0.0'\nedition='2024'\n[dependencies]\nsample-core={{path='../core'}}\npyo3={{version='0.30',features=['auto-initialize']}}\nserde={{version='1',features=['derive']}}\nserde_json='1'\ntokio={{version='1',features=['rt-multi-thread']}}\npyo3-async-runtimes={{version='0.30',features=['tokio-runtime']}}\n[features]\nextra=['sample-core/extra']\n"
         ),
     );
     let binding = &Pyo3Backend.generate_bindings(&api, &config).unwrap()[0].content;

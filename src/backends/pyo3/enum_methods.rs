@@ -333,8 +333,8 @@ impl<'a> Scope<'a> {
             return (held && (borrowed || typ.is_clone)).then_some(Leaf::Opaque(typ));
         }
         let convertible = crate::codegen::conversions::convertible_types(self.api);
-        let exact =
-            crate::codegen::conversions::can_generate_conversion(typ, &convertible) && rebuilds_exactly(typ, self.api);
+        let exact = crate::codegen::conversions::can_generate_conversion(typ, &convertible)
+            && rebuilds_exactly(typ, self.api, &self.core_import);
         exact.then_some(Leaf::Struct(typ))
     }
 

@@ -40,7 +40,17 @@ fn widget_api(type_has_serde: bool) -> ApiSurface {
 #[test]
 fn gen_options_py_emits_from_json_delegating_to_native_class() {
     let api = widget_api(true);
-    let options_py = gen_options_py(&api, MODULE_NAME, &DtoConfig::default(), &[], true, &[], &[], false);
+    let options_py = gen_options_py(
+        &api,
+        "test_lib",
+        MODULE_NAME,
+        &DtoConfig::default(),
+        &[],
+        true,
+        &[],
+        &[],
+        false,
+    );
 
     assert!(
         options_py.contains("def from_json(json_str: str) -> Widget:"),
@@ -64,7 +74,17 @@ fn gen_options_py_from_json_docstring_uses_an_before_a_vowel_class_name() {
     let mut api = widget_api(true);
     api.types[0].name = "AccelerationConfig".to_owned();
     api.types[0].rust_path = "sample_core::AccelerationConfig".to_owned();
-    let options_py = gen_options_py(&api, MODULE_NAME, &DtoConfig::default(), &[], true, &[], &[], false);
+    let options_py = gen_options_py(
+        &api,
+        "test_lib",
+        MODULE_NAME,
+        &DtoConfig::default(),
+        &[],
+        true,
+        &[],
+        &[],
+        false,
+    );
 
     assert!(
         options_py.contains("Build an AccelerationConfig from a JSON string, via the native binding."),
@@ -76,6 +96,7 @@ fn gen_options_py_from_json_docstring_uses_an_before_a_vowel_class_name() {
     );
     let consonant = gen_options_py(
         &widget_api(true),
+        "test_lib",
         MODULE_NAME,
         &DtoConfig::default(),
         &[],
@@ -97,7 +118,17 @@ fn gen_options_py_from_json_docstring_uses_an_before_a_vowel_class_name() {
 #[test]
 fn gen_options_py_omits_from_json_when_type_has_no_serde() {
     let api = widget_api(false);
-    let options_py = gen_options_py(&api, MODULE_NAME, &DtoConfig::default(), &[], true, &[], &[], false);
+    let options_py = gen_options_py(
+        &api,
+        "test_lib",
+        MODULE_NAME,
+        &DtoConfig::default(),
+        &[],
+        true,
+        &[],
+        &[],
+        false,
+    );
 
     assert!(
         !options_py.contains("def from_json("),
@@ -116,7 +147,17 @@ fn gen_options_py_omits_from_json_when_type_has_no_serde() {
 #[test]
 fn gen_options_py_omits_from_json_when_crate_has_no_serde() {
     let api = widget_api(true);
-    let options_py = gen_options_py(&api, MODULE_NAME, &DtoConfig::default(), &[], false, &[], &[], false);
+    let options_py = gen_options_py(
+        &api,
+        "test_lib",
+        MODULE_NAME,
+        &DtoConfig::default(),
+        &[],
+        false,
+        &[],
+        &[],
+        false,
+    );
 
     assert!(
         !options_py.contains("def from_json("),

@@ -101,6 +101,7 @@ fn render(api: &ApiSurface, adapter: &AdapterConfig) -> (String, String) {
     );
     let options_py = crate::backends::pyo3::gen_bindings::types::gen_options_py(
         api,
+        "test_lib",
         MODULE_NAME,
         &DtoConfig::default(),
         &[],
