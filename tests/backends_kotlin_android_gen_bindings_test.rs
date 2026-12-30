@@ -3667,3 +3667,63 @@ fn optional_bytes_param_declared_as_bytearray() {
         "Expected base64 encoding of documentBytes in bridge call"
     );
 }
+
+/// #1399: a bridge without `super_trait` passes the plugin name through `register`, so the
+/// `nativeRegister*` extern has to declare it, as the Rust shim does.
+#[allow(clippy::print_stderr, reason = "report toolchain-dependent skipped probe")]
+#[test]
+fn trait_bridge_without_super_trait_compiles_its_register_call() {
+    let config = minimal_trait_bridge_config();
+    let files = KotlinAndroidBackend
+        .generate_bindings(&make_trait_api(), &config)
+        .unwrap();
+    let file = |name: &str| {
+        files
+            .iter()
+            .find(|f| f.path.file_name().and_then(|n| n.to_str()) == Some(name))
+            .unwrap_or_else(|| panic!("{name} must be emitted"))
+    };
+    let bridge = file("DemoBridge.kt");
+    let registry = file("TextBackendBridge.kt");
+    assert!(
+        bridge
+            .content
+            .contains("nativeRegisterTextBackend(impl: dev.sample_crate.TextBackendJniDispatcher, name: String)"),
+        "the extern must take the name:\n{}",
+        bridge.content
+    );
+
+    if !kotlinc_is_runnable() {
+        eprintln!("SKIPPED: kotlinc is not runnable; the generated register call was not compiled");
+        return;
+    }
+
+    let stubs = r#"package dev.sample_crate
+
+interface ITextBackend
+
+class TextBackendJniDispatcher(val impl: ITextBackend)
+
+class DemoBridgeException(message: String) : Exception(message)
+"#;
+    let directory = tempfile::tempdir().expect("temporary Kotlin project");
+    let sources = [
+        ("Stubs.kt", stubs),
+        ("DemoBridge.kt", bridge.content.as_str()),
+        ("TextBackendBridge.kt", registry.content.as_str()),
+    ];
+    for (name, content) in sources {
+        std::fs::write(directory.path().join(name), content).expect("write Kotlin source");
+    }
+    let compile = std::process::Command::new("kotlinc")
+        .args(sources.map(|(name, _)| name))
+        .args(["-d", "classes"])
+        .current_dir(directory.path())
+        .output()
+        .expect("run kotlinc");
+    assert!(
+        compile.status.success(),
+        "generated register call must compile:\n{}",
+        String::from_utf8_lossy(&compile.stderr)
+    );
+}
