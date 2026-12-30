@@ -9,6 +9,7 @@ pub enum Wire {
 
 #[derive(Clone)]
 pub struct Source {
+    #[allow(dead_code)] // Private, so the binding treats `Source` as opaque ~keep
     size: u32,
 }
 
