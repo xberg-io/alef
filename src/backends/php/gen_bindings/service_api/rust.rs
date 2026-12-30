@@ -188,6 +188,15 @@ fn registration_context(reg: &RegistrationDef, api: &ApiSurface, core_import: &s
     })
 }
 
+/// Whether the owned value of `ty` derefs to the type the core borrows, such as `String` to `str`.
+fn derefs(ty: &TypeRef) -> bool {
+    match ty {
+        TypeRef::Optional(inner) => derefs(inner),
+        TypeRef::String | TypeRef::Bytes | TypeRef::Path | TypeRef::Vec(_) => true,
+        _ => false,
+    }
+}
+
 /// The values one `match method_name` arm needs to apply a configurator to the owner.
 fn configurator_context(method: &MethodDef, api: &ApiSurface, core_import: &str) -> minijinja::Value {
     let params: Vec<minijinja::Value> = method
@@ -209,7 +218,8 @@ fn configurator_context(method: &MethodDef, api: &ApiSurface, core_import: &str)
         .map(|param| match (param.is_ref, param.optional) {
             (false, _) => param.name.clone(),
             (true, false) => format!("&{}", param.name),
-            (true, true) => format!("{}.as_deref()", param.name),
+            (true, true) if derefs(&param.ty) => format!("{}.as_deref()", param.name),
+            (true, true) => format!("{}.as_ref()", param.name),
         })
         .collect::<Vec<_>>()
         .join(", ");

@@ -1,9 +1,33 @@
-use crate::support::{Workspace, cargo, fixture, run, scaffold, standalone, write};
+use crate::support::{Workspace, cargo, fixture, fixture_with_configurators, run, scaffold, standalone, write};
 use alef::backends::php::PhpBackend;
 use alef::core::backend::Backend;
 use alef::core::config::Language;
 use std::path::Path;
 use std::process::Command;
+
+/// Configurators taking optional borrowed parameters, of a type that derefs and of one that does not.
+const OPTIONAL_REFERENCES: &str = r#"
+#[derive(Debug, Clone, Default, serde::Serialize, serde::Deserialize)]
+pub struct Limits {
+    pub routes: u32,
+}
+
+impl App {
+    pub fn limit(&mut self, limits: Option<&Limits>) -> Result<(), RouteError> {
+        match limits {
+            Some(limits) if limits.routes == 0 => Err(RouteError("limits allow no routes".to_owned())),
+            _ => Ok(()),
+        }
+    }
+
+    pub fn label(&mut self, label: Option<&str>) -> Result<(), RouteError> {
+        match label {
+            Some("") => Err(RouteError("label must not be empty".to_owned())),
+            _ => Ok(()),
+        }
+    }
+}
+"#;
 
 const PROBE: &str = r#"<?php
 declare(strict_types=1);
@@ -17,7 +41,15 @@ $app->route('/ok', $echo);
 $app->mount(Sample\Core\RouteBuilder::new('/built'), $echo);
 $app->run();
 
-(new App())->config('localhost', 80)->run();
+(new App())->config('localhost', 80)->limit(null)->label(null)->run();
+(new App())->limit(Sample\Core\Limits::from_json('{"routes":1}'))->label('api')->run();
+try {
+    (new App())->limit(Sample\Core\Limits::from_json('{"routes":0}'))->run();
+    echo "rejected limits did not throw\n";
+    exit(1);
+} catch (Exception $error) {
+    str_contains($error->getMessage(), 'no routes') || exit(1);
+}
 try {
     (new App())->config('', 80)->run();
     echo "a rejected configuration did not throw\n";
@@ -52,7 +84,12 @@ try {
 fn generated_php_service_compiles_and_runs() {
     let workspace = Workspace::new("php");
     let root = workspace.path();
-    let (api, mut config) = fixture(root, "\n[crates.php]\nallow_service_handler_callbacks = true\n");
+    let (api, mut config) = fixture_with_configurators(
+        root,
+        OPTIONAL_REFERENCES,
+        &["limit", "label"],
+        "\n[crates.php]\nallow_service_handler_callbacks = true\n",
+    );
     config
         .output_paths
         .insert("php".into(), root.join("crates/sample-core-php/src"));

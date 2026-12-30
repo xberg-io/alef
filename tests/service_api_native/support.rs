@@ -55,14 +55,32 @@ pub fn write(root: &Path, path: &Path, content: &str) {
 
 /// Write the core crate under `root` and extract it the way `alef generate` does.
 pub fn fixture(root: &Path, extra: &str) -> (ApiSurface, ResolvedCrateConfig) {
-    write(root, Path::new("crates/sample-core/src/lib.rs"), CORE);
+    fixture_from(root, CORE, &format!("{CONFIGURATION}{extra}"))
+}
+
+/// [`fixture`] with `methods` appended to the core crate and also listed as configurators.
+pub fn fixture_with_configurators(
+    root: &Path,
+    methods: &str,
+    names: &[&str],
+    extra: &str,
+) -> (ApiSurface, ResolvedCrateConfig) {
+    let listed: String = names.iter().map(|name| format!(", \"{name}\"")).collect();
+    let configuration = CONFIGURATION.replace(
+        "configurators = [\"config\"]",
+        &format!("configurators = [\"config\"{listed}]"),
+    );
+    fixture_from(root, &format!("{CORE}{methods}"), &format!("{configuration}{extra}"))
+}
+
+fn fixture_from(root: &Path, core_source: &str, relative: &str) -> (ApiSurface, ResolvedCrateConfig) {
+    write(root, Path::new("crates/sample-core/src/lib.rs"), core_source);
     write(
         root,
         Path::new("crates/sample-core/Cargo.toml"),
         "[package]\nname='sample-core'\nversion='0.1.0'\nedition='2024'\n\
          [dependencies]\nserde={version='1',features=['derive']}\n",
     );
-    let relative = format!("{CONFIGURATION}{extra}");
     let core = root.join("crates/sample-core").to_string_lossy().replace('\\', "/");
     let absolute = relative.replace("crates/sample-core/", &format!("{core}/"));
     write(root, Path::new("alef.toml"), &absolute);
@@ -73,7 +91,7 @@ pub fn fixture(root: &Path, extra: &str) -> (ApiSurface, ResolvedCrateConfig) {
     let mut config = resolve(&absolute);
     config.workspace_root = Some(root.to_path_buf());
     let api = alef::cli::pipeline::extract(&config, &root.join("alef.toml"), true).expect("service extraction");
-    let paths = resolve(&relative);
+    let paths = resolve(relative);
     config.sources = paths.sources;
     config.version_from = paths.version_from;
     (api, config)
