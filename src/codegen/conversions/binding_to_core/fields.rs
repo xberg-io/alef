@@ -2,7 +2,8 @@ use crate::codegen::checked_int::checked_r_number_expr;
 use crate::codegen::conversions::ConversionConfig;
 use crate::codegen::conversions::config::WasmCamelRecasedEnum;
 use crate::codegen::conversions::helpers::{
-    core_prim_str, is_f32_vec, is_tuple_type_name, is_vec_of_named, needs_f64_cast, needs_i32_cast, needs_i64_cast,
+    core_prim_str, f32_map_conversion, is_f32_vec, is_tuple_type_name, is_vec_of_named, needs_f64_cast, needs_i32_cast,
+    needs_i64_cast,
 };
 use crate::codegen::json_wire_types::in_pipeline_expr;
 use crate::core::ir::{PrimitiveType, TypeRef};
@@ -620,6 +621,11 @@ pub fn field_conversion_to_core_cfg(name: &str, ty: &TypeRef, optional: bool, co
         && !config.vec_f32_as_float32_array
     {
         return field_conversion_to_core(name, ty, optional);
+    }
+    if config.cast_f32_to_f64
+        && let Some(conversion) = f32_map_conversion(name, ty, optional, "f32")
+    {
+        return conversion;
     }
     match ty {
         TypeRef::Bytes if config.bytes_fields_are_owned_vec => {

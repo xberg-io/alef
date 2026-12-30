@@ -1,4 +1,5 @@
 use serde::{Deserialize, Serialize};
+use std::collections::{BTreeMap, HashMap};
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 pub struct Embedding {
@@ -22,4 +23,18 @@ pub fn rank(request: RankRequest) -> Vec<f64> {
             pairs.map(|(left, right)| f64::from(left * right)).sum()
         })
         .collect()
+}
+
+/// Float vectors as map values.
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+pub struct Weights {
+    pub by_name: HashMap<String, Vec<f32>>,
+    pub sorted: BTreeMap<String, Vec<f32>>,
+    pub rows: HashMap<String, Vec<Vec<f32>>>,
+    pub maybe: Option<HashMap<String, Vec<f32>>>,
+    pub scalars: HashMap<String, f32>,
+}
+
+pub fn echo_weights(weights: Weights) -> Weights {
+    weights
 }

@@ -2,7 +2,7 @@ use crate::codegen::conversions::ConversionConfig;
 use crate::codegen::conversions::config::WasmCamelRecasedEnum;
 use crate::codegen::conversions::field_conversion_to_core;
 use crate::codegen::conversions::helpers::{
-    binding_prim_str, is_f32_vec, is_vec_of_named, needs_f64_cast, needs_i32_cast, needs_i64_cast,
+    binding_prim_str, f32_map_conversion, is_f32_vec, is_vec_of_named, needs_f64_cast, needs_i32_cast, needs_i64_cast,
 };
 use crate::codegen::json_wire_types::out_pipeline_expr;
 use crate::core::ir::{PrimitiveType, TypeRef};
@@ -591,6 +591,11 @@ pub fn field_conversion_from_core_cfg(
     let prefix = config.type_name_prefix;
     let is_enum_string = |n: &str| -> bool { config.enum_string_names.as_ref().is_some_and(|names| names.contains(n)) };
 
+    if config.cast_f32_to_f64
+        && let Some(conversion) = f32_map_conversion(name, ty, optional, "f64")
+    {
+        return conversion;
+    }
     match ty {
         TypeRef::Primitive(p) if config.cast_large_ints_to_i64 && needs_i64_cast(p) => {
             let cast_to = binding_prim_str(p);
