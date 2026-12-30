@@ -343,3 +343,286 @@ mod gated_private {
         }
     }
 }
+
+/// Fieldless, with a hand-written equality and order that differ from the discriminants.
+#[derive(Clone, Copy, serde::Serialize, serde::Deserialize)]
+pub enum Level {
+    High,
+    Low,
+    Minimum,
+}
+
+impl Level {
+    fn rank(self) -> u32 {
+        match self {
+            Self::High => 2,
+            Self::Low | Self::Minimum => 1,
+        }
+    }
+
+    pub fn weight(&self) -> u32 {
+        self.rank() * 10
+    }
+
+    pub fn raise(&mut self) {
+        *self = Self::High;
+    }
+
+    pub fn lowest() -> Self {
+        Self::Minimum
+    }
+
+    pub async fn later(self) -> u32 {
+        self.rank()
+    }
+}
+
+impl PartialEq for Level {
+    fn eq(&self, other: &Self) -> bool {
+        self.rank() == other.rank()
+    }
+}
+
+impl PartialOrd for Level {
+    fn partial_cmp(&self, other: &Self) -> Option<std::cmp::Ordering> {
+        self.rank().partial_cmp(&other.rank())
+    }
+}
+
+#[derive(Clone, serde::Serialize, serde::Deserialize)]
+pub enum Job {
+    Idle,
+    Busy { count: u32 },
+}
+
+impl Job {
+    pub fn count(&self) -> u32 {
+        match self {
+            Self::Idle => 0,
+            Self::Busy { count } => *count,
+        }
+    }
+
+    pub fn add(&mut self, extra: u32) {
+        *self = Self::Busy {
+            count: self.count() + extra,
+        };
+    }
+
+    pub fn try_add(&mut self, extra: u32) -> Result<(), String> {
+        if extra == 0 {
+            return Err("nothing to add".to_string());
+        }
+        self.add(extra);
+        Ok(())
+    }
+
+    pub async fn count_later(&self, extra: u32) -> u32 {
+        self.count() + extra
+    }
+
+    pub async fn checked_later(self, fail: bool) -> Result<Job, String> {
+        if fail {
+            Err("failed later".to_string())
+        } else {
+            Ok(self)
+        }
+    }
+
+    pub async fn add_later(&mut self, extra: u32) {
+        self.add(extra);
+    }
+
+    pub async fn spawn(count: u32) -> Self {
+        Self::Busy { count }
+    }
+
+    pub fn with_revision(&self, revision: &Revision) -> u32 {
+        self.count() + revision.number
+    }
+
+    pub fn with_revisions(&self, revisions: Vec<Revision>) -> u32 {
+        revisions.iter().map(|r| r.number).sum()
+    }
+
+    pub fn with_optional_revision(&self, revision: Option<Revision>) -> u32 {
+        revision.map_or(0, |r| r.number)
+    }
+
+    pub fn with_level(&self, level: Level) -> u32 {
+        level.weight()
+    }
+
+    pub fn with_job(&self, other: &Job) -> u32 {
+        self.count() + other.count()
+    }
+
+    pub fn with_token(&self, token: &Token) -> u32 {
+        token.reveal()
+    }
+
+    pub fn with_map(&self, entries: std::collections::BTreeMap<String, u32>) -> String {
+        entries.iter().map(|(k, v)| format!("{k}={v};")).collect()
+    }
+
+    pub fn with_hash_map(&self, entries: &std::collections::HashMap<String, u32>) -> u32 {
+        entries.values().sum()
+    }
+
+    pub fn with_path(&self, path: &std::path::Path) -> String {
+        path.display().to_string()
+    }
+
+    pub fn with_path_buf(&self, path: Option<std::path::PathBuf>) -> bool {
+        path.is_some()
+    }
+
+    pub fn with_json(&self, value: serde_json::Value) -> String {
+        value["name"].to_string()
+    }
+
+    pub fn with_char(&self, letter: char) -> char {
+        letter.to_ascii_uppercase()
+    }
+
+    pub fn after_optional(&self, first: Option<u32>, second: u32) -> u32 {
+        first.unwrap_or(0) + second
+    }
+
+    pub fn as_map(&self) -> std::collections::BTreeMap<String, u32> {
+        [("b".to_string(), 2), ("a".to_string(), self.count())].into()
+    }
+
+    pub fn as_path(&self) -> std::path::PathBuf {
+        std::path::PathBuf::from("jobs")
+    }
+
+    pub fn as_json(&self) -> serde_json::Value {
+        serde_json::json!({ "count": self.count() })
+    }
+
+    pub fn opt_slice(&self, numbers: Option<&[u32]>, words: Option<&[String]>) -> usize {
+        numbers.map_or(0, <[u32]>::len) + words.map_or(0, <[String]>::len)
+    }
+
+    pub fn opt_vec(&self, numbers: Option<Vec<u32>>) -> usize {
+        numbers.map_or(0, |n| n.len())
+    }
+
+    pub fn borrowed_structs(&self, revisions: &[Revision], last: Option<&Revision>) -> u32 {
+        revisions.iter().chain(last).map(|r| r.number).sum()
+    }
+
+    pub fn borrowed_level(&self, level: &Level, other: Option<Level>) -> u32 {
+        level.weight() + other.map_or(0, |l| l.weight())
+    }
+
+    pub fn borrowed_optionals(
+        &self,
+        path: Option<&std::path::Path>,
+        value: Option<serde_json::Value>,
+        entries: Option<&std::collections::HashMap<String, u32>>,
+        job: Option<&Job>,
+    ) -> usize {
+        usize::from(path.is_some())
+            + usize::from(value.is_some())
+            + entries.map_or(0, |e| e.len())
+            + job.map_or(0, |j| j.count() as usize)
+    }
+
+    pub fn letters(&self, letters: Vec<char>, more: &[char], last: Option<char>) -> String {
+        letters.into_iter().chain(more.iter().copied()).chain(last).collect()
+    }
+
+    pub fn maybe_map(&self) -> Option<std::collections::BTreeMap<u32, String>> {
+        Some([(1, "a".to_string())].into())
+    }
+
+    pub fn borrowed_map(&self) -> &'static std::collections::BTreeMap<u32, u32> {
+        static MAP: std::sync::LazyLock<std::collections::BTreeMap<u32, u32>> =
+            std::sync::LazyLock::new(|| [(1, 2)].into());
+        &MAP
+    }
+
+    pub fn maybe_path(&self, fail: bool) -> Result<Option<std::path::PathBuf>, String> {
+        if fail { Err("no path".to_string()) } else { Ok(None) }
+    }
+
+    pub fn revisions(&self) -> Vec<Revision> {
+        vec![Revision { number: self.count() }]
+    }
+
+    pub async fn path_later(&self, name: String) -> std::path::PathBuf {
+        std::path::PathBuf::from(name)
+    }
+
+    pub async fn json_later(&self) -> Option<serde_json::Value> {
+        Some(serde_json::json!(1))
+    }
+
+    pub async fn unit_later(&self, revision: &Revision) -> Result<(), String> {
+        if revision.number == 0 {
+            Err("zero".to_string())
+        } else {
+            Ok(())
+        }
+    }
+
+    pub fn static_path() -> std::path::PathBuf {
+        std::path::PathBuf::from("s")
+    }
+
+    pub fn with_limit(&self, limit: &Limit) -> u32 {
+        self.count() + limit.size
+    }
+
+    pub fn limit(&self) -> Limit {
+        Limit { size: self.count() }
+    }
+
+    pub fn level(&self) -> Level {
+        Level::Low
+    }
+}
+
+/// Settings a caller builds from the public `@dataclass`.
+#[derive(Clone, Default, PartialEq, Eq, PartialOrd, Ord, Hash, serde::Serialize, serde::Deserialize)]
+pub struct Limit {
+    pub size: u32,
+}
+
+/// Compares by `size` alone, so equality is coarser than the dataclass fields.
+#[derive(Clone, Default, serde::Serialize, serde::Deserialize)]
+pub struct Window {
+    pub size: u32,
+    pub label: String,
+}
+
+impl PartialEq for Window {
+    fn eq(&self, other: &Self) -> bool {
+        self.size == other.size
+    }
+}
+
+pub fn use_limit(limit: Limit) -> u32 {
+    limit.size
+}
+
+pub fn use_window(window: Window) -> u32 {
+    window.size
+}
+
+/// Ordered and fieldless with no methods, so only the comparisons need the conversion.
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, serde::Serialize, serde::Deserialize)]
+pub enum Priority {
+    Minor,
+    Major,
+}
+
+/// Comparable only with the feature.
+#[derive(Clone, Copy, serde::Serialize, serde::Deserialize)]
+#[cfg_attr(feature = "extra", derive(PartialEq, PartialOrd))]
+pub enum Tier {
+    Free,
+    Paid,
+}

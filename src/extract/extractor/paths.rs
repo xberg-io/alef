@@ -57,32 +57,30 @@ fn resolve_method_owners(surface: &mut ApiSurface) {
 /// As [`resolve_method_owners`], for comparison traits. A path that matches no item and whose
 /// short name is shared stays unresolved, so no binding compares a type that may not allow it. ~keep
 fn resolve_value_trait_owners(surface: &mut ApiSurface) {
-    let short_name = |path: &str| path.rsplit("::").next().unwrap_or(path).to_string();
-    let paths: Vec<String> = surface
+    let paths: ahash::AHashSet<String> = surface
         .types
         .iter()
         .map(|ty| ty.rust_path.clone())
         .chain(surface.enums.iter().map(|e| e.rust_path.clone()))
         .collect();
-    let orphans: Vec<String> = surface
-        .docs_only
-        .value_traits
-        .keys()
-        .filter(|path| !paths.contains(path))
-        .cloned()
-        .collect();
+    reown(&mut surface.docs_only.value_traits, &paths);
+    reown(&mut surface.docs_only.gated_value_traits, &paths);
+}
+
+/// Move entries recorded under a path no item has to the only item of that name.
+fn reown<V>(traits: &mut std::collections::BTreeMap<String, V>, paths: &ahash::AHashSet<String>)
+where
+    V: Default + Extend<V::Item> + IntoIterator,
+{
+    let short_name = |path: &str| path.rsplit("::").next().unwrap_or(path).to_string();
+    let orphans: Vec<String> = traits.keys().filter(|path| !paths.contains(*path)).cloned().collect();
     for orphan in orphans {
         let name = short_name(&orphan);
         let mut owners = paths.iter().filter(|path| short_name(path) == name);
         if let (Some(owner), None) = (owners.next(), owners.next())
-            && let Some(traits) = surface.docs_only.value_traits.remove(&orphan)
+            && let Some(found) = traits.remove(&orphan)
         {
-            surface
-                .docs_only
-                .value_traits
-                .entry(owner.clone())
-                .or_default()
-                .extend(traits);
+            traits.entry(owner.clone()).or_default().extend(found);
         }
     }
 }

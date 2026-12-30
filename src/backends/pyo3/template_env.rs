@@ -67,6 +67,10 @@ static TEMPLATES: &[(&str, &str)] = &[
         include_str!("templates/trait_bridge/options_from_native_helper.jinja"),
     ),
     (
+        "trait_bridge/options_comparisons.jinja",
+        include_str!("templates/trait_bridge/options_comparisons.jinja"),
+    ),
+    (
         "trait_bridge/options_native_method.jinja",
         include_str!("templates/trait_bridge/options_native_method.jinja"),
     ),

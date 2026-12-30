@@ -35,6 +35,7 @@ mod capsule_methods;
 mod cfg_fields;
 #[cfg(test)]
 mod cfg_variant_e2e_tests;
+mod enum_method_body;
 mod value_members;
 
 /// The interpreter the generated Python is exercised with: `PYO3_PYTHON` when the environment
@@ -210,11 +211,12 @@ impl Backend for ConfiguredPyo3Backend {
                 .functions
                 .iter()
                 .any(|f| f.is_async && !f.sanitized && f.error_type.is_some())
-                || api.types.iter().any(|t| {
-                    t.methods
-                        .iter()
-                        .any(|m| m.is_async && !m.sanitized && m.error_type.is_some())
-                });
+                || api
+                    .types
+                    .iter()
+                    .flat_map(|t| &t.methods)
+                    .chain(api.enums.iter().flat_map(|e| &e.methods))
+                    .any(|m| m.is_async && !m.sanitized && m.error_type.is_some());
             if has_async_error {
                 builder.add_import("pyo3::exceptions::PyRuntimeError");
             }
@@ -807,6 +809,15 @@ impl Backend for ConfiguredPyo3Backend {
 
         for e in &api.enums {
             value_members::warn_unbound_enum_members(e, api, config);
+            let env = value_members::MethodEnv {
+                api,
+                config,
+                mapper: &mapper,
+                cfg: &methods_cfg,
+                opaque_types: &opaque_types,
+                mutex_types: &mutex_types,
+            };
+            let core_path = crate::codegen::conversions::core_enum_path(e, &core_import);
             if generators::enum_has_data_variants(e) {
                 // Emit a `#[staticmethod]` constructor for each data-carrying struct variant
                 // magic `type="..."` string. The `#[new]` dict/kwargs/string constructor stays as-is
@@ -823,22 +834,14 @@ impl Backend for ConfiguredPyo3Backend {
                 // in `default_required_types`) but the core `impl Default` is `#[alef(skip)]`'d
                 let needs_default = default_required_types.contains(e.name.as_str())
                     && !data_enum_code.contains(&format!("impl Default for {}", e.name));
-                let env = value_members::MethodEnv {
-                    api,
-                    config,
-                    mapper: &mapper,
-                    cfg: &methods_cfg,
-                    opaque_types: &opaque_types,
-                    mutex_types: &mutex_types,
-                };
-                let core_path = crate::codegen::conversions::core_enum_path(e, &core_import);
                 let data_enum_code = value_members::add_enum_members(data_enum_code, e, &core_path, &env);
                 builder.add_item(&data_enum_code);
                 if needs_default {
                     builder.add_item(&opaque_helpers::emit_inner_default_impl(&e.name));
                 }
             } else {
-                builder.add_item(&generators::gen_enum(e, &cfg, Some(enabled_features.as_slice())));
+                let code = generators::gen_enum(e, &cfg, Some(enabled_features.as_slice()));
+                builder.add_item(&value_members::add_enum_members(code, e, &core_path, &env));
             }
         }
         for f in &api.functions {
@@ -1035,6 +1038,7 @@ impl Backend for ConfiguredPyo3Backend {
                 })
                 .map(|typ| typ.name.clone()),
         );
+        input_types.extend(crate::backends::pyo3::enum_methods::conversion_inputs(api, config));
         crate::codegen::conversions::close_over_field_types(api, &mut input_types);
         let py_field_renames = cfg_fields::py_field_renames(api, config);
         let pyo3_conversion_cfg = crate::codegen::conversions::ConversionConfig {

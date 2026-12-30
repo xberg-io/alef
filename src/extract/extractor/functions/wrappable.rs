@@ -39,16 +39,50 @@ fn is_scalar(ty: &syn::Type) -> bool {
     matches!(named(ty), Some((name, None)) if SCALARS.contains(&name.as_str()))
 }
 
+fn is_char(ty: &syn::Type) -> bool {
+    matches!(named(ty), Some((name, None)) if name == "char")
+}
+
+/// A `HashMap`, `BTreeMap` or `IndexMap` whose keys and values are scalars or `char`.
+fn is_scalar_map(ty: &syn::Type) -> bool {
+    let syn::Type::Path(path) = ty else {
+        return false;
+    };
+    let Some(segment) = path.path.segments.last() else {
+        return false;
+    };
+    let syn::PathArguments::AngleBracketed(arguments) = &segment.arguments else {
+        return false;
+    };
+    let types: Vec<&syn::Type> = arguments
+        .args
+        .iter()
+        .filter_map(|a| match a {
+            syn::GenericArgument::Type(ty) => Some(ty),
+            _ => None,
+        })
+        .collect();
+    ["HashMap", "BTreeMap", "IndexMap", "AHashMap"]
+        .iter()
+        .any(|map| segment.ident == map)
+        && types.len() >= 2
+        && types[..2].iter().all(|ty| is_scalar(ty) || is_char(ty))
+}
+
 fn param(ty: &syn::Type) -> bool {
     if let Some(inner) = shared_reference(ty) {
-        return is_str(inner) || matches!(inner, syn::Type::Slice(slice) if is_scalar(&slice.elem));
+        return is_str(inner)
+            || is_scalar_map(inner)
+            || matches!(inner, syn::Type::Slice(slice) if owned(&slice.elem) || is_char(&slice.elem))
+            || owned(inner) && !is_scalar(inner);
     }
     match named(ty) {
         Some((name, Some(inner))) if name == "Option" => {
-            is_scalar(inner) || shared_reference(inner).is_some_and(is_str)
+            !matches!(named(inner), Some((name, _)) if name == "Option" || name == "Vec") && param(inner)
+                || matches!(named(inner), Some((name, Some(element))) if name == "Vec" && owned(element))
         }
-        Some((name, Some(inner))) if name == "Vec" => is_scalar(inner),
-        _ => is_scalar(ty),
+        Some((name, Some(inner))) if name == "Vec" => owned(inner) || is_char(inner),
+        _ => owned(ty) || is_char(ty) || is_scalar_map(ty),
     }
 }
 
@@ -57,16 +91,27 @@ fn owned(ty: &syn::Type) -> bool {
     matches!(named(ty), Some((name, None)) if name != "str" && name != "char")
 }
 
+/// A borrowed list of scalars or strings, which the wrapper copies.
+fn borrowed_list(ty: &syn::Type) -> bool {
+    let element = |ty: &syn::Type| is_scalar(ty) || shared_reference(ty).is_some_and(is_str);
+    match named(ty) {
+        Some((name, Some(inner))) if name == "Vec" => shared_reference(inner).is_some_and(is_str),
+        _ => matches!(shared_reference(ty), Some(syn::Type::Slice(slice)) if element(&slice.elem)),
+    }
+}
+
 fn borrowed(ty: &syn::Type) -> bool {
-    shared_reference(ty).is_some_and(|inner| is_str(inner) || (owned(inner) && !is_scalar(inner)))
+    shared_reference(ty)
+        .is_some_and(|inner| is_str(inner) || is_scalar_map(inner) || (owned(inner) && !is_scalar(inner)))
 }
 
 fn value(ty: &syn::Type) -> bool {
+    let one = |ty: &syn::Type| owned(ty) || borrowed(ty) || is_char(ty) || is_scalar_map(ty) || borrowed_list(ty);
     match named(ty) {
-        Some((name, Some(inner))) if name == "Option" => owned(inner) || borrowed(inner),
-        Some((name, Some(inner))) if name == "Vec" => owned(inner),
+        Some((name, Some(inner))) if name == "Option" => one(inner),
+        Some((name, Some(inner))) if name == "Vec" => owned(inner) || borrowed_list(ty),
         Some((name, Some(inner))) if name == "Cow" => is_str(inner),
-        _ => owned(ty) || borrowed(ty),
+        _ => one(ty),
     }
 }
 

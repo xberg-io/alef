@@ -1,0 +1,29 @@
+    def __eq__(self, other: object) -> bool:
+        """Compare the native values."""
+        if not isinstance(other, {{ class_name }}) or other.__class__ is not self.__class__:
+            return NotImplemented
+        from .api import {{ to_native }}  # noqa: PLC0415
+
+        return bool({{ to_native }}(self) == {{ to_native }}(other))
+
+    def __hash__(self) -> int:
+        """Hash consistently with equality."""
+{% if hashed %}
+        from .api import {{ to_native }}  # noqa: PLC0415
+
+        return hash({{ to_native }}(self))
+{% else %}
+        return hash(self.__class__)
+{% endif %}
+{% for operator in operators %}
+
+    def {{ operator.name }}(self, other: {{ class_name }}) -> bool:
+        """Order the native values."""
+        if not isinstance(other, {{ class_name }}) or other.__class__ is not self.__class__:
+            return NotImplemented
+        import operator  # noqa: PLC0415
+
+        from .api import {{ to_native }}  # noqa: PLC0415
+
+        return bool(operator.{{ operator.function }}({{ to_native }}(self), {{ to_native }}(other)))
+{% endfor %}
