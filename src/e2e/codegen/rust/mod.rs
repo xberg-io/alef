@@ -120,9 +120,18 @@ impl E2eCodegen for RustE2eCodegen {
             .flat_map(|g| g.fixtures.iter())
             .any(|f| !rust_skips(f, e2e_config) && f.http.is_some());
 
-        // Every fixture counts, including ones Rust skips: the standalone server loads them all
-        // and serves the other languages' suites. ~keep
-        let needs_mock_tls = crate::e2e::fixture::origin_tokens::groups_use_tls_origin(groups, &e2e_config.fixtures);
+        // The standalone server loads every fixture on disk, including those `exclude_categories`
+        // and the registry category filter leave out of `groups`, so both are consulted. ~keep
+        let fixtures_dir = std::path::Path::new(&e2e_config.fixtures);
+        let on_disk = if fixtures_dir.is_dir() {
+            crate::e2e::fixture::load_fixtures(fixtures_dir)?
+        } else {
+            Vec::new()
+        };
+        let needs_mock_tls = crate::e2e::fixture::origin_tokens::any_uses_tls_origin(
+            groups.iter().flat_map(|g| g.fixtures.iter()).chain(&on_disk),
+            fixtures_dir,
+        );
 
         // Check if any http fixture uses CORS or static-files middleware (needs tower-http).
         let needs_tower_http = groups

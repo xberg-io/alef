@@ -11,7 +11,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - The generated mock server can serve TLS: a fixture that uses `{{mock_tls_origin}}` gets an `https://127.0.0.1:<port>`
   sibling of its listener, with a self-signed certificate generated at run time, so a certificate-error fixture needs no
-  public host. Set `ALEF_MOCK_TLS_CERT_OUT` to have the standalone binary write the public certificate. Only projects
+  public host. Set `ALEF_MOCK_TLS_CERT_OUT` to have the standalone binary write the public certificate, one path per server process. Only projects
   using the token get the code and the `rcgen` and `tokio-rustls` dependencies (#1377).
 - `alef test --e2e --coverage` instruments the project's own `e2e` commands for Python (pytest-cov), Ruby (`Coverage`),
   C# (coverlet) and Java (JaCoCo), so these need no `e2e_coverage` command. The report names repository paths. The

@@ -32,7 +32,7 @@ consumer's generated e2e crate.
 Chosen option: "`rcgen` and `tokio-rustls` with the `ring` provider", because they create the certificate at run time
 and need no tool outside Cargo. A fixture that uses `{{mock_tls_origin}}` makes the generated servers depend on both and
 listen on TLS. The standalone binary writes the public certificate to `ALEF_MOCK_TLS_CERT_OUT` when that is set, so a
-suite can trust it.
+suite can trust it. Each server process needs its own path.
 
 The token is the opt-in because it is needed anyway to name the TLS listener, so no second setting can disagree with
 the fixtures. `ring` is chosen over the default `aws-lc-rs` for the server because it needs no CMake or NASM.

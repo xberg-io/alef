@@ -72,15 +72,23 @@ async fn accept_tls_connections(
             accepted = tcp.accept() => accepted,
             () = sender.closed() => return,
         };
-        let Ok((stream, peer)) = accepted else {
-            tokio::time::sleep(std::time::Duration::from_millis(10)).await;
-            continue;
+        let (stream, peer) = match accepted {
+            Ok(connection) => connection,
+            Err(error) => {
+                // There is no peer yet. Back off so a persistent error does not flood stderr.
+                eprintln!("mock-server: TLS accept failed: {error}");
+                tokio::time::sleep(std::time::Duration::from_secs(1)).await;
+                continue;
+            }
         };
         let acceptor = acceptor.clone();
         let sender = sender.clone();
         tokio::spawn(async move {
-            if let Ok(stream) = acceptor.accept(stream).await {
-                let _ = sender.send((stream, peer)).await;
+            match acceptor.accept(stream).await {
+                Ok(stream) => {
+                    let _ = sender.send((stream, peer)).await;
+                }
+                Err(error) => eprintln!("mock-server: TLS handshake with {peer} failed: {error}"),
             }
         });
     }
@@ -104,11 +112,16 @@ impl axum::serve::Listener for TlsListener {
 {% endraw %}
 {% if standalone %}{% raw %}
 /// When set, the public certificate (PEM) is written to this path so a client can trust it.
+/// Give each server process its own path: every process has its own certificate, so a shared
+/// path holds only the last one written.
 const TLS_CERT_OUT_ENV: &str = "ALEF_MOCK_TLS_CERT_OUT";
 
 fn export_tls_certificate() {
     if let Some(path) = std::env::var_os(TLS_CERT_OUT_ENV) {
-        std::fs::write(&path, &tls_identity().certificate_pem).expect("mock-server: failed to write certificate");
+        if let Err(error) = std::fs::write(&path, &tls_identity().certificate_pem) {
+            let path = std::path::Path::new(&path).display();
+            panic!("mock-server: failed to write certificate to {path}: {error}");
+        }
     }
 }
 

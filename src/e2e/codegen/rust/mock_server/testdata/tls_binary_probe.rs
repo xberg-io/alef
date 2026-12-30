@@ -16,19 +16,32 @@ async fn standalone_binary_serves_tls() {
         .stdout(Stdio::piped())
         .spawn()
         .expect("spawn mock-server");
-    let stdout = std::io::BufReader::new(child.stdout.take().expect("stdout"));
-    let servers = stdout
+    let mut lines = std::io::BufReader::new(child.stdout.take().expect("stdout"))
         .lines()
-        .map(|line| line.expect("read stdout"))
-        .find_map(|line| line.strip_prefix("MOCK_SERVERS=").map(str::to_owned))
-        .expect("MOCK_SERVERS line");
-    let servers: serde_json::Value = serde_json::from_str(&servers).expect("MOCK_SERVERS JSON");
-    let base_url = servers["tls_redirect"].as_str().expect("dedicated fixture listener");
+        .map(|line| line.expect("read stdout"));
+    let mut next = |prefix: &str| {
+        lines
+            .find_map(|line| line.strip_prefix(prefix).map(str::to_owned))
+            .unwrap_or_else(|| panic!("no {prefix} line"))
+    };
+    let shared = next("MOCK_SERVER_URL=");
+    let servers: serde_json::Value = serde_json::from_str(&next("MOCK_SERVERS=")).expect("MOCK_SERVERS JSON");
+    let origin = |id: &str| servers[id].as_str().expect("dedicated fixture listener").to_owned();
+    let pem = std::fs::read_to_string(&certificate).expect("exported certificate");
 
-    support::assert_tls_redirect(base_url, || {
-        std::fs::read_to_string(&certificate).expect("exported certificate")
-    })
-    .await;
+    let redirect = support::get(&origin("tls_redirect"), "/").await;
+    let dedicated_tls = support::tls_authority(support::location(&redirect));
+    support::assert_verified_tls(dedicated_tls, "/secure", &pem).await;
+
+    // The shared listener has its own sibling, serving the namespaced routes.
+    let redirect = support::get(&shared, "/fixtures/tls_redirect").await;
+    let shared_tls = support::tls_authority(support::location(&redirect));
+    assert_ne!(shared_tls, dedicated_tls);
+    support::assert_verified_tls(shared_tls, "/fixtures/tls_redirect/secure", &pem).await;
+
+    let page = support::get(&origin("tls_body_file"), "/").await;
+    let (_, link) = page.split_once("\r\n\r\n").expect("response body");
+    support::assert_verified_tls(support::tls_authority(link), "/secure", &pem).await;
 
     drop(child.stdin.take());
     assert!(child.wait().expect("mock-server exits").success());

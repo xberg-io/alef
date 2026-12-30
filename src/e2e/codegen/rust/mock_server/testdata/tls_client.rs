@@ -8,7 +8,7 @@ use tokio_rustls::rustls::pki_types::pem::PemObject;
 use tokio_rustls::rustls::pki_types::{CertificateDer, ServerName};
 use tokio_rustls::rustls::{ClientConfig, RootCertStore, crypto};
 
-async fn get(mut stream: impl AsyncRead + AsyncWrite + Unpin, path: &str) -> String {
+async fn send_get(mut stream: impl AsyncRead + AsyncWrite + Unpin, path: &str) -> String {
     let request = format!("GET {path} HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n");
     stream.write_all(request.as_bytes()).await.expect("send request");
     let mut response = String::new();
@@ -17,7 +17,7 @@ async fn get(mut stream: impl AsyncRead + AsyncWrite + Unpin, path: &str) -> Str
 }
 
 #[allow(deprecated)] // The server's provider; see the generated `tls_identity`.
-async fn handshake(
+pub async fn handshake(
     authority: &str,
     roots: RootCertStore,
 ) -> std::io::Result<tokio_rustls::client::TlsStream<TcpStream>> {
@@ -33,30 +33,39 @@ async fn handshake(
         .await
 }
 
-/// Follow `/` on `base_url` to its TLS redirect target and check both sides of verification:
-/// an untrusting client is refused, then a client trusting `certificate_pem` is served.
-pub async fn assert_tls_redirect(base_url: &str, certificate_pem: impl FnOnce() -> String) {
-    let authority = base_url.strip_prefix("http://").expect("plain base url");
-    let redirect = get(TcpStream::connect(authority).await.expect("connect"), "/").await;
-    let location = redirect
+/// GET `path` over plain HTTP from a `http://host:port` origin.
+pub async fn get(origin: &str, path: &str) -> String {
+    let authority = origin.strip_prefix("http://").expect("plain origin");
+    send_get(TcpStream::connect(authority).await.expect("connect"), path).await
+}
+
+/// The `host:port` of an `https://host:port/secure` URL.
+pub fn tls_authority(url: &str) -> &str {
+    url.strip_prefix("https://")
+        .and_then(|rest| rest.strip_suffix("/secure"))
+        .unwrap_or_else(|| panic!("unexpected TLS URL {url}"))
+}
+
+pub fn location(response: &str) -> &str {
+    response
         .lines()
         .find_map(|line| line.strip_prefix("location: "))
-        .unwrap_or_else(|| panic!("no location header: {redirect}"));
-    let target = location
-        .strip_prefix("https://")
-        .and_then(|rest| rest.strip_suffix("/secure"))
-        .unwrap_or_else(|| panic!("unexpected redirect target {location}"));
+        .unwrap_or_else(|| panic!("no location header: {response}"))
+}
 
-    let error = handshake(target, RootCertStore::empty())
+/// Check both sides of verification against `authority`: an untrusting client is refused, then
+/// a client trusting `certificate_pem` is served `path`.
+pub async fn assert_verified_tls(authority: &str, path: &str, certificate_pem: &str) {
+    let error = handshake(authority, RootCertStore::empty())
         .await
         .expect_err("an untrusted self-signed certificate must be refused");
     assert!(error.to_string().contains("UnknownIssuer"), "{error}");
 
     let mut roots = RootCertStore::empty();
-    let certificate = CertificateDer::from_pem_slice(certificate_pem().as_bytes()).expect("certificate PEM");
+    let certificate = CertificateDer::from_pem_slice(certificate_pem.as_bytes()).expect("certificate PEM");
     roots.add(certificate).expect("trust the certificate");
-    let stream = handshake(target, roots).await.expect("verified handshake");
-    let response = get(stream, "/secure").await;
+    let stream = handshake(authority, roots).await.expect("verified handshake");
+    let response = send_get(stream, path).await;
     assert!(response.starts_with("HTTP/1.1 200"), "{response}");
     assert!(response.ends_with("over tls"), "{response}");
 }

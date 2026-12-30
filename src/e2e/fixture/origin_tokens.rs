@@ -5,7 +5,7 @@
 //! `file-modularization` rule.
 //!
 //! The generated standalone mock-server binary (`codegen/rust/mock_server/route_loading.rs`,
-//! a sibling module this one does not touch) rewrites four placeholders in response bodies and
+//! a sibling module this one does not touch) rewrites five placeholders in response bodies and
 //! header values at serve time (alef issue #433):
 //!
 //! | token                        | value                                  |
@@ -27,14 +27,14 @@
 //! already guard against for relative redirect targets and `href="/"` links -- this module
 //! extends that guard to full origin URLs. ~keep
 
-use super::{Fixture, FixtureGroup};
+use super::Fixture;
 use serde_json::Value;
 use std::path::Path;
 
 /// The placeholder that opts the generated mock servers into TLS.
 pub const TLS_ORIGIN_TOKEN: &str = "{{mock_tls_origin}}";
 
-/// The four origin-substitution placeholders a generated mock-server response may contain.
+/// The five origin-substitution placeholders a generated mock-server response may contain.
 /// See the module doc for what each one resolves to. ~keep
 pub const ORIGIN_SUBSTITUTION_TOKENS: [&str; 5] = [
     TLS_ORIGIN_TOKEN,
@@ -71,11 +71,10 @@ pub fn entry_has_origin_token(entry: &Value) -> bool {
 
 /// True if any fixture's mock response uses [`TLS_ORIGIN_TOKEN`], including inside a
 /// `body_file` under `fixtures_dir`, which the server substitutes like an inline body.
-pub fn groups_use_tls_origin(groups: &[FixtureGroup], fixtures_dir: &str) -> bool {
-    groups
-        .iter()
-        .flat_map(|group| group.fixtures.iter())
-        .any(|fixture| fixture_uses_tls_origin(fixture, Path::new(fixtures_dir)))
+pub fn any_uses_tls_origin<'a>(fixtures: impl IntoIterator<Item = &'a Fixture>, fixtures_dir: &Path) -> bool {
+    fixtures
+        .into_iter()
+        .any(|fixture| fixture_uses_tls_origin(fixture, fixtures_dir))
 }
 
 fn fixture_uses_tls_origin(fixture: &Fixture, fixtures_dir: &Path) -> bool {
