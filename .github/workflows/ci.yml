@@ -374,6 +374,9 @@ jobs:
       - name: Absent optional arguments from Go and Zig
         if: runner.os != 'Windows'
         run: mise run test:run -- --test absent_argument_native -- --ignored --test-threads=1 --nocapture
+      - name: Go package over a surface with an excluded type
+        if: runner.os != 'Windows'
+        run: mise run test:run -- --test go_excluded_types_native -- --ignored --nocapture
       - name: Trait bridge values cross the C ABI into Java, C#, Go and Zig
         if: runner.os != 'Windows'
         timeout-minutes: 30

@@ -238,6 +238,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   fields are not in the IR no longer has unknown keys refused.
 - C: a call named by its prefixed export is looked up in the core signature under its Rust name everywhere, so the
   status of a fallible `returns_void` call is checked (#1404).
+- Go: no `FromHandle` decoder is generated for a type that `exclude_types` removes, or for a type with a field naming
+  one, so a package excluding a type with a byte field compiles (#1440).
 
 ### Changed (BREAKING)
 

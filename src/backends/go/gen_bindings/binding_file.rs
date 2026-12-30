@@ -318,7 +318,7 @@ pub(super) fn gen_go_file(
         exclude_types.clone(),
         visitor_types,
     );
-    let native_plan = super::native_decode::plan(api);
+    let native_plan = super::native_decode::plan(api, exclude_types);
 
     // Go type identifiers the loop below emits; disambiguates collisions via `go_free_function_name`. ~keep
     let reserved_type_names: HashSet<String> = emission
