@@ -386,6 +386,26 @@ jobs:
       - name: ByteArray fields cross from Kotlin value methods
         if: runner.os != 'Windows'
         run: mise run test:run -- --test kotlin_android_value_method_bytes -- --ignored --nocapture
+      - name: The generated Rust e2e crate passes clippy
+        if: runner.os != 'Windows'
+        run: mise run test:run -- --test rust_e2e_clippy_native -- --ignored --nocapture
+      - name: A non-exhaustive tagged enum compiles in the Ruby binding
+        if: runner.os != 'Windows'
+        run: mise run test:run -- --test magnus_non_exhaustive_enum_native -- --ignored --nocapture
+      - name: A NIF with a streaming adapter loads in Elixir
+        if: runner.os != 'Windows'
+        run: mise run test:run -- --test rustler_nif_load_native -- --ignored --nocapture
+      - name: Generated FFI and Zig service APIs
+        if: runner.os != 'Windows'
+        run: >-
+          mise run test:run -- --test service_api_native --
+          --ignored --exact ffi::generated_ffi_service_compiles_and_reports_errors
+          zig::generated_zig_service_compiles_and_runs --test-threads=1 --nocapture
+      - name: Generated Swift service API
+        if: runner.os == 'macOS'
+        run: >-
+          mise run test:run -- --test service_api_native --
+          --ignored --exact swift::generated_swift_service_compiles_and_runs --nocapture
       - name: Trait bridge values cross the C ABI into Java, C#, Go and Zig
         if: runner.os != 'Windows'
         timeout-minutes: 30
@@ -569,6 +589,10 @@ jobs:
           --ignored --exact should_compile_the_php_binding_when_functions_borrow_opaque_handles --nocapture
       - name: Borrowed parameter shapes and unit enum returns compile in the PHP binding
         run: mise run test:run -- --test borrow_shapes_native -- --ignored php --test-threads=1 --nocapture
+      - name: Transparent strings in free functions compile in the PHP binding
+        run: mise run test:run -- --test php_transparent_string_native -- --ignored --nocapture
+      - name: Generated PHP service API, built with cargo and phpize
+        run: mise run test:run -- --test service_api_native -- --ignored php:: --test-threads=1 --nocapture
 
   # The `#[ignore]`d Dart fixtures run flutter_rust_bridge codegen over alef's bridge, compile it
   # and drive it from Dart, which the `test` job cannot: it has no codegen CLI. ~keep
@@ -614,6 +638,10 @@ jobs:
         run: mise run test:run -- --test e2e_dart_trait_stub_signatures -- --ignored --nocapture
       - name: Dart usize fields and arguments round-trip
         run: mise run test:run -- --test backends_dart_usize_bigint -- --ignored --nocapture
+      - name: Generated Dart service API
+        run: >-
+          mise run test:run -- --test service_api_native --
+          --ignored --exact dart::generated_dart_service_compiles_and_runs --nocapture
 
   # Runs the consumer's own toolchain gate over a tree alef emits, in a scratch directory.
   # The `validate` job above lints alef; this one lints alef's *output*, which nothing
