@@ -360,11 +360,28 @@ const RUMDL_DISABLE: &[&str] = &[
     "MD012", "MD013", "MD024", "MD033", "MD036", "MD041", "MD046", "MD051", "MD076",
 ];
 
-/// Every rule alef ever wrote to `[engines.rumdl.lang.markdown.format]`, which it no longer emits:
-/// poly 0.40 warns on a format rule list and switches to a formatter that skips fences and front
-/// matter. The migration that removes the table from existing consumers matches against this. ~keep
+/// Every rule alef ever wrote to `[engines.rumdl.lang.markdown.format]`. poly 0.40 warns on a format
+/// rule list and switches to a formatter that skips fences and front matter, so alef writes the table
+/// only for MkDocs-style pages and the migration removes it elsewhere, matching against this. ~keep
 pub(super) fn is_retired_rumdl_format_rule(rule: &str) -> bool {
     rule == "MD025" || RUMDL_DISABLE.contains(&rule)
+}
+
+/// Add `[engines.rumdl.lang.markdown.format]` to the generated `poly.toml` when the project under
+/// `base_dir` has MkDocs-style pages, whose indented blocks the default formatter flattens. ~keep
+pub(crate) fn keep_mkdocs_markdown_formatter(files: &mut [GeneratedFile], base_dir: &std::path::Path) {
+    let Some(file) = files.iter_mut().find(|file| file.path.as_os_str() == "poly.toml") else {
+        return;
+    };
+    if !super::poly_mkdocs::uses_mkdocs_blocks(base_dir) {
+        return;
+    }
+    let mut disable: Vec<&str> = RUMDL_DISABLE.iter().copied().chain(["MD025"]).collect();
+    disable.sort_unstable();
+    file.content.push_str(&format!(
+        "\n[engines.rumdl.lang.markdown.format]\ndisable = {}\n",
+        toml_array(&disable)
+    ));
 }
 
 /// mago rules suppressed: test-assertion style/consistency checks that fire on

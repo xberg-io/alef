@@ -47,6 +47,8 @@ fn scaffold_with_extensions(
             api, config,
         )?);
     }
+    let base_dir = config_path.parent().unwrap_or_else(|| Path::new(""));
+    crate::scaffold::keep_mkdocs_markdown_formatter(&mut files, base_dir);
     let env = crate::core::template_env::TemplateEnv::new();
     for ext in extensions {
         let raw = crate::core::extension::read_extension_config(config_path, ext.name())
@@ -74,6 +76,10 @@ mod binding_projection_tests;
 #[cfg(test)]
 #[path = "scaffold_components_only_tests.rs"]
 mod components_only_tests;
+
+#[cfg(test)]
+#[path = "scaffold_mkdocs_tests.rs"]
+mod mkdocs_tests;
 
 /// Generate README files for given languages.
 pub fn readme(

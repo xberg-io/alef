@@ -201,7 +201,9 @@ pub fn run(options: MigrateOptions) -> Result<()> {
 fn migrate_poly_config(options: &MigrateOptions) -> Result<bool> {
     let path = options.path.with_file_name("poly.toml");
     let base_dir = options.path.parent().unwrap_or_else(|| std::path::Path::new(""));
-    if crate::cli::pipeline::declared_user_owned(base_dir)?.matches(base_dir, &path) {
+    if crate::cli::pipeline::declared_user_owned(base_dir)?.matches(base_dir, &path)
+        || crate::scaffold::uses_mkdocs_blocks(base_dir)
+    {
         return Ok(false);
     }
     let Ok(original) = std::fs::read_to_string(&path) else {

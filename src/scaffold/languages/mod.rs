@@ -13,6 +13,7 @@ mod node;
 pub(crate) mod php;
 mod poly;
 mod poly_migrations;
+mod poly_mkdocs;
 mod poly_v2_migration;
 mod python;
 mod r;
@@ -42,11 +43,12 @@ pub(crate) use node::{
     migrate_node_error_shim, migrate_node_package_json_service_export, scaffold_node, scaffold_node_cargo,
 };
 pub(crate) use php::{migrate_php_composer_phpunit_constraint, scaffold_php, scaffold_php_cargo};
-pub(crate) use poly::scaffold_poly_config;
+pub(crate) use poly::{keep_mkdocs_markdown_formatter, scaffold_poly_config};
 pub(crate) use poly_migrations::{
     drop_obsolete_poly_tables, migrate_poly_toml_drop_obsolete_tables, migrate_poly_toml_drop_snippet_hook,
     migrate_poly_toml_drop_unrunnable_snapshot_hooks,
 };
+pub(crate) use poly_mkdocs::uses_mkdocs_blocks;
 pub(crate) use poly_v2_migration::{convert_v1_merge, migrate_poly_toml_to_v2};
 #[cfg(test)]
 pub(crate) use poly_v2_migration::{convert_v1_tables, v2_provenance_path};
