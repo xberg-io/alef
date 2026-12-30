@@ -54,14 +54,42 @@ impl App {
     pub fn register(&mut self, path: impl Into<RoutePath>, handler: Arc<dyn Handler>) {
         self.handlers.push((path.into().0, handler));
     }
+    /// Uses `block_in_place`, which needs a multi-thread runtime.
     pub async fn run(self) -> Result<(), CoreError> {
+        tokio::task::block_in_place(|| ());
+        self.serve().await
+    }
+    /// A synchronous entrypoint that drives a runtime of its own.
+    pub fn run_blocking(self) -> Result<(), CoreError> {
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .map_err(|e| CoreError(e.to_string()))?;
+        runtime.block_on(self.serve())
+    }
+    async fn serve(self) -> Result<(), CoreError> {
         let forever = self.handlers.iter().any(|(path, _)| path == "/forever");
         let requests: Vec<_> = self
             .handlers
             .into_iter()
             .map(|(path, handler)| {
                 let request = serde_json::json!({ "path": path });
-                (path, tokio::spawn(async move { handler.call(request).await.map_err(|e| e.to_string()) }))
+                let task = tokio::spawn({
+                    let path = path.clone();
+                    async move {
+                        if path.starts_with("/late") {
+                            // Give up on a request that is still waiting for a handler thread.
+                            tokio::time::sleep(std::time::Duration::from_millis(200)).await;
+                            let call = handler.call(request.clone());
+                            return match tokio::time::timeout(std::time::Duration::from_millis(300), call).await {
+                                Ok(response) => response.map_err(|e| e.to_string()),
+                                Err(_) => Ok(request),
+                            };
+                        }
+                        handler.call(request).await.map_err(|e| e.to_string())
+                    }
+                });
+                (path, task)
             })
             .collect();
         for (path, request) in requests {
@@ -78,7 +106,7 @@ impl App {
 }
 "#;
 
-const CHECK: &str = r#"
+const CHECK: &str = r##"
 require "json"
 require "rbs"
 require "sample_core/service"
@@ -131,6 +159,52 @@ sleep 0.5
 server.kill
 check("run ignored the interrupt", server.join(10))
 
+# Handler threads are bounded, and every request is still served.
+lock = Mutex.new
+running = peak = served = 0
+app = SampleCore::App.new
+200.times do |i|
+  app.get("/busy#{i}") do |request|
+    lock.synchronize { peak = [peak, running += 1].max }
+    sleep 0.2
+    lock.synchronize do
+      running -= 1
+      served += 1
+    end
+    request
+  end
+end
+app.run
+check("served #{served}", served == 200)
+check("#{peak} handler threads at once", peak <= 64)
+
+# A request that was given up while it waited does not run its handler.
+late = false
+app = SampleCore::App.new
+64.times { |i| app.get("/busy#{i}") { |request| sleep(1) && request } }
+app.get("/late") do |request|
+  late = true
+  request
+end
+app.run
+sleep 0.5
+check("ran the handler of a cancelled request", !late)
+
+# A synchronous entrypoint may build its own runtime.
+seen.clear
+app = SampleCore::App.new
+app.get("/sync", &echo)
+app.run_blocking
+check("sync entrypoint", seen == ["/sync"])
+
+# Interrupting it must not freeze the VM, though the Rust call cannot be stopped.
+app = SampleCore::App.new
+app.get("/forever", &echo)
+server = Thread.new { app.run_blocking }
+sleep 0.5
+server.kill
+check("sync run ignored the interrupt", server.join(10))
+
 # Every method the RBS declares exists.
 _, _, declarations = RBS::Parser.parse_signature(File.read(File.join(__dir__, "types.rbs")))
 classes = declarations.flat_map(&:members).grep(RBS::AST::Declarations::Class)
@@ -139,10 +213,10 @@ check("no App class in the RBS", declared)
 names = declared.members.grep(RBS::AST::Members::MethodDefinition).map(&:name)
 missing = names.reject { |n| SampleCore::App.method_defined?(n) || SampleCore::App.private_method_defined?(n) }
 check("RBS declares missing methods #{missing}", missing.empty?)
-check("RBS omits verbs #{names}", %i[initialize register register_register get health run].all? { |n| names.include?(n) })
+check("RBS omits verbs #{names}", %i[initialize register register_register get health run run_blocking].all? { |n| names.include?(n) })
 
 puts "PASS"
-"#;
+"##;
 
 fn string_param(name: &str) -> ParamDef {
     ParamDef {
@@ -225,15 +299,17 @@ fn api() -> ApiSurface {
                 variants: variants(),
                 ..Default::default()
             }],
-            entrypoints: vec![EntrypointDef {
-                method: "run".into(),
-                kind: EntrypointKind::Run,
-                is_async: true,
-                params: vec![],
-                return_type: TypeRef::Unit,
-                error_type: Some("CoreError".into()),
-                doc: String::new(),
-            }],
+            entrypoints: [("run", true), ("run_blocking", false)]
+                .map(|(method, is_async)| EntrypointDef {
+                    method: method.into(),
+                    kind: EntrypointKind::Run,
+                    is_async,
+                    params: vec![],
+                    return_type: TypeRef::Unit,
+                    error_type: Some("CoreError".into()),
+                    doc: String::new(),
+                })
+                .to_vec(),
             doc: String::new(),
             cfg: None,
         }],
@@ -282,7 +358,7 @@ fn write_fixture(directory: &Path) {
     write(
         &directory.join("core/Cargo.toml"),
         "[package]\nname = \"sample_core\"\nversion = \"0.1.0\"\nedition = \"2024\"\n[dependencies]\n\
-         serde_json = \"1\"\ntokio = { version = \"1\", features = [\"rt\"] }\n",
+         serde_json = \"1\"\ntokio = { version = \"1\", features = [\"rt\", \"rt-multi-thread\", \"time\"] }\n",
     );
     write(&directory.join("core/src/lib.rs"), CORE);
     write(
@@ -365,7 +441,8 @@ fn generated_ruby_service_registers_routes_and_serves_requests_concurrently() {
     .expect("copy freshly built fixture");
 
     // Gems of another installed Ruby must not shadow the ones of the selected one. ~keep
-    let output = Command::new(&ruby)
+    // A frozen VM cannot time itself out. ~keep
+    let mut child = Command::new(&ruby)
         .env_remove("GEM_HOME")
         .env_remove("GEM_PATH")
         .env_remove("RUBYLIB")
@@ -373,8 +450,19 @@ fn generated_ruby_service_registers_routes_and_serves_requests_concurrently() {
         .arg("-I")
         .arg(directory.path())
         .arg(directory.path().join("check.rb"))
-        .output()
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::piped())
+        .spawn()
         .expect("execute Ruby runtime check");
+    let started = std::time::Instant::now();
+    while child.try_wait().expect("poll Ruby").is_none() {
+        if started.elapsed() > std::time::Duration::from_secs(90) {
+            child.kill().expect("kill the hung Ruby check");
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(100));
+    }
+    let output = child.wait_with_output().expect("Ruby output");
     assert!(
         output.status.success() && String::from_utf8_lossy(&output.stdout).trim() == "PASS",
         "{}\n{}",

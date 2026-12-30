@@ -296,8 +296,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   wrap. Migrate callers as for `u64`. `isize` and the `dart:ffi` style are unchanged; trait callbacks, opaque `Vec`
   parameters and map keys are not converted yet (#1386, #1400).
 - **Breaking** (Ruby): service handlers run concurrently, each call on a Ruby thread of its own, while the server runs
-  on a separate thread (#1436). Migration: guard state that handlers share. Regenerate the scaffolded `Cargo.toml`
-  dependencies: the glue needs `tokio` with the `sync` feature.
+  on a separate thread (#1436). At most 64 handlers run at once; further requests wait, so a handler that waits for
+  its own service can deadlock. The service owner and the entrypoint parameters must be `Send`. An async entrypoint
+  runs on a multi-thread Tokio runtime. A synchronous entrypoint runs outside any runtime, and interrupting the Ruby
+  thread returns without stopping it. Migration: guard state that handlers share. Regenerate the scaffolded
+  `Cargo.toml` dependencies: the glue needs `tokio` with the `rt-multi-thread` and `sync` features.
 - **Breaking** (Elixir): the service run NIF no longer holds a dirty scheduler (#1437). It takes a `run_id`, returns
   once the handlers are registered, and sends `{:alef_service_stopped, run_id, result}` to the caller; `service.ex`
   waits for it. Migration: code that calls `Native` directly receives that message. Scaffolded crates need `tokio`

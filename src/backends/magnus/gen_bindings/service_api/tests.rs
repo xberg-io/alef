@@ -392,8 +392,8 @@ fn rust_output_contains_magnus_function_run() {
         "expected `rb_thread_call_without_gvl2` while waiting for handler calls:\n{output}"
     );
     assert!(
-        output.contains("new_current_thread"),
-        "expected `new_current_thread` Tokio runtime in run:\n{output}"
+        output.contains("new_multi_thread"),
+        "expected `new_multi_thread` Tokio runtime in run:\n{output}"
     );
 }
 

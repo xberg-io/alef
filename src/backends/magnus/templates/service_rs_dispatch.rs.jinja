@@ -7,7 +7,56 @@ enum AlefMessage {
         reply: tokio::sync::oneshot::Sender<Result<String, String>>,
     },
     Stopped(Result<(), String>),
+    Finished,
     Interrupted,
+}
+
+/// Handler calls that run at once; further requests wait for one of them to finish.
+const ALEF_MAX_HANDLER_THREADS: usize = 64;
+
+/// A handler call that has not started.
+struct AlefCall {
+    handler: Opaque<Value>,
+    request: String,
+    reply: tokio::sync::oneshot::Sender<Result<String, String>>,
+}
+
+/// Frees the slot of a handler thread, however the thread ends.
+struct AlefSlot(std::sync::mpsc::Sender<AlefMessage>);
+
+impl Drop for AlefSlot {
+    fn drop(&mut self) {
+        let _ = self.0.send(AlefMessage::Finished);
+    }
+}
+
+/// Run `call` on a new Ruby thread. Returns whether the thread started.
+fn alef_start_call(ruby: &Ruby, call: AlefCall, outbox: &std::sync::mpsc::Sender<AlefMessage>) -> bool {
+    let call = Arc::new(std::sync::Mutex::new(Some(call)));
+    let pending = Arc::clone(&call);
+    let slot = AlefSlot(outbox.clone());
+    // `thread_create_from_fn` panics when Ruby cannot create a thread.
+    let started = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        ruby.thread_create_from_fn(move |ruby| {
+            let _slot = slot;
+            let call = pending.lock().unwrap_or_else(|e| e.into_inner()).take();
+            if let Some(AlefCall {
+                handler,
+                request,
+                reply,
+            }) = call
+            {
+                let _ = reply.send(alef_call_handler(ruby, handler, &request));
+            }
+            ruby.qnil()
+        });
+    }));
+    if started.is_err() {
+        if let Some(call) = call.lock().unwrap_or_else(|e| e.into_inner()).take() {
+            let _ = call.reply.send(Err("could not start a handler thread".to_owned()));
+        }
+    }
+    started.is_ok()
 }
 
 struct AlefWait<'a> {
@@ -28,15 +77,27 @@ extern "C" fn alef_interrupt(data: *mut std::ffi::c_void) {
     let _ = outbox.send(AlefMessage::Interrupted);
 }
 
-/// Start a Ruby thread for every handler call until the server stops. The GVL is released
-/// while waiting. Returns early when the calling thread is interrupted.
+/// Start a Ruby thread for each handler call, at most `ALEF_MAX_HANDLER_THREADS` at once,
+/// until the server stops. The GVL is released while waiting. Returns early when the calling
+/// thread is interrupted.
 fn alef_dispatch(
     ruby: &Ruby,
     inbox: &std::sync::mpsc::Receiver<AlefMessage>,
     outbox: &std::sync::mpsc::Sender<AlefMessage>,
 ) -> magnus::error::Result<Result<(), String>> {
+    let mut waiting = std::collections::VecDeque::new();
+    let mut running = 0;
     loop {
         ruby.thread_check_ints()?;
+        while running < ALEF_MAX_HANDLER_THREADS {
+            let Some(call): Option<AlefCall> = waiting.pop_front() else {
+                break;
+            };
+            // Nothing waits for the reply of a request that was given up.
+            if !call.reply.is_closed() && alef_start_call(ruby, call, outbox) {
+                running += 1;
+            }
+        }
         let mut wait = AlefWait { inbox, message: None };
         // SAFETY: both pointers outlive the call. The `2` variant leaves pending interrupts to
         // `thread_check_ints`, so no Ruby exception unwinds through this frame.
@@ -53,12 +114,12 @@ fn alef_dispatch(
                 handler,
                 request,
                 reply,
-            }) => {
-                ruby.thread_create_from_fn(move |ruby| {
-                    let _ = reply.send(alef_call_handler(ruby, handler, &request));
-                    ruby.qnil()
-                });
-            }
+            }) => waiting.push_back(AlefCall {
+                handler,
+                request,
+                reply,
+            }),
+            Some(AlefMessage::Finished) => running -= 1,
             Some(AlefMessage::Stopped(result)) => return Ok(result),
             Some(AlefMessage::Interrupted) | None => {}
         }
@@ -79,6 +140,8 @@ fn alef_call_handler(ruby: &Ruby, handler: Opaque<Value>, request: &str) -> Resu
 }
 
 /// Drive `serve` until it completes or the Ruby side drops the other end of `stop`.
+///
+/// A synchronous entrypoint cannot be stopped, so only an async one uses this.
 #[allow(dead_code)]
 async fn alef_until_stopped(
     mut stop: tokio::sync::oneshot::Receiver<()>,
