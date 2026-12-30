@@ -157,15 +157,22 @@ fn emit_json_null_handling(out: &mut String, invocation: &SyncInvocation<'_>) {
     out.push_str("            }\n");
 }
 
+/// The decode of the JSON bytes at `jsonPtr` into the record or enum `class_name`.
+fn read_dto(class_name: &str) -> String {
+    let token = format!("{class_name}.class");
+    crate::backends::java::gen_bindings::helpers::read_json("MAPPER", "readCStringBytes(jsonPtr)", &token, class_name)
+}
+
 fn emit_json_mapper_return(out: &mut String, class_name: &str, optional: bool) {
     let template = if optional {
         "ffi_return_mapper_read_optional.jinja"
     } else {
         "ffi_return_mapper_read.jinja"
     };
+    let read = read_dto(class_name);
     out.push_str(&crate::backends::java::template_env::render(
         template,
-        crate::alef_context! { class_name },
+        crate::alef_context! { read },
     ));
 }
 
@@ -299,6 +306,7 @@ pub(super) fn emit_writeback_return(
             exception_class,
             method_name => to_java_name(&invocation.func.name),
             class_name => return_type_name,
+            read => read_dto(return_type_name),
         },
     ));
     emit_catch(out, invocation.class_name);

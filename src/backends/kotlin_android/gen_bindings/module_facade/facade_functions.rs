@@ -73,6 +73,22 @@ pub(super) fn emit_facade(params: FacadeParams, files: &mut Vec<GeneratedFile>) 
     });
 }
 
+fn class_read(return_class: &str, return_type: &crate::core::ir::TypeRef) -> String {
+    redacted_read(&format!("{return_class}::class.java"), return_type)
+}
+
+fn generic_read(type_reference: &str, return_type: &crate::core::ir::TypeRef) -> String {
+    redacted_read(&format!("object : TypeReference<{type_reference}>() {{}}"), return_type)
+}
+
+/// The decode of `resultJson` into `token`, the Kotlin spelling of `return_type`.
+fn redacted_read(token: &str, return_type: &crate::core::ir::TypeRef) -> String {
+    crate::backends::kotlin::redacted_decode(
+        &format!("mapper.readValue(resultJson, {token})"),
+        &crate::codegen::secret_errors::named_in(return_type),
+    )
+}
+
 fn facade_context<'a>(
     config: &'a ResolvedCrateConfig,
     bridge_name: &'a str,
@@ -261,16 +277,22 @@ fn emit_dto_method(body: &mut String, function: &FunctionDef, projection: &Funct
                 return_type => projection.return_type,
                 bridge_call => projection.bridge_call,
                 return_class => return_class,
+                read => class_read(return_class, &function.return_type),
             },
         ));
     }
     if projection.emit_suspend_wrapper {
         emit_kdoc_pub(body, &function.doc, "    ");
-        emit_dto_suspend_method(body, projection, return_class);
+        emit_dto_suspend_method(body, function, projection, return_class);
     }
 }
 
-fn emit_dto_suspend_method(body: &mut String, projection: &FunctionProjection, return_class: &str) {
+fn emit_dto_suspend_method(
+    body: &mut String,
+    function: &FunctionDef,
+    projection: &FunctionProjection,
+    return_class: &str,
+) {
     if !projection.method_already_async {
         emit_async_delegate(body, projection);
         return;
@@ -283,6 +305,7 @@ fn emit_dto_suspend_method(body: &mut String, projection: &FunctionProjection, r
             return_type => projection.return_type,
             bridge_call => projection.bridge_call,
             return_class => return_class,
+            read => class_read(return_class, &function.return_type),
         },
     ));
 }
@@ -303,16 +326,22 @@ fn emit_generic_method(
                 return_type => projection.return_type,
                 bridge_call => projection.bridge_call,
                 type_ref_body => type_reference,
+                read => generic_read(&type_reference, &function.return_type),
             },
         ));
     }
     if projection.emit_suspend_wrapper {
         emit_kdoc_pub(body, &function.doc, "    ");
-        emit_generic_suspend_method(body, projection, &type_reference);
+        emit_generic_suspend_method(body, function, projection, &type_reference);
     }
 }
 
-fn emit_generic_suspend_method(body: &mut String, projection: &FunctionProjection, type_reference: &str) {
+fn emit_generic_suspend_method(
+    body: &mut String,
+    function: &FunctionDef,
+    projection: &FunctionProjection,
+    type_reference: &str,
+) {
     if !projection.method_already_async {
         emit_async_delegate(body, projection);
         return;
@@ -325,6 +354,7 @@ fn emit_generic_suspend_method(body: &mut String, projection: &FunctionProjectio
             return_type => projection.return_type,
             bridge_call => projection.bridge_call,
             type_reference => type_reference,
+            read => generic_read(type_reference, &function.return_type),
         },
     ));
 }

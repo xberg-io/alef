@@ -1,1 +1,1 @@
-    suspend fun {{ method_name }}({{ params }}): {{ return_type }} = withContext(Dispatchers.IO) { val resultJson = {{ bridge_call }}; mapper.readValue(resultJson, object : TypeReference<{{ type_reference }}>() {}) }
+    suspend fun {{ method_name }}({{ params }}): {{ return_type }} = withContext(Dispatchers.IO) { val resultJson = {{ bridge_call }}; {{ read }} }

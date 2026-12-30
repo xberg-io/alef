@@ -75,6 +75,14 @@ pub(super) fn emit_handle_wrappers(
     }
 }
 
+fn streaming_read(adapter: &crate::core::config::AdapterConfig) -> String {
+    let item_type = adapter.item_type.as_deref().unwrap_or("Any");
+    crate::backends::kotlin::redacted_decode(
+        &format!("mapper.readValue(chunkJson, {item_type}::class.java)"),
+        item_type,
+    )
+}
+
 fn has_instance_methods(type_def: &TypeDef) -> bool {
     type_def.is_opaque
         && !type_def.is_trait
@@ -176,6 +184,7 @@ fn append_streaming_method(body: &mut String, adapter: &AdapterConfig, class_nam
             method_name => to_lower_camel(&adapter.name),
             params => streaming_params(adapter),
             item_type => adapter.item_type.as_deref().unwrap_or("Any"),
+            read => streaming_read(adapter),
             bridge_name => bridge_name,
             jni_start => format!("native{owner_pascal}{adapter_pascal}Start"),
             jni_next => format!("native{owner_pascal}{adapter_pascal}Next"),

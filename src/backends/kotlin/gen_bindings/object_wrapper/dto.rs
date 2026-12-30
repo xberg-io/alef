@@ -297,12 +297,18 @@ fn emit_value_method(
         TypeRef::Primitive(_) | TypeRef::String => out.push_str(&format!("        return {native_call}\n")),
         _ => {
             out.push_str(&format!("        val resultJson = {native_call}\n"));
-            out.push_str(&format!("        return {VALUE_METHOD_MAPPER}.readValue(\n"));
-            out.push_str("            resultJson,\n");
-            out.push_str(&format!(
-                "            object : com.fasterxml.jackson.core.type.TypeReference<{return_type_str}>() {{}},\n"
-            ));
-            out.push_str("        )\n");
+            let token = format!("object : com.fasterxml.jackson.core.type.TypeReference<{return_type_str}>() {{}}");
+            let rust_type = crate::codegen::secret_errors::named_in(&method.return_type);
+            if crate::codegen::secret_errors::is_secret_bearing(&rust_type) {
+                let decode = format!("{VALUE_METHOD_MAPPER}.readValue(resultJson, {token})");
+                let decode = crate::backends::kotlin::gen_bindings::redacted_decode(&decode, &rust_type);
+                out.push_str(&format!("        return {decode}\n"));
+            } else {
+                out.push_str(&format!("        return {VALUE_METHOD_MAPPER}.readValue(\n"));
+                out.push_str("            resultJson,\n");
+                out.push_str(&format!("            {token},\n"));
+                out.push_str("        )\n");
+            }
         }
     }
     out.push_str("    }\n");

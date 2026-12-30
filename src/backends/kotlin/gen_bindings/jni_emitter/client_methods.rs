@@ -276,6 +276,9 @@ fn emit_method_body(
             } else {
                 format!("MAPPER.readValue(responseJson, {base_ty}::class.java)")
             };
+            let rust_type = crate::codegen::secret_errors::named_in(&m.return_type);
+            let deserialize_call =
+                crate::backends::kotlin::gen_bindings::redacted_decode(&deserialize_call, &rust_type);
             // The shim returns a null `jstring` for `None`, and Jackson's `readValue` rejects a
             // null input rather than producing one, so the nullable arm has to test before it
             // deserialises. ~keep
@@ -342,6 +345,10 @@ fn emit_jni_streaming_client_method(
         crate::alef_context! {
             method_name => method_name,
             params => params.join(", "),
+            read => crate::backends::kotlin::gen_bindings::redacted_decode(
+                &format!("mapper.readValue(chunkJson, {item_type}::class.java)"),
+                item_type,
+            ),
             item_type => item_type,
             bridge_name => bridge_name,
             jni_start => jni_start,

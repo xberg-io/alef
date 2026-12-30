@@ -59,11 +59,81 @@ public final class JsonUtil {
     }
 {% if secret_classes %}
 
+    static <T> T readRedacted(final ObjectMapper mapper, final String json, final Class<T> type)
+            throws java.io.IOException {
+        try {
+            return mapper.readValue(json, type);
+        } catch (java.io.IOException | RuntimeException e) {
+            throw redacted(type);
+        }
+    }
+
+    static <T> T readRedacted(final ObjectMapper mapper, final byte[] json, final Class<T> type)
+            throws java.io.IOException {
+        try {
+            return mapper.readValue(json, type);
+        } catch (java.io.IOException | RuntimeException e) {
+            throw redacted(type);
+        }
+    }
+
+    static <T> T readRedacted(final ObjectMapper mapper, final String json,
+            final com.fasterxml.jackson.core.type.TypeReference<T> type) throws java.io.IOException {
+        try {
+            return mapper.readValue(json, type);
+        } catch (java.io.IOException | RuntimeException e) {
+            throw redacted(type.getType());
+        }
+    }
+
+    static <T> T readRedacted(final ObjectMapper mapper, final byte[] json,
+            final com.fasterxml.jackson.core.type.TypeReference<T> type) throws java.io.IOException {
+        try {
+            return mapper.readValue(json, type);
+        } catch (java.io.IOException | RuntimeException e) {
+            throw redacted(type.getType());
+        }
+    }
+
+    /** For a list reader shared by several element types: redacts only those that can hold a secret. */
+    static <T> T readList(final ObjectMapper mapper, final byte[] json,
+            final com.fasterxml.jackson.core.type.TypeReference<T> type) throws java.io.IOException {
+        return holdsSecret(type.getType()) ? readRedacted(mapper, json, type) : mapper.readValue(json, type);
+    }
+
+    private static boolean holdsSecret(final java.lang.reflect.Type type) {
+        if (type instanceof Class<?> raw) {
+            return isSecretBearing(raw);
+        }
+        if (type instanceof java.lang.reflect.ParameterizedType generic) {
+            for (java.lang.reflect.Type argument : generic.getActualTypeArguments()) {
+                if (holdsSecret(argument)) {
+                    return true;
+                }
+            }
+            return false;
+        }
+        return true;
+    }
+
+    /** Jackson quotes the value it refuses, so its exception is dropped, not wrapped. */
+    private static java.io.IOException redacted(final java.lang.reflect.Type type) {
+        return new com.fasterxml.jackson.databind.JsonMappingException(
+            null,
+            "Failed to parse " + type.getTypeName() + " from JSON (details omitted: they can quote a secret)"
+        );
+    }
+
     /** A nested class, such as a variant of a sealed union, holds what its enclosing class holds. */
     private static boolean isSecretBearing(final Class<?> targetClass) {
         Class<?> element = targetClass;
         while (element.isArray()) {
             element = element.getComponentType();
+        }
+        // An untyped target or a raw container does not say what it holds.
+        if (element == Object.class || java.util.Map.class.isAssignableFrom(element)
+                || Iterable.class.isAssignableFrom(element)) {
+            return true;
         }
         for (Class<?> type = element; type != null; type = type.getEnclosingClass()) {
             if (SECRET_BEARING.contains(type.getSimpleName())) {

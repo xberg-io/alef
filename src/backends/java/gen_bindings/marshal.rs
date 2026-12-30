@@ -530,7 +530,7 @@ impl HelperNeeds {
             read_c_string_bytes: output.contains("readCStringBytes("),
             read_bytes: output.contains("readBytes("),
             read_json_list,
-            object_mapper: output.contains("MAPPER.") || read_json_list,
+            object_mapper: output.contains("MAPPER.") || output.contains("(MAPPER, ") || read_json_list,
             native_resources: output.contains("new NativeResources()"),
         }
     }
@@ -618,6 +618,7 @@ fn emit_read_json_list_helper(out: &mut String, prefix: &str, class_name: &str) 
         crate::alef_context! {
             class_name => class_name,
             free_handle => free_handle,
+            has_secrets => crate::codegen::secret_errors::has_secret_bearing_types(),
         },
     ));
 }

@@ -466,6 +466,19 @@ fn emit_client_type_file(
 /// Async methods hop onto `Dispatchers.IO` before invoking the blocking JNI
 /// call so the suspend function yields its calling thread for the duration of
 /// the request. Unit-returning sync methods drop the `return` keyword.
+/// The Kotlin expression `decode`, which reads JSON into the Rust type expression `rust_type`.
+///
+/// Jackson quotes the value it refuses, so for a type that holds a secret its exception is replaced.
+pub(crate) fn redacted_decode(decode: &str, rust_type: &str) -> String {
+    if !crate::codegen::secret_errors::is_secret_bearing(rust_type) {
+        return decode.to_string();
+    }
+    format!(
+        "try {{ {decode} }} catch (_: Exception) {{ throw com.fasterxml.jackson.databind.JsonMappingException(\
+         null, \"Failed to decode JSON (details omitted: they can quote a secret)\") }}"
+    )
+}
+
 fn emit_client_method(m: &MethodDef, out: &mut String, imports: &mut BTreeSet<String>) {
     if !m.doc.is_empty() {
         for line in m.doc.lines() {
@@ -600,6 +613,7 @@ impl Backend for KotlinBackend {
     fn generate_bindings(&self, api: &ApiSurface, config: &ResolvedCrateConfig) -> anyhow::Result<Vec<GeneratedFile>> {
         // Order the IR once, before anything reads it: every emission loop below concatenates
         // api.types/enums/functions/errors into a single generated file in Vec order. ~keep
+        let _secrets = crate::codegen::secret_errors::record_secret_bearing_types(api);
         let sorted_api = crate::backends::ir_order::with_sorted_items(api);
         let api = &sorted_api;
         let mode = config.kotlin.as_ref().and_then(|k| k.mode.as_deref());
