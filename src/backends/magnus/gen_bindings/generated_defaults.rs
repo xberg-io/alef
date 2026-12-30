@@ -12,7 +12,8 @@ use super::classes;
 /// a mirrored type. The cases below mirror, one for one, the backend's emission sites:
 /// `gen_magnus_default_impl` for a `has_default` struct; `gen_struct_default_impl_explicit` for a
 /// struct whose own field-level defaults earn one; and `enum_magnus.rs.jinja`'s two impls —
-/// unconditional for a unit enum, `has_default`-gated for a data enum. Opaque (`#[magnus::wrap]`)
+/// unconditional for a unit enum, `has_default`-gated for a data enum. A data enum also gets one for
+/// its conversion's catch-all arm, but that is not a default to offer a Ruby caller, so it is not listed. Opaque (`#[magnus::wrap]`)
 /// structs get none, which is why they are filtered out rather than merely absent.
 ///
 /// Keep this in step with those sites: a name wrongly present here is an `E0277` in the generated

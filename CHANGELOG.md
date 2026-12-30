@@ -44,6 +44,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Ruby: a `#[non_exhaustive]` tagged data enum gets the `impl Default` its conversion falls back to, so the binding
+  crate compiles (#1448).
 - Scaffold: `poly.toml` keeps, or regains, `[engines.rumdl.lang.markdown.format]` when a Markdown file has MkDocs /
   Zensical admonitions or content tabs, whose indented bodies poly's default formatter flattens (#1447).
 - Dart e2e tests pass `dart analyze` with trait-bridge stubs: a numeric vector return is a typed list,

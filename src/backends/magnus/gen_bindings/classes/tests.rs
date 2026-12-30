@@ -527,6 +527,16 @@ fn gen_enum_keeps_bare_string_for_externally_tagged_enum() {
     );
 }
 
+#[test]
+fn gen_enum_derives_the_default_a_non_exhaustive_conversion_falls_back_to() {
+    let mut enum_def = make_data_enum("KeySource", Some("type"));
+    enum_def.is_non_exhaustive = true;
+
+    let code = gen_enum(&enum_def, "test_lib", None, &[]);
+
+    assert!(code.contains("impl Default for KeySource"), "{code}");
+}
+
 /// An instance method taking `&[u8]` decodes the argument as `magnus::RString` and must copy it
 /// into a `Vec<u8>` before the core call borrows it, mirroring the free-function path. Without
 /// the conversion the generated method passes `&data: &RString` where the core expects `&[u8]`.
