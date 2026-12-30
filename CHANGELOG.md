@@ -334,9 +334,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   named after the gem, as the extension's is; and the RBS declares the service class that exists (#1436).
 - Elixir: a request whose handler process exits, is killed or is already gone fails instead of waiting forever, a
   cancelled request leaves no pending reply, and a service without configured wire types compiles (#1437).
+- Go: no `FromHandle` decoder is generated for a type that `exclude_types` removes, or for a type with a field naming
+  one, so a package excluding a type with a byte field compiles (#1440).
+- Java and Zig: a `serde_json::Value` parameter of a function, method or factory is passed to C as a NUL-terminated
+  copy of its text; Java serializes a value that is not a `String` first. Zig treats a `char` parameter the same way
+  (#1433).
+- Java: the scaffolded `pom.xml` and the Java and Kotlin e2e projects no longer pass `--enable-preview`, so the
+  published jar loads on any JDK from the release it targets on, without the flag (#1445). An existing `pom.xml` is
+  not rewritten unless the scaffold rewrites it: remove the flag there.
+- Kotlin: data-class instance methods, JNI client methods and streaming methods send a `ByteArray` as the integer
+  array Rust reads, not as Base64 (#1439).
 
 ### Changed (BREAKING)
 
+- **Breaking** (Go): an error is returned as the Go type of the Rust error that raised it, not always as the crate's main
+  error type, so `errors.As` and `errors.Is` work for every declared error (#1443). The FFI crate exports
+  `<prefix>_last_error_type` for this: regenerate and rebuild it together with the Go package.
 - **Breaking** (Rust API): `SerdeDeserializationPolicy` gains the public fields `static_borrow_fields` (#1323),
   `unassignable_fields` (#1325), `opaque_fields` (#1367), and `wrapped_value_fields` (#1325). Migration: end a struct literal with `..Default::default()`.
 - **Breaking** (Rust API): `PackageMetadataConfig` gains the public field `notice_files`, `DocsOnly` gains

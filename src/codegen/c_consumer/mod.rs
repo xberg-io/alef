@@ -268,6 +268,11 @@ pub fn last_error_variant_symbol(prefix: &str) -> String {
     format!("{prefix}_last_error_variant")
 }
 
+/// Return the C symbol name for reading the error type that raised the last error.
+pub fn last_error_type_symbol(prefix: &str) -> String {
+    format!("{prefix}_last_error_type")
+}
+
 /// Return the C symbol name for reading one captured error-method value of the last error.
 ///
 /// Format: `{prefix}_last_error_{method_name}`; `method_name` is the snake_case Rust method name.

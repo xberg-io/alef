@@ -130,23 +130,27 @@ fn field_ty_decodable(
 
 /// Collect the non-opaque types that transitively carry a `Bytes` or `Vec<Bytes>` field and can
 /// be decoded field by field.
-pub(super) fn plan(api: &ApiSurface) -> NativeDecodePlan {
+///
+/// An excluded type has no Go struct and no C accessors, so it gets no decoder, and neither does a
+/// type with a field that names one: that result stays on the JSON path.
+pub(super) fn plan(api: &ApiSurface, exclude_types: &std::collections::HashSet<String>) -> NativeDecodePlan {
+    let included = |name: &str| !exclude_types.contains(name);
     let types: HashMap<&str, &TypeDef> = api
         .types
         .iter()
-        .filter(|typ| !typ.is_trait)
+        .filter(|typ| !typ.is_trait && included(&typ.name))
         .map(|typ| (typ.name.as_str(), typ))
         .collect();
     let serde_types: AHashSet<String> = api
         .types
         .iter()
-        .filter(|typ| !typ.is_opaque && typ.has_serde)
+        .filter(|typ| !typ.is_opaque && typ.has_serde && included(&typ.name))
         .map(|typ| typ.name.clone())
         .collect();
     let enum_serde: AHashSet<String> = api
         .enums
         .iter()
-        .filter(|e| e.has_serde)
+        .filter(|e| e.has_serde && included(&e.name))
         .map(|e| e.name.clone())
         .collect();
 
@@ -182,7 +186,7 @@ pub(super) fn plan(api: &ApiSurface) -> NativeDecodePlan {
 
     let mut memo = HashMap::new();
     let mut large = AHashSet::new();
-    for typ in api.types.iter().filter(|typ| !typ.is_trait) {
+    for typ in api.types.iter().filter(|typ| !typ.is_trait && included(&typ.name)) {
         let mut visiting = AHashSet::new();
         if reaches_bytes(&typ.name, &types, &mut memo, &mut visiting) {
             large.insert(typ.name.clone());
@@ -192,9 +196,11 @@ pub(super) fn plan(api: &ApiSurface) -> NativeDecodePlan {
     let decodable: AHashSet<String> = large
         .iter()
         .filter(|name| {
-            types
-                .get(name.as_str())
-                .is_some_and(|typ| can_decode(typ, &types, &large, &serde_types, &enum_serde))
+            types.get(name.as_str()).is_some_and(|typ| {
+                can_decode(typ, &types, &large, &serde_types, &enum_serde)
+                    && !binding_type_fields(typ)
+                        .any(|field| exclude_types.iter().any(|excluded| field.ty.references_named(excluded)))
+            })
         })
         .cloned()
         .collect();
@@ -786,7 +792,7 @@ mod tests {
     #[test]
     fn extraction_result_shaped_type_decodes_bytes_through_accessors() {
         let api = extraction_result_api();
-        let plan = plan(&api);
+        let plan = plan(&api, &Default::default());
         assert!(
             plan.types.contains("ExtractionResult"),
             "the result must be field-decoded"
@@ -841,7 +847,7 @@ mod tests {
             }],
             ..ApiSurface::default()
         };
-        let plan = plan(&api);
+        let plan = plan(&api, &Default::default());
         assert!(plan.types.contains("SamplePayload"), "the type must be field-decoded");
 
         let struct_names = std::collections::HashSet::new();
@@ -854,6 +860,23 @@ mod tests {
         assert!(
             !decoders.contains("C.GoString("),
             "the JSON fallback must not build a Go string:\n{decoders}"
+        );
+    }
+
+    #[test]
+    fn an_excluded_type_and_the_types_naming_it_get_no_decoder() {
+        let api = extraction_result_api();
+        let all = plan(&api, &Default::default()).types;
+        assert!(all.contains("ExtractedDocument"), "{all:?}");
+
+        let excluded = std::collections::HashSet::from(["ExtractedDocument".to_string()]);
+        let remaining = plan(&api, &excluded).types;
+
+        assert!(
+            remaining
+                .iter()
+                .all(|name| name != "ExtractedDocument" && name != "ExtractionResult"),
+            "{remaining:?}"
         );
     }
 }

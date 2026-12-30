@@ -1,37 +1,69 @@
-{% if error_struct %}
+{% if errors %}
+{% if errors|length > 1 %}
 // lastError retrieves the last error from the FFI layer.
 //
-// Typed core errors come back as *{{ error_struct }}: errors.As recovers the structured fields and
+// Typed core errors come back as the error type that raised them: errors.As recovers its
+// structured fields and errors.Is matches the variant's sentinel error.
+func lastError() error {
+	code := int32(C.{{ last_error_code_fn }}())
+	if code == 0 {
+		return nil
+	}
+	var errorType string
+	if name := C.{{ last_error_type_fn }}(); name != nil {
+		errorType = C.GoString(name)
+	}
+	switch {
+{% for error in errors if not error.is_primary %}
+	case errorType == "{{ error.name }}"{% for code in error.codes %} || errorType == "" && code == {{ code.0 }}{% endfor %}:
+		return {{ error.function }}(code)
+{% endfor %}
+	}
+{% for error in errors if error.is_primary %}
+	return {{ error.function }}(code)
+{% endfor %}
+}
+
+{% endif %}
+{% for error in errors %}
+{% if errors|length > 1 %}
+// {{ error.function }} builds the *{{ error.go_type }} describing the last error.
+func {{ error.function }}(code int32) error {
+{% else %}
+// lastError retrieves the last error from the FFI layer.
+//
+// Typed core errors come back as *{{ error.go_type }}: errors.As recovers the structured fields and
 // errors.Is matches the variant's sentinel error.
 func lastError() error {
 	code := int32(C.{{ last_error_code_fn }}())
 	if code == 0 {
 		return nil
 	}
-	e := &{{ error_struct }}{Code: fmt.Sprintf("%d", code)}
+{% endif %}
+	e := &{{ error.go_type }}{Code: fmt.Sprintf("%d", code)}
 	if ctx := C.{{ last_error_context_fn }}(); ctx != nil {
 		e.Message = C.GoString(ctx)
 	}
 	if variant := C.{{ last_error_variant_fn }}(); variant != nil {
 		e.Code = C.GoString(variant)
-{% if variant_sentinels %}
+{% if error.variants %}
 		switch e.Code {
-{% for variant_sentinel in variant_sentinels %}
-		case "{{ variant_sentinel.0 }}":
-			e.sentinel = {{ variant_sentinel.1 }}
+{% for variant in error.variants %}
+		case "{{ variant.0 }}":
+			e.sentinel = {{ variant.1 }}
 {% endfor %}
 		}
 {% endif %}
 	}
-{% if error_codes %}
+{% if error.codes %}
 	switch code {
-{% for error_code in error_codes %}
-	case {{ error_code.0 }}:
-		e.sentinel = {{ error_code.1 }}
+{% for code in error.codes %}
+	case {{ code.0 }}:
+		e.sentinel = {{ code.1 }}
 {% endfor %}
 	}
 {% endif %}
-{% for field in fields %}
+{% for field in error.fields %}
 {% if field.kind == "text" %}
 	if value := C.{{ field.symbol }}(); value != nil {
 		e.{{ field.go_field }} = C.GoString(value)
@@ -54,6 +86,10 @@ func lastError() error {
 	}
 	return e
 }
+{% if not loop.last %}
+
+{% endif %}
+{% endfor %}
 {% else %}
 // lastError retrieves the last error from the FFI layer.
 func lastError() error {

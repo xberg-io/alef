@@ -374,6 +374,18 @@ jobs:
       - name: Absent optional arguments from Go and Zig
         if: runner.os != 'Windows'
         run: mise run test:run -- --test absent_argument_native -- --ignored --test-threads=1 --nocapture
+      - name: Go package over a surface with an excluded type
+        if: runner.os != 'Windows'
+        run: mise run test:run -- --test go_excluded_types_native -- --ignored --nocapture
+      - name: Go returns the error type that raised the failure
+        if: runner.os != 'Windows'
+        run: mise run test:run -- --test go_error_types_native -- --ignored --nocapture
+      - name: JSON parameters cross the C ABI from Java and Zig
+        if: runner.os != 'Windows'
+        run: mise run test:run -- --test json_params_native -- --ignored --test-threads=1 --nocapture
+      - name: ByteArray fields cross from Kotlin value methods
+        if: runner.os != 'Windows'
+        run: mise run test:run -- --test kotlin_android_value_method_bytes -- --ignored --nocapture
       - name: Trait bridge values cross the C ABI into Java, C#, Go and Zig
         if: runner.os != 'Windows'
         timeout-minutes: 30

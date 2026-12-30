@@ -9,7 +9,8 @@ use heck::{ToLowerCamelCase, ToSnakeCase};
 use crate::backends::java::gen_bindings::cancellation;
 use crate::backends::java::gen_bindings::helpers::{emit_javadoc_for_item, safe_java_method_name};
 use crate::backends::java::gen_bindings::marshal::{
-    is_ffi_string_return, java_ffi_return_cast, java_ffi_return_expr, marshal_enum_ordinal, marshal_optional_primitive,
+    is_ffi_string_return, java_ffi_return_cast, java_ffi_return_expr, marshal_enum_ordinal, marshal_json,
+    marshal_optional_primitive,
 };
 
 mod extended;
@@ -192,6 +193,8 @@ fn render_opaque_class_body(
         "opaque_handle_close.jinja",
         crate::alef_context! { free_handle, class_name => typ.name },
     ));
+    // An ordinary factory needs the helpers too when it serializes a JSON parameter. ~keep
+    let needs_helpers = needs_helpers || body.contains("STREAM_MAPPER");
     if needs_helpers {
         gen_streaming_helpers(&mut body, prefix, main_class);
     }

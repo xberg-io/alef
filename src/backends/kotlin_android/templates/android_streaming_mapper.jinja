@@ -1,6 +1,7 @@
 
     private val mapper = ObjectMapper()
         .registerModule(Jdk8Module())
+{{ byte_array_module }}
 {{ duration_millis_module }}
         .findAndRegisterModules()
         .setPropertyNamingStrategy(PropertyNamingStrategies.SNAKE_CASE)

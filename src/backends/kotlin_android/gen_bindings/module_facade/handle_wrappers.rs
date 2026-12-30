@@ -166,6 +166,7 @@ fn append_streaming_mapper(body: &mut String) {
         "android_streaming_mapper.jinja",
         crate::alef_context! {
             duration_millis_module => crate::backends::kotlin::duration_millis_jackson_module(8),
+            byte_array_module => crate::backends::kotlin::byte_array_jackson_module(8),
         },
     ));
 }

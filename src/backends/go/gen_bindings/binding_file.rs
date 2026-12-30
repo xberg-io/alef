@@ -297,12 +297,7 @@ pub(super) fn gen_go_file(
         body.push_str(&crate::codegen::error_gen::gen_go_sentinel_errors(&api.errors));
         body.push_str("\n\n");
         for error in &api.errors {
-            let carries_sentinel = primary_error.is_some_and(|primary| std::ptr::eq(primary, error));
-            body.push_str(&crate::codegen::error_gen::gen_go_error_struct(
-                error,
-                pkg_name,
-                carries_sentinel,
-            ));
+            body.push_str(&crate::codegen::error_gen::gen_go_error_struct(error, pkg_name, true));
             body.push_str("\n\n");
         }
     }
@@ -318,7 +313,7 @@ pub(super) fn gen_go_file(
         exclude_types.clone(),
         visitor_types,
     );
-    let native_plan = super::native_decode::plan(api);
+    let native_plan = super::native_decode::plan(api, exclude_types);
 
     // Go type identifiers the loop below emits; disambiguates collisions via `go_free_function_name`. ~keep
     let reserved_type_names: HashSet<String> = emission

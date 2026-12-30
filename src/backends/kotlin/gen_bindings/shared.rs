@@ -260,6 +260,56 @@ pub fn duration_millis_jackson_module(indent: usize) -> String {
         .join("\n")
 }
 
+/// The `.registerModule(...)` chain link that marshals `ByteArray` as a JSON array of unsigned
+/// bytes, which is how Rust serde encodes `Vec<u8>`.
+///
+/// ~keep Jackson's default writes a Base64 string, which Rust serde rejects with "invalid type:
+/// string, expected a sequence". Every mapper that writes JSON the native side reads carries this
+/// link; `indent` is as in [`duration_millis_jackson_module`].
+pub fn byte_array_jackson_module(indent: usize) -> String {
+    let pad = " ".repeat(indent);
+    let lines = [
+        ".registerModule(",
+        "    com.fasterxml.jackson.databind.module.SimpleModule()",
+        "        .addSerializer(",
+        "            ByteArray::class.java,",
+        "            object : com.fasterxml.jackson.databind.JsonSerializer<ByteArray>() {",
+        "                override fun serialize(",
+        "                    value: ByteArray,",
+        "                    gen: com.fasterxml.jackson.core.JsonGenerator,",
+        "                    serializers: com.fasterxml.jackson.databind.SerializerProvider,",
+        "                ) {",
+        "                    gen.writeStartArray()",
+        "                    for (b in value) gen.writeNumber(b.toInt() and 0xff)",
+        "                    gen.writeEndArray()",
+        "                }",
+        "            },",
+        "        )",
+        "        .addDeserializer(",
+        "            ByteArray::class.java,",
+        "            object : com.fasterxml.jackson.databind.JsonDeserializer<ByteArray>() {",
+        "                override fun deserialize(",
+        "                    p: com.fasterxml.jackson.core.JsonParser,",
+        "                    ctxt: com.fasterxml.jackson.databind.DeserializationContext,",
+        "                ): ByteArray {",
+        "                    val node = p.codec.readTree<com.fasterxml.jackson.databind.JsonNode>(p)",
+        "                    return when {",
+        "                        node.isArray -> ByteArray(node.size()) { i -> node.get(i).asInt().toByte() }",
+        "                        node.isTextual -> java.util.Base64.getDecoder().decode(node.asText())",
+        "                        else -> ByteArray(0)",
+        "                    }",
+        "                }",
+        "            },",
+        "        ),",
+        ")",
+    ];
+    lines
+        .iter()
+        .map(|line| format!("{pad}{line}"))
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
 /// Assemble a complete `.kt` file from package, imports, and body with file-level suppression.
 ///
 /// Emits the generated file header, file-level @file:Suppress annotation to silence

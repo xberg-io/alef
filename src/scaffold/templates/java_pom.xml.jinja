@@ -173,9 +173,6 @@
         <version>${maven-compiler-plugin.version}</version>
         <configuration>
           <release>{{ java_release }}</release>
-          <compilerArgs>
-            <arg>--enable-preview</arg>
-          </compilerArgs>
           <!-- sourceDirectory is project.basedir (see above), so without these excludes
                the compiler also walks src/test/java/ (hand-written test sources, not
                part of the main build), .alef/ (disposable doc-snippet validation
@@ -196,7 +193,7 @@
         <artifactId>maven-surefire-plugin</artifactId>
         <version>${maven-surefire-plugin.version}</version>
         <configuration>
-          <argLine>@{argLine} -XX:-ClassUnloading -XX:-ClassUnloadingWithConcurrentMark --enable-native-access=ALL-UNNAMED --enable-preview -Djava.library.path=${project.basedir}/../../target/release</argLine>
+          <argLine>@{argLine} -XX:-ClassUnloading -XX:-ClassUnloadingWithConcurrentMark --enable-native-access=ALL-UNNAMED -Djava.library.path=${project.basedir}/../../target/release</argLine>
           <forkedProcessExitTimeoutInSeconds>600</forkedProcessExitTimeoutInSeconds>
           <parallel>classes</parallel>
           <threadCount>4</threadCount>
@@ -252,7 +249,6 @@
           <doclint>all,-missing</doclint>
           <failOnWarnings>true</failOnWarnings>
           <show>protected</show>
-          <additionalOptions>--enable-preview</additionalOptions>
           <!-- sourcepath MUST match <sourceDirectory> above (which is
                ${project.basedir} for the flat layout alef emits) — the
                Maven-default `src/main/java/` does not exist in our tree,

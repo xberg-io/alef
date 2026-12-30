@@ -273,6 +273,7 @@ pub(crate) fn shared_json_mapper_content(package: &str, mapper_object: &str) -> 
         crate::alef_context! {
             mapper_object => mapper_object,
             duration_millis_module => crate::backends::kotlin::duration_millis_jackson_module(8),
+            byte_array_module => crate::backends::kotlin::byte_array_jackson_module(12),
         },
     );
     assemble_kt_content(package, &BTreeSet::new(), &body)

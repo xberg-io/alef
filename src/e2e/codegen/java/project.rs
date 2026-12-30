@@ -420,6 +420,23 @@ mod tests {
     }
 
     #[test]
+    fn render_pom_xml_runs_tests_without_preview_features() {
+        let e2e_cfg = make_e2e_config(DependencyMode::Local, None);
+        let out = render_pom_xml(
+            "tree-sitter",
+            "com.example",
+            "1.0.0",
+            &e2e_cfg,
+            "tree_sitter",
+            &[],
+            false,
+        );
+
+        assert!(out.contains("--enable-native-access=ALL-UNNAMED"), "got: {out}");
+        assert!(!out.contains("--enable-preview"), "got: {out}");
+    }
+
+    #[test]
     fn render_pom_xml_local_without_extras_has_single_dep() {
         let e2e_cfg = make_e2e_config(DependencyMode::Local, None);
         let out = render_pom_xml(

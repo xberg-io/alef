@@ -91,11 +91,11 @@ fn emit_unsupported_factory_param(out: &mut String, method: &MethodDef, symbols:
 
 fn factory_needs_arena(method: &MethodDef) -> bool {
     method.params.iter().any(|param| match &param.ty {
-        TypeRef::String | TypeRef::Char | TypeRef::Path | TypeRef::Named(_) => true,
+        TypeRef::String | TypeRef::Char | TypeRef::Path | TypeRef::Json | TypeRef::Named(_) => true,
         TypeRef::Optional(inner)
             if matches!(
                 inner.as_ref(),
-                TypeRef::String | TypeRef::Char | TypeRef::Path | TypeRef::Named(_)
+                TypeRef::String | TypeRef::Char | TypeRef::Path | TypeRef::Json | TypeRef::Named(_)
             ) =>
         {
             true
@@ -154,12 +154,19 @@ fn marshal_factory_param(
             emit_factory_string_param(out, "stream_method_string_param.jinja", &c_name, &param_name);
             Some(c_name)
         }
-        TypeRef::Json => Some(param_name),
+        TypeRef::Json => {
+            marshal_json(out, &c_name, &param_name, "STREAM_MAPPER");
+            Some(c_name)
+        }
         TypeRef::Path => {
             emit_factory_path_param(out, "marshal_path.jinja", &c_name, &param_name);
             Some(c_name)
         }
-        TypeRef::Optional(inner) if matches!(inner.as_ref(), TypeRef::String | TypeRef::Char | TypeRef::Json) => {
+        TypeRef::Optional(inner) if matches!(inner.as_ref(), TypeRef::Json) => {
+            marshal_json(out, &c_name, &param_name, "STREAM_MAPPER");
+            Some(c_name)
+        }
+        TypeRef::Optional(inner) if matches!(inner.as_ref(), TypeRef::String | TypeRef::Char) => {
             emit_factory_string_param(out, "stream_method_optional_string_param.jinja", &c_name, &param_name);
             Some(c_name)
         }
