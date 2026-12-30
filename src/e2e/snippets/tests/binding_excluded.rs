@@ -138,3 +138,56 @@ fn non_excluded_function_still_enters_expected_and_generated() {
         report.coverage.generated
     );
 }
+
+/// GH#1426: the binding drops a cfg-gated function its features do not satisfy, and the E2E
+/// emitter disables the call, so a snippet for it cannot compile.
+#[test]
+fn a_call_the_kotlin_android_features_gate_out_has_no_snippet() {
+    let gate = "all (feature = \"pdf\" , feature = \"layout-detection\")";
+    for (features, expected) in [(vec!["pdf"], 0), (vec!["pdf", "layout-detection"], 1)] {
+        let snippet_config = SnippetConfig {
+            output: "docs/snippets".into(),
+            ..SnippetConfig::default()
+        };
+        let mut e2e = E2eConfig::default();
+        e2e.call.function = "gated_fn".into();
+        let functions = vec![crate::core::ir::FunctionDef {
+            name: "gated_fn".into(),
+            cfg: Some(gate.into()),
+            ..crate::core::ir::FunctionDef::default()
+        }];
+        let crate_config = ResolvedCrateConfig {
+            kotlin_android: Some(crate::core::config::KotlinAndroidConfig {
+                features: Some(features.iter().map(ToString::to_string).collect()),
+                ..Default::default()
+            }),
+            ..ResolvedCrateConfig::default()
+        };
+        let context = SnippetRenderContext {
+            excluded_type_names: &[],
+            e2e: &e2e,
+            crate_config: &crate_config,
+            type_defs: &[],
+            enums: &[],
+            functions: &functions,
+            errors: &[],
+        };
+
+        let report = generate_snippet_report_with_extensions(
+            &[documented_fixture()],
+            &["kotlin_android".into()],
+            &snippet_config,
+            &context,
+            &[],
+        )
+        .expect("a gated call must not abort the run");
+
+        assert_eq!(
+            report.coverage.expected.len(),
+            expected,
+            "{features:?}: {:?}",
+            report.coverage
+        );
+        assert_eq!(report.snippets.len(), expected, "{features:?}: {:?}", report.coverage);
+    }
+}

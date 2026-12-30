@@ -1,12 +1,13 @@
 //! Per-fixture, per-language exclusion checks the snippet driver's `expected` gate consults
 //! before a coverage cell is ever pushed.
 //!
-//! Split out of `mod.rs` to keep that file under the repo's per-file line cap: these three
+//! Split out of `mod.rs` to keep that file under the repo's per-file line cap: these
 //! predicates share no state with the rest of the driver beyond [`super::SnippetRenderContext`]
 //! and [`super::DocumentationLanguage`], which they take as ordinary parameters.
 
 use super::{DocumentationLanguage, SnippetRenderContext, parse_language};
 use crate::core::config::{Language, ResolvedCrateConfig};
+use crate::e2e::codegen::kotlin_android;
 use crate::e2e::fixture::Fixture;
 
 /// Whether the function a fixture's call resolves to for `language` is excluded for that
@@ -71,6 +72,28 @@ pub(super) fn visitor_excluded_for_language(
     };
     let (excluded_functions, _) = crate::docs::language_pages::excludes::language_excludes(context.crate_config, lang);
     excluded_functions.contains(crate::e2e::fixture::VISITOR_EXCLUDE_FUNCTION_NAME)
+}
+
+/// Whether the binding's feature set compiles out a function the fixture's snippet would call. The
+/// predicate is the one the executable suite disables the same test with.
+pub(super) fn call_cfg_gated_out_for_language(
+    fixture: &Fixture,
+    generator_language_name: &str,
+    context: &SnippetRenderContext<'_>,
+) -> bool {
+    if parse_language(generator_language_name) != Some(DocumentationLanguage::Binding(Language::KotlinAndroid)) {
+        return false;
+    }
+    let features = kotlin_android::binding_features(context.crate_config);
+    let features = features.iter().map(String::as_str).collect();
+    kotlin_android::any_call_cfg_gated_out(
+        &fixture.docs_call_fixture(),
+        generator_language_name,
+        context.e2e,
+        context.functions,
+        &features,
+    )
+    .is_some()
 }
 
 /// Whether the function or method a fixture's call resolves to for `language` is
