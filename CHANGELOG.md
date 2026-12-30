@@ -42,56 +42,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   (#1368): `&[&Struct]`, `Option<&Vec<Struct>>`, `&Option<Struct>`, `&Box<T>`, `&Arc<T>`, `&[Box<T>]` of a struct or
   enum, and `'static` borrows of structs, enums, string slices or char slices. The output is unchanged.
 
-### Changed (BREAKING)
-
-- **Breaking** (Rust API): `SerdeDeserializationPolicy` gains the public fields `static_borrow_fields` (#1323),
-  `unassignable_fields` (#1325), `opaque_fields` (#1367), and `wrapped_value_fields` (#1325). Migration: end a struct literal with `..Default::default()`.
-- **Breaking** (Rust API): `PackageMetadataConfig` gains the public field `notice_files`, `DocsOnly` gains
-  `value_traits`, and `ValidationCode` gains the variant `UnsupportedBorrowShape`. Migration: end a struct literal with
-  `..Default::default()` and add a match arm for the variant.
-- **Breaking** (Node): a tagged-union member declares an `Option` field and a bare `#[serde(default)]` field as
-  optional (#1329). A consumer that reads such a key from a returned value now sees `T | undefined` under strict
-  checks. Migration: handle the missing case, for example `value.additionalFiles ?? []`. A field with
-  `#[serde(default = "path")]` stays required.
-- **Breaking** (WebAssembly): an enum declares every variant gated on a feature the crate forwards, so a build with
-  `--features` compiles (#1363). A build without the feature now lists the variant too, and accepts its wire string
-  where it used to reject it: `from_api_str` and the `Vec<String>` setters take it, and passing the value to the core
-  panics with a message naming the enum. The numbers of the other variants do not change; the added ones follow them.
-  A gated `#[default]` applies only where its feature is compiled in.
-- **Breaking** (Python): a struct or data enum that implements `PartialEq` compares by value, not by identity, and
-  orders when it implements `PartialOrd`; the Rust implementations decide (#1365). Its instances are unhashable
-  unless the type also implements `Hash`, so they can no longer be put in a `set` or used as `dict` keys. Migration:
-  derive `Hash` on the Rust type, or key on `id(value)`. Not covered: fieldless enums, the `@dataclass` options
-  types, and structs that cannot be rebuilt from their wrapper without loss (private or excluded fields,
-  `Duration`, paths, JSON values, `char`, newtypes); a comparison left out is warned about. An `impl` behind a
-  `#[cfg]`, its own or an enclosing module's, is not bound.
-- **Breaking** (Python): the conversion cache of an options value holding a binding object (anything but a scalar or
-  a container) matches it by identity, not by equality, so an equal but distinct object is converted again.
-- **Breaking** (PHP): a free function, associated function or method of a non-opaque type returning a unit enum
-  that derives serde returns the serde wire value, as opaque methods and the class constants already did (#1381).
-  A variant renamed by `serde(rename_all)` or `serde(rename)` reads `"second"` where it read `"Second"`. Migration:
-  compare against the class constants. A value serde does not write as a string, through `serde(into)` or a
-  `serde(skip)` variant, returns `""`.
-- **Breaking**: generation fails when no licence can be determined, or when there is no root `LICENSE` file to ship.
-  Migration: set `[workspace.package_metadata] license` and commit the licence text.
-- **Breaking**: `alef verify` fails when a package copy differs from the root file, when a manifest omits the licence,
-  declares another one or leaves the files out of the package, and when the root text is another licence. Create-once
-  manifests are not rewritten: apply what `alef verify` reports by hand.
-- **Breaking** (C#): projects declare `PackageLicenseExpression` instead of `PackageLicenseFile` for licences
-  nuget.org accepts. (R): `DESCRIPTION` uses R's licence names. (Dart, Swift, WebAssembly): generated crates no longer
-  default to `MIT`.
-- **Breaking** (Zig): map fields are `std.json.ArrayHashMap(V)`, not `std.StringHashMap(V)`, and a map that serde
-  reads as empty when absent defaults to `.{}`. Migration: read entries through `.map`, and pass an allocator to `put`
-  and `deinit` (#1388).
-- **Breaking** (Python): a parameter named like a keyword (`from`, `class`, `lambda`, ...) takes a trailing underscore in
-  the native signature, stubs and facade, and method stubs and forwarded dataclass methods list parameters in
-  declaration order. Check positional calls through a forwarded dataclass method (#1384).
-- **Breaking** (Rust API): `ResolvedCrateConfig` and `RawCrateConfig` gain the public field `core_cancellation`.
-- **Breaking** (Dart, flutter_rust_bridge style): `usize`, `Option<usize>` and containers of `usize` are `BigInt`,
-  `BigInt?`, `Uint64List` and `BigInt` containers instead of `int` and `Int64List`, so values above `i64::MAX` no longer
-  wrap. Migrate callers as for `u64`. `isize` and the `dart:ffi` style are unchanged; trait callbacks, opaque `Vec`
-  parameters and map keys are not converted yet (#1386, #1400).
-
 ### Fixed
 
 - Dart e2e tests pass `dart analyze` with trait-bridge stubs: a numeric vector return is a typed list,
@@ -292,6 +242,56 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   did not compile (#1398).
 - Kotlin and Kotlin Android: the `nativeRegister<Trait>` declaration of a trait bridge without `super_trait` takes the
   `name` its `register` passes (#1399).
+
+### Changed (BREAKING)
+
+- **Breaking** (Rust API): `SerdeDeserializationPolicy` gains the public fields `static_borrow_fields` (#1323),
+  `unassignable_fields` (#1325), `opaque_fields` (#1367), and `wrapped_value_fields` (#1325). Migration: end a struct literal with `..Default::default()`.
+- **Breaking** (Rust API): `PackageMetadataConfig` gains the public field `notice_files`, `DocsOnly` gains
+  `value_traits`, and `ValidationCode` gains the variant `UnsupportedBorrowShape`. Migration: end a struct literal with
+  `..Default::default()` and add a match arm for the variant.
+- **Breaking** (Node): a tagged-union member declares an `Option` field and a bare `#[serde(default)]` field as
+  optional (#1329). A consumer that reads such a key from a returned value now sees `T | undefined` under strict
+  checks. Migration: handle the missing case, for example `value.additionalFiles ?? []`. A field with
+  `#[serde(default = "path")]` stays required.
+- **Breaking** (WebAssembly): an enum declares every variant gated on a feature the crate forwards, so a build with
+  `--features` compiles (#1363). A build without the feature now lists the variant too, and accepts its wire string
+  where it used to reject it: `from_api_str` and the `Vec<String>` setters take it, and passing the value to the core
+  panics with a message naming the enum. The numbers of the other variants do not change; the added ones follow them.
+  A gated `#[default]` applies only where its feature is compiled in.
+- **Breaking** (Python): a struct or data enum that implements `PartialEq` compares by value, not by identity, and
+  orders when it implements `PartialOrd`; the Rust implementations decide (#1365). Its instances are unhashable
+  unless the type also implements `Hash`, so they can no longer be put in a `set` or used as `dict` keys. Migration:
+  derive `Hash` on the Rust type, or key on `id(value)`. Not covered: fieldless enums, the `@dataclass` options
+  types, and structs that cannot be rebuilt from their wrapper without loss (private or excluded fields,
+  `Duration`, paths, JSON values, `char`, newtypes); a comparison left out is warned about. An `impl` behind a
+  `#[cfg]`, its own or an enclosing module's, is not bound.
+- **Breaking** (Python): the conversion cache of an options value holding a binding object (anything but a scalar or
+  a container) matches it by identity, not by equality, so an equal but distinct object is converted again.
+- **Breaking** (PHP): a free function, associated function or method of a non-opaque type returning a unit enum
+  that derives serde returns the serde wire value, as opaque methods and the class constants already did (#1381).
+  A variant renamed by `serde(rename_all)` or `serde(rename)` reads `"second"` where it read `"Second"`. Migration:
+  compare against the class constants. A value serde does not write as a string, through `serde(into)` or a
+  `serde(skip)` variant, returns `""`.
+- **Breaking**: generation fails when no licence can be determined, or when there is no root `LICENSE` file to ship.
+  Migration: set `[workspace.package_metadata] license` and commit the licence text.
+- **Breaking**: `alef verify` fails when a package copy differs from the root file, when a manifest omits the licence,
+  declares another one or leaves the files out of the package, and when the root text is another licence. Create-once
+  manifests are not rewritten: apply what `alef verify` reports by hand.
+- **Breaking** (C#): projects declare `PackageLicenseExpression` instead of `PackageLicenseFile` for licences
+  nuget.org accepts. (R): `DESCRIPTION` uses R's licence names. (Dart, Swift, WebAssembly): generated crates no longer
+  default to `MIT`.
+- **Breaking** (Zig): map fields are `std.json.ArrayHashMap(V)`, not `std.StringHashMap(V)`, and a map that serde
+  reads as empty when absent defaults to `.{}`. Migration: read entries through `.map`, and pass an allocator to `put`
+  and `deinit` (#1388).
+- **Breaking** (Python): a parameter named like a keyword (`from`, `class`, `lambda`, ...) takes a trailing underscore in
+  the native signature, stubs and facade, and method stubs and forwarded dataclass methods list parameters in
+  declaration order. Check positional calls through a forwarded dataclass method (#1384).
+- **Breaking** (Rust API): `ResolvedCrateConfig` and `RawCrateConfig` gain the public field `core_cancellation`.
+- **Breaking** (Dart, flutter_rust_bridge style): `usize`, `Option<usize>` and containers of `usize` are `BigInt`,
+  `BigInt?`, `Uint64List` and `BigInt` containers instead of `int` and `Int64List`, so values above `i64::MAX` no longer
+  wrap. Migrate callers as for `u64`. `isize` and the `dart:ffi` style are unchanged; trait callbacks, opaque `Vec`
+  parameters and map keys are not converted yet (#1386, #1400).
 
 ## [1.5.0] - 2026-12-29
 
