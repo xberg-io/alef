@@ -221,6 +221,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `Vec` of widened integers convert them, and the Dart API docs show `BigInt` for `u64`.
 - Dart (flutter_rust_bridge style): a constructor extension field of type `u64` or `usize` falls back to its Rust default
   instead of failing generation.
+- Ruby: the generated e2e and test app `.rubocop.yml` loads no plugin, since the `Gemfile` beside it lists none, so
+  RuboCop no longer fails on it (#1397).
 
 ### Changed (BREAKING)
 

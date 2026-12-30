@@ -418,6 +418,27 @@ mod tests {
         assert!(!out.contains("rubocop"), "got: {out}");
     }
 
+    /// The Gemfile lists no RuboCop gem, so the config may load no plugin and configure no
+    /// plugin department: RuboCop fails on either.
+    #[test]
+    fn rubocop_config_needs_no_gem_the_gemfile_omits() {
+        let config: serde_json::Value = serde_saphyr::from_str(&render_rubocop_yaml()).expect("valid YAML");
+        let keys: Vec<&str> = config
+            .as_object()
+            .expect("mapping")
+            .keys()
+            .map(String::as_str)
+            .collect();
+        assert!(keys.contains(&"AllCops"), "{keys:?}");
+        for key in keys {
+            assert!(key != "plugins" && key != "require", "loads a gem through `{key}`");
+            assert!(
+                !key.starts_with("RSpec") && !key.starts_with("Performance"),
+                "`{key}` belongs to a plugin the Gemfile does not install"
+            );
+        }
+    }
+
     #[test]
     fn rubocop_config_turns_off_metrics_and_fixture_bound_cops_for_generated_specs() {
         let config: serde_json::Value = serde_saphyr::from_str(&render_rubocop_yaml()).expect("valid YAML");
