@@ -27,6 +27,7 @@ fn render(
     type_defs: &[TypeDef],
     enums: &[EnumDef],
     config: &crate::core::config::ResolvedCrateConfig,
+    assertion_type: &str,
 ) -> String {
     let mut e2e_config = E2eConfig::default();
     e2e_config.call.function = "process".to_string();
@@ -36,7 +37,7 @@ fn render(
         description: "typecheck".to_string(),
         input,
         assertions: vec![crate::e2e::fixture::Assertion {
-            assertion_type: "not_error".to_string(),
+            assertion_type: assertion_type.to_string(),
             ..Default::default()
         }],
         ..Default::default()
@@ -93,6 +94,7 @@ fn should_pass_a_unit_enum_argument_as_its_member() {
         &[],
         &[unit_enum("Role", &["Query", "Document"])],
         &Default::default(),
+        "not_error",
     );
 
     assert!(output.contains("process(WasmRole.Document)"), "got:\n{output}");
@@ -100,6 +102,37 @@ fn should_pass_a_unit_enum_argument_as_its_member() {
         references_identifier(import_line(&output), "WasmRole"),
         "got:\n{output}"
     );
+}
+
+#[test]
+fn should_cast_an_undeclared_enum_value_only_where_the_fixture_expects_an_error() {
+    let undeclared = |assertion_type: &str| {
+        let mut role = arg("role", "json_object");
+        role.element_type = Some("Role".to_string());
+        let _ = crate::e2e::codegen::fixture_refusal::take();
+        let output = render(
+            role,
+            serde_json::json!({ "role": "bogus" }),
+            &[],
+            &[unit_enum("Role", &["Query", "Document"])],
+            &Default::default(),
+            assertion_type,
+        );
+        (output, crate::e2e::codegen::fixture_refusal::take().len())
+    };
+
+    let (output, refusals) = undeclared("error");
+    assert_eq!(refusals, 0, "got:\n{output}");
+    assert!(
+        output.contains("process(\"bogus\" as unknown as WasmRole)"),
+        "got:\n{output}"
+    );
+    assert!(
+        references_identifier(import_line(&output), "WasmRole"),
+        "got:\n{output}"
+    );
+
+    assert_eq!(undeclared("not_error").1, 1);
 }
 
 #[test]
@@ -132,6 +165,7 @@ fn should_import_the_enums_a_trait_bridge_stub_names() {
         &[trait_type],
         &[unit_enum("Stage", &["Early"])],
         &config,
+        "not_error",
     );
 
     assert!(output.contains("stage(): WasmStage"), "got:\n{output}");
