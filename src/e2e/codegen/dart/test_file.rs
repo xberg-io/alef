@@ -280,11 +280,10 @@ pub(super) fn render_test_file(
         // Prefer `MOCK_SERVER_URL` (exported by `scripts/e2e/run-with-mock-server.sh`
         // and by `alef test --e2e` mock-server bootstrap) so the tests hit the
         // ephemeral port the alef-spawned mock-server picked; fall back to a
-        // pre-set `SUT_URL` (external CI orchestration) or the legacy `localhost:8008`
-        // only if neither env var is set.
+        // pre-set `SUT_URL` (external CI orchestration), and fail if neither is set.
         let _ = writeln!(
             out,
-            "String _sutUrl() => _spawnedSutUrl ?? Platform.environment['MOCK_SERVER_URL'] ?? Platform.environment['SUT_URL'] ?? 'http://localhost:8008';"
+            "String _sutUrl() => _spawnedSutUrl ?? Platform.environment['MOCK_SERVER_URL'] ?? Platform.environment['SUT_URL'] ?? (throw StateError('SUT_URL is not set: start the server under test or export its address'));"
         );
         let _ = writeln!(out);
         // Resolve a fixture URL. Fixtures with origin-root routes (e.g. inline

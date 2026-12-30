@@ -44,7 +44,7 @@ impl client::TestClientRenderer for SwiftTestClientRenderer {
 
     /// Emit a synchronous `URLSession` round-trip to the SUT server.
     ///
-    /// `ProcessInfo.processInfo.environment["SUT_URL"]!` provides the base
+    /// `ProcessInfo.processInfo.environment["SUT_URL"]` provides the base
     /// URL; the fixture path is appended directly.  The call uses a semaphore so the
     /// generated test body stays synchronous (compatible with `throws` functions —
     /// no `async` XCTest support needed).
@@ -52,10 +52,13 @@ impl client::TestClientRenderer for SwiftTestClientRenderer {
         let method = ctx.method.to_uppercase();
         let fixture_path = escape_swift(ctx.path);
 
-        let _ = writeln!(
-            out,
-            "        let _baseURL = ProcessInfo.processInfo.environment[\"SUT_URL\"] ?? \"http://127.0.0.1:8000\""
-        );
+        out.push_str(concat!(
+            "        let _environment = ProcessInfo.processInfo.environment\n",
+            "        guard let _baseURL = _environment[\"SUT_URL\"] ?? _environment[\"MOCK_SERVER_URL\"] else {\n",
+            "            XCTFail(\"SUT_URL is not set: start the server under test or export its address\")\n",
+            "            return\n",
+            "        }\n",
+        ));
         let _ = writeln!(
             out,
             "        var _req = URLRequest(url: URL(string: _baseURL + \"{fixture_path}\")!)"

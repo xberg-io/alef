@@ -800,7 +800,13 @@ impl client::TestClientRenderer for GoTestClientRenderer {
 
         let _ = writeln!(out, "\tbaseURL := os.Getenv(\"SUT_URL\")");
         let _ = writeln!(out, "\tif baseURL == \"\" {{");
-        let _ = writeln!(out, "\t\tbaseURL = \"http://127.0.0.1:8012\"");
+        let _ = writeln!(out, "\t\tbaseURL = os.Getenv(\"MOCK_SERVER_URL\")");
+        let _ = writeln!(out, "\t}}");
+        let _ = writeln!(out, "\tif baseURL == \"\" {{");
+        let _ = writeln!(
+            out,
+            "\t\tt.Fatal(\"SUT_URL is not set: start the server under test or export its address\")"
+        );
         let _ = writeln!(out, "\t}}");
 
         let body_expr = if let Some(body) = ctx.body {

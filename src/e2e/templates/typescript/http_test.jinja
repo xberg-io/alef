@@ -18,7 +18,8 @@
    - validation_errors: array of {loc_js, escaped_msg} dicts
 #}
   it("{{ test_name }}: {{ description }}", async () => {
-    const sutUrl = process.env.SUT_URL || "http://127.0.0.1:8001";
+    const sutUrl = process.env.SUT_URL || process.env.MOCK_SERVER_URL;
+    if (!sutUrl) throw new Error("SUT_URL is not set: start the server under test or export its address");
     const url = `${sutUrl}{{ path }}`;
     const response = await fetch(url, {{ init_str }});
     expect(response.status).toBe({{ expected_status }});

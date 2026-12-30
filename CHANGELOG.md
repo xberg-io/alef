@@ -33,6 +33,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **Breaking:** generated e2e HTTP tests no longer fall back to a built-in server address. They use `SUT_URL`, else
+  `MOCK_SERVER_URL` (Java also reads the `SUT_URL` and `mockServerUrl` system properties), and fail when none is
+  set. PHP and Java tests now reach the server their harness starts (#1442).
 - **Breaking:** Swift services: `ServiceError.registrationFailed` carries the message, and only the configurators
   listed in `[[crates.services]]` exist. Dart service registrations throw instead of returning a status (#1434).
 - Ruby, Elixir and R: without `[crates.output]` or `[workspace.output_template]`, the sources are written into the
