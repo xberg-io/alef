@@ -66,36 +66,60 @@ fn is_path_named(ty: &syn::Type, name: &str) -> bool {
         && matches!(ty, syn::Type::Path(path) if path.path.segments.last().is_some_and(|s| s.ident == name))
 }
 
-/// `String` or `&str`.
+/// The referent of `ty` when it is a reference that does not demand `'static`.
+fn local_referent(ty: &syn::Type) -> Option<&syn::Type> {
+    let syn::Type::Reference(reference) = ty else {
+        return None;
+    };
+    reference
+        .lifetime
+        .as_ref()
+        .is_none_or(|lifetime| lifetime.ident != "static")
+        .then_some(&reference.elem)
+}
+
+/// `String`, `&str` or `&String`.
 fn is_string_element(ty: &syn::Type) -> bool {
-    match ty {
-        syn::Type::Reference(reference) => {
-            is_path_named(&reference.elem, "str")
-                && reference
-                    .lifetime
-                    .as_ref()
-                    .is_none_or(|lifetime| lifetime.ident != "static")
-        }
-        _ => is_path_named(ty, "String"),
+    match local_referent(ty) {
+        Some(referent) => is_path_named(referent, "str") || is_path_named(referent, "String"),
+        None => is_path_named(ty, "String"),
     }
 }
 
+/// `char` or `&char`.
 fn is_char_element(ty: &syn::Type) -> bool {
-    is_path_named(ty, "char")
+    is_path_named(local_referent(ty).unwrap_or(ty), "char")
+}
+
+/// Whether the source spells the elements of a borrowed parameter as `&String`.
+fn borrows_owned_strings(param: &ParamDef) -> bool {
+    use syn::visit::Visit;
+    struct StringReference(bool);
+    impl<'ast> Visit<'ast> for StringReference {
+        fn visit_type_reference(&mut self, reference: &'ast syn::TypeReference) {
+            self.0 |= is_path_named(&reference.elem, "String");
+            syn::visit::visit_type_reference(self, reference);
+        }
+    }
+    let mut visitor = StringReference(false);
+    if let Some(source) = param.original_type.as_deref()
+        && let Ok(parsed) = syn::parse_str::<syn::Type>(source)
+    {
+        visitor.visit_type(&parsed);
+    }
+    visitor.0
 }
 
 fn str_slice_lending(param: &ParamDef) -> Option<Lending> {
     match &param.ty {
         TypeRef::Vec(inner) if matches!(inner.as_ref(), TypeRef::String) => lending(param, is_string_element),
-        TypeRef::Vec(inner) if matches!(inner.as_ref(), TypeRef::Char) && !param.vec_inner_is_ref => {
-            lending(param, is_char_element)
-        }
+        TypeRef::Vec(inner) if matches!(inner.as_ref(), TypeRef::Char) => lending(param, is_char_element),
         _ => None,
     }
 }
 
-/// Whether `param` is a core `&[String]`, `&[&str]` or `&[char]` (or the `&Vec` of one), optionally
-/// wrapped in `Option`.
+/// Whether `param` is a core `&[String]`, `&[&str]`, `&[&String]`, `&[char]` or `&[&char]` (or the
+/// `&Vec` of one), optionally wrapped in `Option`.
 pub(crate) fn is_str_slice(param: &ParamDef) -> bool {
     str_slice_lending(param).is_some()
 }
@@ -210,16 +234,24 @@ pub(crate) fn str_slice_argument(param: &ParamDef, name: &str) -> Option<String>
     let lend = if borrows_vec { "as_ref" } else { "as_deref" };
     let is_char = matches!(&param.ty, TypeRef::Vec(inner) if matches!(inner.as_ref(), TypeRef::Char));
     // A binding passes each `char` as a string; take its first character, as the field conversions do. ~keep
-    let refs = if is_char {
-        "iter().map(|s| s.chars().next().unwrap_or('*')).collect::<Vec<_>>()"
-    } else {
-        "iter().map(String::as_str).collect::<Vec<_>>()"
+    let chars = "iter().map(|s| s.chars().next().unwrap_or('*')).collect::<Vec<_>>()";
+    let references = "iter().collect::<Vec<_>>()";
+    // The core elements, from the binding's vector, and for `&[&char]` a second pass over the owned chars. ~keep
+    let (elements, borrowed_again) = match (is_char, param.vec_inner_is_ref) {
+        (true, true) => (chars, Some(references)),
+        (true, false) => (chars, None),
+        (false, true) if borrows_owned_strings(param) => (references, None),
+        (false, true) => ("iter().map(String::as_str).collect::<Vec<_>>()", None),
+        (false, false) if param.optional => return Some(format!("{name}.{lend}()")),
+        (false, false) => return Some(format!("&{name}")),
     };
-    Some(match (param.optional, param.vec_inner_is_ref || is_char) {
-        (false, false) => format!("&{name}"),
-        (false, true) => format!("&{name}.{refs}"),
-        (true, false) => format!("{name}.{lend}()"),
-        (true, true) => format!("{name}.as_ref().map(|v| v.{refs}).{lend}()"),
+    Some(match (param.optional, borrowed_again) {
+        (false, None) => format!("&{name}.{elements}"),
+        (false, Some(again)) => format!("&{name}.{elements}.{again}"),
+        (true, None) => format!("{name}.as_ref().map(|v| v.{elements}).{lend}()"),
+        (true, Some(again)) => {
+            format!("{name}.as_ref().map(|v| v.{elements}).as_ref().map(|v| v.{again}).{lend}()")
+        }
     })
 }
 

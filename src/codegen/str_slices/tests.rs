@@ -72,13 +72,7 @@ fn string_and_char_slices_are_lent_in_the_form_the_core_borrows() {
             "{ty}"
         );
     }
-    for ty in [
-        "&'static [char]",
-        "&'static [&'static str]",
-        "&[&char]",
-        "&[&String]",
-        "&Box<[String]>",
-    ] {
+    for ty in ["&'static [char]", "&'static [&'static str]", "&Box<[String]>"] {
         assert_eq!(str_slice_argument(&borrowed(ty), "v"), None, "{ty}");
     }
 }
@@ -92,4 +86,30 @@ fn hand_built_ir_without_a_source_spelling_describes_the_plain_form() {
         ..ParamDef::default()
     };
     assert_eq!(str_slice_argument(&param, "v").as_deref(), Some("&v"));
+}
+
+#[test]
+fn references_to_strings_and_chars_are_lent_as_references() {
+    for (ty, argument) in [
+        ("&[&String]", "&v.iter().collect::<Vec<_>>()"),
+        (
+            "Option<&[&String]>",
+            "v.as_ref().map(|v| v.iter().collect::<Vec<_>>()).as_deref()",
+        ),
+        (
+            "&[&char]",
+            "&v.iter().map(|s| s.chars().next().unwrap_or('*')).collect::<Vec<_>>().iter().collect::<Vec<_>>()",
+        ),
+        (
+            "Option<&[&char]>",
+            "v.as_ref().map(|v| v.iter().map(|s| s.chars().next().unwrap_or('*')).collect::<Vec<_>>())\
+             .as_ref().map(|v| v.iter().collect::<Vec<_>>()).as_deref()",
+        ),
+    ] {
+        assert_eq!(
+            str_slice_argument(&borrowed(ty), "v").as_deref(),
+            Some(argument),
+            "{ty}"
+        );
+    }
 }

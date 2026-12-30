@@ -56,6 +56,7 @@ pub enum ValidationCode {
     SinceNewerThanCrateVersion,
     SinceVersionUnparseable,
     UnresolvedModuleDeclaration,
+    UnsupportedBorrowShape,
 }
 
 /// Diagnostics that are never safe to suppress globally.
@@ -85,6 +86,7 @@ impl fmt::Display for ValidationCode {
             Self::SinceNewerThanCrateVersion => f.write_str("since_newer_than_crate_version"),
             Self::SinceVersionUnparseable => f.write_str("since_version_unparseable"),
             Self::UnresolvedModuleDeclaration => f.write_str("unresolved_module_declaration"),
+            Self::UnsupportedBorrowShape => f.write_str("unsupported_borrow_shape"),
         }
     }
 }

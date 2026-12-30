@@ -43,6 +43,7 @@ mod enum_declaration_parity_tests {
             data_enum_names: AHashSet::new(),
             untagged_data_enum_names: AHashSet::new(),
             json_string_enum_names: AHashSet::new(),
+            debug_enum_names: Default::default(),
         }
     }
 
@@ -190,6 +191,7 @@ mod labeled_string_enum_tests {
             data_enum_names: data_enum_names.iter().map(|s| s.to_string()).collect(),
             untagged_data_enum_names: AHashSet::new(),
             json_string_enum_names: AHashSet::new(),
+            debug_enum_names: Default::default(),
         }
     }
 
@@ -370,6 +372,7 @@ mod external_enum_serde_tests {
             data_enum_names: AHashSet::from_iter(["OutputFormat".to_string()]),
             untagged_data_enum_names: AHashSet::new(),
             json_string_enum_names: AHashSet::new(),
+            debug_enum_names: Default::default(),
         }
     }
 

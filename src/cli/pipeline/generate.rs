@@ -1,6 +1,7 @@
 #[cfg(test)]
 mod adopted_seed_marker_tests;
 mod binary;
+mod borrow_shapes;
 mod components_only;
 mod diff;
 mod format_config;

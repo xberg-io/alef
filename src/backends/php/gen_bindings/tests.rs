@@ -84,6 +84,7 @@ fn should_emit_rust_line_doc_comments_when_doc_text_contains_block_comment_seque
         data_enum_names: AHashSet::new(),
         untagged_data_enum_names: AHashSet::new(),
         json_string_enum_names: AHashSet::new(),
+        debug_enum_names: Default::default(),
     };
     let empty = AHashSet::new();
     let type_sets = PhpParamTypeSets {
@@ -159,6 +160,7 @@ fn php_self_ref_builder_shares_arc_instead_of_cloning_returned_ref() {
         data_enum_names: AHashSet::new(),
         untagged_data_enum_names: AHashSet::new(),
         json_string_enum_names: AHashSet::new(),
+        debug_enum_names: Default::default(),
     };
     let mut opaque = AHashSet::new();
     opaque.insert("App".to_string());
@@ -696,6 +698,7 @@ fn php_mut_dto_param_returns_the_updated_value() {
         data_enum_names: AHashSet::new(),
         untagged_data_enum_names: AHashSet::new(),
         json_string_enum_names: AHashSet::new(),
+        debug_enum_names: Default::default(),
     };
     let empty = AHashSet::new();
     let type_sets = PhpParamTypeSets {
@@ -765,6 +768,7 @@ fn php_immutable_dto_param_keeps_void_return() {
         data_enum_names: AHashSet::new(),
         untagged_data_enum_names: AHashSet::new(),
         json_string_enum_names: AHashSet::new(),
+        debug_enum_names: Default::default(),
     };
     let empty = AHashSet::new();
     let type_sets = PhpParamTypeSets {
@@ -965,6 +969,7 @@ fn php_free_function_let_binding_uses_real_type_path_for_non_root_type() {
         data_enum_names: AHashSet::new(),
         untagged_data_enum_names: AHashSet::new(),
         json_string_enum_names: AHashSet::new(),
+        debug_enum_names: Default::default(),
     };
     let empty = AHashSet::new();
     let paths =
@@ -1027,6 +1032,7 @@ fn optional_cow_method_return_is_owned() {
         data_enum_names: ahash::AHashSet::new(),
         untagged_data_enum_names: ahash::AHashSet::new(),
         json_string_enum_names: ahash::AHashSet::new(),
+        debug_enum_names: Default::default(),
     };
     let method = MethodDef {
         name: "text".to_string(),

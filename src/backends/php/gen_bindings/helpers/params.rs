@@ -327,7 +327,7 @@ pub(crate) fn gen_php_call_args_vec(
                                 if p.optional {
                                     format!("{php_name}_core.as_ref().map(|v| &v[..])")
                                 } else {
-                                    format!("&{php_name}_core[..]")
+                                    format!("&{php_name}_core")
                                 }
                             } else {
                                 format!("{php_name}_core")
@@ -627,7 +627,7 @@ pub(crate) fn gen_php_call_args_with_let_bindings_vec(
                             if p.optional {
                                 format!("{php_name}_core.as_ref().map(|v| &v[..])")
                             } else {
-                                format!("&{php_name}_core[..]")
+                                format!("&{php_name}_core")
                             }
                         } else {
                             format!("{php_name}_core")
