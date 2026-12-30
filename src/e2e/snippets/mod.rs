@@ -358,6 +358,7 @@ fn generate_snippet_report_with_views(
         format_version: COVERAGE_MANIFEST_VERSION,
         ..SnippetCoverageLedger::default()
     };
+    let mut compiled_out = exclusions::CompiledOutCalls::default();
     for fixture in fixtures {
         validate_requirements(fixture)?;
         validate_coverage_exceptions(fixture)?;
@@ -403,6 +404,7 @@ fn generate_snippet_report_with_views(
             // consults `alef.toml`-configured lists and never sees this flag. See
             // `function_binding_excluded_for_language`'s doc comment. ~keep
             if crate::e2e::codegen::call_skip_reason(fixture, language, context.e2e).is_some()
+                || compiled_out.excludes(fixture, language, generator.language_name(), context)
                 || exclusions::function_excluded_for_language(fixture, language, generator.language_name(), context)
                 || exclusions::visitor_excluded_for_language(fixture, generator.language_name(), context)
                 || exclusions::function_binding_excluded_for_language(

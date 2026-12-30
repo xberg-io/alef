@@ -249,11 +249,9 @@ pub(super) fn generate(
             .iter()
             .any(|name| name == VISITOR_EXCLUDE_FUNCTION_NAME)
     });
-    let enabled_features: HashSet<&str> = config
-        .features_for_language(Language::KotlinAndroid)
-        .iter()
-        .map(String::as_str)
-        .collect();
+    // Expanded as the binding expands them, so a configured aggregate enables its members. ~keep
+    let expanded_features = crate::codegen::cfg::enabled_features_for_language(config, Language::KotlinAndroid);
+    let enabled_features: HashSet<&str> = expanded_features.iter().map(String::as_str).collect();
     let mut excluded_entries: Vec<ExcludedFixtureEntry> = Vec::new();
     for fixture in groups.iter().flat_map(|group| group.fixtures.iter()) {
         if fixture.visitor.is_some() && visitor_is_excluded {

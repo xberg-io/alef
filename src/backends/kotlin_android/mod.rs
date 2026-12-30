@@ -88,7 +88,7 @@ fn signature_references_excluded_type(
 
 /// Build a filtered copy of `api` with all excluded types (and any
 /// fields / methods / functions that reference them) removed.
-fn api_without_excluded_types(api: &ApiSurface, exclude_types: &HashSet<String>) -> ApiSurface {
+pub(crate) fn api_without_excluded_types(api: &ApiSurface, exclude_types: &HashSet<String>) -> ApiSurface {
     let mut filtered = api.clone();
     filtered.types.retain(|typ| !exclude_types.contains(&typ.name));
     for typ in &mut filtered.types {

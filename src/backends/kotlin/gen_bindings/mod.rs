@@ -169,6 +169,14 @@ fn effective_kotlin_exclude_types(config: &ResolvedCrateConfig, api: &ApiSurface
     exclude_types
 }
 
+/// The types the JNI crate leaves out, and those this binding does.
+fn jni_unexported_types(config: &ResolvedCrateConfig) -> std::collections::HashSet<String> {
+    let ffi = config.ffi.iter().flat_map(|c| &c.exclude_types);
+    let android = config.kotlin_android.iter().flat_map(|c| &c.exclude_types);
+    let kotlin = config.kotlin.iter().flat_map(|c| &c.exclude_types);
+    ffi.chain(android).chain(kotlin).cloned().collect()
+}
+
 fn effective_kotlin_exclude_functions(config: &ResolvedCrateConfig) -> std::collections::HashSet<String> {
     let mut exclude_functions: std::collections::HashSet<String> = config
         .ffi
@@ -867,8 +875,10 @@ fn generate_jvm(api: &ApiSurface, config: &ResolvedCrateConfig) -> anyhow::Resul
 }
 
 fn generate_jni(api: &ApiSurface, config: &ResolvedCrateConfig) -> anyhow::Result<Vec<GeneratedFile>> {
-    let mut files = vec![jni_emitter::emit_jni_bridge_object(api, config)];
-    if let Some(client_file) = jni_emitter::emit_jni_client_class(api, config, None) {
+    // The JNI crate exports nothing for an excluded type, so the bridge declares nothing for it. ~keep
+    let exported = crate::backends::kotlin_android::api_without_excluded_types(api, &jni_unexported_types(config));
+    let mut files = vec![jni_emitter::emit_jni_bridge_object(&exported, config)];
+    if let Some(client_file) = jni_emitter::emit_jni_client_class(&exported, config, None) {
         files.push(client_file);
     }
     let package = jni_emitter::jni_kotlin_package(config);

@@ -44,6 +44,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Go, Java, C#, Zig, Swift and Kotlin E2E tests and snippets leave out, with a warning, a call the configured
+  features compile out. The Kotlin JVM JNI bridge no longer declares externs for excluded types (#1450).
 - Extraction resolves a `Default` constant imported from another module or a sibling crate, integer arithmetic
   in a constant, and a constant array turned into a `Vec`. A constant whose `cfg` variants differ stays
   unresolved (#1423).
