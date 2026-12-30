@@ -5,11 +5,17 @@
 pub struct {{ bridge_name }} {
     callable: Py<PyAny>,
     is_async: bool,
+    task_locals: pyo3_async_runtimes::TaskLocals,
 }
 
 impl {{ bridge_name }} {
-    /// Create a bridge from a Python callable.
-    pub fn new(py: Python<'_>, callable: &Bound<'_, PyAny>) -> PyResult<Self> {
+    /// Create a bridge from a Python callable. An `async def` callable runs on the
+    /// event loop of `task_locals`.
+    pub fn new(
+        py: Python<'_>,
+        callable: &Bound<'_, PyAny>,
+        task_locals: pyo3_async_runtimes::TaskLocals,
+    ) -> PyResult<Self> {
         let is_async = py
             .import("inspect")?
             .call_method1("iscoroutinefunction", (callable,))?
@@ -18,6 +24,7 @@ impl {{ bridge_name }} {
         Ok(Self {
             callable: callable.clone().unbind(),
             is_async,
+            task_locals,
         })
     }
 }

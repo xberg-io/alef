@@ -1,3 +1,13 @@
   def {{ ep_name }}({{ params }}) do
-    Native.{{ native_fn }}(self.registrations{{ call_args }})
+    run_id = System.unique_integer([:positive])
+
+    case Native.{{ native_fn }}(self.registrations, run_id{{ call_args }}) do
+      :ok ->
+        receive do
+          {:alef_service_stopped, ^run_id, result} -> result
+        end
+
+      other ->
+        other
+    end
   end

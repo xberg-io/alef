@@ -10,8 +10,8 @@
 //!
 //! 2. **`service.rs`** — Rust rustler glue that:
 //!    - Emits a message-passing handler bridge for each referenced `HandlerContractDef`.
-//!    - Provides a `#[rustler::nif]` run function (with `schedule = "DirtyCpu"`) that
-//!      receives registrations, builds the service, and drives entrypoints.
+//!    - Provides a `#[rustler::nif]` run function that receives registrations, builds the
+//!      service, and runs the entrypoint on a thread of its own.
 //!    - The bridge sends `{:trait_call, method, args_json, reply_id}` to the Elixir pid
 //!      and awaits the response via a `complete_trait_call` NIF.
 //!

@@ -357,23 +357,19 @@ fn rust_output_contains_handler_bridge_impl() {
     );
 }
 
-/// `gen_service_rs` emits GVL handling via Ruby::get() for #[magnus::function] callbacks
-/// and rb_sys for async handler bridge contexts.
+/// Handlers run on Ruby threads, so no other thread ever takes the GVL.
 #[test]
-fn rust_output_contains_gvl_handling() {
+fn rust_output_calls_handlers_from_ruby_threads() {
     let surface = make_fixture_surface();
     let config = make_test_config();
     let output = gen_service_rs(&surface, &config);
-    let ruby_get_count = output.matches("Ruby::get()").count();
     assert!(
-        ruby_get_count >= 2,
-        "expected at least 2 `Ruby::get()` calls (main function + GVL callback): count={}, output:\n{}",
-        ruby_get_count,
-        output
+        output.contains("ruby.thread_create_from_fn("),
+        "expected one Ruby thread per handler call:\n{output}"
     );
     assert!(
-        output.contains("rb_sys::rb_thread_call_with_gvl"),
-        "expected `rb_sys::rb_thread_call_with_gvl` for handler bridge GVL:\n{output}"
+        !output.contains("rb_thread_call_with_gvl"),
+        "a handler must not be called on the server's thread:\n{output}"
     );
 }
 
@@ -392,12 +388,12 @@ fn rust_output_contains_magnus_function_run() {
         "expected `test_service_run` function:\n{output}"
     );
     assert!(
-        output.contains("rb_sys::rb_thread_call_without_gvl"),
-        "expected `rb_thread_call_without_gvl` for GVL-safe async run:\n{output}"
+        output.contains("rb_sys::rb_thread_call_without_gvl2"),
+        "expected `rb_thread_call_without_gvl2` while waiting for handler calls:\n{output}"
     );
     assert!(
-        output.contains("new_current_thread"),
-        "expected `new_current_thread` Tokio runtime in run:\n{output}"
+        output.contains("new_multi_thread"),
+        "expected `new_multi_thread` Tokio runtime in run:\n{output}"
     );
 }
 

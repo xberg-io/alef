@@ -4664,8 +4664,8 @@ fn test_registration_variant_styles_emit_unified_block_form() {
         let content = &service_file.content;
 
         assert!(
-            content.contains("def get(path: String, &block)"),
-            "style {:?} must emit block-form method def get(path: String, &block):\n{}",
+            content.contains("def get(path, &block)"),
+            "style {:?} must emit block-form method def get(path, &block):\n{}",
             style,
             content
         );

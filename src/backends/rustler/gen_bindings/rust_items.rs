@@ -102,6 +102,7 @@ fn nif_exports(
         if !has_trait_bridges {
             exports.push("complete_trait_call".to_string());
         }
+        exports.push("fail_service_call".to_string());
         exports.push("app_run".to_string());
         exports.push("app_into_router".to_string());
         for http_method in &[

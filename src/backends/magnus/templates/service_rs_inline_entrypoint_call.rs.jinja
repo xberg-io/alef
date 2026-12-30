@@ -1,0 +1,4 @@
+    // Nothing dispatches handlers here, so a call to one fails instead of waiting. ~keep
+    drop(alef_inbox);
+    {{ bind }}owner.{{ ep_method }}({{ args_str }}){% if fallible %}
+        .map_err(|e| magnus::Error::new(ruby.exception_runtime_error(), e.to_string()))?{% endif %};

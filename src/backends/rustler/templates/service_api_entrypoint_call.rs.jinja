@@ -1,15 +1,27 @@
-{% if is_run %}
-    let result = crate::alef_nif_runtime().block_on(crate::alef_nif_runtime().spawn_blocking(move || {
-        crate::alef_nif_runtime().block_on(async move { owner.{{ ep_method }}({{ ep_params }}).await.is_ok() })
-    }));
-    match result {
-        Ok(true) => Ok(atoms::ok()),
-        Ok(false) => Err(NifError::Atom("error")),
-        Err(error) => Err(NifError::Term(Box::new(error.to_string()))),
-    }
-{% else %}
-    match owner.{{ ep_method }}({{ ep_params }}) {
-        Ok(_) => Ok(atoms::ok()),
-        Err(_e) => Err(NifError::Atom("error")),
-    }
-{% endif %}
+    let caller = env.pid();
+    std::thread::Builder::new()
+        .name("alef-service".to_owned())
+        // A deep future overflows the default stack of a thread.
+        .stack_size(16 * 1024 * 1024)
+        .spawn(move || {
+            let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(move || -> Result<(), String> {
+{% if is_async %}                crate::alef_nif_runtime().block_on(async move {
+{% if fallible %}                    owner.{{ ep_method }}({{ ep_params }}).await.map(drop).map_err(|e| e.to_string())
+{% else %}                    let _ = owner.{{ ep_method }}({{ ep_params }}).await;
+                    Ok(())
+{% endif %}                })
+{% elif fallible %}                owner.{{ ep_method }}({{ ep_params }}).map(drop).map_err(|e| e.to_string())
+{% else %}                let _ = owner.{{ ep_method }}({{ ep_params }});
+                Ok(())
+{% endif %}            }))
+            .unwrap_or_else(|_| Err("the service panicked".to_owned()));
+            let _ = OwnedEnv::new().send_and_clear(&caller, |env| {
+                let stopped = atoms::alef_service_stopped();
+                match &result {
+                    Ok(()) => (stopped, run_id, atoms::ok()).encode(env),
+                    Err(message) => (stopped, run_id, (atoms::error(), message.as_str())).encode(env),
+                }
+            });
+        })
+        .map_err(|e| NifError::Term(Box::new(e.to_string())))?;
+    Ok(atoms::ok())

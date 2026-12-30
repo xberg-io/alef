@@ -227,12 +227,24 @@ static TEMPLATES: &[(&str, &str)] = &[
         include_str!("templates/service_rs_header.rs.jinja"),
     ),
     (
-        "service_rs_handler_bridge.rs.jinja",
-        include_str!("templates/service_rs_handler_bridge.rs.jinja"),
+        "service_rs_wrapper_construct.rs.jinja",
+        include_str!("templates/service_rs_wrapper_construct.rs.jinja"),
     ),
     (
-        "service_rs_ruby_proc_gvl_helpers.rs.jinja",
-        include_str!("templates/service_rs_ruby_proc_gvl_helpers.rs.jinja"),
+        "service_rs_dispatch.rs.jinja",
+        include_str!("templates/service_rs_dispatch.rs.jinja"),
+    ),
+    (
+        "service_rs_dispatch_entrypoint_call.rs.jinja",
+        include_str!("templates/service_rs_dispatch_entrypoint_call.rs.jinja"),
+    ),
+    (
+        "service_rs_inline_entrypoint_call.rs.jinja",
+        include_str!("templates/service_rs_inline_entrypoint_call.rs.jinja"),
+    ),
+    (
+        "service_rs_handler_bridge.rs.jinja",
+        include_str!("templates/service_rs_handler_bridge.rs.jinja"),
     ),
     (
         "service_rs_meta_array_extract.rs.jinja",
@@ -263,16 +275,8 @@ static TEMPLATES: &[(&str, &str)] = &[
         include_str!("templates/service_rs_owner_call.rs.jinja"),
     ),
     (
-        "service_rs_wrapper_owner_call.rs.jinja",
-        include_str!("templates/service_rs_wrapper_owner_call.rs.jinja"),
-    ),
-    (
         "service_rs_run_function_footer.rs.jinja",
         include_str!("templates/service_rs_run_function_footer.rs.jinja"),
-    ),
-    (
-        "service_rs_async_entrypoint_call.rs.jinja",
-        include_str!("templates/service_rs_async_entrypoint_call.rs.jinja"),
     ),
     (
         "tagged_enum_marker_module.rb.jinja",

@@ -681,6 +681,10 @@ static TEMPLATES: &[(&str, &str)] = &[
         include_str!("templates/service_api_rs_header.rs.jinja"),
     ),
     (
+        "service_api_rs_event_loop.rs.jinja",
+        include_str!("templates/service_api_rs_event_loop.rs.jinja"),
+    ),
+    (
         "service_api_handler_bridge_struct.rs.jinja",
         include_str!("templates/service_api_handler_bridge_struct.rs.jinja"),
     ),

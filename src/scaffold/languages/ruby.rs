@@ -122,9 +122,12 @@ pub(crate) fn scaffold_ruby_cargo(
         ),
         format!("serde_json = \"{}\"", tv::cargo::SERDE_JSON),
     ];
-    if has_async || has_trait_bridges {
+    // The service glue runs the server on its own runtime and awaits handler replies. ~keep
+    let has_services = !api.services.is_empty();
+    if has_async || has_trait_bridges || has_services {
+        let sync = if has_services { ", \"sync\"" } else { "" };
         dep_lines.push(format!(
-            "tokio = {{ version = \"{}\", features = [\"rt-multi-thread\"] }}",
+            "tokio = {{ version = \"{}\", features = [\"rt-multi-thread\"{sync}] }}",
             tv::cargo::TOKIO
         ));
     }

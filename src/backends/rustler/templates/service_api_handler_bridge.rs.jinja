@@ -8,12 +8,14 @@
 /// `complete_trait_call` NIF.
 pub struct {{ bridge_name }} {
     pid: LocalPid,
+    monitor: ResourceArc<AlefHandlerMonitor>,
 }
 
 impl {{ bridge_name }} {
     /// Create a bridge from an Elixir GenServer pid.
-    pub fn new(pid: LocalPid) -> Self {
-        Self { pid }
+    pub fn new(env: Env<'_>, pid: LocalPid) -> Self {
+        let monitor = alef_monitor_handler(env, pid);
+        Self { pid, monitor }
     }
 }
 
@@ -33,25 +35,37 @@ impl {{ core_import }}::{{ trait_name }} for {{ bridge_name }} {
 
                 let reply_id = REPLY_ID_COUNTER.fetch_add(1, Ordering::Relaxed);
                 let (tx, rx) = tokio::sync::oneshot::channel();
-                trait_reply_map().lock().unwrap().insert(reply_id, tx);
+                trait_reply_map()
+                    .lock()
+                    .unwrap_or_else(|e| e.into_inner())
+                    .insert(reply_id, PendingReply { pid: self.pid, sender: tx });
+                let _pending = PendingReplyGuard(reply_id);
+                // Checked after the insert: a handler that exits later removes the entry itself. ~keep
+                if self.monitor.exited.load(Ordering::SeqCst) {
+                    return Err(<{{ box_err }}>::from("the handler process has exited"));
+                }
 
                 // Send trait_call message to Elixir GenServer
-                {
-                    let pid = self.pid;
-                    let method_name = "{{ dispatch_name }}";
-                    let request_json_clone = request_json.clone();
-                    tokio::task::spawn_blocking(move || {
-                        let mut env = OwnedEnv::new();
-                        let _ = env.send_and_clear(&pid, |env| {
-                            (Atom::from_str(env, "trait_call").unwrap(),
-                             method_name, request_json_clone.as_str(), reply_id).encode(env)
-                        });
-                    }).await.ok();
+                let pid = self.pid;
+                let method_name = "{{ dispatch_name }}";
+                let sent = tokio::task::spawn_blocking(move || {
+                    let mut env = OwnedEnv::new();
+                    env.send_and_clear(&pid, |env| {
+                        (atoms::trait_call(), method_name, request_json.as_str(), reply_id).encode(env)
+                    })
+                    .is_ok()
+                })
+                .await
+                .unwrap_or(false);
+                if !sent {
+                    return Err(<{{ box_err }}>::from("the handler process has exited"));
                 }
 
                 // Await response
-                let response_json = rx.await
-                    .map_err(|e| Box::new(std::io::Error::other(e)) as {{ box_err }})?;
+                let response_json = rx
+                    .await
+                    .map_err(|_| <{{ box_err }}>::from("the handler process exited before replying"))?
+                    .map_err(<{{ box_err }}>::from)?;
 
 {% if resp_path|redact_json %}
                 let response: {{ resp_path }} = serde_json::from_str(&response_json)
