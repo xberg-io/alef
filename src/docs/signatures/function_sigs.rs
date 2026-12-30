@@ -1,7 +1,7 @@
 use crate::core::config::Language;
 use crate::core::ir::{ApiSurface, FunctionDef, TypeRef};
 use crate::docs::formatting::{IdentifierPosition, report_identifier_violation};
-use crate::docs::naming::{func_name, to_camel_case, type_name};
+use crate::docs::naming::{func_name, param_name, to_camel_case, type_name};
 use crate::docs::rust_types::{rust_param_type_in, rust_return_type_in};
 use crate::docs::type_mapping::doc_type;
 use heck::ToSnakeCase;
@@ -23,7 +23,7 @@ pub(crate) fn render_python_fn_sig(func: &FunctionDef, ffi_prefix: &str) -> Stri
         .params
         .iter()
         .map(|p| {
-            let pname = p.name.to_snake_case();
+            let pname = param_name(&p.name, Language::Python);
             let pty = doc_type(&p.ty, Language::Python, ffi_prefix);
             if p.optional {
                 format!("{pname}: {pty} = None")

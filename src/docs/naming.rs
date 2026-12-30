@@ -243,6 +243,16 @@ pub(crate) fn csharp_async_member_name(name: &str, is_async: bool) -> String {
     }
 }
 
+/// The name a parameter has in the target language's binding.
+pub(crate) fn param_name(name: &str, lang: Language) -> String {
+    let cased = field_name(name, lang);
+    match lang {
+        // The pyo3 binding renames keyword parameters (`from` -> `from_`); the docs name the same one.
+        Language::Python => crate::core::keywords::python_ident(&cased),
+        _ => cased,
+    }
+}
+
 /// Convert a Rust field name to the idiomatic name for the target language.
 ///
 /// Delegates to [`public_casing`], the same per-language authority the codegen backends use for
