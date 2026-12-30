@@ -3,7 +3,7 @@
 use crate::e2e::config::E2eConfig;
 use crate::e2e::fixture::Fixture;
 
-pub(super) fn resolve_function_name_for_call(call_config: &crate::e2e::config::CallConfig) -> String {
+pub(crate) fn resolve_function_name_for_call(call_config: &crate::e2e::config::CallConfig) -> String {
     call_config
         .overrides
         .get("rust")
@@ -15,7 +15,7 @@ pub(super) fn resolve_module(e2e_config: &E2eConfig, dep_name: &str) -> String {
     resolve_module_for_call(&e2e_config.call, dep_name)
 }
 
-pub(super) fn resolve_module_for_call(call_config: &crate::e2e::config::CallConfig, dep_name: &str) -> String {
+pub(crate) fn resolve_module_for_call(call_config: &crate::e2e::config::CallConfig, dep_name: &str) -> String {
     // For Rust, the module name is the crate identifier (underscores).
     // Priority: override.crate_name > override.module > dep_name
     let overrides = call_config.overrides.get("rust");
