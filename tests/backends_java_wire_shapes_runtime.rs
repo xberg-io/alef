@@ -214,7 +214,6 @@ const POM: &str = r#"<project xmlns="http://maven.apache.org/POM/4.0.0">
         <version>3.16.0</version>
         <configuration>
           <release>25</release>
-          <compilerArgs><arg>--enable-preview</arg></compilerArgs>
         </configuration>
       </plugin>
       <plugin>
@@ -223,7 +222,7 @@ const POM: &str = r#"<project xmlns="http://maven.apache.org/POM/4.0.0">
         <version>3.6.0</version>
         <configuration>
           <failIfNoTests>true</failIfNoTests>
-          <argLine>--enable-preview --enable-native-access=ALL-UNNAMED</argLine>
+          <argLine>--enable-native-access=ALL-UNNAMED</argLine>
         </configuration>
       </plugin>
     </plugins>

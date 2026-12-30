@@ -38,7 +38,6 @@
         <version>3.16.0</version>
         <configuration>
           <release>25</release>
-          <compilerArgs><arg>--enable-preview</arg></compilerArgs>
         </configuration>
       </plugin>
       <plugin>
@@ -47,7 +46,7 @@
         <version>3.6.0</version>
         <configuration>
           <failIfNoTests>true</failIfNoTests>
-          <argLine>--enable-preview --enable-native-access=ALL-UNNAMED -Dsample_core_ffi.library.path=${probe.library}</argLine>
+          <argLine>--enable-native-access=ALL-UNNAMED -Dsample_core_ffi.library.path=${probe.library}</argLine>
         </configuration>
       </plugin>
     </plugins>
