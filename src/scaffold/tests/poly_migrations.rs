@@ -302,3 +302,35 @@ fn should_keep_a_rumdl_format_table_alef_did_not_write() {
         assert_eq!(on_disk, poly_toml);
     }
 }
+
+/// The default Markdown formatter flattens admonition and content-tab bodies, so a project that has
+/// them keeps the table that selects the other one.
+#[test]
+fn should_keep_the_rumdl_format_table_of_a_project_with_mkdocs_blocks() {
+    for page in [
+        "!!! warning \"Preview\"\n    Body.\n",
+        "??? note\n    Body.\n",
+        "???+ note\n    Body.\n",
+        "  === \"Python\"\n      Body.\n",
+    ] {
+        let dir = tempfile::tempdir().expect("tempdir");
+        std::fs::write(dir.path().join("poly.toml"), OBSOLETE_TABLES).expect("write poly.toml");
+        std::fs::create_dir(dir.path().join("docs")).expect("docs dir");
+        std::fs::write(dir.path().join("docs/guide.md"), page).expect("write page");
+
+        assert!(
+            !migrate_poly_toml_drop_obsolete_tables(dir.path()).expect("migration"),
+            "{page}"
+        );
+    }
+}
+
+#[test]
+fn should_ignore_mkdocs_blocks_in_dependency_directories() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    std::fs::write(dir.path().join("poly.toml"), OBSOLETE_TABLES).expect("write poly.toml");
+    std::fs::create_dir(dir.path().join("node_modules")).expect("dependency dir");
+    std::fs::write(dir.path().join("node_modules/README.md"), "!!! note\n    Body.\n").expect("write page");
+
+    assert!(migrate_poly_toml_drop_obsolete_tables(dir.path()).expect("migration"));
+}

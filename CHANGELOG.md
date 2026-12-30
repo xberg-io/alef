@@ -97,6 +97,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `Array<number>` and `number`, as the `.d.ts` declares them, not as `Float32Array` (#1411).
 - Node: functions and methods that take or return such a map compile, converting each value between `f64` and `f32`
   (#1411).
+- Ruby: a `#[non_exhaustive]` tagged data enum gets the `impl Default` its conversion falls back to, so the binding
+  crate compiles (#1448).
+- PHP: free functions that take or return a `transparent_string` type compile (#1449).
+- Elixir: `on_load` no longer registers streaming handles a second time; their `resource_impl` already does.
+- **Breaking:** PHP: a tagged enum class rejects a tag no variant has when it is deserialized, instead of panicking
+  later or silently using the core default. Elixir: a resource type that cannot be registered fails the NIF load
+  instead of panicking (#1444).
+- Scaffold: `poly.toml` keeps, or regains, `[engines.rumdl.lang.markdown.format]` when a Markdown file has MkDocs /
+  Zensical admonitions or content tabs, whose indented bodies poly's default formatter flattens (#1447).
 - Dart e2e tests pass `dart analyze` with trait-bridge stubs: a numeric vector return is a typed list,
   an optional parameter is nullable, `Uint64List` comes from flutter_rust_bridge and `dart:typed_data` is imported
   only when used. Error field checks compare `u64` and `usize` values as `BigInt`.

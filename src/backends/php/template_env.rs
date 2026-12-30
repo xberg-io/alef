@@ -288,6 +288,10 @@ static TEMPLATES: &[(&str, &str)] = &[
         include_str!("templates/php_flat_enum_tag_field.jinja"),
     ),
     (
+        "php_flat_enum_known_tag.jinja",
+        include_str!("templates/php_flat_enum_known_tag.jinja"),
+    ),
+    (
         "php_flat_enum_from_json.jinja",
         include_str!("templates/php_flat_enum_from_json.jinja"),
     ),

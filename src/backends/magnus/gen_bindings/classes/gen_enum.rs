@@ -184,6 +184,16 @@ pub fn gen_enum_with_module(
     let variants = enum_variant_contexts(enum_def, &declared_variants, types);
 
     let has_sensitive = crate::codegen::generators::enum_has_sensitive_representation(enum_def);
+    // The core-to-binding catch-all arm is `Default::default()`, so it needs the impl even when
+    // the core enum has none. ~keep
+    let needs_default = enum_def.has_default
+        || crate::codegen::conversions::enum_conversion_needs_catch_all_for_features(
+            enum_def,
+            is_host_enum,
+            enum_def.admits_variants_beyond_generated_arms(),
+            configured_features,
+            true,
+        );
     let mut rendered = crate::backends::magnus::template_env::render(
         "enum_magnus.rs.jinja",
         crate::alef_context! {
@@ -191,7 +201,7 @@ pub fn gen_enum_with_module(
             module_name => module_name,
             native_payload => is_native_payload_enum(enum_def),
             has_data => has_data,
-            has_default => enum_def.has_default,
+            has_default => needs_default,
             serde_tag => &enum_def.serde_tag,
             serde_content => &enum_def.serde_content,
             serde_untagged => enum_def.serde_untagged,

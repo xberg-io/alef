@@ -1,6 +1,7 @@
 use crate::adapters::AdapterBodies;
 use crate::backends::php::type_map::PhpMapper;
 use crate::codegen::doc_emission;
+use crate::codegen::generators::binding_helpers::apply_return_newtype_unwrap;
 use crate::codegen::shared;
 use crate::codegen::type_mapper::TypeMapper;
 use crate::core::config::TraitBridgeConfig;
@@ -176,7 +177,7 @@ fn gen_async_function_body(
             "AlefVariantName::alef_variant_name(&result)".to_string()
         } else {
             php_wrap_return(
-                "result",
+                &apply_return_newtype_unwrap("result", &func.return_newtype_wrapper),
                 &func.return_type,
                 "",
                 type_sets.opaque,

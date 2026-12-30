@@ -1,1 +1,3 @@
-    env.register::<{{ type_name }}>().expect("Failed to register resource type {{ type_name }}");
+    if env.register::<{{ type_name }}>().is_err() {
+        return false;
+    }
