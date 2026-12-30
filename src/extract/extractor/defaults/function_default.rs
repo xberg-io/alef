@@ -29,12 +29,14 @@
 //! not: a literal is portable, a call is Rust-only. A function whose body cannot be proven keeps
 //! today's behavior unchanged, `FunctionCall`/`PublicFunctionCall` and all. ~keep
 
-use super::{ConstructorIndex, DefaultValue, EvalScope, FieldDef, TypeRef, expr_to_default_value, is_test_gated};
+use super::{
+    ConstLookup, ConstructorIndex, DefaultValue, EvalScope, FieldDef, TypeRef, expr_to_default_value, is_test_gated,
+};
 use ahash::AHashMap;
 
 /// Every free (module-level) function declared directly in one module, keyed by name.
 ///
-/// Scoped to a single module for the same reason [`super::collect_literal_consts`] and
+/// Scoped to a single module for the same reason [`super::ConstructorIndex`] and
 /// [`super::collect_constructors`] are: `#[serde(default = "path")]` overwhelmingly names a
 /// helper declared next to the struct it defaults for, and resolving a `use`-imported function
 /// from another module would need a crate-wide index this pass does not build. `#[cfg(test)]`
@@ -62,7 +64,7 @@ pub(crate) fn fold_constant_default_functions(
     fields: &mut [FieldDef],
     free_functions: &FreeFunctionIndex<'_>,
     constructors: &ConstructorIndex<'_>,
-    literal_consts: &AHashMap<String, DefaultValue>,
+    literal_consts: &dyn ConstLookup,
 ) {
     for field in fields.iter_mut() {
         let Some(DefaultValue::FunctionCall(path)) = &field.typed_default else {
@@ -89,7 +91,7 @@ fn fold_function_call(
     field_ty: &TypeRef,
     free_functions: &FreeFunctionIndex<'_>,
     constructors: &ConstructorIndex<'_>,
-    literal_consts: &AHashMap<String, DefaultValue>,
+    literal_consts: &dyn ConstLookup,
 ) -> Option<DefaultValue> {
     let segments: Vec<&str> = path.split("::").collect();
     let last = *segments.last()?;
@@ -133,7 +135,7 @@ fn fold_zero_arg_function(
     is_async: bool,
     block: &syn::Block,
     field_ty: &TypeRef,
-    literal_consts: &AHashMap<String, DefaultValue>,
+    literal_consts: &dyn ConstLookup,
 ) -> Option<DefaultValue> {
     if !inputs_empty || is_async {
         return None;

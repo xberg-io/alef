@@ -85,6 +85,7 @@ pub fn extract(
 
     let crate_src_dir = sources.first().and_then(|s| s.parent()).map(|p| p.to_path_buf());
     result_hints::collect_sources(sources, crate_src_dir.as_deref())?;
+    let _const_index = defaults::install_const_index(sources, crate_src_dir.as_deref());
 
     for source in sources {
         let canonical = std::fs::canonicalize(source).unwrap_or_else(|_| source.to_path_buf());
@@ -229,11 +230,10 @@ fn extract_items(
 ) -> Result<()> {
     let reexport_map = collect_reexport_map(items);
 
-    // Computed once per module, ahead of the item loop below, so struct extraction can fold a
+    // Built once per module, ahead of the item loop below, so struct extraction can fold a
     // `#[serde(default = "path")]` field's function-call default to a literal at the point the
     // struct's `TypeDef` is built (see the `syn::Item::Struct` arm below). The impl-block loop
     // further down, which reads `impl Default` bodies, reuses the same module-scoped indexes. ~keep
-    let literal_consts = defaults::collect_literal_consts(items);
     // Indexed once per module so a `fn default()` that delegates to `Self::new(..)` can be
     // followed to the constructor's own struct literal instead of collapsing to a type-zero, and
     // so a `#[serde(default = "Owner::method")]` path can be resolved to the same function. ~keep
@@ -241,6 +241,8 @@ fn extract_items(
     let free_functions = defaults::collect_free_functions(items);
 
     let result_module_path = ResultModuleContextGuard::module_path().unwrap_or_else(|| module_path.to_string());
+    // Keyed by where the module is declared, which a glob re-export's flattened path is not. ~keep
+    let literal_consts = defaults::module_consts(&result_module_path, items);
     let mut declares_result_alias = false;
     for item in items {
         if let syn::Item::Type(item_type) = item
