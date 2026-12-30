@@ -338,7 +338,7 @@ fn render_call(out: &mut String, fixture: &Fixture, context: DartTestCaseContext
         .unwrap_or_else(|| call_config.function.clone());
     // Convert snake_case function names to camelCase for Dart conventions.
     function_name = snake_to_lower_camel_case(&function_name);
-    let result_var = call_config.effective_result_var();
+    let result_var = fixture.result_local(call_config, "dart");
     let fixture_id = &fixture.id;
     // `is_async` retained for future use (e.g. non-FRB backends); unused with FRB since
     // all wrappers return Future<T>.

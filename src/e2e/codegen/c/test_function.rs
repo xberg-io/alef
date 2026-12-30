@@ -512,7 +512,7 @@ pub(super) fn render_snippet_body(context: SnippetContext<'_>) -> anyhow::Result
         let call_line = super::void_call_status::render_call_line(
             &info.function_name,
             &args,
-            call.effective_result_var(),
+            fixture.result_local(call, "c"),
             expects_error,
             is_fallible_void,
         );
@@ -541,7 +541,7 @@ pub(super) fn render_snippet_body(context: SnippetContext<'_>) -> anyhow::Result
         }
         if !expects_error {
             let lines = body.lines().map(str::to_string).collect();
-            body = guard_handles(lines, call.effective_result_var(), false).join("\n");
+            body = guard_handles(lines, fixture.result_local(call, "c"), false).join("\n");
         }
         return Ok(crate::e2e::template_env::render(
             "c/snippet_body.jinja",
@@ -557,7 +557,7 @@ pub(super) fn render_snippet_body(context: SnippetContext<'_>) -> anyhow::Result
         info.c_engine_factory.as_deref(),
         info.streaming,
     )?;
-    let result_var = call.effective_result_var();
+    let result_var = fixture.result_local(call, "c");
     let mut call_fixture = fixture.clone();
     if !expects_error {
         call_fixture.assertions.clear();

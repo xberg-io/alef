@@ -10,7 +10,7 @@ use std::collections::HashMap;
 
 use super::stubs::emit_test_backend_with_class_name;
 use super::values::{
-    ByteWire, byte_array, csharp_scalar_type, json_array_to_csharp_list, resolve_csharp_field_element_type_from_struct,
+    ByteWire, byte_array, csharp_scalar_type, json_array_to_csharp_list, render_typed_collection,
     resolve_csharp_field_type_from_struct,
 };
 use super::{classify_bytes_value_csharp, json_to_csharp, resolve_handle_config_type};
@@ -425,7 +425,14 @@ pub(super) fn build_args_and_setup(
                             ));
                             continue;
                         }
-                        parts.push(json_array_to_csharp_list(arr, arg.element_type.as_deref()));
+                        // With no hint, only the declared parameter knows the element type.
+                        let declared = target_params
+                            .param_for(&arg.name, index)
+                            .filter(|_| arg.element_type.is_none())
+                            .and_then(|param| render_typed_collection(v, &param.ty, ByteWire { type_defs, enums }));
+                        parts.push(
+                            declared.unwrap_or_else(|| json_array_to_csharp_list(arr, arg.element_type.as_deref())),
+                        );
                         continue;
                     }
                     // Object value with known type: generate idiomatic C# object initializer.
@@ -659,7 +666,7 @@ fn sort_discriminator_first(value: serde_json::Value) -> serde_json::Value {
 /// - Enum fields (from `enum_fields`) → `EnumType.Member`
 /// - Nested objects with known type (from `nested_types`) → `JsonSerializer.Deserialize<T>(...)`
 /// - Field types resolved from struct definitions → `JsonSerializer.Deserialize<ActualFieldType>(...)`
-/// - Arrays → `new List<string> { ... }`
+/// - Collections → the declared `List<T>`/`Dictionary<K, V>`, see [`render_typed_collection`]
 /// - Primitives → C# literals via `json_to_csharp`
 ///
 /// `type_name` and the field type resolved by [`resolve_csharp_field_type_from_struct`] are IR
@@ -733,6 +740,7 @@ pub(super) fn csharp_object_initializer_with_enums(
                 .or_else(|| enum_fields.get(camel_key.as_str()))
                 .map(String::as_str)
                 .or(implicit_enum_type)
+                .filter(|_| !val.is_array())
             {
                 // Enum: EnumType.Member
                 if val.is_null() {
@@ -808,15 +816,16 @@ pub(super) fn csharp_object_initializer_with_enums(
                 let json_str = serde_json::to_string(&normalized).unwrap_or_default();
                 let escaped = escape_csharp(&json_str);
                 format!("JsonSerializer.Deserialize<{nested_type}>(\"{escaped}\", ConfigOptions)!")
+            } else if let Some(collection) = type_defs
+                .iter()
+                .find(|definition| definition.name == type_name)
+                .and_then(|definition| definition.fields.iter().find(|field| &field.name == key))
+                .and_then(|field| render_typed_collection(val, &field.ty, ByteWire { type_defs, enums }))
+            {
+                collection
             } else if let Some(arr) = val.as_array() {
-                // Array: element type comes from the struct's actual field TypeRef
-                // (`Vec<Message>`, `Vec<RerankDocument>`, ...) via
-                // `resolve_csharp_field_element_type_from_struct`, reusing the same
-                // per-element `JsonSerializer.Deserialize<T>` rendering that top-level
-                // array args already get from `json_array_to_csharp_list`. Falls back to
-                // `List<string>` only when the field's element type is unresolvable.
-                let element_type = resolve_csharp_field_element_type_from_struct(type_name, key, type_defs);
-                json_array_to_csharp_list(arr, element_type.as_deref())
+                // Only reached when the IR does not declare the field.
+                json_array_to_csharp_list(arr, None)
             } else {
                 json_to_csharp(val)
             };

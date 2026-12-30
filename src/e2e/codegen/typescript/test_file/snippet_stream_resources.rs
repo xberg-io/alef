@@ -28,7 +28,7 @@ pub(crate) fn item_binding(
                 .iter()
                 .any(|assertion| assertion.assertion_type == "error")
             && crate::e2e::codegen::streaming_assertions::resolve_is_streaming(fixture, call.streaming_enabled()))
-        .then(|| format!("{}Chunk", call.effective_result_var()))
+        .then(|| format!("{}Chunk", fixture.result_local(call, "node")))
     })
 }
 

@@ -43,8 +43,10 @@ pub(super) fn render_in_session(
     // A Java enhanced-for declares its binding in the enclosing method's scope, so a loop named
     // after the result it iterates is "variable <name> is already defined". Decided before
     // anything renders — the per-item field accessors below are rooted at this name. ~keep
-    let unshadowed =
-        crate::e2e::codegen::loop_binding::without_shadowed_loop_bindings(fixture, &[call.effective_result_var()]);
+    let unshadowed = crate::e2e::codegen::loop_binding::without_shadowed_loop_bindings(
+        fixture,
+        &[fixture.result_local(call, "java")],
+    );
     let fixture = unshadowed.as_ref();
     let recipe = crate::e2e::codegen::recipe::ResolvedE2eCallRecipe::resolve("java", fixture, call, type_defs)
         .with_functions(functions);
@@ -209,7 +211,7 @@ pub(super) fn render_in_session(
             reads_api_key => reads_api_key,
             function_name => function_name,
             args => args,
-            result_var => call.effective_result_var(),
+            result_var => fixture.result_local(call, "java"),
             returns_void => call.returns_void,
             needs_mapper => needs_mapper,
             fixture_id => fixture.id,

@@ -21,6 +21,7 @@ use std::path::{Path, PathBuf};
 use crate::cli::{cache, pipeline};
 use crate::core::config::{E2eConfig, ResolvedCrateConfig};
 use crate::core::ir::ApiSurface;
+use crate::e2e::codegen::rust::test_file::{resolve_function_name_for_call, resolve_module_for_call};
 use crate::e2e::format::DeferredFormatting;
 
 /// What this stage produced for one crate, folded back into `all_commands.rs`'s own
@@ -76,60 +77,7 @@ pub(crate) fn run(
     // format+stamp pass, ever ran -- same hazard as an e2e codegen or write failure. Deferred
     // and gated behind `calls_valid` instead, so an already-written, already-formatted
     // binding tree still gets stamped even when this crate's e2e config is broken. ~keep
-    let mut calls_valid = true;
-    let all_calls =
-        std::iter::once(("_default", &e2e_config.call)).chain(e2e_config.calls.iter().map(|(k, v)| (k.as_str(), v)));
-    for (call_name, call_config) in all_calls {
-        if call_config.function.is_empty() || call_config.module.is_empty() {
-            continue;
-        }
-        let module_path = call_config.module.replace('-', "_");
-        // Calls may deliberately target a binding-side fixture helper (for example
-        // `native_merge_fixture`) rather than the extracted Rust crate. Only the
-        // crate's own module is represented by `ApiSurface`; validating an external
-        // helper against it rejects valid e2e configurations before generation starts.
-        let owned_module = resolved_cfg.name.replace('-', "_");
-        if module_path != owned_module {
-            continue;
-        }
-        let function_name = &call_config.function;
-        match crate::extract::validate_call_export(api, &module_path, function_name) {
-            crate::extract::ExportValidation::Ok => {}
-            crate::extract::ExportValidation::NotFound { function } => {
-                calls_valid = false;
-                record_error(
-                    resolved_cfg,
-                    &mut outcome.error,
-                    "e2e call validation",
-                    anyhow::anyhow!(
-                        "e2e call '{call_name}': function '{function}' is not in the extracted API \
-                         surface. Fix: declare it `pub` and list its source file in [[crate.sources]] \
-                         or [[crate.source_crates]]."
-                    ),
-                );
-            }
-            crate::extract::ExportValidation::WrongPath {
-                function,
-                declared_module,
-                actual_paths,
-            } => {
-                calls_valid = false;
-                let paths = actual_paths.join(", ");
-                record_error(
-                    resolved_cfg,
-                    &mut outcome.error,
-                    "e2e call validation",
-                    anyhow::anyhow!(
-                        "e2e call '{call_name}': function '{function}' is not exported at module path \
-                         '{declared_module}' -- codegen would emit `use {declared_module}::{function};`. \
-                         Actual rust_path(s): {paths}. \
-                         Fix: add `pub use <path>::{function};` at the crate root, or point `module` \
-                         in [e2e.calls.{call_name}] at one of those paths."
-                    ),
-                );
-            }
-        }
-    }
+    let calls_valid = validate_calls(resolved_cfg, api, e2e_config, &mut outcome.error);
 
     if !calls_valid {
         return outcome;
@@ -190,6 +138,85 @@ pub(crate) fn run(
     );
 
     outcome
+}
+
+/// Checks every configured call against the extracted API surface, recording each mismatch in
+/// `slot`. `false` when any call failed.
+fn validate_calls(
+    resolved_cfg: &ResolvedCrateConfig,
+    api: &ApiSurface,
+    e2e_config: &E2eConfig,
+    slot: &mut Option<anyhow::Error>,
+) -> bool {
+    let mut calls_valid = true;
+    let all_calls =
+        std::iter::once(("_default", &e2e_config.call)).chain(e2e_config.calls.iter().map(|(k, v)| (k.as_str(), v)));
+    let owned_module = resolved_cfg.name.replace('-', "_");
+    for (call_name, call_config) in all_calls {
+        // Validate the import the Rust emitter writes, which a Rust override moves away from the
+        // binding-facing `module`/`function`.
+        let rust = call_config.overrides.get("rust");
+        let has_rust_module = rust.is_some_and(|rust| rust.crate_name.is_some() || rust.module.is_some());
+        let function_name = resolve_function_name_for_call(call_config);
+        if function_name.is_empty() || (!has_rust_module && call_config.module.is_empty()) {
+            continue;
+        }
+        let module = if has_rust_module {
+            resolve_module_for_call(call_config, &owned_module)
+        } else {
+            call_config.module.clone()
+        };
+        let module_path = module.replace('-', "_");
+        // Calls may deliberately target a binding-side fixture helper (for example
+        // `native_merge_fixture`) rather than the extracted Rust crate. Only the crate's own
+        // module tree is represented by `ApiSurface`; validating an external helper against it
+        // rejects valid e2e configurations before generation starts.
+        if module_path.split("::").next() != Some(owned_module.as_str()) {
+            continue;
+        }
+        // Without a Rust override a submodule `module` is a binding path the emitter ignores.
+        if !has_rust_module && module_path != owned_module {
+            continue;
+        }
+        let function_name = &function_name;
+        match crate::extract::validate_call_export(api, &module_path, function_name) {
+            crate::extract::ExportValidation::Ok => {}
+            crate::extract::ExportValidation::NotFound { function } => {
+                calls_valid = false;
+                record_error(
+                    resolved_cfg,
+                    slot,
+                    "e2e call validation",
+                    anyhow::anyhow!(
+                        "e2e call '{call_name}': function '{function}' is not in the extracted API \
+                         surface. Fix: declare it `pub` and list its source file in [[crate.sources]] \
+                         or [[crate.source_crates]]."
+                    ),
+                );
+            }
+            crate::extract::ExportValidation::WrongPath {
+                function,
+                declared_module,
+                actual_paths,
+            } => {
+                calls_valid = false;
+                let paths = actual_paths.join(", ");
+                record_error(
+                    resolved_cfg,
+                    slot,
+                    "e2e call validation",
+                    anyhow::anyhow!(
+                        "e2e call '{call_name}': function '{function}' is not exported at module path \
+                         '{declared_module}' -- codegen would emit `use {declared_module}::{function};`. \
+                         Actual rust_path(s): {paths}. \
+                         Fix: add `pub use <path>::{function};` at the crate root, or point `module` \
+                         in [e2e.calls.{call_name}] at one of those paths."
+                    ),
+                );
+            }
+        }
+    }
+    calls_valid
 }
 
 /// Records `error` into `slot` if it is the first one this crate's e2e stage has hit, and logs
@@ -437,5 +464,106 @@ fn run_test_apps_substage(
     })();
     if let Err(error) = stage_result {
         record_error(resolved_cfg, &mut outcome.error, "test-apps codegen", error);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::core::config::e2e::{CallConfig, CallOverride};
+    use crate::core::ir::FunctionDef;
+
+    /// `write_annotation` is exported through a submodule only, as alef#1379 reports.
+    fn surface() -> ApiSurface {
+        ApiSurface {
+            functions: vec![FunctionDef {
+                name: "write_annotation".into(),
+                rust_path: "sample_crate::geometry::write::write_annotation".into(),
+                ..FunctionDef::default()
+            }],
+            ..ApiSurface::default()
+        }
+    }
+
+    fn validate(module: &str, rust: Option<CallOverride>) -> (bool, Option<String>) {
+        let mut call = CallConfig {
+            function: "write_annotation".into(),
+            module: module.into(),
+            ..CallConfig::default()
+        };
+        if let Some(rust) = rust {
+            call.overrides.insert("rust".into(), rust);
+        }
+        let config = ResolvedCrateConfig {
+            name: "sample-crate".into(),
+            ..ResolvedCrateConfig::default()
+        };
+        let mut error = None;
+        let valid = validate_calls(
+            &config,
+            &surface(),
+            &E2eConfig {
+                call,
+                ..E2eConfig::default()
+            },
+            &mut error,
+        );
+        (valid, error.map(|error| error.to_string()))
+    }
+
+    fn module_override(module: &str) -> Option<CallOverride> {
+        Some(CallOverride {
+            module: Some(module.into()),
+            ..CallOverride::default()
+        })
+    }
+
+    #[test]
+    fn a_rust_module_override_is_validated_instead_of_the_binding_module() {
+        for base in ["sample_crate", "sample_binding", ""] {
+            let outcome = validate(base, module_override("sample_crate::geometry::write"));
+            assert_eq!(outcome, (true, None), "base module `{base}`");
+        }
+        let renamed = Some(CallOverride {
+            crate_name: Some("sample_crate::geometry::write".into()),
+            ..CallOverride::default()
+        });
+        assert_eq!(validate("sample_crate", renamed), (true, None));
+    }
+
+    #[test]
+    fn a_rust_module_override_naming_the_wrong_path_is_rejected() {
+        for base in ["sample_crate", "sample_binding"] {
+            let (valid, error) = validate(base, module_override("sample_crate::geometry"));
+            assert!(!valid, "base module `{base}`");
+            let error = error.expect("an error is recorded");
+            assert!(
+                error.contains("use sample_crate::geometry::write_annotation;"),
+                "{error}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_rust_function_override_is_the_function_validated() {
+        let renamed = |function: &str| {
+            Some(CallOverride {
+                module: Some("sample_crate::geometry::write".into()),
+                function: Some(function.into()),
+                ..CallOverride::default()
+            })
+        };
+        assert_eq!(validate("sample_crate", renamed("write_annotation")), (true, None));
+        assert!(!validate("sample_crate", renamed("missing")).0);
+    }
+
+    #[test]
+    fn binding_only_helpers_and_external_modules_are_not_validated() {
+        assert_eq!(validate("sample_helpers", None), (true, None));
+        assert_eq!(validate("sample_crate", module_override("helper_crate")), (true, None));
+        assert_eq!(
+            validate("sample_crate", module_override("sample_crate_helpers")),
+            (true, None)
+        );
     }
 }

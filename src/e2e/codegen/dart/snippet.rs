@@ -139,7 +139,7 @@ pub(super) fn render_in_session(
             needs_io => needs_io,
             needs_typed_data => needs_typed_data,
             expects_error => expects_error,
-            result_var => call.effective_result_var(),
+            result_var => fixture.result_local(call, "dart"),
             returns_void => call.returns_void,
             stub_classes => stub_classes,
             stream_item => crate::e2e::codegen::presentation::stream_item_binding(fixture, e2e_config, "dart"),

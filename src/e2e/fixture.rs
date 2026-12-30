@@ -613,6 +613,15 @@ impl Fixture {
         }
     }
 
+    /// The local this fixture's generated `language` test binds the call's result to.
+    pub(crate) fn result_local<'a>(
+        &self,
+        call_config: &'a crate::core::config::e2e::CallConfig,
+        language: &str,
+    ) -> &'a str {
+        call_config.result_var_avoiding(self.resolved_args(call_config), language)
+    }
+
     /// Returns true if this is an HTTP server test fixture.
     pub fn is_http_test(&self) -> bool {
         self.http.is_some()

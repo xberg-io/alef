@@ -160,7 +160,7 @@ pub(crate) fn stream_item_binding(fixture: &Fixture, config: &E2eConfig, languag
         return None;
     }
     let suffix = if language == "python" { "_chunk" } else { "Chunk" };
-    Some(format!("{}{suffix}", call.effective_result_var()))
+    Some(format!("{}{suffix}", fixture.result_local(call, language)))
 }
 
 fn stream_nullable_guard(resolver: &FieldResolver, path: &str, language: &str, root: &str) -> String {
@@ -316,7 +316,9 @@ fn resolve_anchored(
         return Vec::new();
     }
     let stream_item = stream_item_binding(fixture, e2e_config, language);
-    let result_var = stream_item.as_deref().unwrap_or_else(|| call.effective_result_var());
+    let result_var = stream_item
+        .as_deref()
+        .unwrap_or_else(|| fixture.result_local(call, language));
     let result_root = root_variable(language, result_var);
     let operations = docs
         .shows
