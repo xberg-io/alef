@@ -1,3 +1,4 @@
+mod batches;
 mod owner;
 mod scope;
 mod stamp_gate;
@@ -782,27 +783,11 @@ fn poly_format_strict_with_discovery(
         anyhow::bail!("poly not found on PATH; generated output cannot be formatted");
     }
     let executable_modes = snapshot_executable_modes(paths);
-    let mut args: Vec<String> = vec!["fmt".to_owned(), "--fix".to_owned()];
-    if include_excluded {
-        args.push("--include-excluded".to_owned());
-    }
-    args.extend(paths.iter().map(|path| path.to_string_lossy().into_owned()));
-    push_poly_format_excludes(&mut args);
-    let arg_refs: Vec<&str> = args.iter().map(String::as_str).collect();
-    let result = run_poly_formatter(&arg_refs, config_start);
+    let result = batches::non_overlapping(paths)
+        .iter()
+        .try_for_each(|batch| batches::poly_format_batch(batch, config_start, include_excluded));
     restore_executable_modes(&executable_modes);
-    match result? {
-        Some(rule) => warn!(
-            "poly fmt did NOT format every path it was given ({}): {rule}",
-            paths
-                .iter()
-                .map(|path| path.display().to_string())
-                .collect::<Vec<_>>()
-                .join(", ")
-        ),
-        None => debug!("poly fmt over {} path(s) ok", paths.len()),
-    }
-    Ok(())
+    result
 }
 
 /// Run `poly fmt --fix`. `Some` carries poly's account of the exclusion when a path named in

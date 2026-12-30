@@ -46,6 +46,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Formatting no longer names a file to poly beside the directory holding it, which made `poly fmt` fail with
+  "file changed while it was being processed", for example on `.cargo/config.toml` (#1418).
 - `alef update` runs composer at the repository root when it holds `composer.json`, not in the PHP output
   directory, which has none (#1420).
 - `alef update` with pnpm ends with `pnpm install --no-frozen-lockfile`, so the lockfile no longer records the
