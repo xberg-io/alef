@@ -12,6 +12,9 @@ fn ruby_update_command(output_dir: &str) -> String {
     )
 }
 
+/// `--no-frozen-lockfile` because pnpm freezes the lockfile by default in CI.
+const PNPM_RESTORE_SETTINGS: &str = "pnpm install --no-frozen-lockfile";
+
 /// The shell variable name `maven_version_rules_assignment` computes the optional
 /// `-Dmaven.version.rules=…` flag into, and `MAVEN_VERSION_RULES_REF` reads back -- the two must
 /// name the same variable. Namespaced so it cannot collide with a variable the user's own shell
@@ -121,9 +124,13 @@ pub fn default_update_config(lang: Language, output_dir: &str, ctx: &LangContext
                     // silently jumps pnpm majors rewrites every lockfile in the repo as a side
                     // effect. Refreshing the package manager belongs in `upgrade`, which is the
                     // plan that already opts into latest-everything. ~keep
+                    // The overrides are recorded in `pnpm-lock.yaml`, which a frozen install then
+                    // rejects where the workspace sets `autoInstallPeers: true`, so every plan
+                    // ends by resolving again under the workspace's own settings (alef#1413). ~keep
                     vec![
                         "pnpm up -r --config.auto-install-peers=false --config.dedupe-peer-dependents=false"
                             .to_string(),
+                        PNPM_RESTORE_SETTINGS.to_string(),
                     ],
                     // `pnpm self-update` replaces `corepack use pnpm@latest`: it rewrites the
                     // `packageManager` field and installs that version, which is what corepack
@@ -136,6 +143,7 @@ pub fn default_update_config(lang: Language, output_dir: &str, ctx: &LangContext
                             .to_string(),
                         "pnpm up --latest -w --config.auto-install-peers=false --config.dedupe-peer-dependents=false"
                             .to_string(),
+                        PNPM_RESTORE_SETTINGS.to_string(),
                     ],
                 ),
             };
@@ -465,6 +473,10 @@ mod tests {
         }
     }
 
+    /// The `up` overrides are recorded in `pnpm-lock.yaml`, which a later frozen install rejects
+    /// in a workspace that sets `autoInstallPeers: true` (alef#1413).
+    const PNPM_RESTORE: &str = "pnpm install --no-frozen-lockfile";
+
     #[test]
     fn pnpm_latest_updates_children_and_root_in_separate_guarded_steps() {
         let guards = "--config.auto-install-peers=false --config.dedupe-peer-dependents=false";
@@ -476,12 +488,13 @@ mod tests {
                     "pnpm self-update".to_string(),
                     format!("pnpm up --latest -r {guards}"),
                     format!("pnpm up --latest -w {guards}"),
+                    PNPM_RESTORE.to_string(),
                 ],
                 "{language:?} must update workspace children and root"
             );
             assert_eq!(
                 config.update.unwrap().commands(),
-                [format!("pnpm up -r {guards}")],
+                [format!("pnpm up -r {guards}"), PNPM_RESTORE.to_string()],
                 "conservative updates must retain their current package manager"
             );
         }

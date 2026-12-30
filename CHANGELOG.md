@@ -46,6 +46,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- `alef update` with pnpm ends with `pnpm install --no-frozen-lockfile`, so the lockfile no longer records the
+  `up` step's peer overrides, which a frozen install rejected where `autoInstallPeers: true` (#1413).
 - Node: a call given an `AbortSignal` no longer overflows the JavaScript thread's stack ("Maximum call stack size
   exceeded", or a V8 abort) when its arguments are large. The cancellable sibling now holds the export's future on the
   heap (#1402).
