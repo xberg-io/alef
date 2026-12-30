@@ -219,7 +219,7 @@ pub(crate) fn build_with_environment(
     // configured; the language's real build attempt is observed separately
     // once it reaches the parallel dispatch. ~keep
     let mut independent_ready = Vec::with_capacity(independent.len());
-    for (lang, bc) in independent {
+    for (lang, mut bc) in independent {
         let build_cmd_cfg = config.build_command_config_for_language(lang);
         let before = build_cmd_cfg.before;
         let before_result = if before.is_some() {
@@ -227,10 +227,24 @@ pub(crate) fn build_with_environment(
         } else {
             Ok(())
         };
-        match before_result {
-            Ok(()) => independent_ready.push((lang, bc)),
-            Err(err) => failures.push(format!("{lang}: {err:#}")),
+        if let Err(err) = before_result {
+            failures.push(format!("{lang}: {err:#}"));
+            continue;
         }
+        if bc.post_build_precedes_compile() {
+            let failures_before = failures.len();
+            record_post_build_outcome(
+                lang,
+                run_post_build(lang, &bc, config, &base_dir, just_built_profile),
+                &mut failures,
+                &mut skipped_post_build_tools,
+            );
+            if failures.len() > failures_before {
+                continue;
+            }
+            bc.post_build.clear();
+        }
+        independent_ready.push((lang, bc));
     }
     let independent = independent_ready;
 

@@ -211,3 +211,46 @@ sources = ["src/lib.rs"]
         "go's toolchain skip must not stop an unrelated, ready language from being attempted"
     );
 }
+
+/// `swift build` compiles files the post-build steps materialize, so they must run first
+/// (alef #1431). The binding crate here marks that its cargo build ran; the stand-in `swift build`
+/// succeeds only if that already happened.
+#[test]
+fn swift_bridge_crate_is_built_before_the_swift_package_compiles() {
+    let package = tempfile::tempdir().expect("package directory");
+    let crate_dir = package.path().join("rust");
+    std::fs::create_dir_all(crate_dir.join("src")).expect("binding crate");
+    std::fs::write(
+        crate_dir.join("Cargo.toml"),
+        "[package]\nname = \"swift-order-lib-swift\"\nversion = \"0.1.0\"\nedition = \"2024\"\n[workspace]\n",
+    )
+    .expect("manifest");
+    std::fs::write(crate_dir.join("src/lib.rs"), "").expect("library");
+    std::fs::write(
+        crate_dir.join("build.rs"),
+        "fn main() {\n    std::fs::write(concat!(env!(\"CARGO_MANIFEST_DIR\"), \"/built\"), \"\").expect(\"marker\");\n}\n",
+    )
+    .expect("build script");
+
+    let mut config = hermetic_config(
+        r#"
+[workspace]
+languages = ["swift"]
+
+[[crates]]
+name = "swift-order-lib"
+sources = ["src/lib.rs"]
+"#,
+    );
+    config
+        .output_paths
+        .insert("swift".to_string(), package.path().to_path_buf());
+    let marker = crate::core::config::shell::quote_word(&crate_dir.join("built").to_string_lossy());
+    config
+        .build_commands
+        .insert(Language::Swift.to_string(), fake_build(&format!("test -f {marker}")));
+
+    // Other tests add `cargo` to the process-wide skip list.
+    let _skip_nothing = crate::test_support::SkipCommandsGuard::set("");
+    build(&config, &[Language::Swift], false, false).expect("the bridge crate builds before the package");
+}
