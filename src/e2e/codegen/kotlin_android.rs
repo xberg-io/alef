@@ -17,6 +17,8 @@ mod gradle_wrapper;
 mod project;
 mod stubs;
 
+pub(crate) use project::{any_call_cfg_gated_out, binding_features};
+
 use crate::core::backend::GeneratedFile;
 use crate::core::config::ResolvedCrateConfig;
 use crate::e2e::config::E2eConfig;

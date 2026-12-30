@@ -405,6 +405,7 @@ fn generate_snippet_report_with_views(
             if crate::e2e::codegen::call_skip_reason(fixture, language, context.e2e).is_some()
                 || exclusions::function_excluded_for_language(fixture, language, generator.language_name(), context)
                 || exclusions::visitor_excluded_for_language(fixture, generator.language_name(), context)
+                || exclusions::call_cfg_gated_out_for_language(fixture, generator.language_name(), context)
                 || exclusions::function_binding_excluded_for_language(
                     fixture,
                     language,
