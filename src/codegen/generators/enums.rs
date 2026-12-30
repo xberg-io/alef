@@ -7,6 +7,7 @@ use crate::core::ir::{EnumDef, EnumVariant, TypeRef};
 use ahash::AHashSet;
 use std::collections::HashSet;
 
+mod catch_all;
 mod field_getter;
 mod payload_names;
 pub(crate) use field_getter::has_field_dict_getter;
@@ -901,7 +902,7 @@ pub(crate) fn write_pyo3_variant_accessors(
                     },
                 ));
             }
-            out.push_str("            _ => None,\n");
+            out.push_str(&catch_all::arm(enum_def, variant, is_host_enum, "None"));
             out.push_str("        }\n");
             out.push_str("    }\n");
             continue;
@@ -1063,7 +1064,7 @@ fn write_pyo3_untagged_variant_accessor(
             },
         ));
     }
-    out.push_str("            _ => Ok(None),\n");
+    out.push_str(&catch_all::arm(enum_def, variant, is_host_enum, "Ok(None)"));
     out.push_str("        }\n");
     out.push_str("    }\n");
 }

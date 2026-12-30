@@ -51,6 +51,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   empty tuple (#1409).
 - Python: a dataclass field holding a map of dataclasses or enums, including `HashMap<String, Vec<Nested>>`, converts
   to the native class instead of raising `TypeError` (#1415).
+- Python: the accessors of a data enum with a single variant no longer emit an unreachable `_` arm, which failed the
+  binding crate under `-D warnings` (#1414).
 - Node: a call given an `AbortSignal` no longer overflows the JavaScript thread's stack ("Maximum call stack size
   exceeded", or a V8 abort) when its arguments are large. The cancellable sibling now holds the export's future on the
   heap (#1402).

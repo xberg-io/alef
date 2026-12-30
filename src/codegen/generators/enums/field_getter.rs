@@ -75,10 +75,7 @@ pub(super) fn write(
             // A foreign crate's gate cannot be declared here, so its arm is dropped. ~keep
             keep_arm => variant.cfg.is_none() || is_host_enum,
             cfg => variant.cfg.as_deref(),
-            open => enum_def.variants.len() > 1
-                || enum_def.is_non_exhaustive
-                || !enum_def.excluded_variants.is_empty()
-                || variant.cfg.is_some(),
+            catch_all => super::catch_all::arm(enum_def, variant, is_host_enum, "Ok(None)"),
         },
     ));
 }
