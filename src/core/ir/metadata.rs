@@ -115,6 +115,16 @@ impl NewtypeWrapper {
         }
     }
 
+    /// [`Self::explicit_paths_with_clone`], naming the wrapper by `rust_path`: the annotation records
+    /// the declaring module, and re-exports move the type to the path consumers can name. ~keep
+    pub fn explicit_paths_at(&self, rust_path: &str, wrapper_is_clone: bool) -> Vec<NewtypeWrapperMetadata> {
+        let mut paths = self.explicit_paths_with_clone(wrapper_is_clone);
+        for metadata in &mut paths {
+            metadata.rust_path = rust_path.replace('-', "_");
+        }
+        paths
+    }
+
     /// Clone explicit paths while recording source wrapper Clone capability. ~keep
     pub fn explicit_paths_with_clone(&self, wrapper_is_clone: bool) -> Vec<NewtypeWrapperMetadata> {
         self.explicit_paths()
@@ -131,6 +141,21 @@ impl NewtypeWrapper {
                 metadata
             })
             .collect()
+    }
+
+    /// Rewrite every Rust path an encoded value names, legacy or explicit. A value that does not
+    /// decode is left for validation to report. ~keep
+    pub fn rewrite_encoded_paths(value: &mut String, rewrite: impl Fn(&str) -> String) {
+        match Self::decode(value) {
+            Ok(Self::Tuple(path)) => *value = rewrite(&path),
+            Ok(Self::Explicit(mut paths)) => {
+                for metadata in &mut paths {
+                    metadata.rust_path = rewrite(&metadata.rust_path);
+                }
+                *value = Self::encode_explicit(&paths);
+            }
+            Err(_) => {}
+        }
     }
 
     /// Validate that each explicit path can traverse the resolved binding type. ~keep

@@ -44,6 +44,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- A `transparent_string` type declared in a private module and re-exported by the facade crate is named by its public
+  path, also under `path_mappings`, not by the module that declares it (`cannot find \`secret\` in ...`) (#1429).
 - Node: a call given an `AbortSignal` no longer overflows the JavaScript thread's stack ("Maximum call stack size
   exceeded", or a V8 abort) when its arguments are large. The cancellable sibling now holds the export's future on the
   heap (#1402).
