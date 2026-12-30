@@ -17,3 +17,6 @@ options.retries["a"] = sample.Retry(attempts=5)
 assert sample.total(options) == 10325, sample.total(options)
 
 assert sample.total(sample.Options(modes={"e": "slow"})) == 10000
+
+seeded = sample.Options(seeded={"f": sample.Retry(attempts=2)}, seeded_modes={"g": "fast"})
+assert sample.total(seeded) == 1_200_000, sample.total(seeded)
