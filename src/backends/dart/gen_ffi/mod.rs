@@ -57,6 +57,7 @@ pub(crate) fn emit(api: &ApiSurface, config: &ResolvedCrateConfig) -> anyhow::Re
 
     emit_declarations(api, config, &prefix, &free_symbol, &error_code_symbol, &mut content);
     support_bytes(&mut content);
+    support_arguments(&mut content);
 
     let dir = resolve_output_dir(None, &config.name, "packages/dart/lib/src");
     let ffi_path = PathBuf::from(format!("{dir}/{module_name}_ffi.dart"));
@@ -106,6 +107,23 @@ fn ffi_file_header(config: &ResolvedCrateConfig, module_name: &str) -> String {
         header = header.replacen("import 'dart:ffi';", "import 'dart:convert';\nimport 'dart:ffi';", 1);
     }
     header
+}
+
+/// Define the argument helpers the wrappers call.
+fn support_arguments(content: &mut String) {
+    let optional = content.contains("_alefOptionalUnsigned(");
+    if optional || content.contains("_alefUnsigned(") {
+        content.push_str(&crate::backends::dart::template_env::render(
+            "dart_ffi_unsigned_argument.jinja",
+            crate::alef_context! { optional },
+        ));
+    }
+    if content.contains("_alefOptional<") {
+        content.push_str(&crate::backends::dart::template_env::render(
+            "dart_ffi_optional_argument.jinja",
+            crate::alef_context! {},
+        ));
+    }
 }
 
 /// Import `Uint8List` where a declaration names it, and define the converter the data classes

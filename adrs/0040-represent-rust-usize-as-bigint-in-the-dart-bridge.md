@@ -32,7 +32,8 @@ Chosen option: "Map `usize` as `u64` is mapped", because it is lossless by defau
 backend and the e2e generator. `usize`, `Option<usize>` and containers of `usize` become `BigInt`, `BigInt?` and
 BigInt containers. `isize` keeps `int`: it always fits `i64`.
 
-The `dart:ffi` style keeps `usize` as `int`; this decision does not cover it.
+The `dart:ffi` style follows the same rule. C returns `size_t` and `uint64_t` to Dart as a signed `int` holding the
+same bits, so arguments are range-checked against the C width and results are read back as unsigned.
 
 ### Consequences
 
@@ -43,7 +44,9 @@ The `dart:ffi` style keeps `usize` as `int`; this decision does not cover it.
 ### Confirmation
 
 `tests/backends_dart_usize_bigint.rs` checks the generated types and range checks. The ignored test
-`actual_emitted_u64_callers_roundtrip_through_frb` round-trips `usize` through a real flutter_rust_bridge build.
+`usize_fields_and_arguments_round_trip_at_full_width_through_actual_frb` round-trips a returned field and an argument
+through a real flutter_rust_bridge build, and `usize_and_u64_cross_the_dart_ffi_style_unsigned` does so through
+`dart:ffi`.
 
 ## Pros and Cons of the Options
 

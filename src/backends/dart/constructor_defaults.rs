@@ -1,4 +1,5 @@
 use super::field_defaults::Surface;
+use crate::backends::dart::type_map::dart_primitive_is_bigint;
 use crate::codegen::naming::{dart_value_identifier, pascal_to_camel};
 use crate::core::ir::{DefaultValue, FieldDef, PrimitiveType, TypeRef};
 
@@ -6,22 +7,30 @@ use crate::core::ir::{DefaultValue, FieldDef, PrimitiveType, TypeRef};
 /// has none: `BigInt`, `Uint8List` and FRB's typed lists have no constant constructor.
 pub(super) fn literal(field: &FieldDef, surface: Surface) -> Option<String> {
     let value = field.typed_default.as_ref()?;
+    let (ty, optional) = match &field.ty {
+        TypeRef::Optional(inner) => (inner.as_ref(), true),
+        ty => (ty, field.optional),
+    };
     if field.optional && matches!(value, DefaultValue::Empty | DefaultValue::None) {
+        return Some("null".into());
+    }
+    // A `dart:ffi` factory cannot tell an omitted nullable argument from `null`, so an optional
+    // `BigInt` takes no fallback that would replace an explicit `null`. ~keep
+    let big_int = matches!(ty, TypeRef::Primitive(primitive) if dart_primitive_is_bigint(primitive));
+    if surface == Surface::Ffi && optional && big_int {
         return Some("null".into());
     }
     render(&field.ty, value, surface)
 }
 
-/// The expression a flutter_rust_bridge constructor falls back to for a `BigInt` argument, which
-/// has no constant form.
+/// The expression a constructor falls back to for a `BigInt` argument, which has no constant form.
 pub(super) fn fallback(field: &FieldDef, surface: Surface) -> Option<String> {
     let ty = match &field.ty {
         TypeRef::Optional(inner) => inner.as_ref(),
         ty => ty,
     };
-    if surface != Surface::Frb
-        || literal(field, surface).is_some()
-        || !matches!(ty, TypeRef::Primitive(primitive) if surface.is_bigint(primitive))
+    if literal(field, surface).is_some()
+        || !matches!(ty, TypeRef::Primitive(primitive) if dart_primitive_is_bigint(primitive))
     {
         return None;
     }
@@ -38,7 +47,7 @@ fn render(ty: &TypeRef, value: &DefaultValue, surface: Surface) -> Option<String
     {
         return render(inner, value, surface);
     }
-    let big_int = matches!(ty, TypeRef::Primitive(primitive) if surface.is_bigint(primitive));
+    let big_int = matches!(ty, TypeRef::Primitive(primitive) if dart_primitive_is_bigint(primitive));
     let typed_list = match ty {
         TypeRef::Bytes => true,
         TypeRef::Vec(element) => !surface.is_plain_list(element),

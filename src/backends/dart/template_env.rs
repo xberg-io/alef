@@ -991,6 +991,14 @@ static TEMPLATES: &[(&str, &str)] = &[
         include_str!("templates/dart_ffi_bytes_converter.jinja"),
     ),
     (
+        "dart_ffi_optional_argument.jinja",
+        include_str!("templates/dart_ffi_optional_argument.jinja"),
+    ),
+    (
+        "dart_ffi_unsigned_argument.jinja",
+        include_str!("templates/dart_ffi_unsigned_argument.jinja"),
+    ),
+    (
         "dart_library_resolver_io.jinja",
         include_str!("templates/dart_library_resolver_io.jinja"),
     ),

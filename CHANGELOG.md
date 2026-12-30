@@ -249,6 +249,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   did not compile (#1398).
 - Kotlin and Kotlin Android: the `nativeRegister<Trait>` declaration of a trait bridge without `super_trait` takes the
   `name` its `register` passes (#1399).
+- Dart (flutter_rust_bridge style): the generated Rust crate compiles when trait callbacks, opaque method parameters or
+  map keys carry `usize` or another widened integer. Callback results that are optional, maps or nested are range-checked,
+  and callback `Duration` parameters and results are converted (#1400).
+- Dart (flutter_rust_bridge style): trait callbacks taking or returning a mirrored type inside an option or container
+  compile.
+- Dart (flutter_rust_bridge style): a `Duration` above `i64::MAX` milliseconds saturates instead of wrapping.
 
 ### Changed (BREAKING)
 
@@ -301,8 +307,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Breaking** (Rust API): `ResolvedCrateConfig` and `RawCrateConfig` gain the public field `core_cancellation`.
 - **Breaking** (Dart, flutter_rust_bridge style): `usize`, `Option<usize>` and containers of `usize` are `BigInt`,
   `BigInt?`, `Uint64List` and `BigInt` containers instead of `int` and `Int64List`, so values above `i64::MAX` no longer
-  wrap. Migrate callers as for `u64`. `isize` and the `dart:ffi` style are unchanged; trait callbacks, opaque `Vec`
-  parameters and map keys are not converted yet (#1386, #1400).
+  wrap. Migrate callers as for `u64`. `isize` is unchanged (#1386).
+- **Breaking** (Dart, `dart:ffi` style): `usize` is `BigInt` instead of `int`, so values above `i64::MAX` no longer read
+  as negative. `u64` and `usize` arguments and results now convert between `BigInt` and the C integer, and an argument
+  outside the C type's range throws `RangeError`; before, a `u64` function did not compile in Dart. An optional argument
+  refuses the type's largest value, which C reads as absent. A `usize` or `u64` constructor extension field keeps its
+  default and no longer has a `const` constructor. An optional `usize` or `u64` field starts `null`, whatever its recorded
+  default, and a `usize` field defaulted only by serde is `required` (#1386).
+- **Breaking** (Dart, `dart:ffi` style): an omitted optional number or `bool` argument now compiles and reaches C as
+  absent; passing the value C reads as absent throws `RangeError` (#1410).
 
 ## [1.5.0] - 2026-12-29
 

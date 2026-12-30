@@ -369,6 +369,9 @@ fn emit_static_opaque_method_body(
             if let Some(argument) = conversions::duration_call_arg(p).or_else(|| conversions::nested_call_arg(p)) {
                 return argument;
             }
+            if conversions::is_widened_primitive_vec(&p.ty) {
+                return conversions::dart_call_arg(p);
+            }
             let param_name = &p.name;
             match &p.ty {
                 TypeRef::Named(mirror_name) => {
@@ -547,6 +550,9 @@ fn emit_opaque_method_body(
         .map(|p| {
             if let Some(argument) = conversions::duration_call_arg(p).or_else(|| conversions::nested_call_arg(p)) {
                 return argument;
+            }
+            if conversions::is_widened_primitive_vec(&p.ty) {
+                return conversions::dart_call_arg(p);
             }
             let param_name = &p.name;
             match &p.ty {

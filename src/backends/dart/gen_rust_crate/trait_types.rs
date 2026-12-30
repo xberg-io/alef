@@ -1,6 +1,8 @@
 use crate::core::ir::{CoreWrapper, MethodDef, ParamDef, TypeRef};
 
-use super::conversions::{frb_narrows_integer, frb_rust_type_inner, primitive_name};
+use super::conversions::{
+    Held, frb_narrows_integer, frb_rust_type_inner, holds_named, needs_widening, primitive_name, to_frb,
+};
 
 /// Build the owned (non-ref) Rust type using original widths (not FRB-widened).
 pub(super) fn owned_ty(ty: &TypeRef, src: &str, tp: &std::collections::HashMap<String, String>) -> String {
@@ -143,24 +145,15 @@ pub(super) fn trait_impl_param_conversion(
             format!("let {name} = {name}.{convert}();")
         };
     }
+    if needs_widening(&p.ty) || holds_wrapped_mirror(p, excluded_type_paths) {
+        return element_wise_param_conversion(p);
+    }
     if p.is_ref {
         if p.optional {
             return match &p.ty {
-                TypeRef::Bytes => format!("let {name} = {name}.map(|x| x.to_vec());"),
+                TypeRef::Bytes | TypeRef::Vec(_) => format!("let {name} = {name}.map(|x| x.to_vec());"),
                 TypeRef::String | TypeRef::Char => format!("let {name} = {name}.map(|x| x.to_string());"),
                 TypeRef::Path => format!("let {name} = {name}.map(|x| x.to_string_lossy().into_owned());"),
-                TypeRef::Vec(inner) => {
-                    let orig = match inner.as_ref() {
-                        TypeRef::Primitive(prim) => primitive_name(prim).to_string(),
-                        _ => return format!("let {name} = {name}.map(|x| x.to_vec());"),
-                    };
-                    let target = frb_rust_type_inner(inner);
-                    if target != orig {
-                        format!("let {name} = {name}.map(|x| x.iter().map(|y| *y as {target}).collect::<Vec<_>>());")
-                    } else {
-                        format!("let {name} = {name}.map(|x| x.to_vec());")
-                    }
-                }
                 TypeRef::Named(type_name) if excluded_type_paths.contains_key(type_name) => {
                     format!("let {name} = {name}.map(|x| x.clone());")
                 }
@@ -171,21 +164,9 @@ pub(super) fn trait_impl_param_conversion(
             };
         }
         match &p.ty {
-            TypeRef::Bytes => format!("let {name} = {name}.to_vec();"),
+            TypeRef::Bytes | TypeRef::Vec(_) => format!("let {name} = {name}.to_vec();"),
             TypeRef::String | TypeRef::Char => format!("let {name} = {name}.to_string();"),
             TypeRef::Path => format!("let {name} = {name}.to_string_lossy().into_owned();"),
-            TypeRef::Vec(inner) => {
-                let orig = match inner.as_ref() {
-                    TypeRef::Primitive(prim) => primitive_name(prim).to_string(),
-                    _ => return format!("let {name} = {name}.to_vec();"),
-                };
-                let target = frb_rust_type_inner(inner);
-                if target != orig {
-                    format!("let {name} = {name}.iter().map(|x| *x as {target}).collect::<Vec<_>>();")
-                } else {
-                    format!("let {name} = {name}.to_vec();")
-                }
-            }
             TypeRef::Named(type_name) if excluded_type_paths.contains_key(type_name) => {
                 format!("let {name} = {name}.clone();")
             }
@@ -200,18 +181,43 @@ pub(super) fn trait_impl_param_conversion(
             TypeRef::Named(type_name) => {
                 format!("let {name} = {type_name}::from({name});")
             }
-            TypeRef::Primitive(prim) => {
-                let orig = primitive_name(prim);
-                let widened = frb_rust_type_inner(&p.ty);
-                if orig != widened {
-                    format!("let {name} = {name} as {widened};")
-                } else {
-                    String::new()
-                }
-            }
             _ => String::new(),
         }
     }
+}
+
+/// Whether a parameter holds a mirrored type inside an option or a container. An excluded type has
+/// no mirror, and crosses as its carrier.
+fn holds_wrapped_mirror(p: &ParamDef, excluded_type_paths: &std::collections::BTreeMap<String, String>) -> bool {
+    fn mirrored(ty: &TypeRef, excluded: &std::collections::BTreeMap<String, String>) -> bool {
+        match ty {
+            TypeRef::Named(name) => !excluded.contains_key(name),
+            TypeRef::Optional(inner) | TypeRef::Vec(inner) => mirrored(inner, excluded),
+            TypeRef::Map(key, value) => mirrored(key, excluded) || mirrored(value, excluded),
+            _ => false,
+        }
+    }
+    let bare = matches!(p.ty, TypeRef::Named(_)) && !p.optional;
+    !bare && mirrored(&p.ty, excluded_type_paths)
+}
+
+/// Convert a trait parameter, however it is held, element by element to the types FRB carries.
+fn element_wise_param_conversion(p: &ParamDef) -> String {
+    let name = &p.name;
+    let converted = match (p.optional, p.is_ref) {
+        (false, false) => to_frb(&p.ty, name, Held::Owned),
+        (false, true) => to_frb(&p.ty, name, Held::Borrowed),
+        (true, is_ref) => {
+            // An `Option<&T>` holds its reference already, as a by-reference return does.
+            let held = if is_ref { Held::BorrowedReturn } else { Held::Owned };
+            let ty = match &p.ty {
+                TypeRef::Optional(inner) => inner.as_ref(),
+                ty => ty,
+            };
+            format!("{name}.map(|v| {})", to_frb(ty, "v", held))
+        }
+    };
+    format!("let {name} = {converted};")
 }
 
 /// Build a return-value conversion suffix to transform the FRB-friendly mirror return
@@ -224,6 +230,13 @@ pub(super) fn trait_impl_return_conversion(method: &MethodDef, error_constructor
     let ty = &method.return_type;
     if let Some(conversion) = core_value_return_conversion(ty, returns_core_bytes(method)) {
         return conversion;
+    }
+    if needs_nested_check(ty) {
+        return nested_return_conversion(method, error_constructor);
+    }
+    if !matches!(ty, TypeRef::Named(_)) && holds_named(ty) {
+        // No number to check: only the mirrored values change.
+        return from_mirror(ty, "");
     }
     match ty {
         TypeRef::Primitive(prim) => {
@@ -285,6 +298,93 @@ pub(super) fn trait_impl_return_conversion(method: &MethodDef, error_constructor
             String::new()
         }
         _ => String::new(),
+    }
+}
+
+/// `value`, mirrored values in options or containers, as the trait's types.
+fn from_mirror(ty: &TypeRef, value: &str) -> String {
+    if !holds_named(ty) {
+        return value.to_string();
+    }
+    match ty {
+        TypeRef::Named(_) => format!("{value}.into()"),
+        TypeRef::Optional(inner) => format!("{value}.map(|x| {})", from_mirror(inner, "x")),
+        TypeRef::Vec(element) => format!(
+            "{value}.into_iter().map(|x| {}).collect::<Vec<_>>()",
+            from_mirror(element, "x")
+        ),
+        TypeRef::Map(key, item) => format!(
+            "{value}.into_iter().map(|(k, v)| ({}, {})).collect::<std::collections::HashMap<_, _>>()",
+            from_mirror(key, "k"),
+            from_mirror(item, "v")
+        ),
+        _ => value.to_string(),
+    }
+}
+
+/// The range-checked conversion of a return shape `needs_nested_check` accepts.
+fn nested_return_conversion(method: &MethodDef, error_constructor: &str) -> String {
+    // With an empty value the check reads as a suffix, like every conversion here.
+    let conversion = checked_from_frb(&method.return_type, "");
+    let target = narrowed_target(&method.return_type).unwrap_or("number");
+    let error = "std::num::TryFromIntError";
+    recover_range_error(method, target, &conversion, error, error_constructor)
+}
+
+/// Whether the return shape is one the direct conversions do not reach: any widened shape but a
+/// number, a vector of numbers or a vector of such vectors.
+fn needs_nested_check(ty: &TypeRef) -> bool {
+    let direct = match ty {
+        TypeRef::Primitive(_) => true,
+        TypeRef::Vec(element) => match element.as_ref() {
+            TypeRef::Primitive(_) => true,
+            TypeRef::Vec(row) => matches!(row.as_ref(), TypeRef::Primitive(_)),
+            _ => false,
+        },
+        _ => false,
+    };
+    !direct && needs_widening(ty)
+}
+
+/// `value`, a callback result as FRB carries it, as a `Result` of the trait's type.
+fn checked_from_frb(ty: &TypeRef, value: &str) -> String {
+    const OK: &str = "Ok::<_, std::num::TryFromIntError>";
+    if let TypeRef::Named(_) = ty {
+        return format!("{OK}({value}.into())");
+    }
+    if !needs_widening(ty) && !holds_named(ty) {
+        return format!("{OK}({value})");
+    }
+    match ty {
+        TypeRef::Primitive(prim) if frb_narrows_integer(prim) => {
+            format!("{}::try_from({value})", primitive_name(prim))
+        }
+        TypeRef::Primitive(prim) => format!("{OK}({value} as {})", primitive_name(prim)),
+        // A method call rather than `u64::try_from`, so it also reads as a suffix.
+        TypeRef::Duration => format!("{value}.try_into().map(std::time::Duration::from_millis)"),
+        TypeRef::Optional(inner) => format!("{value}.map(|x| {}).transpose()", checked_from_frb(inner, "x")),
+        TypeRef::Vec(element) => format!(
+            "{value}.into_iter().map(|x| {}).collect::<Result<Vec<_>, _>>()",
+            checked_from_frb(element, "x")
+        ),
+        TypeRef::Map(key, item) => format!(
+            "{value}.into_iter().map(|(k, v)| {OK}(({}?, {}?)))\
+             .collect::<Result<std::collections::HashMap<_, _>, _>>()",
+            checked_from_frb(key, "k"),
+            checked_from_frb(item, "v")
+        ),
+        _ => format!("{OK}({value})"),
+    }
+}
+
+/// What a range error names: the first integer type in `ty` that can be out of range.
+fn narrowed_target(ty: &TypeRef) -> Option<&'static str> {
+    match ty {
+        TypeRef::Primitive(prim) if frb_narrows_integer(prim) => Some(primitive_name(prim)),
+        TypeRef::Duration => Some("duration"),
+        TypeRef::Optional(inner) | TypeRef::Vec(inner) => narrowed_target(inner),
+        TypeRef::Map(key, item) => narrowed_target(key).or_else(|| narrowed_target(item)),
+        _ => None,
     }
 }
 

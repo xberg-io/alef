@@ -600,6 +600,8 @@ jobs:
         run: mise run test:run -- --test backends_dart_stream_usize -- --ignored --nocapture
       - name: Dart e2e trait stubs pass dart analyze
         run: mise run test:run -- --test e2e_dart_trait_stub_signatures -- --ignored --nocapture
+      - name: Dart usize fields and arguments round-trip
+        run: mise run test:run -- --test backends_dart_usize_bigint -- --ignored --nocapture
 
   # Runs the consumer's own toolchain gate over a tree alef emits, in a scratch directory.
   # The `validate` job above lints alef; this one lints alef's *output*, which nothing
