@@ -1,12 +1,11 @@
-use super::conversions::from_frb_cast;
+use super::conversions::{Held, from_frb_cast, map_key_to_core, map_key_to_frb, needs_widening, to_core, to_frb};
 use crate::codegen::checked_int::checked_millis_expr;
 use crate::core::ir::{CoreWrapper, FieldDef, PrimitiveType, TypeRef};
 
 pub(super) fn enum_variant_field_conv_to_core(binding: &str, field: &FieldDef) -> String {
     if field.sanitized {
         return "Default::default()".to_string();
-    }
-    if let Some(converted) = super::newtype_conversions::enum_to_core(binding, field) {
+    } else if let Some(converted) = super::newtype_conversions::enum_to_core(binding, field) {
         return converted;
     }
     if let Some((inner, nested)) = optional_inner(field) {
@@ -29,14 +28,16 @@ pub(super) fn enum_variant_field_conv_to_core(binding: &str, field: &FieldDef) -
         TypeRef::Char => format!("{binding}.chars().next().unwrap_or_default()"),
         TypeRef::Path => format!("std::path::PathBuf::from({binding})"),
         TypeRef::Duration => checked_millis_expr(binding, &field.name),
-        TypeRef::Map(_, value) if matches!(value.as_ref(), TypeRef::Duration | TypeRef::Path) => {
+        TypeRef::Map(key, value) if matches!(value.as_ref(), TypeRef::Duration | TypeRef::Path) => {
+            let key = map_key_to_core(key, &field.name);
             let value = if matches!(value.as_ref(), TypeRef::Path) {
                 "std::path::PathBuf::from(v)".to_string()
             } else {
                 checked_millis_expr("v", &field.name)
             };
-            format!("{binding}.into_iter().map(|(k, v)| (k.into(), {value})).collect()")
+            format!("{binding}.into_iter().map(|(k, v)| ({key}, {value})).collect()")
         }
+        TypeRef::Map(_, _) if needs_widening(&field.ty) => to_core(&field.ty, binding, &field.name),
         TypeRef::Vec(inner) => match inner.as_ref() {
             TypeRef::Named(_) => {
                 let element = match crate::codegen::conversions::helpers::wrap_smart_pointer(
@@ -112,18 +113,24 @@ pub(super) fn enum_variant_field_conv(binding: &str, field: &FieldDef, source_cr
         TypeRef::Char => format!("{binding}.to_string()"),
         TypeRef::Path => format!("{binding}.to_string_lossy().into_owned()"),
         TypeRef::Duration => format!("{binding}.as_millis() as i64"),
-        TypeRef::Map(_, value) if matches!(value.as_ref(), TypeRef::Duration) => {
-            format!("{binding}.into_iter().map(|(k, v)| (k.into(), v.as_millis() as i64)).collect()")
+        TypeRef::Map(key, value) if matches!(value.as_ref(), TypeRef::Duration) => {
+            let key = map_key_to_frb(key);
+            format!("{binding}.into_iter().map(|(k, v)| ({key}, v.as_millis() as i64)).collect()")
         }
-        TypeRef::Map(_, value) if matches!(value.as_ref(), TypeRef::Path) => {
-            format!("{binding}.into_iter().map(|(k, v)| (k.into(), v.to_string_lossy().into_owned())).collect()")
+        TypeRef::Map(key, value) if matches!(value.as_ref(), TypeRef::Path) => {
+            let key = map_key_to_frb(key);
+            format!("{binding}.into_iter().map(|(k, v)| ({key}, v.to_string_lossy().into_owned())).collect()")
         }
         TypeRef::Json => format!("serde_json::to_string(&{binding}).unwrap_or_default()"),
         TypeRef::Primitive(_) if field.newtype_wrapper.is_some() => format!("{binding}.0 as _"),
         TypeRef::Primitive(_) => format!("{binding} as _"),
-        TypeRef::Map(_, value) if matches!(value.as_ref(), TypeRef::Json | TypeRef::Named(_)) => format!(
-            "{binding}.into_iter().map(|(k, v)| (k.into(), serde_json::to_string(&v).unwrap_or_default())).collect()"
-        ),
+        TypeRef::Map(key, value) if matches!(value.as_ref(), TypeRef::Json | TypeRef::Named(_)) => {
+            let key = map_key_to_frb(key);
+            format!(
+                "{binding}.into_iter().map(|(k, v)| ({key}, serde_json::to_string(&v).unwrap_or_default())).collect()"
+            )
+        }
+        TypeRef::Map(_, _) if needs_widening(&field.ty) => format!("{binding}{}", to_frb(&field.ty, "", Held::Owned)),
         TypeRef::Map(_, _) => format!("{binding}.into_iter().map(|(k, v)| (k.into(), v.into())).collect()"),
         _ => binding.to_string(),
     }

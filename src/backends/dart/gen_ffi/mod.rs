@@ -57,6 +57,12 @@ pub(crate) fn emit(api: &ApiSurface, config: &ResolvedCrateConfig) -> anyhow::Re
 
     emit_declarations(api, config, &prefix, &free_symbol, &error_code_symbol, &mut content);
     support_bytes(&mut content);
+    if content.contains("_alefUnsigned(") {
+        content.push_str(&crate::backends::dart::template_env::render(
+            "dart_ffi_unsigned_argument.jinja",
+            crate::alef_context! {},
+        ));
+    }
 
     let dir = resolve_output_dir(None, &config.name, "packages/dart/lib/src");
     let ffi_path = PathBuf::from(format!("{dir}/{module_name}_ffi.dart"));

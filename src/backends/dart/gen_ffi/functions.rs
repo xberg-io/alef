@@ -5,7 +5,7 @@ use crate::core::ir::{FunctionDef, ParamDef, TypeRef};
 use super::result_presence::{PrimarySignature, emit_presence_lookup, indent_fragment, presence_gate};
 use super::type_map::{
     call_arg_name, dart_callable_return, dart_callable_type, dart_param_name, dart_public_return, dart_wrapper_param,
-    native_param_type, native_return_type, unwrap_return_expr,
+    native_param_type, native_return_type, unsigned_bits, unwrap_return_expr,
 };
 
 /// Emit a Dart function that resolves its C symbol via `_lib.lookupFunction`.
@@ -114,9 +114,7 @@ pub(super) fn emit_function(
         },
     ));
 
-    for p in &f.params {
-        emit_param_alloc(p, out);
-    }
+    emit_params_setup(&f.params, out);
 
     let call_args: Vec<String> = f.params.iter().map(call_arg_name).collect();
     let call_args_str = call_args.join(", ");
@@ -165,6 +163,24 @@ pub(super) fn emit_function(
     }
 
     out.push_str("}\n");
+}
+
+/// Range-check the unsigned arguments, then allocate the native strings: a refused argument must
+/// not leave an allocation behind.
+fn emit_params_setup(params: &[ParamDef], out: &mut String) {
+    for p in params {
+        if let TypeRef::Primitive(prim) = &p.ty
+            && let Some(bits) = unsigned_bits(prim)
+        {
+            let name = dart_param_name(&p.name);
+            out.push_str(&format!(
+                "  final {name}Native = _alefUnsigned({name}, '{name}', {bits});\n"
+            ));
+        }
+    }
+    for p in params {
+        emit_param_alloc(p, out);
+    }
 }
 
 /// Allocate a native UTF-8 string for a string/path parameter.
@@ -296,9 +312,7 @@ fn emit_capsule_function(
         },
     ));
 
-    for p in &f.params {
-        emit_param_alloc(p, out);
-    }
+    emit_params_setup(&f.params, out);
 
     let call_args: Vec<String> = f.params.iter().map(call_arg_name).collect();
     let call_args_str = call_args.join(", ");

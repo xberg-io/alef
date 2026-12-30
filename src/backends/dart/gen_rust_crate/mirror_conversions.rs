@@ -1,6 +1,9 @@
 use std::collections::HashSet;
 
-use super::conversions::{frb_widens_primitive, from_frb_cast, primitive_name};
+use super::conversions::{
+    Held, frb_widens_primitive, from_frb_cast, map_key_to_core, map_key_to_frb, needs_widening, primitive_name,
+    to_core, to_frb,
+};
 use crate::codegen::checked_int::checked_millis_expr;
 use crate::codegen::shared::binding_fields;
 use crate::core::ir::{ApiSurface, CoreWrapper, EnumDef, FieldDef, TypeDef, TypeRef};
@@ -733,18 +736,20 @@ fn field_from_expr_to_core(field: &FieldDef, _source_crate_name: &str) -> String
                 checked_millis_expr(&format!("v.{name}"), name)
             }
         }
-        TypeRef::Map(_, v_ty) => {
+        TypeRef::Map(k_ty, v_ty) => {
             // the type level. Crate-level `#[allow(clippy::useless_conversion)]` absorbs
             let val_conv = match v_ty.as_ref() {
                 TypeRef::Primitive(prim) => from_frb_cast("v", prim, name, "_"),
                 TypeRef::Duration => checked_millis_expr("v", name),
                 TypeRef::Path => "std::path::PathBuf::from(v)".to_string(),
+                nested if needs_widening(nested) => to_core(nested, "v", name),
                 _ => "v.into()".to_string(),
             };
+            let key_conv = map_key_to_core(k_ty, name);
             if field.optional {
-                format!("v.{name}.map(|m| m.into_iter().map(|(k, v)| (k.into(), {val_conv})).collect())")
+                format!("v.{name}.map(|m| m.into_iter().map(|(k, v)| ({key_conv}, {val_conv})).collect())")
             } else {
-                format!("v.{name}.into_iter().map(|(k, v)| (k.into(), {val_conv})).collect()")
+                format!("v.{name}.into_iter().map(|(k, v)| ({key_conv}, {val_conv})).collect()")
             }
         }
         TypeRef::Unit => "()".to_string(),
@@ -758,15 +763,19 @@ fn field_from_expr_to_core(field: &FieldDef, _source_crate_name: &str) -> String
 /// When `core_wrapper` is `CoreWrapper::Cow` the map itself is a
 /// `Cow<'_, BTreeMap<...>>` — call `.into_owned()` before `.into_iter()` to
 /// consume the borrow and produce an owned `BTreeMap` that can be iterated.
-fn map_from_expr(name: &str, _k: &TypeRef, v_ty: &TypeRef, optional: bool, core_wrapper: CoreWrapper) -> String {
+fn map_from_expr(name: &str, k: &TypeRef, v_ty: &TypeRef, optional: bool, core_wrapper: CoreWrapper) -> String {
     // `#[allow(clippy::useless_conversion)]`.
+    let key_conv = map_key_to_frb(k);
     let value_conv = match v_ty {
-        TypeRef::Json => "serde_json::to_string(&v).unwrap_or_default()",
-        TypeRef::Named(mirror_name) => return map_named_from_expr(name, mirror_name, optional, core_wrapper),
-        TypeRef::Primitive(_) => "v as _",
-        TypeRef::Duration => "v.as_millis() as i64",
-        TypeRef::Path => "v.to_string_lossy().into_owned()",
-        _ => "v.into()",
+        TypeRef::Json => "serde_json::to_string(&v).unwrap_or_default()".to_string(),
+        TypeRef::Named(mirror_name) => {
+            return map_named_from_expr(name, key_conv, mirror_name, optional, core_wrapper);
+        }
+        TypeRef::Primitive(_) => "v as _".to_string(),
+        TypeRef::Duration => "v.as_millis() as i64".to_string(),
+        TypeRef::Path => "v.to_string_lossy().into_owned()".to_string(),
+        nested if needs_widening(nested) => to_frb(nested, "v", Held::Owned),
+        _ => "v.into()".to_string(),
     };
 
     // crate-level `clippy::useless_conversion` allow absorbs the no-op String case.
@@ -775,7 +784,7 @@ fn map_from_expr(name: &str, _k: &TypeRef, v_ty: &TypeRef, optional: bool, core_
     } else {
         "into_iter()"
     };
-    let iter_expr = format!("{iter_method}.map(|(k, v)| (k.into(), {value_conv})).collect()");
+    let iter_expr = format!("{iter_method}.map(|(k, v)| ({key_conv}, {value_conv})).collect()");
 
     if optional {
         format!("v.{name}.map(|m| m.{iter_expr})")
@@ -784,13 +793,19 @@ fn map_from_expr(name: &str, _k: &TypeRef, v_ty: &TypeRef, optional: bool, core_
     }
 }
 
-fn map_named_from_expr(field_name: &str, mirror_name: &str, optional: bool, core_wrapper: CoreWrapper) -> String {
+fn map_named_from_expr(
+    field_name: &str,
+    key_conv: &str,
+    mirror_name: &str,
+    optional: bool,
+    core_wrapper: CoreWrapper,
+) -> String {
     let iter_method = if core_wrapper == CoreWrapper::Cow {
         "into_owned().into_iter()"
     } else {
         "into_iter()"
     };
-    let iter_expr = format!("{iter_method}.map(|(k, v)| (k.into(), {mirror_name}::from(v))).collect()");
+    let iter_expr = format!("{iter_method}.map(|(k, v)| ({key_conv}, {mirror_name}::from(v))).collect()");
     if optional {
         format!("v.{field_name}.map(|m| m.{iter_expr})")
     } else {

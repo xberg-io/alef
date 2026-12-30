@@ -215,6 +215,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `Vec` of widened integers convert them, and the Dart API docs show `BigInt` for `u64`.
 - Dart (flutter_rust_bridge style): a constructor extension field of type `u64` or `usize` falls back to its Rust default
   instead of failing generation.
+- Dart (flutter_rust_bridge style): the generated Rust crate compiles when trait callbacks, opaque method parameters or
+  map keys carry `usize` or another widened integer. Callback results that are optional, maps or nested are range-checked,
+  and callback `Duration` parameters and results are converted (#1400).
 
 ### Changed (BREAKING)
 
@@ -263,8 +266,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Breaking** (Rust API): `ResolvedCrateConfig` and `RawCrateConfig` gain the public field `core_cancellation`.
 - **Breaking** (Dart, flutter_rust_bridge style): `usize`, `Option<usize>` and containers of `usize` are `BigInt`,
   `BigInt?`, `Uint64List` and `BigInt` containers instead of `int` and `Int64List`, so values above `i64::MAX` no longer
-  wrap. Migrate callers as for `u64`. `isize` and the `dart:ffi` style are unchanged; trait callbacks, opaque `Vec`
-  parameters and map keys are not converted yet (#1386, #1400).
+  wrap. Migrate callers as for `u64`. `isize` is unchanged (#1386).
+- **Breaking** (Dart, `dart:ffi` style): `usize` is `BigInt` instead of `int`, so values above `i64::MAX` no longer read
+  as negative. `u64` and `usize` arguments and results now convert between `BigInt` and the C integer, and an argument
+  outside the C type's range throws `RangeError`; before, a `u64` function did not compile in Dart (#1386).
 
 ## [1.5.0] - 2026-12-29
 

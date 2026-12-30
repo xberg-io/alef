@@ -203,7 +203,7 @@ pub(super) fn duration_call_arg(p: &ParamDef) -> Option<String> {
 }
 
 /// Whether FRB carries any part of `ty` as a different Rust type than the core uses.
-fn needs_widening(ty: &TypeRef) -> bool {
+pub(super) fn needs_widening(ty: &TypeRef) -> bool {
     match ty {
         TypeRef::Primitive(prim) => frb_widens_primitive(prim),
         TypeRef::Duration => true,
@@ -247,7 +247,7 @@ pub(super) fn nested_call_arg(p: &ParamDef) -> Option<String> {
 }
 
 /// `value`, owned and as FRB carries it, converted to the core type of `ty`.
-fn to_core(ty: &TypeRef, value: &str, name: &str) -> String {
+pub(super) fn to_core(ty: &TypeRef, value: &str, name: &str) -> String {
     if !needs_widening(ty) {
         return value.to_string();
     }
@@ -270,7 +270,7 @@ fn to_core(ty: &TypeRef, value: &str, name: &str) -> String {
 
 /// How a core value is held while it is converted for FRB.
 #[derive(Clone, Copy)]
-enum Held {
+pub(super) enum Held {
     Owned,
     /// A `&T`.
     Borrowed,
@@ -314,7 +314,7 @@ pub(super) fn widened_return_suffix(ty: &TypeRef, returns_ref: bool) -> Option<S
 }
 
 /// `value`, a core value of type `ty`, converted to the type FRB carries.
-fn to_frb(ty: &TypeRef, value: &str, held: Held) -> String {
+pub(super) fn to_frb(ty: &TypeRef, value: &str, held: Held) -> String {
     let owned = matches!(held, Held::Owned);
     if !needs_widening(ty) {
         return if owned {
@@ -350,6 +350,28 @@ fn to_frb(ty: &TypeRef, value: &str, held: Held) -> String {
         ),
         _ => value.to_string(),
     }
+}
+
+/// The expression turning the core map key `k` into the one FRB carries.
+pub(super) fn map_key_to_frb(key: &TypeRef) -> &'static str {
+    match key {
+        TypeRef::Primitive(prim) if frb_widens_primitive(prim) => "k as _",
+        _ => "k.into()",
+    }
+}
+
+/// The expression turning the FRB map key `k` into the core one, range-checked for `name`.
+pub(super) fn map_key_to_core(key: &TypeRef, name: &str) -> String {
+    match key {
+        TypeRef::Primitive(prim) if frb_widens_primitive(prim) => from_frb_cast("k", prim, name, "_"),
+        _ => "k.into()".to_string(),
+    }
+}
+
+/// Whether `ty` is a vector of integers or floats that FRB carries as a wider type.
+pub(super) fn is_widened_primitive_vec(ty: &TypeRef) -> bool {
+    matches!(ty, TypeRef::Vec(element)
+        if matches!(element.as_ref(), TypeRef::Primitive(prim) if frb_widens_primitive(prim)))
 }
 
 /// Build the call-site expression for a single parameter. The IR's

@@ -1,0 +1,8 @@
+
+/// Hand [value] to C as a `bits`-wide unsigned integer. Dart's `int` carries the same 64 bits.
+int _alefUnsigned(BigInt value, String name, int bits) {
+  if (value.isNegative || value.bitLength > bits) {
+    throw RangeError('$name must be an unsigned $bits-bit integer, got $value');
+  }
+  return value.toSigned(64).toInt();
+}

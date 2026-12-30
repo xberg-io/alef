@@ -1,4 +1,5 @@
 use super::field_defaults::Surface;
+use crate::backends::dart::type_map::dart_primitive_is_bigint;
 use crate::codegen::naming::{dart_value_identifier, pascal_to_camel};
 use crate::core::ir::{DefaultValue, FieldDef, PrimitiveType, TypeRef};
 
@@ -21,7 +22,7 @@ pub(super) fn fallback(field: &FieldDef, surface: Surface) -> Option<String> {
     };
     if surface != Surface::Frb
         || literal(field, surface).is_some()
-        || !matches!(ty, TypeRef::Primitive(primitive) if surface.is_bigint(primitive))
+        || !matches!(ty, TypeRef::Primitive(primitive) if dart_primitive_is_bigint(primitive))
     {
         return None;
     }
@@ -38,7 +39,7 @@ fn render(ty: &TypeRef, value: &DefaultValue, surface: Surface) -> Option<String
     {
         return render(inner, value, surface);
     }
-    let big_int = matches!(ty, TypeRef::Primitive(primitive) if surface.is_bigint(primitive));
+    let big_int = matches!(ty, TypeRef::Primitive(primitive) if dart_primitive_is_bigint(primitive));
     let typed_list = match ty {
         TypeRef::Bytes => true,
         TypeRef::Vec(element) => !surface.is_plain_list(element),

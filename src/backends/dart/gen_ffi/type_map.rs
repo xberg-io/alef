@@ -45,8 +45,27 @@ pub(super) fn call_arg_name(p: &ParamDef) -> String {
         TypeRef::String | TypeRef::Path | TypeRef::Json | TypeRef::Vec(_) | TypeRef::Map(_, _) => {
             format!("{name}Native.cast<Utf8>()")
         }
+        TypeRef::Primitive(prim) if unsigned_bits(prim).is_some() => format!("{name}Native"),
         _ => name,
     }
+}
+
+/// The Dart expression for the width of an integer `dart:ffi` carries as `int` but the public API
+/// types as `BigInt`, or `None` for every other primitive.
+pub(super) fn unsigned_bits(prim: &PrimitiveType) -> Option<&'static str> {
+    match prim {
+        PrimitiveType::U64 => Some("64"),
+        PrimitiveType::Usize => Some("sizeOf<Size>() * 8"),
+        _ => None,
+    }
+}
+
+/// `raw`, the `int` C returned, read back as the unsigned value of its bits.
+fn unsigned_return_expr(raw: &str, ty: &TypeRef) -> Option<String> {
+    let TypeRef::Primitive(prim) = ty else {
+        return None;
+    };
+    unsigned_bits(prim).map(|bits| format!("BigInt.from({raw}).toUnsigned({bits})"))
 }
 
 pub(super) fn dart_param_name(name: &str) -> String {
@@ -142,7 +161,7 @@ pub(super) fn unwrap_return_expr(raw: &str, ty: &TypeRef, _free_symbol: &str, _e
             owned_string_expr(raw)
         }
         TypeRef::Optional(inner) => optional_unwrap_return_expr(raw, inner, ty),
-        _ => raw.to_string(),
+        _ => unsigned_return_expr(raw, ty).unwrap_or_else(|| raw.to_string()),
     }
 }
 
@@ -158,7 +177,7 @@ fn optional_unwrap_return_expr(raw: &str, inner: &TypeRef, ty: &TypeRef) -> Stri
     }
     match inner {
         TypeRef::Primitive(PrimitiveType::Bool) => format!("{raw} != 0"),
-        _ => raw.to_string(),
+        _ => unsigned_return_expr(raw, inner).unwrap_or_else(|| raw.to_string()),
     }
 }
 
@@ -197,8 +216,6 @@ pub(super) fn dart_type(ty: &TypeRef, optional: bool) -> String {
         TypeRef::Optional(inner) => return dart_type(inner, true),
         TypeRef::Vec(inner) => format!("List<{}>", dart_type(inner, false)),
         TypeRef::Map(k, v) => format!("Map<{}, {}>", dart_type(k, false), dart_type(v, false)),
-        // `dart:ffi` hands `size_t` over as an `int` holding the same bits.
-        TypeRef::Primitive(PrimitiveType::Usize) => "int".to_string(),
         TypeRef::Primitive(prim) => DartMapper.primitive(prim).into_owned(),
         _ => DartMapper.map_type(ty),
     };
