@@ -377,6 +377,9 @@ jobs:
       - name: Go package over a surface with an excluded type
         if: runner.os != 'Windows'
         run: mise run test:run -- --test go_excluded_types_native -- --ignored --nocapture
+      - name: Go returns the error type that raised the failure
+        if: runner.os != 'Windows'
+        run: mise run test:run -- --test go_error_types_native -- --ignored --nocapture
       - name: Trait bridge values cross the C ABI into Java, C#, Go and Zig
         if: runner.os != 'Windows'
         timeout-minutes: 30

@@ -297,12 +297,7 @@ pub(super) fn gen_go_file(
         body.push_str(&crate::codegen::error_gen::gen_go_sentinel_errors(&api.errors));
         body.push_str("\n\n");
         for error in &api.errors {
-            let carries_sentinel = primary_error.is_some_and(|primary| std::ptr::eq(primary, error));
-            body.push_str(&crate::codegen::error_gen::gen_go_error_struct(
-                error,
-                pkg_name,
-                carries_sentinel,
-            ));
+            body.push_str(&crate::codegen::error_gen::gen_go_error_struct(error, pkg_name, true));
             body.push_str("\n\n");
         }
     }

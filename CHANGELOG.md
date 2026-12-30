@@ -240,6 +240,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   status of a fallible `returns_void` call is checked (#1404).
 - Go: no `FromHandle` decoder is generated for a type that `exclude_types` removes, or for a type with a field naming
   one, so a package excluding a type with a byte field compiles (#1440).
+- Breaking (Go): an error is returned as the Go type of the Rust error that raised it, not always as the crate's main
+  error type, so `errors.As` and `errors.Is` work for every declared error (#1443). The FFI crate exports
+  `<prefix>_last_error_type` for this: regenerate and rebuild it together with the Go package.
 
 ### Changed (BREAKING)
 

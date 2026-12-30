@@ -205,72 +205,44 @@ pub(in crate::backends::go::gen_bindings) fn gen_last_error_wrap_helper() -> Str
 
 /// Generate the lastError() helper function.
 ///
-/// With a `primary` error type the helper builds `*Error` values carrying the variant, the
-/// captured introspection fields and the matching sentinel; without one (no declared errors)
-/// it falls back to a plain `fmt.Errorf`.
+/// Every declared error type gets its own constructor carrying the variant, the captured
+/// introspection fields and the matching sentinel, and `lastError()` picks the one the C ABI
+/// names. `primary` takes every failure that carries no error type, such as a panic. With a single
+/// error type, `lastError()` is its constructor; without any it falls back to a plain `fmt.Errorf`.
 pub(in crate::backends::go::gen_bindings) fn gen_last_error_helper(
     api: &crate::core::ir::ApiSurface,
     ffi_prefix: &str,
     pkg_name: &str,
     primary: Option<&crate::core::ir::ErrorDef>,
 ) -> String {
-    let taxonomy = api.error_taxonomy();
-    let error_codes: Vec<_> = taxonomy
-        .iter()
-        .filter_map(|entry| {
-            let error = api.errors.iter().find(|error| error.rust_path == entry.error_type)?;
-            Some((
-                entry.code,
-                crate::codegen::error_gen::go_error_sentinel_name(&api.errors, &error.name, &entry.variant),
-            ))
-        })
-        .collect();
-
-    let mut variant_counts: std::collections::HashMap<&str, usize> = std::collections::HashMap::new();
-    for variant in api.errors.iter().flat_map(|error| &error.variants) {
-        *variant_counts.entry(variant.name.as_str()).or_insert(0) += 1;
-    }
-    // A variant name shared by two error types cannot identify its sentinel; those are matched by
-    // numeric code only. ~keep
-    let variant_sentinels: Vec<_> = api
+    let captured = crate::codegen::error_gen::last_error_fields(&api.errors);
+    let single = api.errors.len() == 1;
+    let errors: Vec<_> = api
         .errors
         .iter()
-        .flat_map(|error| error.variants.iter().map(move |variant| (error, variant)))
-        .filter(|(_, variant)| variant_counts.get(variant.name.as_str()).copied() == Some(1))
-        .map(|(error, variant)| {
-            (
-                variant.name.clone(),
-                crate::codegen::error_gen::go_error_sentinel_name(&api.errors, &error.name, &variant.name),
-            )
+        .map(|error| {
+            let go_type = crate::codegen::naming::go_error_type_name(&error.name, pkg_name);
+            let sentinel =
+                |variant: &str| crate::codegen::error_gen::go_error_sentinel_name(&api.errors, &error.name, variant);
+            crate::alef_context! {
+                function => if single { "lastError".to_string() } else { format!("lastErrorAs{go_type}") },
+                go_type => go_type,
+                name => error.name.clone(),
+                is_primary => primary.is_some_and(|primary| std::ptr::eq(primary, error)),
+                variants => error
+                    .variants
+                    .iter()
+                    .map(|variant| (variant.name.clone(), sentinel(&variant.name)))
+                    .collect::<Vec<_>>(),
+                codes => error
+                    .variants
+                    .iter()
+                    .filter_map(|variant| variant.error_code.map(|code| (code, sentinel(&variant.name))))
+                    .collect::<Vec<_>>(),
+                fields => go_last_error_fields(error, &captured, ffi_prefix),
+            }
         })
         .collect();
-
-    let captured = crate::codegen::error_gen::last_error_fields(&api.errors);
-    let fields: Vec<_> = primary
-        .map(|error| {
-            crate::codegen::error_gen::go_error_method_fields(error)
-                .into_iter()
-                .filter_map(|field| {
-                    let method = error.methods.iter().find(|method| method.name == field.method)?;
-                    let kind = crate::codegen::error_gen::last_error_field_kind(method)?;
-                    let declared = captured.iter().find(|declared| declared.name == field.method)?;
-                    (declared.kind == kind).then(|| {
-                        let kind_name = match kind {
-                            crate::codegen::error_gen::LastErrorFieldKind::Scalar(_) => "scalar",
-                            crate::codegen::error_gen::LastErrorFieldKind::Text => "text",
-                            crate::codegen::error_gen::LastErrorFieldKind::DurationMillis => "duration",
-                        };
-                        crate::alef_context! {
-                            go_field => field.field_name,
-                            go_type => field.go_type,
-                            kind => kind_name,
-                            symbol => c_symbols::last_error_field_symbol(ffi_prefix, &field.method),
-                        }
-                    })
-                })
-                .collect()
-        })
-        .unwrap_or_default();
 
     crate::backends::go::template_env::render(
         "last_error_helper.jinja",
@@ -278,12 +250,39 @@ pub(in crate::backends::go::gen_bindings) fn gen_last_error_helper(
             last_error_code_fn => c_symbols::last_error_code_symbol(ffi_prefix),
             last_error_context_fn => c_symbols::last_error_context_symbol(ffi_prefix),
             last_error_variant_fn => c_symbols::last_error_variant_symbol(ffi_prefix),
-            error_struct => primary.map(|error| crate::codegen::naming::go_error_type_name(&error.name, pkg_name)),
-            error_codes => error_codes,
-            variant_sentinels => variant_sentinels,
-            fields => fields,
+            last_error_type_fn => c_symbols::last_error_type_symbol(ffi_prefix),
+            errors => errors,
         },
     )
+}
+
+/// The assignments filling `error`'s introspection fields from the FFI getters.
+fn go_last_error_fields(
+    error: &crate::core::ir::ErrorDef,
+    captured: &[crate::codegen::error_gen::LastErrorField],
+    ffi_prefix: &str,
+) -> Vec<minijinja::Value> {
+    crate::codegen::error_gen::go_error_method_fields(error)
+        .into_iter()
+        .filter_map(|field| {
+            let method = error.methods.iter().find(|method| method.name == field.method)?;
+            let kind = crate::codegen::error_gen::last_error_field_kind(method)?;
+            let declared = captured.iter().find(|declared| declared.name == field.method)?;
+            (declared.kind == kind).then(|| {
+                let kind_name = match kind {
+                    crate::codegen::error_gen::LastErrorFieldKind::Scalar(_) => "scalar",
+                    crate::codegen::error_gen::LastErrorFieldKind::Text => "text",
+                    crate::codegen::error_gen::LastErrorFieldKind::DurationMillis => "duration",
+                };
+                crate::alef_context! {
+                    go_field => field.field_name,
+                    go_type => field.go_type,
+                    kind => kind_name,
+                    symbol => c_symbols::last_error_field_symbol(ffi_prefix, &field.method),
+                }
+            })
+        })
+        .collect()
 }
 
 /// Emit Go-convention doc comment lines for an exported symbol into `out`.
@@ -611,19 +610,28 @@ mod last_error_tests {
     }
 
     #[test]
-    fn variant_names_shared_by_two_errors_are_not_matched_by_name() {
+    fn each_of_two_errors_builds_its_own_type_and_keeps_its_own_sentinel_for_a_shared_variant_name() {
         let api = api_with(vec![
-            error("FirstError", &[("Invalid", None), ("OnlyFirst", None)], Vec::new()),
+            error("FirstError", &[("Invalid", None), ("OnlyFirst", Some(100))], Vec::new()),
             error("SecondError", &[("Invalid", None)], Vec::new()),
         ]);
 
-        let helper = gen_last_error_helper(&api, "sample", "sample", api.errors.first());
+        let helper = gen_last_error_helper(&api, "sample", "sample", api.errors.get(1));
 
-        assert!(helper.contains("case \"OnlyFirst\":"), "{helper}");
+        assert!(helper.contains("C.sample_last_error_type()"), "{helper}");
         assert!(
-            !helper.contains("case \"Invalid\":"),
-            "ambiguous variant must not pick a sentinel: {helper}"
+            helper.contains(
+                "case errorType == \"FirstError\" || errorType == \"\" && code == 100:\n\t\treturn lastErrorAsFirstError(code)"
+            ),
+            "{helper}"
         );
+        assert!(helper.contains("\treturn lastErrorAsSecondError(code)\n}"), "{helper}");
+        for sentinel in ["ErrFirstInvalid", "ErrSecondInvalid"] {
+            assert!(
+                helper.contains(&format!("case \"Invalid\":\n\t\t\te.sentinel = {sentinel}")),
+                "{helper}"
+            );
+        }
     }
 
     #[test]

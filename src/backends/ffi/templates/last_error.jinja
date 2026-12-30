@@ -2,6 +2,7 @@ thread_local! {
     static LAST_ERROR_CODE: RefCell<i32> = const { RefCell::new(0) };
     static LAST_ERROR_CONTEXT: RefCell<Option<CString>> = const { RefCell::new(None) };
     static LAST_ERROR_VARIANT: RefCell<Option<CString>> = const { RefCell::new(None) };
+    static LAST_ERROR_TYPE: RefCell<Option<CString>> = const { RefCell::new(None) };
 {% for field in error_fields %}
     static LAST_ERROR_{{ field.upper }}: RefCell<{{ field.storage_type }}> = const { RefCell::new({{ field.reset_expression }}) };
 {% endfor %}
@@ -54,6 +55,7 @@ fn alef_ffi_duration_millis(duration: std::time::Duration) -> i64 {
 {% endif %}
 fn clear_last_error_fields() {
     LAST_ERROR_VARIANT.with_borrow_mut(|c| *c = None);
+    LAST_ERROR_TYPE.with_borrow_mut(|c| *c = None);
 {% for field in error_fields %}
     LAST_ERROR_{{ field.upper }}.with_borrow_mut(|c| *c = {{ field.reset_expression }});
 {% endfor %}
@@ -70,6 +72,7 @@ fn alef_ffi_capture_error_fields({% if has_error_code_impls %}error{% else %}_er
             _ => "",
         };
         LAST_ERROR_VARIANT.with_borrow_mut(|c| *c = CString::new(variant).ok());
+        LAST_ERROR_TYPE.with_borrow_mut(|c| *c = CString::new("{{ error_code_impl.name }}").ok());
 {% for field in error_code_impl.fields %}
         LAST_ERROR_{{ field.upper }}.with_borrow_mut(|c| *c = {{ field.expression }});
 {% endfor %}
@@ -162,6 +165,20 @@ pub unsafe extern "C" fn {{ prefix }}_last_error_context() -> *const c_char {
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn {{ prefix }}_last_error_variant() -> *const c_char {
     catch_ffi_panic_preserving_error(std::ptr::null(), || LAST_ERROR_VARIANT.with_borrow(|ctx| {
+        ctx.as_ref().map_or(std::ptr::null(), |c| c.as_ptr())
+    }))
+}
+
+/// Return the type name of the last typed error, such as `ClientError`. Variant names can repeat
+/// across error types, so this is what tells them apart.
+/// The pointer is NULL when the last error did not come from a typed error value, and is borrowed
+/// and valid until the next FFI call on this thread.
+/// # Safety
+/// Caller must ensure all pointer arguments are valid or null.
+/// The returned pointer is borrowed from thread-local storage and must NOT be freed.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn {{ prefix }}_last_error_type() -> *const c_char {
+    catch_ffi_panic_preserving_error(std::ptr::null(), || LAST_ERROR_TYPE.with_borrow(|ctx| {
         ctx.as_ref().map_or(std::ptr::null(), |c| c.as_ptr())
     }))
 }
