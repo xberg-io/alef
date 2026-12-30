@@ -1,5 +1,6 @@
 //! The arguments a generated Node e2e test passes for `Vec<f32>` fields, run against the built
-//! addon (#1405): in a DTO, and in a list of DTOs.
+//! addon (#1405): in a DTO, and in a list of DTOs. A map field with float vector values compiles and
+//! keeps them as plain arrays (#1411).
 
 #[path = "support/mise_task.rs"]
 mod mise_task;
@@ -158,12 +159,22 @@ fn generated_float32_arguments_are_accepted_by_the_addon() {
         std::env::consts::DLL_SUFFIX
     );
     std::fs::copy(binding.join(library), binding.join("index.node")).expect("native addon");
-    let probe =
-        format!("const {{ rank }} = require('./index.node');\nconsole.log(JSON.stringify(rank({argument})));\n");
+    let probe = format!(
+        "const {{ rank, echoWeights, ownedMap, scalarMap, borrowedMap, sortedMap, optionalMap, optionalBorrowedMap, checkedMap, laterMap, Store }} = require('./index.node');\n\
+         const weights = {{ byName: {{ a: [0.5] }}, sorted: {{ b: [0.25] }}, rows: {{ c: [[1.5], []] }}, scalars: {{ f: 0.5 }} }};\n\
+         console.log(JSON.stringify(rank({argument})));\n\
+         console.log(JSON.stringify(echoWeights(weights)));\n\
+         console.log(JSON.stringify(echoWeights({{ ...weights, maybe: {{ d: [2] }} }}).maybe));\n\n"
+    );
     write(&binding, Path::new("probe.cjs"), &probe);
     let output = mise_task::mise_run_without_lock(&binding, "probe")
         .output()
         .expect("Node runtime");
     assert_success(&output);
-    assert_eq!(String::from_utf8_lossy(&output.stdout), "[0,1]\n");
+    assert_eq!(
+        String::from_utf8_lossy(&output.stdout),
+        "[0,1]\n\
+         {\"byName\":{\"a\":[0.5]},\"sorted\":{\"b\":[0.25]},\"rows\":{\"c\":[[1.5],[]]},\"scalars\":{\"f\":0.5}}\n\
+         {\"d\":[2]}\n"
+    );
 }

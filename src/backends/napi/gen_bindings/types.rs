@@ -251,6 +251,9 @@ pub(super) fn gen_struct(
             match ty {
                 TypeRef::Bytes => "JsBytes".to_string(),
                 TypeRef::Optional(inner) => format!("Option<{}>", replace_bytes(inner, mapper)),
+                // A map's float vectors stay `Array<number>`: `Float32Array` is neither `Clone`
+                // nor serde, and only the sequence shapes have adapters for it. ~keep
+                TypeRef::Map(_, v) if v.contains_f32() => mapper.map_type(ty),
                 TypeRef::Map(k, v) => {
                     format!("HashMap<{}, {}>", replace_bytes(k, mapper), replace_bytes(v, mapper))
                 }

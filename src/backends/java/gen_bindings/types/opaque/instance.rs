@@ -419,6 +419,8 @@ fn emit_instance_result(out: &mut String, context: &ResultMarshalling<'_>) {
         emit_primitive_result(out, context);
     } else if matches!(symbols.dispatch_return, TypeRef::Unit) {
         emit_unit_result(out, context);
+    } else if is_decodable_collection(&symbols.dispatch_return, context.opaque_type_names) {
+        emit_collection_result(out, context);
     } else {
         emit_unsupported_return(out, context);
     }
@@ -528,16 +530,21 @@ fn named_return_expressions(return_type_name: &str, optional: bool) -> (String, 
 }
 
 fn emit_string_result(out: &mut String, context: &ResultMarshalling<'_>) {
+    let value_expr = if matches!(context.symbols.dispatch_return, TypeRef::Path) {
+        "java.nio.file.Path.of(result)"
+    } else {
+        "result"
+    };
+    emit_owned_string_result(out, context, value_expr);
+}
+
+/// Copy the returned native string, free it and return `value_expr`, which reads it as `result`.
+fn emit_owned_string_result(out: &mut String, context: &ResultMarshalling<'_>, value_expr: &str) {
     let symbols = context.symbols;
     let template = if symbols.is_optional_return {
         "stream_method_optional_string_result.jinja"
     } else {
         "stream_method_string_result.jinja"
-    };
-    let value_expr = if matches!(symbols.dispatch_return, TypeRef::Path) {
-        "java.nio.file.Path.of(result)"
-    } else {
-        "result"
     };
     out.push_str(&crate::backends::java::template_env::render(
         template,
@@ -549,6 +556,24 @@ fn emit_string_result(out: &mut String, context: &ResultMarshalling<'_>) {
             value_expr,
         },
     ));
+}
+
+/// A list or map whose elements Jackson can build: a handle has no JSON form.
+fn is_decodable_collection(ty: &TypeRef, opaque_type_names: &AHashSet<String>) -> bool {
+    matches!(ty, TypeRef::Vec(_) | TypeRef::Map(_, _))
+        && !opaque_type_names.iter().any(|name| ty.references_named(name))
+}
+
+/// A list or map crosses the C ABI as an owned JSON string.
+fn emit_collection_result(out: &mut String, context: &ResultMarshalling<'_>) {
+    let ty = &context.symbols.dispatch_return;
+    let token = format!(
+        "new com.fasterxml.jackson.core.type.TypeReference<{}>() {{ }}",
+        java_boxed_type(ty)
+    );
+    let elements = crate::codegen::secret_errors::named_in(ty);
+    let read = crate::backends::java::gen_bindings::helpers::read_json("STREAM_MAPPER", "result", &token, &elements);
+    emit_owned_string_result(out, context, &read);
 }
 
 fn emit_primitive_result(out: &mut String, context: &ResultMarshalling<'_>) {

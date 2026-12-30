@@ -32,7 +32,7 @@ pub use helpers::{
     core_type_path_remapped, field_references_excluded_type, has_sanitized_fields, input_type_names, is_tuple_variant,
     pyo3_from_json_eligible, pyo3_to_json_type_names, resolve_named_path,
 };
-pub(crate) use helpers::{private_state_is_unserialized, unit_enum_stand_ins};
+pub(crate) use helpers::{cast_f32_leaves, private_state_is_unserialized, unit_enum_stand_ins};
 
 #[cfg(test)]
 mod enum_cfg_gate_tests;

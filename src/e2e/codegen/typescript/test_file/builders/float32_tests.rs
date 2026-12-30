@@ -54,8 +54,6 @@ fn build(type_name: &str, value: serde_json::Value) -> String {
     )
 }
 
-/// A `Map<_, Vec<f32>>` field is not covered: the napi binding declares it with `Float32Array`
-/// values and does not compile.
 #[test]
 fn a_node_float32_field_is_a_typed_array_and_other_arrays_stay_plain() {
     let expression = build(

@@ -91,6 +91,16 @@ impl TypeRef {
         }
     }
 
+    /// Returns true if this type reference contains an `f32` leaf.
+    pub fn contains_f32(&self) -> bool {
+        match self {
+            Self::Primitive(primitive) => matches!(primitive, PrimitiveType::F32),
+            Self::Optional(inner) | Self::Vec(inner) => inner.contains_f32(),
+            Self::Map(k, v) => k.contains_f32() || v.contains_f32(),
+            _ => false,
+        }
+    }
+
     /// Returns true if this type reference contains any `Named` leaf.
     pub fn contains_named(&self) -> bool {
         match self {

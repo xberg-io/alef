@@ -1,4 +1,5 @@
 use serde::{Deserialize, Serialize};
+use std::collections::{BTreeMap, HashMap};
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 pub struct Embedding {
@@ -22,4 +23,71 @@ pub fn rank(request: RankRequest) -> Vec<f64> {
             pairs.map(|(left, right)| f64::from(left * right)).sum()
         })
         .collect()
+}
+
+/// Float vectors as map values.
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+pub struct Weights {
+    pub by_name: HashMap<String, Vec<f32>>,
+    pub sorted: BTreeMap<String, Vec<f32>>,
+    pub rows: HashMap<String, Vec<Vec<f32>>>,
+    pub maybe: Option<HashMap<String, Vec<f32>>>,
+    pub scalars: HashMap<String, f32>,
+}
+
+pub fn echo_weights(weights: Weights) -> Weights {
+    weights
+}
+
+/// Float maps as parameters and returns, in every shape the call emitters treat differently.
+pub fn owned_map(map: HashMap<String, Vec<f32>>) -> HashMap<String, Vec<f32>> {
+    map
+}
+
+pub fn scalar_map(map: HashMap<String, f32>) -> HashMap<String, f32> {
+    map
+}
+
+pub fn borrowed_map(map: &HashMap<String, Vec<f32>>) -> HashMap<String, Vec<f32>> {
+    map.clone()
+}
+
+pub fn sorted_map(map: &BTreeMap<String, Vec<f32>>) -> BTreeMap<String, Vec<f32>> {
+    map.clone()
+}
+
+pub fn optional_map(map: Option<HashMap<String, Vec<f32>>>) -> Option<HashMap<String, Vec<f32>>> {
+    map
+}
+
+pub fn optional_borrowed_map(map: Option<&HashMap<String, f32>>) -> Option<HashMap<String, f32>> {
+    map.cloned()
+}
+
+pub fn checked_map(map: HashMap<String, Vec<f32>>) -> Result<HashMap<String, Vec<f32>>, String> {
+    Ok(map)
+}
+
+pub async fn later_map(map: HashMap<String, Vec<f32>>) -> Result<HashMap<String, Vec<f32>>, String> {
+    Ok(map)
+}
+
+pub struct Store {
+    items: HashMap<String, Vec<f32>>,
+}
+
+impl Store {
+    pub fn open(items: HashMap<String, Vec<f32>>) -> Self {
+        Self { items }
+    }
+
+    pub fn items(&self) -> HashMap<String, Vec<f32>> {
+        self.items.clone()
+    }
+
+    pub fn merged(&self, extra: HashMap<String, Vec<f32>>) -> HashMap<String, Vec<f32>> {
+        let mut items = self.items.clone();
+        items.extend(extra);
+        items
+    }
 }
