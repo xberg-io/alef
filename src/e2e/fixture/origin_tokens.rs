@@ -15,6 +15,10 @@
 //! | `{{mock_sub_origin}}`         | `http://sub.<alt_host>:<port>`          |
 //! | `{{mock_foreign_origin}}`     | `http://127.0.0.2:<port>`               |
 //!
+//! `{{mock_tls_origin}}` resolves to `https://127.0.0.1:<port>`, a sibling of the serving
+//! listener with a self-signed certificate generated when the server starts. A fixture using it
+//! is what opts the generated servers into TLS (alef issue #1377).
+//!
 //! Every one of these resolves to a host-absolute URL. A fixture that serves one of them needs
 //! a dedicated per-fixture listener at the origin root: the shared, `/fixtures/<id>`-namespaced
 //! route table has no entry for the path a client resolves against that URL, so the request
@@ -23,11 +27,17 @@
 //! already guard against for relative redirect targets and `href="/"` links -- this module
 //! extends that guard to full origin URLs. ~keep
 
+use super::{Fixture, FixtureGroup};
 use serde_json::Value;
+use std::path::Path;
+
+/// The placeholder that opts the generated mock servers into TLS.
+pub const TLS_ORIGIN_TOKEN: &str = "{{mock_tls_origin}}";
 
 /// The four origin-substitution placeholders a generated mock-server response may contain.
 /// See the module doc for what each one resolves to. ~keep
-pub const ORIGIN_SUBSTITUTION_TOKENS: [&str; 4] = [
+pub const ORIGIN_SUBSTITUTION_TOKENS: [&str; 5] = [
+    TLS_ORIGIN_TOKEN,
     "{{mock_origin}}",
     "{{mock_alt_origin}}",
     "{{mock_sub_origin}}",
@@ -57,6 +67,46 @@ pub fn entry_has_origin_token(entry: &Value) -> bool {
         .and_then(Value::as_object)
         .is_some_and(|headers| headers.values().any(|v| v.as_str().is_some_and(contains_origin_token)));
     body_has_token || header_has_token
+}
+
+/// True if any fixture's mock response uses [`TLS_ORIGIN_TOKEN`], including inside a
+/// `body_file` under `fixtures_dir`, which the server substitutes like an inline body.
+pub fn groups_use_tls_origin(groups: &[FixtureGroup], fixtures_dir: &str) -> bool {
+    groups
+        .iter()
+        .flat_map(|group| group.fixtures.iter())
+        .any(|fixture| fixture_uses_tls_origin(fixture, Path::new(fixtures_dir)))
+}
+
+fn fixture_uses_tls_origin(fixture: &Fixture, fixtures_dir: &Path) -> bool {
+    let single_response_uses_it = fixture.as_mock_response().is_some_and(|mock| {
+        mock.headers.values().any(|value| value.contains(TLS_ORIGIN_TOKEN))
+            || mock
+                .body
+                .iter()
+                .chain(mock.stream_chunks.iter().flatten())
+                .any(value_uses_tls_origin)
+    });
+    let route_uses_it = |route: &Value| {
+        value_uses_tls_origin(route)
+            || route.get("body_file").and_then(Value::as_str).is_some_and(|file| {
+                // The server's own resolution order. ~keep
+                [fixtures_dir.join("responses").join(file), fixtures_dir.join(file)]
+                    .iter()
+                    .find_map(|path| std::fs::read(path).ok())
+                    .is_some_and(|bytes| String::from_utf8_lossy(&bytes).contains(TLS_ORIGIN_TOKEN))
+            })
+    };
+    single_response_uses_it
+        || fixture
+            .input
+            .get("mock_responses")
+            .and_then(Value::as_array)
+            .is_some_and(|routes| routes.iter().any(route_uses_it))
+}
+
+fn value_uses_tls_origin(value: &Value) -> bool {
+    value.to_string().contains(TLS_ORIGIN_TOKEN)
 }
 
 /// Scan `value` for a `{{mock_...}}`-shaped placeholder that is not one of
@@ -129,6 +179,39 @@ mod tests {
     fn entry_has_origin_token_false_when_absent() {
         let entry = serde_json::json!({"path": "/data.json", "status_code": 200, "body_inline": "{}"});
         assert!(!entry_has_origin_token(&entry));
+    }
+
+    fn uses_tls(fixture: serde_json::Value, fixtures_dir: &Path) -> bool {
+        let fixture: Fixture = serde_json::from_value(fixture).expect("fixture parses");
+        fixture_uses_tls_origin(&fixture, fixtures_dir)
+    }
+
+    fn route_fixture(route: serde_json::Value) -> serde_json::Value {
+        serde_json::json!({"id": "f", "description": "d", "input": {"mock_responses": [route]}})
+    }
+
+    #[test]
+    fn tls_origin_is_found_in_every_place_the_server_substitutes() {
+        let dir = tempfile::tempdir().expect("fixtures dir");
+        std::fs::write(dir.path().join("page.html"), "<a href=\"{{mock_tls_origin}}/x\">x</a>").expect("body file");
+        let fixtures = [
+            route_fixture(serde_json::json!({"headers": {"Location": "{{mock_tls_origin}}/x"}})),
+            route_fixture(serde_json::json!({"body_inline": "{{mock_tls_origin}}"})),
+            route_fixture(serde_json::json!({"body_file": "page.html"})),
+            serde_json::json!({"id": "f", "description": "d", "mock_response":
+                {"status": 200, "stream_chunks": ["{{mock_tls_origin}}"]}}),
+            serde_json::json!({"id": "f", "description": "d", "mock_response":
+                {"status": 200, "body": {"next": "{{mock_tls_origin}}/x"}}}),
+        ];
+        for fixture in fixtures {
+            assert!(uses_tls(fixture.clone(), dir.path()), "{fixture}");
+        }
+    }
+
+    #[test]
+    fn plain_origin_tokens_do_not_opt_into_tls() {
+        let fixture = route_fixture(serde_json::json!({"body_inline": "{{mock_origin}}/x"}));
+        assert!(!uses_tls(fixture, Path::new("missing")));
     }
 
     #[test]

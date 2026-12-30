@@ -227,6 +227,14 @@ pub mod cargo {
     // renovate: datasource=crate depName=brotli
     pub const BROTLI: &str = "9";
 
+    /// Certificate generation and TLS for the generated mock server, emitted only for projects whose
+    /// fixtures use `{{mock_tls_origin}}`. ~keep
+    // renovate: datasource=crate depName=rcgen
+    pub const RCGEN: &str = "0.14";
+
+    // renovate: datasource=crate depName=tokio-rustls
+    pub const TOKIO_RUSTLS: &str = "0.26";
+
     // renovate: datasource=crate depName=tower-http
     pub const TOWER_HTTP: &str = "0.7";
 

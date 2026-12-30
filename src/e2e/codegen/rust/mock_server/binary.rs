@@ -432,6 +432,11 @@ fn serve_test_document(request_path: &str) -> Option<Response> {
 /// This binary is intended for cross-language e2e suites (WASM, Node) that
 /// spawn it as a child process and read the URL from its stdout.
 pub fn render_mock_server_binary() -> String {
+    render_mock_server_binary_with(false)
+}
+
+/// [`render_mock_server_binary`], optionally serving `{{mock_tls_origin}}` over TLS.
+pub(in crate::e2e::codegen::rust) fn render_mock_server_binary_with(tls: bool) -> String {
     let mut out = hash::e2e_header(CommentStyle::DoubleSlash);
     out.push_str(BINARY_INTRO_SOURCE);
     out.push_str(&crate::e2e::template_env::render(
@@ -445,5 +450,8 @@ pub fn render_mock_server_binary() -> String {
     out.push_str(RESPONSE_BODY_SOURCE);
     out.push_str(render_route_loading_source());
     out.push_str(BINARY_ENTRYPOINT_SOURCE);
+    if tls {
+        return super::tls::add_tls_to_binary(out);
+    }
     out
 }
