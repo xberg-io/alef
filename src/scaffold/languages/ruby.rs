@@ -276,11 +276,7 @@ pub(crate) fn scaffold_ruby(api: &ApiSurface, config: &ResolvedCrateConfig) -> a
     });
 
     let rubocop_content = format!(
-        r#"plugins:
-  - rubocop-performance
-  - rubocop-rspec
-
-AllCops:
+        r#"AllCops:
   TargetRubyVersion: {target_ruby}
   NewCops: enable
   SuggestExtensions: false
@@ -326,15 +322,6 @@ Metrics/AbcSize:
   Max: 20
   Exclude:
     - "spec/**/*"
-
-RSpec/ExampleLength:
-  Max: 50
-
-RSpec/MultipleExpectations:
-  Max: 25
-
-RSpec/NestedGroups:
-  Max: 6
 "#,
         target_ruby = tv::toolchain::RUBY_MIN_VERSION,
     );
@@ -838,9 +825,7 @@ fn ruby_construct_example(type_name: &str, fields: &[SimpleRubyField]) -> String
             literal = only.literal
         )
     } else {
-        // One expectation over every field rather than one per field: the generated
-        // `.rubocop.yml` caps `RSpec/MultipleExpectations` at 25, and a DTO can carry more
-        // fields than that. ~keep
+        // One expectation over every field rather than one per field: a DTO can carry dozens. ~keep
         let readers = fields
             .iter()
             .map(|f| format!("instance.{}", f.name))

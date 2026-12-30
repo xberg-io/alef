@@ -48,6 +48,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   of throwing `unsupported return shape`. A collection of opaque handles is still unsupported (#1406).
 - The generated Rust e2e crate passes `clippy -D warnings`: a doc comment in the mock server no longer trips
   `doc_lazy_continuation` (#1407).
+- Ruby: the generated package `.rubocop.yml` loads no plugin, since the `Gemfile` beside it lists none, so RuboCop
+  no longer fails on it. `poly lint` consequently no longer applies `RSpec/*` or `Performance/*` cops to the package
+  (#1408).
 - Dart e2e tests pass `dart analyze` with trait-bridge stubs: a numeric vector return is a typed list,
   an optional parameter is nullable, `Uint64List` comes from flutter_rust_bridge and `dart:typed_data` is imported
   only when used. Error field checks compare `u64` and `usize` values as `BigInt`.
