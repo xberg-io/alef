@@ -116,7 +116,13 @@ pub fn gen_stubs(
         .map(|bridge| bridge.trait_name.as_str())
         .collect();
 
-    for typ in api.types.iter().filter(|typ| !typ.is_trait) {
+    // A service owner is the class `service.rb` defines, not a native wrapper of the type. ~keep
+    let is_service_owner = |name: &str| api.services.iter().any(|service| service.name == name);
+    for typ in api
+        .types
+        .iter()
+        .filter(|typ| !typ.is_trait && !is_service_owner(&typ.name))
+    {
         if typ.is_opaque {
             lines.push(gen_opaque_type_stub(
                 typ,
@@ -177,6 +183,13 @@ pub fn gen_stubs(
             lines.push(stub);
             lines.push("".to_string());
         }
+    }
+
+    for service in &api.services {
+        lines.push(crate::backends::magnus::gen_bindings::service_api::gen_service_rbs(
+            service,
+        ));
+        lines.push("".to_string());
     }
 
     if !config.components.is_empty() {

@@ -240,6 +240,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   status of a fallible `returns_void` call is checked (#1404).
 - Python: an `async def` service handler runs on an asyncio loop of its own thread, started for the entrypoint call,
   so it can await; it used to fail with "no running event loop" (#1435).
+- Ruby: the generated `service.rb` takes positional parameters and no longer pastes Rust expressions, so it loads
+  and its verb methods register routes; a registration variant without a wrapper constructor compiles; the module is
+  named after the gem, as the extension's is; and the RBS declares the service class that exists (#1436).
 
 ### Changed (BREAKING)
 
@@ -290,6 +293,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `BigInt?`, `Uint64List` and `BigInt` containers instead of `int` and `Int64List`, so values above `i64::MAX` no longer
   wrap. Migrate callers as for `u64`. `isize` and the `dart:ffi` style are unchanged; trait callbacks, opaque `Vec`
   parameters and map keys are not converted yet (#1386, #1400).
+- **Breaking** (Ruby): service handlers run concurrently, each call on a Ruby thread of its own, while the server runs
+  on a separate thread (#1436). Migration: guard state that handlers share. Regenerate the scaffolded `Cargo.toml`
+  dependencies: the glue needs `tokio` with the `sync` feature.
 
 ## [1.5.0] - 2026-12-29
 

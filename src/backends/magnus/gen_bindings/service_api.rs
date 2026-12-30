@@ -5,41 +5,46 @@
 
 use crate::core::backend::GeneratedFile;
 use crate::core::config::ResolvedCrateConfig;
-use crate::core::ir::{ApiSurface, EntrypointKind, HandlerContractDef, RegistrationDef, ServiceDef, TypeRef};
+use crate::core::ir::{ApiSurface, EntrypointKind, HandlerContractDef, ParamDef, RegistrationDef, ServiceDef, TypeRef};
 use heck::{ToSnakeCase, ToUpperCamelCase};
 use std::path::PathBuf;
+
+mod rbs;
+pub(crate) use rbs::gen_service_rbs;
 
 fn render(template_name: &str, ctx: minijinja::Value) -> String {
     crate::backends::magnus::template_env::render(template_name, ctx)
 }
 
-/// Convert a `TypeRef` to a simple Ruby type annotation string.
-fn ruby_type_annotation(ty: &TypeRef) -> String {
-    match ty {
-        TypeRef::String | TypeRef::Char => "String".to_owned(),
-        TypeRef::Primitive(p) => {
-            use crate::core::ir::PrimitiveType;
-            match p {
-                PrimitiveType::Bool => "true | false".to_owned(),
-                PrimitiveType::F32 | PrimitiveType::F64 => "Float".to_owned(),
-                _ => "Integer".to_owned(),
-            }
-        }
-        TypeRef::Bytes => "String".to_owned(),
-        TypeRef::Optional(inner) => format!("{} | nil", ruby_type_annotation(inner)),
-        TypeRef::Vec(inner) => format!("Array[{}]", ruby_type_annotation(inner)),
-        TypeRef::Map(k, v) => format!("Hash[{}, {}]", ruby_type_annotation(k), ruby_type_annotation(v)),
-        TypeRef::Unit => "void".to_owned(),
-        TypeRef::Named(n) => n.clone(),
-        TypeRef::Json => "Object".to_owned(),
-        TypeRef::Path => "String".to_owned(),
-        TypeRef::Duration => "Float".to_owned(),
-    }
-}
-
 /// Find the `HandlerContractDef` by trait name in the surface.
 fn find_contract<'a>(api: &'a ApiSurface, trait_name: &str) -> Option<&'a HandlerContractDef> {
     api.handler_contracts.iter().find(|c| c.trait_name == trait_name)
+}
+
+/// Ruby positional parameters. Only a trailing run of optional ones may default to
+/// `nil`: Ruby rejects optional parameters that are split by required ones.
+fn ruby_params(params: &[ParamDef]) -> Vec<String> {
+    let first_defaulted = params.iter().rposition(|p| !p.optional).map_or(0, |i| i + 1);
+    params
+        .iter()
+        .enumerate()
+        .map(|(i, p)| {
+            if i >= first_defaulted {
+                format!("{} = nil", p.name)
+            } else {
+                p.name.clone()
+            }
+        })
+        .collect()
+}
+
+/// A parenthesised parameter list, or nothing when there are no parameters.
+fn ruby_signature(params: &[String]) -> String {
+    if params.is_empty() {
+        String::new()
+    } else {
+        format!("({})", params.join(", "))
+    }
 }
 
 /// Format a multi-line Rust doc comment as a Ruby block comment indented at
@@ -110,24 +115,8 @@ fn gen_service_class(out: &mut String, service: &ServiceDef, api: &ApiSurface, n
 
     {
         let ctor = &service.constructor;
-        let mut init_params = Vec::new();
-        let mut stored_args = Vec::new();
-
-        for p in &ctor.params {
-            let type_annotation = ruby_type_annotation(&p.ty);
-            if p.optional {
-                init_params.push(format!("{}: {} | nil = nil", p.name, type_annotation));
-            } else {
-                init_params.push(format!("{}: {}", p.name, type_annotation));
-            }
-            stored_args.push(p.name.clone());
-        }
-
-        let param_sig = if init_params.is_empty() {
-            String::new()
-        } else {
-            format!("({})", init_params.join(", "))
-        };
+        let param_sig = ruby_signature(&ruby_params(&ctor.params));
+        let stored_args: Vec<&str> = ctor.params.iter().map(|p| p.name.as_str()).collect();
 
         out.push_str(&render(
             "service_rb_initialize.rb.jinja",
@@ -140,19 +129,7 @@ fn gen_service_class(out: &mut String, service: &ServiceDef, api: &ApiSurface, n
     }
 
     for method in &service.configurators {
-        let mut params = Vec::new();
-        for p in &method.params {
-            if p.optional {
-                params.push(format!("{} = nil", p.name));
-            } else {
-                params.push(p.name.clone());
-            }
-        }
-        let param_sig = if params.is_empty() {
-            String::new()
-        } else {
-            format!("({})", params.join(", "))
-        };
+        let param_sig = ruby_signature(&ruby_params(&method.params));
         let method_name = &method.name;
 
         let params: Vec<&str> = method.params.iter().map(|p| p.name.as_str()).collect();
@@ -172,19 +149,7 @@ fn gen_service_class(out: &mut String, service: &ServiceDef, api: &ApiSurface, n
     }
 
     for ep in &service.entrypoints {
-        let mut params = Vec::new();
-        for p in &ep.params {
-            if p.optional {
-                params.push(format!("{} = nil", p.name));
-            } else {
-                params.push(p.name.clone());
-            }
-        }
-        let param_sig = if params.is_empty() {
-            String::new()
-        } else {
-            format!("({})", params.join(", "))
-        };
+        let param_sig = ruby_signature(&ruby_params(&ep.params));
         let ep_name = &ep.method;
 
         match ep.kind {
@@ -236,25 +201,10 @@ fn gen_registration_method(
 ) {
     let method_name = &reg.method;
 
-    let meta_params: Vec<String> = reg
-        .metadata_params
-        .iter()
-        .map(|p| {
-            let annotation = ruby_type_annotation(&p.ty);
-            if p.optional {
-                format!("{}: {} | nil = nil", p.name, annotation)
-            } else {
-                format!("{}: {}", p.name, annotation)
-            }
-        })
-        .collect();
-
-    let positional_params: Vec<&str> = reg.metadata_params.iter().map(|p| p.name.as_str()).collect();
-    let param_sig = if positional_params.is_empty() {
-        "(&block)".to_owned()
-    } else {
-        format!("({}, &block)", positional_params.join(", "))
-    };
+    let params = ruby_params(&reg.metadata_params);
+    let mut block_params = params.clone();
+    block_params.push("&block".to_owned());
+    let param_sig = ruby_signature(&block_params);
 
     let meta_names: Vec<&str> = reg.metadata_params.iter().map(|p| p.name.as_str()).collect();
     let meta_tuple = if meta_names.is_empty() {
@@ -275,12 +225,10 @@ fn gen_registration_method(
 
     let direct_name = format!("register_{method_name}");
     if direct_name != *method_name {
-        let direct_param_sig = if meta_params.is_empty() {
-            format!("({callback})", callback = reg.callback_param)
-        } else {
-            let positional_meta: Vec<String> = reg.metadata_params.iter().map(|p| p.name.clone()).collect();
-            format!("({}, {})", positional_meta.join(", "), reg.callback_param)
-        };
+        // The callback follows the metadata, so no metadata parameter may default. ~keep
+        let mut direct_params: Vec<String> = reg.metadata_params.iter().map(|p| p.name.clone()).collect();
+        direct_params.push(reg.callback_param.clone());
+        let direct_param_sig = ruby_signature(&direct_params);
         out.push_str(&render(
             "service_rb_direct_registration_method.rb.jinja",
             crate::alef_context! {
@@ -294,62 +242,21 @@ fn gen_registration_method(
     }
 
     for variant in &reg.variants {
-        gen_registration_variant(out, variant, reg);
+        gen_registration_variant(out, variant);
     }
 }
 
-fn gen_registration_variant(
-    out: &mut String,
-    variant: &crate::core::ir::RegistrationVariant,
-    base_reg: &RegistrationDef,
-) {
+fn gen_registration_variant(out: &mut String, variant: &crate::core::ir::RegistrationVariant) {
     let variant_name = &variant.name;
-    let _base_method = &base_reg.method;
 
-    let mut free_params_sig = Vec::new();
-    for param in &variant.signature_params {
-        let annotation = ruby_type_annotation(&param.ty);
-        if param.optional {
-            free_params_sig.push(format!("{}: {} | nil = nil", param.name, annotation));
-        } else {
-            free_params_sig.push(format!("{}: {}", param.name, annotation));
-        }
-    }
+    // Fixed arguments are Rust expressions that the glue supplies; Ruby passes only the rest,
+    // in `signature_params` order. ~keep
+    let meta_names: Vec<&str> = variant.signature_params.iter().map(|p| p.name.as_str()).collect();
+    let meta_tuple = format!("[{}]", meta_names.join(", "));
 
-    let mut meta_items = Vec::new();
-    if let Some(wc) = &variant.wrapper_call {
-        for arg in &wc.args {
-            match arg {
-                crate::core::ir::WrapperConstructorArg::Fixed {
-                    param_name: _,
-                    value_expr,
-                } => {
-                    meta_items.push(value_expr.clone());
-                }
-                crate::core::ir::WrapperConstructorArg::Free { param } => {
-                    meta_items.push(param.name.clone());
-                }
-            }
-        }
-    } else {
-        for override_ in &variant.overrides {
-            meta_items.push(override_.value_expr.clone());
-        }
-    }
-
-    let meta_tuple = if meta_items.is_empty() {
-        "[]".to_owned()
-    } else {
-        format!("[{}]", meta_items.join(", "))
-    };
-
-    let _ = variant.style;
-
-    let param_sig = if free_params_sig.is_empty() {
-        "(&block)".to_owned()
-    } else {
-        format!("({}, &block)", free_params_sig.join(", "))
-    };
+    let mut params = ruby_params(&variant.signature_params);
+    params.push("&block".to_owned());
+    let param_sig = ruby_signature(&params);
 
     let doc_comment = if let Some(doc) = &variant.doc {
         format_ruby_comment(doc, 6)
@@ -393,6 +300,8 @@ pub(super) fn gen_service_rs(api: &ApiSurface, config: &ResolvedCrateConfig) -> 
         names.dedup();
         names.iter().filter_map(|n| find_contract(api, n)).collect()
     };
+
+    out.push_str(&render("service_rs_dispatch.rs.jinja", crate::alef_context! {}));
 
     for contract in &referenced_contracts {
         gen_handler_bridge(&mut out, contract, &core_import);
@@ -478,11 +387,6 @@ fn gen_handler_bridge(out: &mut String, contract: &HandlerContractDef, core_impo
             tail => tail,
         },
     ));
-
-    out.push_str(&render(
-        "service_rs_ruby_proc_gvl_helpers.rs.jinja",
-        crate::alef_context! {},
-    ));
 }
 
 /// Emit a match arm for a registration variant shortcut (e.g., "get", "post").
@@ -512,72 +416,62 @@ fn gen_variant_match_arm(
         },
     ));
 
-    if let Some(wc) = &variant.wrapper_call {
-        let mut free_params = Vec::new();
-        for arg in &wc.args {
-            if let crate::core::ir::WrapperConstructorArg::Free { param } = arg {
-                free_params.push(param.clone());
-            }
-        }
-
-        if !free_params.is_empty() {
-            out.push_str(&render(
-                "service_rs_meta_array_extract.rs.jinja",
-                crate::alef_context! {},
-            ));
-
-            for (i, param) in free_params.iter().enumerate() {
-                render_metadata_param_extract(out, param, i, core_import, api);
-            }
-        }
-
-        let mut call_args = Vec::new();
-        for arg in &wc.args {
-            match arg {
-                crate::core::ir::WrapperConstructorArg::Fixed {
-                    param_name: _,
-                    value_expr,
-                } => {
-                    call_args.push(value_expr.clone());
-                }
-                crate::core::ir::WrapperConstructorArg::Free { param } => {
-                    call_args.push(param.name.clone());
-                }
-            }
-        }
-        let call_expr = format!(
-            "{}::{}({})",
-            wc.wrapper_type_path,
-            wc.constructor_method,
-            call_args.join(", ")
-        );
+    if !variant.signature_params.is_empty() {
         out.push_str(&render(
-            "service_rs_wrapper_owner_call.rs.jinja",
+            "service_rs_meta_array_extract.rs.jinja",
+            crate::alef_context! {},
+        ));
+        for (i, param) in variant.signature_params.iter().enumerate() {
+            render_metadata_param_extract(out, param, i, core_import, api);
+        }
+    }
+
+    let fixed = |name: &str| {
+        variant
+            .overrides
+            .iter()
+            .find(|o| o.param_name == name)
+            .map(|o| o.value_expr.clone())
+    };
+    let wrapper = variant.wrapper_call.as_ref();
+    if let Some(wc) = wrapper {
+        let call_args: Vec<String> = wc
+            .args
+            .iter()
+            .map(|arg| match arg {
+                crate::core::ir::WrapperConstructorArg::Fixed { value_expr, .. } => value_expr.clone(),
+                crate::core::ir::WrapperConstructorArg::Free { param } => param.name.clone(),
+            })
+            .collect();
+        out.push_str(&render(
+            "service_rs_wrapper_construct.rs.jinja",
             crate::alef_context! {
                 metadata_param => &wc.metadata_param,
                 wrapper_type_path => &wc.wrapper_type_path,
-                call_expr => &call_expr,
-                base_method => base_method,
-            },
-        ));
-    } else {
-        out.push_str(&render(
-            "service_rs_owner_call.rs.jinja",
-            crate::alef_context! {
-                method_name => base_method,
-                args => "",
-                fallible => base_reg.error_type.is_some(),
+                constructor_method => &wc.constructor_method,
+                args => call_args.join(", "),
             },
         ));
     }
-
-    if variant.wrapper_call.is_some() && base_reg.error_type.is_some() {
-        out.push_str(
-            "\n                    .map_err(|e| magnus::Error::new(ruby.exception_runtime_error(), e.to_string()))?;\n",
-        );
-    } else if variant.wrapper_call.is_some() {
-        out.push_str(";\n");
-    }
+    let args: Vec<String> = base_reg
+        .metadata_params
+        .iter()
+        .map(|param| {
+            if wrapper.is_some_and(|wc| wc.metadata_param == param.name) {
+                param.name.clone()
+            } else {
+                fixed(&param.name).unwrap_or_else(|| param.name.clone())
+            }
+        })
+        .collect();
+    out.push_str(&render(
+        "service_rs_owner_call.rs.jinja",
+        crate::alef_context! {
+            method_name => base_method,
+            args => args.join(", "),
+            fallible => base_reg.error_type.is_some(),
+        },
+    ));
     out.push_str("            }\n");
 }
 
@@ -749,7 +643,7 @@ fn gen_run_function(
             }
         }
     }
-    let ep_call = build_ep_call(ep, service, core_import);
+    let ep_call = build_ep_call(ep);
     out.push_str(&render(
         "service_rs_run_function_footer.rs.jinja",
         crate::alef_context! {
@@ -769,43 +663,33 @@ fn build_ctor_call(service: &ServiceDef, owner_path: &str, _core_import: &str) -
 
 /// Build the entrypoint invocation for a service method.
 ///
-/// For async entrypoints that consume `self` (e.g., `run(self)`), we release the
-/// GVL via `rb_thread_call_without_gvl` and drive a `new_current_thread` Tokio
-/// runtime on the same OS thread. This allows the handler bridge to call
-/// `rb_thread_call_with_gvl` from within the runtime's tasks.
-///
-/// Using `Handle::current().block_on()` fails because no Tokio reactor exists on
-/// the Ruby main thread. Using `spawn_blocking` would create a non-Ruby OS thread.
-fn build_ep_call(ep: &crate::core::ir::EntrypointDef, service: &ServiceDef, _core_import: &str) -> String {
+/// A `run` or async entrypoint runs on a server thread of its own, while the calling Ruby
+/// thread waits without the GVL and starts one Ruby thread per handler call. Only Ruby
+/// threads may call into Ruby, and a handler that blocks must not stop the server.
+fn build_ep_call(ep: &crate::core::ir::EntrypointDef) -> String {
     let ep_method = &ep.method;
-    let ep_args: Vec<String> = ep.params.iter().map(|p| p.name.clone()).collect();
-    let args_str = ep_args.join(", ");
-    let owner_path = &service.rust_path;
-    let fn_name = format!("{}_run", service.name.to_snake_case());
-    let bind = if matches!(ep.return_type, TypeRef::Unit) {
-        ""
-    } else {
-        "let _ = "
-    };
+    let args_str = ep.params.iter().map(|p| p.name.as_str()).collect::<Vec<_>>().join(", ");
 
-    if ep.is_async {
-        // SAFETY: called on a Ruby thread (GVL held); `rb_thread_call_without_gvl` releases
+    if ep.is_async || ep.kind == EntrypointKind::Run {
         render(
-            "service_rs_async_entrypoint_call.rs.jinja",
+            "service_rs_dispatch_entrypoint_call.rs.jinja",
             crate::alef_context! {
-                fn_name => fn_name,
-                owner_path => owner_path,
                 ep_method => ep_method,
                 args_str => args_str,
+                is_async => ep.is_async,
+                fallible => ep.error_type.is_some(),
             },
         )
-    } else if ep.error_type.is_some() {
-        format!(
-            "    {bind}owner.{ep_method}({args_str})\n        \
-             .map_err(|e| magnus::Error::new(ruby.exception_runtime_error(), e.to_string()))?;\n"
-        )
     } else {
-        format!("    {bind}owner.{ep_method}({args_str});\n")
+        render(
+            "service_rs_inline_entrypoint_call.rs.jinja",
+            crate::alef_context! {
+                ep_method => ep_method,
+                args_str => args_str,
+                bind => if matches!(ep.return_type, TypeRef::Unit) { "" } else { "let _ = " },
+                fallible => ep.error_type.is_some(),
+            },
+        )
     }
 }
 
@@ -860,7 +744,8 @@ pub fn generate(api: &ApiSurface, config: &ResolvedCrateConfig) -> anyhow::Resul
     use crate::core::config::resolve_output_dir;
 
     let output_dir = resolve_output_dir(config.output_paths.get("ruby"), &config.name, "crates/{name}-rb/src/");
-    let native_module_name = api.crate_name.to_upper_camel_case();
+    // The extension defines its module from the gem name. ~keep
+    let native_module_name = super::get_module_name(&config.ruby_gem_name());
 
     let service_rs = gen_service_rs(api, config);
 
