@@ -55,7 +55,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `alef e2e generate` and `alef test-apps generate` keep a newer `vitest`, `rollup` or `@types/node` pin from
   the committed `package.json`, such as one `alef update` raised (#1422).
 - `alef scaffold` formats what it writes, so it and `alef generate` leave the same bytes in shared manifests
-  such as `pyproject.toml` (#1419).
+  such as `pyproject.toml`. Only files the run wrote are formatted (#1419).
 - Formatting no longer names a file to poly beside the directory holding it, which made `poly fmt` fail with
   "file changed while it was being processed", for example on `.cargo/config.toml` (#1418).
 - `alef update` runs composer at the repository root when it holds `composer.json`, not in the PHP output
