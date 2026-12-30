@@ -1,6 +1,8 @@
     let caller = env.pid();
     std::thread::Builder::new()
         .name("alef-service".to_owned())
+        // A deep future overflows the default stack of a thread.
+        .stack_size(16 * 1024 * 1024)
         .spawn(move || {
             let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(move || -> Result<(), String> {
 {% if is_async %}                crate::alef_nif_runtime().block_on(async move {

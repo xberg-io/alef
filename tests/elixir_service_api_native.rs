@@ -21,6 +21,13 @@ use std::time::Duration;
 
 type BoxError = Box<dyn std::error::Error + Send + Sync>;
 
+#[inline(never)]
+fn burn(depth: u32) -> u8 {
+    let mut frame = [0u8; 64 * 1024];
+    std::hint::black_box(&mut frame);
+    if depth == 0 { frame[0] } else { burn(depth - 1).wrapping_add(frame[1]) }
+}
+
 pub trait Handler: Send + Sync {
     fn call(
         &self,
@@ -42,6 +49,8 @@ impl App {
         self.handlers.push((path, handler));
     }
     pub async fn run(self) -> Result<(), CoreError> {
+        // A deep future needs far more than the default stack of a thread. ~keep
+        burn(128);
         for (path, handler) in self.handlers {
             let request = serde_json::json!({ "path": path });
             if path == "/forever" {
