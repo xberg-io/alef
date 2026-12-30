@@ -551,11 +551,15 @@ fn resolve_call_info(
         .and_then(|o| if o.result_is_option { Some(true) } else { None })
         .unwrap_or(call.result_is_option);
     let returns_void = call.returns_void;
-    // result_is_bytes is read from either the call-level config (preferred —
-    // the byte-buffer FFI shape is identical across languages that use the
-    // same FFI crate) or the per-language override (back-compat with the
-    // pattern used by Java / PHP / etc.).
-    let result_is_bytes = call.result_is_bytes || overrides.is_some_and(|o| o.result_is_bytes);
+    // The header follows the core signature, so it decides wherever it resolves; `result_is_bytes`
+    // (call-level or per-language) covers a call the IR does not name. ~keep
+    let result_is_bytes = call
+        .core_lookup_name(lang)
+        .and_then(|name| ir.signature(&name))
+        .map_or_else(
+            || call.effective_result_is_bytes(lang),
+            |signature| signature.return_type.returns_bytes_out_params(),
+        );
     let extra_args = overrides.map(|o| o.extra_args.clone()).unwrap_or_default();
     let mut args = call.args.clone();
     // `ir` is the Rust core's IR, so this lookup wants the Rust identity and must NOT
@@ -879,7 +883,7 @@ fn unresolved_result_type_name(
             basis: UnverifiedBasis::IrAbsent,
         };
     }
-    if call_declares_non_struct_result(call, lang) {
+    if call_declares_non_struct_result(call, lang) || super::call_ir::call_returns_bytes(call, lang, ir) {
         tracing::debug!(
             call = %call.function,
             language = %lang,
@@ -1065,6 +1069,7 @@ fn c_visitor_fixture_has_typed_call(fixture: &Fixture, e2e_config: &E2eConfig, i
 mod allocation_check_tests;
 mod assertion_mock_capture;
 mod assertions;
+mod byte_buffer;
 mod bytes_arg;
 #[cfg(test)]
 mod bytes_len_arg_regression_tests;

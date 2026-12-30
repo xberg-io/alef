@@ -405,15 +405,7 @@ pub(crate) fn render_method_signature_with_override(
             format!("{}({})", name, params.join(", "))
         }
         Language::Ffi | Language::C | Language::Jni => {
-            let mut params: Vec<String> = method
-                .params
-                .iter()
-                .map(|p| {
-                    let pname = p.name.to_snake_case();
-                    let pty = doc_type(&p.ty, lang, ffi_prefix);
-                    format!("{pty} {pname}")
-                })
-                .collect();
+            let mut params = c_lowered_params(&method.params, &method.return_type, lang, ffi_prefix);
             // ~keep The backend always emits a leading scalar-handle receiver for a non-static
             // method (`gen_method_wrapper`, backends/ffi/gen_bindings/functions/orchestration.rs:
             // `params.push(format!("    {param_name}: {receiver_ty}"))` with `param_name = "this"`
@@ -429,11 +421,9 @@ pub(crate) fn render_method_signature_with_override(
             // the ABI is `int32_t`, not `void`. Skipped when a curated override already
             // supplied a return type (that string is trusted as-is).
             let has_return_override = signature_override.and_then(|o| o.return_type.as_deref()).is_some();
-            let ret = if matches!(lang, Language::Ffi | Language::C)
-                && !has_return_override
-                && matches!(method.return_type, TypeRef::Unit)
-                && method.error_type.is_some()
-            {
+            let reports_status = method.return_type.returns_bytes_out_params()
+                || (matches!(method.return_type, TypeRef::Unit) && method.error_type.is_some());
+            let ret = if !has_return_override && reports_status {
                 "int32_t".to_string()
             } else {
                 ret

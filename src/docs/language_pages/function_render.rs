@@ -12,6 +12,7 @@ use crate::docs::naming::{field_name, func_name, lang_code_fence};
 use crate::docs::rust_types::{rust_param_type_in, rust_return_type_in};
 use crate::docs::signatures::{render_elixir_fn_sig, render_function_signature, takes_abort_signal};
 use crate::docs::{doc_type, template_env, version_labels};
+use heck::ToSnakeCase;
 
 pub(super) fn push_version_annotation(out: &mut String, version: &VersionAnnotation) {
     if let Some(ref since) = version.since {
@@ -201,6 +202,17 @@ pub(super) fn push_parameters_table(
                 doc => escape_table_cell(&pdoc),
             },
         ));
+        if matches!(lang, Language::Ffi | Language::C) && matches!(param.ty, TypeRef::Bytes) {
+            out.push_str(&template_env::render(
+                "param_row.jinja",
+                crate::alef_context! {
+                    name => format!("{pname}_len"),
+                    ty => "uintptr_t",
+                    required => "Yes",
+                    doc => format!("Length of `{pname}` in bytes."),
+                },
+            ));
+        }
     }
     if abort_signal {
         out.push_str(&template_env::render(
@@ -249,6 +261,21 @@ pub(super) fn push_returns(
     );
 }
 
+/// The bytes leave through the out-pointer triple, and the return is the status.
+fn push_c_bytes_returns(out: &mut String, return_type: &TypeRef, fallible: bool, ffi_prefix: &str) {
+    let free_bytes = crate::codegen::c_consumer::free_bytes_symbol(&ffi_prefix.to_snake_case());
+    let failure = if fallible { "error" } else { "a null argument" };
+    let absent = if matches!(return_type, TypeRef::Optional(_)) {
+        " `out_ptr` is `NULL` when there is no value."
+    } else {
+        ""
+    };
+    out.push_str(&format!(
+        "**Returns:** `int32_t` status code -- `0` on success, `-1` on {failure}. The bytes are written to \
+         `out_ptr`, `out_len` and `out_cap`; release them with `{free_bytes}`.{absent}\n\n"
+    ));
+}
+
 pub(super) fn push_returns_with_override(out: &mut String, render: &ReturnsRender<'_>) {
     let &ReturnsRender {
         return_type,
@@ -286,6 +313,14 @@ pub(super) fn push_returns_with_override(out: &mut String, render: &ReturnsRende
             out.push_str("**Returns:** No return value.\n");
         }
         out.push('\n');
+        return;
+    }
+
+    if matches!(lang, Language::Ffi | Language::C)
+        && return_type_override.is_none()
+        && return_type.returns_bytes_out_params()
+    {
+        push_c_bytes_returns(out, return_type, error_type.is_some(), ffi_prefix);
         return;
     }
 

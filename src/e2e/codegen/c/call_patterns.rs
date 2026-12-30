@@ -502,6 +502,7 @@ pub(super) fn render_bytes_test_function(
     let handle_ty = crate::codegen::c_consumer::handle_type(prefix);
     let mut request_handle_vars: Vec<(String, String)> = Vec::new();
     let mut string_arg_exprs: Vec<String> = Vec::new();
+    let mut bytes_cleanup: Vec<String> = Vec::new();
 
     for arg in args {
         match arg.arg_type.as_str() {
@@ -567,6 +568,15 @@ pub(super) fn render_bytes_test_function(
                 };
                 string_arg_exprs.push(expr);
             }
+            "bytes" => {
+                let value = fixture.resolve_field_opt(&arg.field);
+                let rendered = super::bytes_arg::render_bytes_arg(&arg.name, value, documentation_snippet);
+                for line in &rendered.setup {
+                    let _ = writeln!(out, "    {line}");
+                }
+                string_arg_exprs.extend([rendered.ptr_expr, rendered.len_expr]);
+                bytes_cleanup.extend(rendered.cleanup);
+            }
             "handle" => {
                 // A pre-built scalar `AlefHandle` arg (not constructed via `_from_json`
                 // here) — not currently exercised by byte-buffer methods, but if one
@@ -616,10 +626,7 @@ pub(super) fn render_bytes_test_function(
     }
     let _ = writeln!(out, "    assert(client != 0 && \"failed to create client\");");
 
-    // Out-params for the byte buffer.
-    let _ = writeln!(out, "    uint8_t* out_ptr = NULL;");
-    let _ = writeln!(out, "    uintptr_t out_len = 0;");
-    let _ = writeln!(out, "    uintptr_t out_cap = 0;");
+    super::byte_buffer::render_out_params(out);
 
     // Build the comma-separated argument list: handles, then string args.
     let mut method_args: Vec<String> = Vec::new();
@@ -650,6 +657,9 @@ pub(super) fn render_bytes_test_function(
         out,
         "    int32_t status = {call_fn}(client{extra_args}, &out_ptr, &out_len, &out_cap);"
     );
+    for line in &bytes_cleanup {
+        let _ = writeln!(out, "    {line}");
+    }
 
     if expects_error {
         // ~keep The failure assert and the error epilogue both run BEFORE every `_free`:
@@ -682,41 +692,7 @@ pub(super) fn render_bytes_test_function(
         let _ = writeln!(out, "    assert(status == 0 && \"expected call to succeed\");");
     }
 
-    // Render assertions. For byte-buffer methods, the only meaningful per-field
-    // assertions are presence/length checks on the buffer itself. Field names
-    // (e.g. "audio", "content") are pseudo-fields — collapse them all to
-    // `out_len > 0`.
-    let mut emitted_len_check = false;
-    for assertion in &fixture.assertions {
-        // `mock.*` (alef issue #443) is not a pseudo-field of the byte buffer -- without this,
-        // any assertion type other than `not_error`/`not_empty`/`not_null` (every `mock.*`
-        // comparison included) fell into the catch-all "not meaningful on raw byte buffer"
-        // comment below. Intercept first. ~keep
-        if super::assertion_mock_capture::try_render_mock_capture_assertion(out, assertion) {
-            continue;
-        }
-        match assertion.assertion_type.as_str() {
-            "not_error" => {
-                // Already covered by the status == 0 assertion above.
-            }
-            "not_empty" | "not_null" => {
-                if !emitted_len_check {
-                    let _ = writeln!(out, "    assert(out_len > 0 && \"expected non-empty value\");");
-                    emitted_len_check = true;
-                }
-            }
-            _ => {
-                // Other assertion shapes (equals, contains, ...) don't apply to
-                // raw bytes; emit a comment so the test stays readable but does
-                // not emit broken accessor calls.
-                let _ = writeln!(
-                    out,
-                    "    /* skipped: assertion '{}' not meaningful on raw byte buffer */",
-                    assertion.assertion_type
-                );
-            }
-        }
-    }
+    super::byte_buffer::render_assertions(out, fixture);
 
     let _ = writeln!(out, "    {prefix}_free_bytes(out_ptr, out_len, out_cap);");
     for (_, var_name) in &request_handle_vars {

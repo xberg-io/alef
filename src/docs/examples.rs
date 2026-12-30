@@ -469,7 +469,8 @@ fn sample_bytes_value(lang: Language) -> String {
         Language::Elixir => "<<100, 97, 116, 97>>".to_string(),
         Language::R => "charToRaw(\"data\")".to_string(),
         Language::Rust => "b\"data\"".to_string(),
-        Language::Ffi | Language::C | Language::Jni => "(const uint8_t *)\"data\"".to_string(),
+        // The slice crosses as a pointer and a length.
+        Language::Ffi | Language::C | Language::Jni => "(const uint8_t *)\"data\", 4".to_string(),
         Language::Kotlin | Language::KotlinAndroid => "\"data\".toByteArray()".to_string(),
         Language::Swift => "Data(\"data\".utf8)".to_string(),
         Language::Dart => "Uint8List.fromList([100, 97, 116, 97])".to_string(),

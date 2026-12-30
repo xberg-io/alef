@@ -106,29 +106,10 @@ fn test_c_signature_and_example_agree_on_named_return_handle_type() {
 
 // ---------------------------------------------------------------------------
 // ~keep The C doc emitter (`render_c_fn_sig`, defined in signatures.rs rather than in this
-// test module) builds a signature purely from `FunctionDef.params`/`return_type` via
-// `doc_type`, one C parameter per IR parameter.
-// The real FFI backend does not: `orchestration.rs`'s free-function codegen (mirrored in
-// its method-codegen sibling ~570 lines earlier in the same file) appends a `<name>_len:
-// usize` companion parameter for every `TypeRef::Bytes` parameter, and three extra
-// `out_ptr`/`out_len`/`out_cap` out-parameters whenever the return type resolves to bytes
-// -- neither is IR-visible to `doc_type`, so no formula fix in `type_mapping.rs` alone can
-// close this gap. This test pins the correct, ABI-faithful shape; it is expected to fail
-// until `render_c_fn_sig` reads the emitted binding (cbindgen header) or the same
-// param-shaping logic `orchestration.rs` uses, instead of the bare IR.
-//
-// One qualification remains open, established while auditing task #67:
-//
-// "Read the cbindgen header" is only conditionally available. alef never runs cbindgen --
-// it emits `cbindgen.toml` plus a `build.rs` calling `cbindgen::generate`
-// (backends/ffi/templates/build_rs.jinja), so the header is produced by the *consumer's*
-// `cargo build`. `alef all` does build the FFI crate before the docs stage
-// (bin_cli/all_commands.rs:269 precedes :526, via `complete_generated_artifacts` ->
-// `ensure_ffi_header_freshness` at bin_cli/helpers.rs:40), so a fresh header exists there. A
-// bare `alef docs` (bin_cli/core_commands.rs:584-622) never calls it, so there is no header
-// at all. Any header-reading fix must therefore also decide what `alef docs` does when the
-// header is missing -- emitting a fabricated signature is the current, wrong answer;
-// omitting the signature is the honest one.
+// test module) lowers the IR the way the FFI backend does: a `TypeRef::Bytes` parameter is
+// followed by `<name>_len`, and a byte-buffer return becomes a status plus the
+// `out_ptr`/`out_len`/`out_cap` triple. `tests/ffi_byte_buffer_c_consumer.rs` compiles the
+// documented signature against the generated header.
 //
 // The other mismatch this comment used to describe -- the C arm of
 // `render_method_signature_with_override` naming the symbol `{prefix}_{method}` via `func_name`
@@ -149,8 +130,6 @@ fn test_c_signature_and_example_agree_on_named_return_handle_type() {
 // ---------------------------------------------------------------------------
 
 #[test]
-#[ignore = "pins the target shape for task #67 (render_c_fn_sig must read the cbindgen header); \
-            C doc signatures are a documentation defect, deferred as non-blocking for this release"]
 fn test_render_c_fn_sig_bytes_param_gets_length_companion_parameter() {
     let func = make_function(
         "ingest",
