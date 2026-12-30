@@ -67,10 +67,20 @@ impl client::TestClientRenderer for ZigTestClientRenderer {
         let _ = writeln!(out, "    defer _ = gpa.deinit();");
         let _ = writeln!(out, "    const allocator = gpa.allocator();");
 
+        let _ = writeln!(
+            out,
+            "    const base_url = if (std.c.getenv(\"SUT_URL\")) |v| std.mem.span(v) else if (std.c.getenv(\"MOCK_SERVER_URL\")) |v| std.mem.span(v) else {{"
+        );
+        let _ = writeln!(
+            out,
+            "        std.debug.print(\"SUT_URL is not set: start the server under test or export its address\\n\", .{{}});"
+        );
+        let _ = writeln!(out, "        return error.SutUrlNotSet;");
+        let _ = writeln!(out, "    }};");
         let _ = writeln!(out, "    var url_buf: [512]u8 = undefined;");
         let _ = writeln!(
             out,
-            "    const url = try std.fmt.bufPrint(&url_buf, \"{{s}}/fixtures/{escaped_fixture_id}\", .{{if (std.c.getenv(\"MOCK_SERVER_URL\")) |v| std.mem.span(v) else \"http://localhost:8080\"}});"
+            "    const url = try std.fmt.bufPrint(&url_buf, \"{{s}}/fixtures/{escaped_fixture_id}\", .{{base_url}});"
         );
 
         emit_extra_headers(out, ctx);

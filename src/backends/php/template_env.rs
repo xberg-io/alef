@@ -674,32 +674,12 @@ static TEMPLATES: &[(&str, &str)] = &[
         include_str!("templates/php_service_registration_factory_body.jinja"),
     ),
     (
+        "php_service_configuration_store.jinja",
+        include_str!("templates/php_service_configuration_store.jinja"),
+    ),
+    (
         "php_service_registration_store.jinja",
         include_str!("templates/php_service_registration_store.jinja"),
-    ),
-    (
-        "php_service_rust_function_start.jinja",
-        include_str!("templates/php_service_rust_function_start.jinja"),
-    ),
-    (
-        "php_service_rust_owner_init.jinja",
-        include_str!("templates/php_service_rust_owner_init.jinja"),
-    ),
-    (
-        "php_service_rust_registration_match_start.jinja",
-        include_str!("templates/php_service_rust_registration_match_start.jinja"),
-    ),
-    (
-        "php_service_rust_bridge_binding.jinja",
-        include_str!("templates/php_service_rust_bridge_binding.jinja"),
-    ),
-    (
-        "php_service_rust_metadata_binding.jinja",
-        include_str!("templates/php_service_rust_metadata_binding.jinja"),
-    ),
-    (
-        "php_service_rust_owner_registration_call.jinja",
-        include_str!("templates/php_service_rust_owner_registration_call.jinja"),
     ),
     (
         "php_service_variant_direct_body.jinja",
@@ -748,6 +728,18 @@ static TEMPLATES: &[(&str, &str)] = &[
     (
         "php_ahash_cow_value_let_binding.jinja",
         include_str!("templates/php_ahash_cow_value_let_binding.jinja"),
+    ),
+    (
+        "php_service_register.jinja",
+        include_str!("templates/php_service_register.jinja"),
+    ),
+    (
+        "php_service_rust_header.jinja",
+        include_str!("templates/php_service_rust_header.jinja"),
+    ),
+    (
+        "php_service_rust_function.jinja",
+        include_str!("templates/php_service_rust_function.jinja"),
     ),
     (
         "php_service_handler_bridge.jinja",

@@ -23,22 +23,10 @@ pub fn generate(api: &ApiSurface, config: &ResolvedCrateConfig) -> anyhow::Resul
 
     let service_cjs = strip_typescript_annotations(&service_ts);
 
-    let output_base = config
-        .node
-        .as_ref()
-        .and_then(|n| n.package_name.as_ref())
-        .map(|p| PathBuf::from(format!("packages/node/{}", p)))
-        .unwrap_or_else(|| PathBuf::from(format!("packages/node/{}", package_name)));
-
     Ok(vec![
         GeneratedFile {
             path: PathBuf::from(&output_dir).join("service.rs"),
             content: service_rs,
-            generated_header: true,
-        },
-        GeneratedFile {
-            path: output_base.join("service.ts"),
-            content: service_ts.clone(),
             generated_header: true,
         },
         GeneratedFile {

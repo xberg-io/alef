@@ -36,7 +36,10 @@ final class {{ test_class }} extends TestCase
     protected function setUp(): void
     {
         parent::setUp();
-        $baseUrl = (string)(getenv('MOCK_SERVER_URL') ?: 'http://localhost:8080');
+        $baseUrl = (string)(getenv('SUT_URL') ?: getenv('MOCK_SERVER_URL'));
+        if ($baseUrl === '') {
+            throw new \RuntimeException('SUT_URL is not set: start the server under test or export its address');
+        }
         $this->httpClient = new Client(['base_uri' => $baseUrl, 'http_errors' => false, 'decode_content' => false, 'allow_redirects' => false]);
     }
 {% endif %}

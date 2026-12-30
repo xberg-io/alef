@@ -7,7 +7,7 @@
 /// - `response_free` must release pointers returned by `callback` with the same
 ///   allocator family and remain valid for the lifetime of this service instance.
 /// - `context` is an opaque pointer passed to the callback on each invocation.
-///   The caller is responsible for keeping it valid.
+///   The caller keeps it valid for the lifetime of this service instance.
 /// Returns 0 on success, non-zero error code on failure.
 #[unsafe(no_mangle)]
 pub extern "C" fn {{ variant_fn_name }}(
@@ -17,8 +17,29 @@ pub extern "C" fn {{ variant_fn_name }}(
     context: *mut c_void{{ param_decls }}
 ) -> i32 {
     catch_ffi_panic(1, || {
+        {{ variant_fn_name }}_with_context_free(owner, callback, response_free, context, None{{ param_names }})
+    })
+}
+
+/// `{{ variant_fn_name }}` with a destructor for `context`.
+///
+/// # Safety
+/// As for `{{ variant_fn_name }}`, and `context_free`, when set, is called once with `context` when the handler
+/// is dropped, also when registration fails.
+#[unsafe(no_mangle)]
+pub extern "C" fn {{ variant_fn_name }}_with_context_free(
+    owner: AlefHandle,
+    callback: extern "C" fn(*mut c_void, *const c_char) -> *mut c_char,
+    response_free: extern "C" fn(*mut c_char),
+    context: *mut c_void,
+    context_free: Option<extern "C" fn(*mut c_void)>{{ param_decls }}
+) -> i32 {
+    catch_ffi_panic(1, || {
+    // Built first, so every failure below releases the context.
+    let context = Arc::new(AlefHandlerContext { context, context_free });
     if owner == 0 {
-        return 1; // Error: null pointer
+        set_last_error(ALEF_INVALID_HANDLE_ERROR, "zero is not a valid handle");
+        return 1;
     }
 {{ pre_wrapper_body }}    let {{ metadata_param }} = {{ wrapper_type_path }}::{{ constructor_method }}(
 {{ ctor_args }}    );

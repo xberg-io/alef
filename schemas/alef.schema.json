@@ -7336,7 +7336,7 @@
         },
         "skip_languages": {
           "default": [],
-          "description": "Language backends that should NOT generate a service API for this entry.\nValues must match canonical language names (`\"python\"`, `\"node\"`, etc.).",
+          "description": "Languages that get no host wrapper files for this service (`App.java`, `Service.php`,\n`service.ts` and the like). The native glue is still generated.\nValues must match canonical language names (`\"python\"`, `\"node\"`, etc.).",
           "items": {
             "type": "string"
           },

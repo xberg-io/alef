@@ -628,6 +628,10 @@ static TEMPLATES: &[(&str, &str)] = &[
         include_str!("templates/ffi_visitor_impl_method.jinja"),
     ),
     (
+        "service_api_null_check.rs.jinja",
+        include_str!("templates/service_api_null_check.rs.jinja"),
+    ),
+    (
         "service_api_rs_header.rs.jinja",
         include_str!("templates/service_api_rs_header.rs.jinja"),
     ),

@@ -436,6 +436,11 @@ static TEMPLATES: &[(&str, &str)] = &[
     ("service_init.jinja", include_str!("templates/service_init.jinja")),
     ("service_deinit.jinja", include_str!("templates/service_deinit.jinja")),
     (
+        "service_reexport.jinja",
+        include_str!("templates/service_reexport.jinja"),
+    ),
+    ("service_imports.jinja", include_str!("templates/service_imports.jinja")),
+    (
         "service_registration_method.jinja",
         include_str!("templates/service_registration_method.jinja"),
     ),

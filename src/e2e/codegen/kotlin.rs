@@ -153,11 +153,6 @@ impl E2eCodegen for KotlinE2eCodegen {
         // started and every request fails with `ConnectException`.
         if has_http_fixtures {
             files.push(GeneratedFile {
-                path: test_base.join("SutServerSetup.kt"),
-                content: project::render_sut_server_setup_kt(&kotlin_pkg_id),
-                generated_header: true,
-            });
-            files.push(GeneratedFile {
                 path: test_base.join("MockServerListener.kt"),
                 content: project::render_mock_server_listener_kt(&kotlin_pkg_id, &e2e_config.alt_host),
                 generated_header: true,

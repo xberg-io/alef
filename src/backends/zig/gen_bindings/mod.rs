@@ -543,6 +543,14 @@ impl Backend for ZigBackend {
             }
         }
 
+        let wrapped = config.service_wrapper_surface(&api, Language::Zig);
+        if !wrapped.as_ref().unwrap_or(&api).services.is_empty() {
+            content.push_str(&crate::backends::zig::template_env::render(
+                "service_reexport.jinja",
+                crate::alef_context! { module_name => &module_name },
+            ));
+        }
+
         let dir = resolve_output_dir(None, &config.name, "packages/zig/src");
         let path = PathBuf::from(dir).join(format!("{module_name}.zig"));
 

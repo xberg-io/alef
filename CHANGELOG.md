@@ -13,6 +13,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   sibling of its listener, with a self-signed certificate generated at run time, so a certificate-error fixture needs no
   public host. Set `ALEF_MOCK_TLS_CERT_OUT` to have the standalone binary write the public certificate, one path per server process. Only projects
   using the token get the code and the `rcgen` and `tokio-rustls` dependencies (#1377).
+- Extensions can rewrite, add or remove the service API files of each language through
+  `Extension::transform_service_api_files` (#1432).
 - `alef test --e2e --coverage` instruments the project's own `e2e` commands for Python (pytest-cov), Ruby (`Coverage`),
   C# (coverlet) and Java (JaCoCo), so these need no `e2e_coverage` command. The report names repository paths. The
   generated e2e projects depend on `pytest-cov` and `coverlet.collector`: run `alef e2e generate` once (#1297).
@@ -40,6 +42,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **Breaking:** Swift services: `ServiceError.registrationFailed` carries the message, and only the configurators
+  listed in `[[crates.services]]` exist. Dart service registrations throw instead of returning a status (#1434).
+- **Breaking:** generated e2e HTTP tests no longer fall back to a built-in server address. They use `SUT_URL`, else
+  `MOCK_SERVER_URL` (Java also reads the `SUT_URL` and `mockServerUrl` system properties), and fail when none is
+  set. An explicit `SUT_URL` wins in every language. PHP and Java tests now reach the server their harness starts, and
+  the unused Kotlin `SutServerSetup.kt` is no longer generated (#1442).
+- The TypeScript e2e global setup keeps a preset `MOCK_SERVER_URL` when `SUT_URL` names another server (#1442).
+- **Breaking:** `[[crates.services]] skip_languages` leaves out the host wrapper files (`App.java`, `Service.php`, `service.ts`,
+  the Zig service module and the like) for that language; the native glue is still generated. It had no effect
+  before (#1432).
+- Node: the unused second `service.ts` under `packages/node` is no longer written (#1432).
 - Ruby, Elixir and R: without `[crates.output]` or `[workspace.output_template]`, the sources are written into the
   crate the scaffold creates and the Elixir modules under `lib/`, not into the package root (#1341). Delete the
   files an earlier run left in `packages/ruby`, `packages/elixir`, `packages/r` and `packages/rR`, and any
@@ -49,6 +62,30 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Swift services: `config(host:port:)` applies both and throws on failure, a rejected registration throws
+  `ServiceError.registrationFailed`, a `String` registration argument no longer crashes, an unreadable handler reply
+  is an error, and the handler bridge follows `dispatch_extra_params` (#1434).
+- Dart services: a rejected registration is an error, the generated crate no longer imports types of one consumer,
+  and an async `run` no longer panics (#1434).
+- Swift services: a handler that registers or configures while `run` is calling it gets "service already consumed"
+  instead of aborting the process (#1434).
+- PHP services: `service.rs` compiles and is part of the extension, and the owner class no longer declares the
+  registration and entrypoint methods it cannot implement (#1438).
+- PHP services: configurator values reach the core before the handlers are registered, and a rejected configuration
+  throws from the entrypoint instead of being ignored (#1456).
+- PHP services: a configurator taking an optional borrowed struct or enum compiles (#1456).
+- Zig services: the service module imports every type it names and is reachable from the module root as
+  `service_api` (#1438).
+- PHP: `config.m4` builds and installs a loadable extension with `phpize`, and passes `[crates.php] feature_gate` to
+  cargo (#1441).
+- FFI services: a configurator that changes the service in place (`&mut self`), or that can fail, compiles and
+  reports its error.
+- FFI services: every registration function has a `_with_context_free` form that takes a destructor for `context`,
+  called once when the handler is dropped, also when registration fails. A handler reports why it failed with
+  `<prefix>_service_set_handler_error` before returning null. Every non-zero service return now sets the last error,
+  and a registration on a consumed service no longer returns 0 (#1446).
+- FFI services: `context_free` of a handler that was not registered runs after the service handle is unlocked, so it
+  may call back into the library (#1446).
 - Dart e2e tests pass `dart analyze` with trait-bridge stubs: a numeric vector return is a typed list,
   an optional parameter is nullable, `Uint64List` comes from flutter_rust_bridge and `dart:typed_data` is imported
   only when used. Error field checks compare `u64` and `usize` values as `BigInt`.

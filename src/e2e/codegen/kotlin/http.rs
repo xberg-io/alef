@@ -76,15 +76,11 @@ impl client::TestClientRenderer for KotlinTestClientRenderer {
         // Java's HttpClient restricts certain headers that cannot be set programmatically.
         const JAVA_RESTRICTED_HEADERS: &[&str] = &["connection", "content-length", "expect", "host", "upgrade"];
 
-        // Resolution order: an externally preset SUT_URL (env or system property,
-        // e.g. from `alef test-apps run` pointing at a real bound app) wins.
-        // Otherwise fall back to the `mockServerUrl` system property populated by
-        // `MockServerListener`'s spawned `mock-server` binary (mirrors the Java
-        // backend's `mock_url_list` resolution in args.rs), then the historical
-        // hardcoded default as a last resort.
+        // An explicit SUT_URL wins, then the mock server: a preset `MOCK_SERVER_URL`, or the
+        // `mockServerUrl` property of the one `MockServerListener` spawned.
         let _ = writeln!(
             out,
-            "        val baseUrl = System.getenv(\"SUT_URL\") ?: System.getProperty(\"SUT_URL\") ?: System.getProperty(\"mockServerUrl\") ?: \"http://127.0.0.1:8007\""
+            "        val baseUrl = System.getenv(\"SUT_URL\") ?: System.getProperty(\"SUT_URL\") ?: System.getenv(\"MOCK_SERVER_URL\") ?: System.getProperty(\"mockServerUrl\") ?: error(\"SUT_URL is not set: start the server under test or export its address\")"
         );
         // fixture_path is already namespaced like /fixtures/delete_remove_resource from http_call
         // URL-encode special characters in the path to avoid URISyntaxException (e.g., pipe → %7C)
@@ -294,8 +290,7 @@ mod tests {
 
     /// Regression: without a preset `SUT_URL`, the base URL must fall back to
     /// the `mockServerUrl` system property populated by the now-wired
-    /// `MockServerListener` (spawned `mock-server` binary) before the
-    /// hardcoded default — otherwise every request fails with
+    /// `MockServerListener` (spawned `mock-server` binary) — otherwise every request fails with
     /// `ConnectException` against a server that was never started.
     #[test]
     fn render_call_base_url_falls_back_to_mock_server_url_property() {

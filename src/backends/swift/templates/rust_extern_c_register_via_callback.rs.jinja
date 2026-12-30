@@ -15,16 +15,17 @@
 // convention (which the Swift compiler has no visibility into here) does not apply.
 // Swift instead hands over the wrapper's heap address (obtained via the
 // `<Type>RawPtr` bridge shim) as an OpaquePointer, matching the `app` pointer above.
+// Returns null on success, and otherwise the failure message, which the caller releases with `free`.
 #[allow(improper_ctypes_definitions)]
 #[unsafe(no_mangle)]
 pub extern "C" fn {{ service_snake }}_{{ reg_snake }}_via_callback(
     app: *mut {{ service_name }},
 {%- for meta_param in metadata_params %}
-    {{ meta_param.name }}: {% if meta_param.is_opaque_wrapper %}*mut {{ meta_param.rust_type }}{% else %}{{ meta_param.rust_type }}{% endif %},
+    {{ meta_param.name }}: {% if meta_param.is_opaque_wrapper %}*mut {{ meta_param.rust_type }}{% elif meta_param.rust_type == "String" %}*const std::ffi::c_char{% else %}{{ meta_param.rust_type }}{% endif %},
 {%- endfor %}
     ctx: *mut std::ffi::c_void,
     callback: extern "C" fn(*mut std::ffi::c_void, *const u8, usize) -> *mut u8,
-) -> i32 {
+) -> *mut std::ffi::c_char {
     // SAFETY: The caller guarantees a valid, live pointer to the service instance.
     let app = unsafe { &mut *app };
 {%- for meta_param in metadata_params %}
@@ -35,74 +36,39 @@ pub extern "C" fn {{ service_snake }}_{{ reg_snake }}_via_callback(
     // rather than take ownership so the swift-bridge-managed class is released
     // normally by Swift's ARC once the call returns.
     let {{ meta_param.name }} = unsafe { &*{{ meta_param.name }} };
+{%- elif meta_param.rust_type == "String" %}
+    // SAFETY: Swift passes a NUL-terminated string that lives for the duration of this call.
+    let {{ meta_param.name }} = unsafe { std::ffi::CStr::from_ptr({{ meta_param.name }}) }.to_string_lossy().into_owned();
 {%- endif %}
 {%- endfor %}
 
     // Wrap the raw C callback function as Arc<dyn {{ trait_path }}>.
     let handler: std::sync::Arc<dyn {{ trait_path }}> =
-        std::sync::Arc::new(SwiftCCallbackHandler { ctx, callback });
+        std::sync::Arc::new({{ handler_name }} { ctx, callback });
 
     // Call the service's registration method with metadata params positionally + handler.
     // Named metadata params arrive as swift-bridge tuple-struct wrappers; `.0` unwraps to
     // the inner library type the service method expects. Opaque-wrapper params are borrowed
     // (see above), so `.clone()` is required to move an owned value into the call.
-    app.inner.blocking_lock().as_mut().map_or(-1, |service| {
-        // Discard the registration result — the host-side wrapper conveys errors via
-        // status code only at this boundary; richer reporting is the service's job.
-        let _ = service.{{ method_name }}(
+    let mut guard = app.inner.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+    let Some(service) = guard.as_mut() else {
+        return swift_error_string("the service was already consumed");
+    };
+{%- if fallible %}
+    if let Err(error) = service.{{ method_name }}(
+{%- else %}
+    service.{{ method_name }}(
+{%- endif %}
 {%- for meta_param in metadata_params %}
-            {{ meta_param.name }}{% if meta_param.is_opaque_wrapper %}.0.clone(){% endif %},
+        {{ meta_param.name }}{% if meta_param.is_opaque_wrapper %}.0.clone(){% endif %},
 {%- endfor %}
-            handler,
-        );
-        0
-    })
-}
-
-// Internal handler wrapper that adapts a raw C callback to the configured handler trait.
-struct SwiftCCallbackHandler {
-    ctx: *mut std::ffi::c_void,
-    callback: extern "C" fn(*mut std::ffi::c_void, *const u8, usize) -> *mut u8,
-}
-
-unsafe impl Send for SwiftCCallbackHandler {}
-unsafe impl Sync for SwiftCCallbackHandler {}
-
-impl {{ trait_path }} for SwiftCCallbackHandler {
-    fn call(
-        &self,
-        _request: {{ source_crate }}::Request<{{ source_crate }}::Body>,
-        request_data: {{ request_path }},
-    ) -> std::pin::Pin<Box<dyn std::future::Future<Output = {{ output_type }}> + Send + '_>> {
-        Box::pin(async move {
-            // Serialise request → JSON; on error, defer to the library-supplied adapter
-            // so no HTTP-specific types (StatusCode, axum::Body) leak into this generic
-            // codegen template.
-            let req_json = match serde_json::to_string(&request_data) {
-                Ok(s) => s,
-                Err(e) => {
-                    let outcome: Result<{{ response_path }}, Box<dyn std::error::Error + Send + Sync>> =
-                        Err(Box::new(e));
-                    return {{ response_adapter }};
-                }
-            };
-            let req_bytes = req_json.as_bytes();
-            let resp_ptr = (self.callback)(self.ctx, req_bytes.as_ptr(), req_bytes.len());
-
-            // SAFETY: callback returns heap-allocated C string per contract; we must free it.
-            let resp_str = if resp_ptr.is_null() {
-                "{}".to_string()
-            } else {
-                let c_str = unsafe { std::ffi::CStr::from_ptr(resp_ptr as *const _) };
-                let s = c_str.to_string_lossy().into_owned();
-                unsafe { libc::free(resp_ptr as *mut _); }
-                s
-            };
-
-            let resp: {{ response_path }} = serde_json::from_str(&resp_str)
-                .unwrap_or_else(|_| {{ response_path }}::default());
-            let outcome: Result<{{ response_path }}, Box<dyn std::error::Error + Send + Sync>> = Ok(resp);
-            {{ response_adapter }}
-        })
+        handler,
+{%- if fallible %}
+    ) {
+        return swift_error_string(&error.to_string());
     }
+{%- else %}
+    );
+{%- endif %}
+    std::ptr::null_mut()
 }

@@ -15,7 +15,7 @@
 use crate::core::backend::GeneratedFile;
 use crate::core::config::ResolvedCrateConfig;
 use crate::core::ir::{
-    ApiSurface, EntrypointKind, HandlerContractDef, RegistrationDef, RegistrationVariant, ServiceDef, TypeRef,
+    ApiSurface, EntrypointKind, HandlerContractDef, ParamDef, RegistrationDef, RegistrationVariant, ServiceDef, TypeRef,
 };
 use heck::ToSnakeCase;
 use std::path::PathBuf;
@@ -70,19 +70,88 @@ fn typeref_to_zig_type(ty: &TypeRef) -> String {
     }
 }
 
-fn service_param_decl(name: &str, zig_type: &str, multiline: bool) -> String {
-    if multiline {
-        format!(",\n        {name}: {zig_type}")
-    } else {
-        format!(", {name}: {zig_type}")
-    }
+/// How one metadata or entrypoint parameter is declared in Zig and handed to the C entry point.
+#[derive(Default)]
+struct ServiceParams {
+    decls: String,
+    /// Statements that turn a parameter into its C form before the call.
+    prelude: String,
+    args: String,
 }
 
-fn service_arg(name: &str, ty: &TypeRef, api: &ApiSurface) -> String {
-    match ty {
-        TypeRef::Named(n) if api.types.iter().any(|t| t.name == *n) => format!(",\n            {name}._handle"),
-        _ => format!(",\n            {name}"),
+/// Lower `params` as the main module does: an opaque type by its handle, a serializable struct from
+/// its JSON text, and an enum by its discriminant.
+fn service_params<'a>(
+    params: impl Iterator<Item = &'a ParamDef>,
+    api: &ApiSurface,
+    prefix: &str,
+    multiline: bool,
+    failure: &str,
+) -> ServiceParams {
+    let mut out = ServiceParams::default();
+    for param in params {
+        let name = &param.name;
+        let (zig_type, arg) = match &param.ty {
+            TypeRef::Named(n) => match api.types.iter().find(|t| t.name == *n) {
+                Some(ty) if ty.is_opaque || !ty.has_serde => (format!("*{n}"), format!("{name}._handle")),
+                Some(_) => {
+                    out.prelude.push_str(&crate::backends::zig::template_env::render(
+                        "opaque_param_named_from_json.jinja",
+                        crate::alef_context! {
+                            indent => "        ",
+                            name => name,
+                            prefix => prefix,
+                            snake => n.to_snake_case(),
+                            json_error_return => format!("return {failure};"),
+                        },
+                    ));
+                    ("[]const u8".to_owned(), format!("{name}_handle"))
+                }
+                None if api.enums.iter().any(|e| e.name == *n) => {
+                    out.prelude.push_str(&crate::backends::zig::template_env::render(
+                        "opaque_param_enum_i32.jinja",
+                        crate::alef_context! { indent => "        ", name => name },
+                    ));
+                    (n.clone(), format!("{name}_i32"))
+                }
+                None => (n.clone(), name.clone()),
+            },
+            ty => (typeref_to_zig_type(ty), name.clone()),
+        };
+        let separator = if multiline { ",\n        " } else { ", " };
+        out.decls.push_str(&format!("{separator}{name}: {zig_type}"));
+        out.args.push_str(&format!(",\n            {arg}"));
     }
+    out
+}
+
+/// The names `service.zig` takes from the module root: every type its signatures name, and the ABI
+/// check its guarded entry points call.
+fn root_imports(api: &ApiSurface, config: &ResolvedCrateConfig) -> Vec<String> {
+    let mut names = std::collections::BTreeSet::new();
+    for service in &api.services {
+        let params = service
+            .registrations
+            .iter()
+            .flat_map(|reg| {
+                reg.metadata_params
+                    .iter()
+                    .chain(reg.variants.iter().flat_map(|variant| variant.signature_params.iter()))
+            })
+            .chain(service.entrypoints.iter().flat_map(|ep| ep.params.iter()));
+        for param in params {
+            let TypeRef::Named(n) = &param.ty else { continue };
+            let opaque = api.types.iter().any(|t| t.name == *n && (t.is_opaque || !t.has_serde));
+            if opaque || api.enums.iter().any(|e| e.name == *n) {
+                names.insert(n.clone());
+            }
+        }
+    }
+    let mut imports: Vec<String> = names.into_iter().collect();
+    if config.ffi_abi_version().is_some() {
+        imports.push("checkAbiVersion".to_owned());
+    }
+    imports
 }
 
 /// Generate the Zig service wrapper module (`service.zig`).
@@ -99,7 +168,15 @@ fn gen_service_zig(api: &ApiSurface, config: &ResolvedCrateConfig) -> String {
     out.push_str(crate::core::hash::SELF_MARKING_HEADER_LINE);
     out.push_str("\n\n");
     out.push_str("const std = @import(\"std\");\n");
-    out.push_str("const c = @import(\"c\");\n\n");
+    out.push_str("const c = @import(\"c\");\n");
+    out.push_str(&crate::backends::zig::template_env::render(
+        "service_imports.jinja",
+        crate::alef_context! {
+            module_name => config.name.replace('-', "_"),
+            imports => root_imports(api, config),
+        },
+    ));
+    out.push('\n');
 
     for service in &api.services {
         gen_service_struct(&mut out, service, api, &prefix, &prefix_lower);
@@ -160,29 +237,17 @@ fn gen_registration_method(
     let service_name = &service.name;
 
     let _contract = find_contract(api, &reg.callback_contract).expect("contract not found");
-
-    let mut params_decl = String::new();
-    for meta_param in &reg.metadata_params {
-        let zig_type = match &meta_param.ty {
-            TypeRef::Named(n) if api.types.iter().any(|t| t.name == *n) => format!("*{}", n),
-            ty => typeref_to_zig_type(ty),
-        };
-        params_decl.push_str(&service_param_decl(&meta_param.name, &zig_type, true));
-    }
-
-    let mut args = String::new();
-    for meta_param in &reg.metadata_params {
-        args.push_str(&service_arg(&meta_param.name, &meta_param.ty, api));
-    }
+    let params = service_params(reg.metadata_params.iter(), api, prefix_lower, true, "1");
     out.push_str(&crate::backends::zig::template_env::render(
         "service_registration_method.jinja",
         crate::alef_context! {
             doc => format!("Register a handler for method '{}'", reg.method),
             method_name => reg_method_snake,
             service_name => service_name,
-            params_decl,
+            params_decl => params.decls,
+            prelude => params.prelude,
             c_fn => format!("{prefix_lower}_{service_snake}_register_{reg_method_snake}"),
-            args,
+            args => params.args,
         },
     ));
 
@@ -204,19 +269,7 @@ fn gen_registration_variant_method(
     let service_snake = service.name.to_snake_case();
     let variant_name = &variant.name;
 
-    let mut params_decl = String::new();
-    for param in &variant.signature_params {
-        let zig_type = match &param.ty {
-            TypeRef::Named(n) if api.types.iter().any(|t| t.name == *n) => format!("*{}", n),
-            ty => typeref_to_zig_type(ty),
-        };
-        params_decl.push_str(&service_param_decl(&param.name, &zig_type, true));
-    }
-
-    let mut args = String::new();
-    for param in &variant.signature_params {
-        args.push_str(&service_arg(&param.name, &param.ty, api));
-    }
+    let params = service_params(variant.signature_params.iter(), api, prefix_lower, true, "1");
     let default_doc = format!("Register a handler for {variant_name}");
     out.push_str(&crate::backends::zig::template_env::render(
         "service_registration_method.jinja",
@@ -224,9 +277,10 @@ fn gen_registration_variant_method(
             doc => variant.doc.as_deref().unwrap_or(&default_doc),
             method_name => variant_name,
             service_name => service_name,
-            params_decl,
+            params_decl => params.decls,
+            prelude => params.prelude,
             c_fn => format!("{prefix_lower}_{service_snake}_{variant_name}"),
-            args,
+            args => params.args,
         },
     ));
 }
@@ -251,31 +305,21 @@ fn gen_entrypoint_method(
     let returns_opaque = matches!(&ep.return_type, TypeRef::Named(n) if api.types.iter().any(|t| t.name == *n));
     let return_type = if returns_opaque { "?*anyopaque" } else { "c_int" };
 
-    let mut params_decl = String::new();
-    for ep_param in &ep.params {
-        let zig_type = match &ep_param.ty {
-            TypeRef::Named(n) if api.types.iter().any(|t| t.name == *n) => "*anyopaque".to_owned(),
-            ty => typeref_to_zig_type(ty),
-        };
-        params_decl.push_str(&service_param_decl(&ep_param.name, &zig_type, false));
-    }
-
-    let mut args = String::new();
-    for ep_param in &ep.params {
-        args.push_str(&service_arg(&ep_param.name, &ep_param.ty, api));
-    }
+    let null_return = if returns_opaque { "null" } else { "1" };
+    let params = service_params(ep.params.iter(), api, prefix_lower, false, null_return);
     out.push_str(&crate::backends::zig::template_env::render(
         "service_entrypoint_method.jinja",
         crate::alef_context! {
             ep_method => ep_method,
             method_name => ep_name_snake,
             service_name => service_name,
-            params_decl,
+            params_decl => params.decls,
+            prelude => params.prelude,
             return_type,
-            null_return => if returns_opaque { "null" } else { "1" },
+            null_return,
             returns_opaque,
             c_fn => format!("{prefix_lower}_{service_snake}_ep_{ep_name_snake}"),
-            args,
+            args => params.args,
         },
     ));
 }
@@ -283,7 +327,8 @@ fn gen_entrypoint_method(
 /// Generate all service-API files for the Zig backend.
 ///
 /// Returns one `GeneratedFile` when services are present:
-/// - `{output_dir}/service.zig`   — Zig service wrapper
+/// - `{output_dir}/{module}_service.zig`   — Zig service wrapper, re-exported as `service_api` by the
+///   module root
 pub fn generate(api: &ApiSurface, config: &ResolvedCrateConfig) -> anyhow::Result<Vec<GeneratedFile>> {
     if api.services.is_empty() {
         return Ok(vec![]);

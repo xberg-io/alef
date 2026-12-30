@@ -1,0 +1,4 @@
+    if {{ name }}.is_null() {
+        set_last_error(ALEF_FFI_INVALID_ARGUMENT_ERROR, "null pointer passed for parameter `{{ name }}`");
+        return {{ null_return }};
+    }

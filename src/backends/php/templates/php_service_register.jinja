@@ -1,0 +1,8 @@
+
+/// Add the service entry points to the extension module.
+pub(crate) fn register(builder: ModuleBuilder<'_>) -> ModuleBuilder<'_> {
+    builder
+{% for name in names %}
+        .function(wrap_function!({{ name }}))
+{% endfor %}
+}

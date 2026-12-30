@@ -1,11 +1,11 @@
 {%- if doc %}
 {{ doc }}{%- endif %}
     @discardableResult
-    public func {{ config_camel }}() -> Self {
-        guard let inner = inner else { return self }
-        // swift-bridge emits `fn config(client: &mut App);` as a free Swift function
-        // `RustBridge.{{ config_camel }}(_ client: AppRefMut)`; the wrapper class itself
-        // does not gain `inner.config()`. Call through the module function instead.
-        RustBridge.{{ config_camel }}(inner)
+    public func {{ config.camel }}({% for param in config.params %}{{ param.name }}: {{ param.swift_type }}{% if not loop.last %}, {% endif %}{% endfor %}) throws -> Self {
+        guard let inner = inner else { throw ServiceError.invalidHandle }
+        let message = RustBridge.{{ config.camel }}(inner{% for param in config.params %}, {{ param.name }}{% endfor %}).toString()
+        if !message.isEmpty {
+            throw ServiceError.runtime(message)
+        }
         return self
     }

@@ -5,9 +5,14 @@
         // field, so the consumer module cannot reach it directly.
         #[swift_bridge(swift_name = "{{ service_camel }}RawPtr")]
         fn {{ service_snake }}_raw_ptr(client: &mut {{ service_name }}) -> usize;
+{%- for ty in handle_types %}
+        #[swift_bridge(swift_name = "{{ ty.swift_name }}")]
+        fn {{ ty.fn_snake }}(client: &mut {{ ty.name }}) -> usize;
+{%- endfor %}
 {%- for config in configurators %}
         #[swift_bridge(swift_name = "{{ config.camel }}")]
-        fn {{ config.name }}(client: &mut {{ service_name }});
+        fn {{ config.name }}(client: &mut {{ service_name }}
+{%- for param in config.params %}, {{ param.name }}: {{ param.rust_type }}{% endfor %}) -> String;
 {%- endfor %}
 {%- for ep in entrypoints %}
         #[swift_bridge(swift_name = "{{ ep.camel }}")]

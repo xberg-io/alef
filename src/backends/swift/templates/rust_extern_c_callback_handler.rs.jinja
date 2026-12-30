@@ -1,0 +1,35 @@
+// Adapts a raw C callback to `{{ trait_path }}`.
+struct {{ handler_name }} {
+    ctx: *mut std::ffi::c_void,
+    callback: extern "C" fn(*mut std::ffi::c_void, *const u8, usize) -> *mut u8,
+}
+
+// SAFETY: the context and callback are opaque host pointers, which the Swift wrapper keeps alive and
+// callable from any thread for as long as the service lives.
+unsafe impl Send for {{ handler_name }} {}
+unsafe impl Sync for {{ handler_name }} {}
+
+impl {{ trait_path }} for {{ handler_name }} {
+    fn {{ dispatch_name }}(
+        &self{{ extra_params }},
+        {{ wire_name }}: {{ request_path }},
+    ) -> std::pin::Pin<Box<dyn std::future::Future<Output = {{ output_type }}> + Send + '_>> {
+        Box::pin(async move {
+            let reply = (|| -> Result<{{ response_path }}, Box<dyn std::error::Error + Send + Sync>> {
+                let request_json = serde_json::to_string(&{{ wire_name }})?;
+                let bytes = request_json.as_bytes();
+                let response = (self.callback)(self.ctx, bytes.as_ptr(), bytes.len());
+                if response.is_null() {
+                    return Err("the handler returned no response".into());
+                }
+                // SAFETY: the callback returns a heap-allocated C string, which this releases.
+                let text = unsafe { std::ffi::CStr::from_ptr(response.cast()) }.to_string_lossy().into_owned();
+                // SAFETY: `response` was allocated by the callback and is not used again.
+                unsafe { libc::free(response.cast()) };
+                serde_json::from_str(&text).map_err(|error| format!("unreadable handler response: {error}").into())
+            })();
+            let outcome: Result<{{ response_path }}, Box<dyn std::error::Error + Send + Sync>> = reply;
+            {{ response_adapter }}
+        })
+    }
+}

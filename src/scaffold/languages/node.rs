@@ -618,7 +618,8 @@ pub(crate) fn scaffold_node(api: &ApiSurface, config: &ResolvedCrateConfig) -> a
         .collect::<Vec<_>>()
         .join(",\n");
 
-    let has_service_api = !api.services.is_empty();
+    let wrapped = config.service_wrapper_surface(api, crate::core::config::Language::Node);
+    let has_service_api = !wrapped.as_ref().unwrap_or(api).services.is_empty();
     let entrypoint = if has_service_api {
         "index-wrapper.cjs"
     } else {

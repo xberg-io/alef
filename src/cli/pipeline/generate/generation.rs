@@ -1,3 +1,5 @@
+mod service;
+
 use super::validation::validate_generation_api;
 use crate::cli::{cache, registry};
 use crate::codegen::generators::trait_bridge;
@@ -290,6 +292,8 @@ fn generate_stubs_impl(
             // surface, with an excluded bridge's carrier field pruned (alef #480). ~keep
             let pruned = config.trait_bridge_language_surface(validated_api.api(), lang);
             let validated_api = trait_bridge::validated_language_surface(&pruned, validated_api);
+            let wrappers = config.service_wrapper_surface(validated_api.api(), lang);
+            let validated_api = trait_bridge::validated_language_surface(&wrappers, validated_api);
             let files = backend.generate_type_stubs_checked(validated_api, config)?;
             Ok((lang, files))
         })
@@ -348,7 +352,7 @@ fn generate_service_api_impl(
             // surface, with an excluded bridge's carrier field pruned (alef #480). ~keep
             let pruned = config.trait_bridge_language_surface(validated_api.api(), lang);
             let validated_api = trait_bridge::validated_language_surface(&pruned, validated_api);
-            let files = backend.generate_service_api_checked(validated_api, config)?;
+            let files = service::generate_for_language(&*backend, validated_api, config, config_path, lang)?;
             Ok((lang, files))
         })
         .collect::<anyhow::Result<Vec<_>>>()?
@@ -461,6 +465,8 @@ pub fn generate_public_api(
             // surface, with an excluded bridge's carrier field pruned (alef #480). ~keep
             let pruned = config.trait_bridge_language_surface(validated_api.api(), lang);
             let validated_api = trait_bridge::validated_language_surface(&pruned, validated_api);
+            let wrappers = config.service_wrapper_surface(validated_api.api(), lang);
+            let validated_api = trait_bridge::validated_language_surface(&wrappers, validated_api);
             let mut files = backend.generate_public_api_checked(validated_api, config)?;
 
             crate::with_extensions(|exts| {

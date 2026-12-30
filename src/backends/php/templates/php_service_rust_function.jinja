@@ -1,0 +1,98 @@
+/// Drive `{{ owner_path }}::{{ ep_method }}` from PHP.
+///
+/// Each entry in `registrations` is an array of `[method_name, metadata_array, callable]`
+/// produced by the PHP service class.
+{% if configurators %}
+/// Each entry in `configurations` is `[method_name, argument_array]`, applied before the registrations.
+{% endif %}
+#[php_function]
+pub fn {{ fn_name }}(registrations: &Zval{% if configurators %}, configurations: &Zval{% endif %}{{ param_sig }}) -> PhpResult<()> {
+{% for param in conversions %}
+    let {{ param.name }} = {{ param.value }};
+{% endfor %}
+    let mut owner = {{ ctor_call }};
+{%- if configurators %}
+    let configurations = configurations
+        .array()
+        .ok_or_else(|| PhpException::from_message("configurations must be an array".into()))?;
+    for entry in configurations.values() {
+        let invalid = || PhpException::from_message("invalid configuration entry".into());
+        let tuple = entry.array().ok_or_else(invalid)?;
+        let method_name = tuple.get_index(0).and_then(Zval::string).ok_or_else(invalid)?;
+        let alef_arguments = tuple.get_index(1).and_then(Zval::array).ok_or_else(invalid)?;
+        match method_name.as_str() {
+{%- for method in configurators %}
+            "{{ method.method }}" => {
+{%- for param in method.params %}
+                let value = alef_arguments.get_index({{ param.index }}).ok_or_else(invalid)?;
+                let {{ param.name }} = {{ param.value }};
+{%- endfor %}
+{%- if method.fallible %}
+                {% if method.owned %}owner = {% endif %}owner
+                    .{{ method.method }}({{ method.args }})
+                    .map_err(|e| PhpException::from_message(e.to_string()))?;
+{%- elif method.owned %}
+                owner = owner.{{ method.method }}({{ method.args }});
+{%- else %}
+                let _ = owner.{{ method.method }}({{ method.args }});
+{%- endif %}
+            }
+{%- endfor %}
+            _ => {
+                return Err(PhpException::from_message(format!(
+                    "unknown configuration method: {method_name}"
+                )));
+            }
+        }
+    }
+{%- endif %}
+    let entries = registrations
+        .array()
+        .ok_or_else(|| PhpException::from_message("registrations must be an array".into()))?;
+    let _handlers = PhpHandlerScope::new();
+    for entry in entries.values() {
+        let invalid = || PhpException::from_message("invalid registration entry".into());
+        let tuple = entry.array().ok_or_else(invalid)?;
+        let method_name = tuple.get_index(0).and_then(Zval::string).ok_or_else(invalid)?;
+        let meta = tuple.get_index(1).and_then(Zval::array).ok_or_else(invalid)?;
+        let callable = tuple.get_index(2).ok_or_else(invalid)?;
+        match method_name.as_str() {
+{% for reg in registrations %}
+            "{{ reg.method }}" => {
+{% for param in reg.params %}
+                let value = meta.get_index({{ param.index }}).ok_or_else(invalid)?;
+                let {{ param.name }} = {{ param.value }};
+{% endfor %}
+                let handler_index = register_php_handler(callable)?;
+                let handler: Arc<dyn {{ reg.trait_path }}> = Arc::new({{ reg.bridge_name }} { handler_index });
+{% if reg.fallible %}
+                owner
+                    .{{ reg.method }}({{ reg.args }}handler)
+                    .map_err(|e| PhpException::from_message(e.to_string()))?;
+{% else %}
+                owner.{{ reg.method }}({{ reg.args }}handler);
+{% endif %}
+            }
+{% endfor %}
+            _ => {
+                return Err(PhpException::from_message(format!(
+                    "unknown registration method: {method_name}"
+                )));
+            }
+        }
+    }
+{% if is_async %}
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .map_err(|e| PhpException::from_message(e.to_string()))?;
+    let result = runtime.block_on(owner.{{ ep_method }}({{ args }}));
+{% else %}
+    let result = owner.{{ ep_method }}({{ args }});
+{% endif %}
+{% if fallible %}
+    result.map_err(|e| PhpException::from_message(e.to_string()))?;
+{% endif %}
+    Ok(())
+}
+

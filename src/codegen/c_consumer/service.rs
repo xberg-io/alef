@@ -36,6 +36,11 @@ pub fn service_free_symbol(prefix: &str, service_name: &str) -> String {
     format!("{}_{}_free", prefix_component(prefix), service_component(service_name))
 }
 
+/// The function a handler callback calls to report why it failed: `{prefix_lower}_service_set_handler_error`.
+pub fn service_set_handler_error_symbol(prefix: &str) -> String {
+    format!("{}_service_set_handler_error", prefix_component(prefix))
+}
+
 /// A handler-registration entry point: `{prefix_lower}_{service_snake}_register_{method_snake}`.
 pub fn service_register_symbol(prefix: &str, service_name: &str, method_name: &str) -> String {
     format!(

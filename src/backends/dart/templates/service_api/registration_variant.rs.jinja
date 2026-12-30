@@ -5,7 +5,7 @@
         {{ param.name }}: {{ param.rust_type }},
 {%- endfor %}
         cb: impl Fn(String) -> DartFnFuture<String> + Send + Sync + 'static,
-    ) -> i32 {
+    ) -> Result<(), String> {
 {%- if wrapper_call %}
         let inner = {{ wrapper_type_path }}::{{ constructor_method }}(
 {%- for arg in wrapper_args %}
