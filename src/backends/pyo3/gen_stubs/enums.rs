@@ -169,6 +169,9 @@ fn gen_data_enum_class_stub(
     let tag = enum_def.serde_tag.is_some().then_some(tag_field);
     gen_data_enum_variant_accessor_stubs(lines, enum_def, tag);
     gen_data_enum_variant_constructor_stubs(lines, enum_def, coercible_dtos, is_host_enum);
+    for (_, name) in crate::codegen::generators::pyo3_unit_variants(enum_def, is_host_enum) {
+        lines.push(format!("    {name}: {}", enum_def.name));
+    }
     // The runtime wrapper exposes a `#[new]` accepting a tag string, a `{"type": ...}` dict, or
     // serde-based `#[new]` is omitted and the type is return-only. Mirror that here so a converter
     if !crate::codegen::generators::enum_has_sanitized_fields(enum_def) && enum_def.has_serde {

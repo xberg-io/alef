@@ -59,6 +59,7 @@ pub(crate) fn write_fixture_workspace(root: &Path) {
         .replace("__FOREIGN_CORE_DEP_PATH__", &dep_path)
         .replace("__FOREIGN_CORE_SOURCE_PATH__", &source_path);
     std::fs::write(root.join("alef.toml"), config).expect("write fixture alef.toml");
+    std::fs::write(root.join("LICENSE"), "license text\n").expect("write fixture LICENSE");
 }
 
 /// Write the `foreign_core` crate into the fixture workspace at `<root>/foreign_core` and

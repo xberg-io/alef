@@ -56,6 +56,7 @@ pub fn package_elixir(
 
         let staged_name = format!("lib{lib_name}.{ext}");
         fs::copy(&lib_src, stage_dir.join(&staged_name))?;
+        crate::scaffold::license::stage(config, workspace_root, &stage_dir)?;
 
         super::create_tar_gz(&stage_dir, &tarball_path)
             .with_context(|| format!("creating tarball {}", tarball_path.display()))?;

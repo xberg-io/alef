@@ -4,6 +4,7 @@
 // from_json eligibility gate. ~keep
 #[cfg(test)]
 mod adapter_return_type_tests;
+mod enum_methods;
 #[cfg(test)]
 mod forwarded_method_tests;
 pub(crate) mod gen_bindings;
@@ -26,5 +27,6 @@ mod signature_agreement_tests;
 mod template_env;
 pub mod trait_bridge;
 mod type_map;
+mod value_traits;
 
 pub use gen_bindings::Pyo3Backend;

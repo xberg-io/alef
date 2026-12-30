@@ -233,6 +233,7 @@ impl Backend for CsharpBackend {
         // The surface as the FFI backend sees it, kept alongside the C#-filtered one so the
         // trait-bridge block can prove C#'s vtable matches the Rust vtable struct. ~keep
         let source_api = &crate::backends::ir_order::with_sorted_items(api);
+        let _secrets = crate::codegen::secret_errors::record_secret_bearing_types(source_api);
         let exclude_types = effective_exclude_types(source_api, config);
         let filtered_api;
         let api = if exclude_types.is_empty() {

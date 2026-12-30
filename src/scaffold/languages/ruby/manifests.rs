@@ -6,6 +6,8 @@ use crate::scaffold::dependency_versions::{ManagedVersions, override_notice_hash
 /// field from the same `ResolvedCrateConfig`/`ApiSurface` pair it uses for the package's other
 /// scaffolded files.
 pub(super) struct RubyGemspecParams<'a> {
+    /// Bundled notice files the `LICENSE*` glob does not cover.
+    pub notice_globs: &'a str,
     pub meta: &'a ScaffoldMeta,
     pub gem_name: &'a str,
     pub gem_name_snake: &'a str,
@@ -78,6 +80,7 @@ fn ruby_license_lines(meta: &ScaffoldMeta) -> String {
 
 pub(super) fn ruby_gemspec_content(params: RubyGemspecParams<'_>) -> String {
     let RubyGemspecParams {
+        notice_globs,
         meta,
         gem_name,
         gem_name_snake,
@@ -107,7 +110,7 @@ Gem::Specification.new do |spec|
 {metadata}  spec.metadata["rubygems_mfa_required"] = "true"
 
   # Keep sibling packages and retained legacy inputs out of this gem's archive.
-  candidate_files    = Dir.glob(%W[README* LICENSE* lib/{gem_name_snake}.rb lib/{gem_name_snake}/**/* ext/{ext_name}/**/* sig/**/* Steepfile]).select {{ |f| File.file?(f) }}
+  candidate_files    = Dir.glob(%W[README* LICENSE*{notice_globs} lib/{gem_name_snake}.rb lib/{gem_name_snake}/**/* ext/{ext_name}/**/* sig/**/* Steepfile]).select {{ |f| File.file?(f) }}
   spec.files         = candidate_files.grep_v(%r{{/(?:target|tmp)/|\.(?:bundle|so|dylib|dll|o|a|log)\z|\.dSYM/}})
   spec.require_paths = ["lib"]
   spec.extensions    = ["ext/{ext_name}/native/extconf.rb"]
@@ -126,6 +129,7 @@ end
         description = meta.description,
         homepage = homepage_ruby,
         license = license_ruby,
+        notice_globs = notice_globs,
         metadata = metadata_ruby,
         rb_sys = versions.get("gem:rb_sys"),
         sorbet_runtime = versions.get("gem:sorbet-runtime"),

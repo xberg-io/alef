@@ -6,7 +6,7 @@
 {% if source_cfg %}#[cfg({{ source_cfg }})]
 {% endif %}#[frb]
 pub fn {{ fn_name }}(json: String) -> Result<{{ type_name }}, String> {
-    serde_json::from_str::<{{ core_ty }}>(&json)
+    serde_json::from_str::<{{ core_ty }}>(&json){{ core_ty|redact_json }}
         .map_err(|e| e.to_string())
         .and_then({{ conversion }})
 }

@@ -101,7 +101,7 @@ fn generate_bindings_declares_host_cfg_variant_when_feature_configured_end_to_en
 }
 
 #[test]
-fn generate_bindings_omits_host_cfg_variant_when_feature_not_configured_end_to_end() {
+fn generate_bindings_declares_forwarded_host_cfg_variant_when_feature_not_configured_end_to_end() {
     let api = host_cfg_enum_api();
     let config = wasm_config_with_feature(None);
     let files = WasmBackend.generate_bindings(&api, &config).unwrap();
@@ -114,9 +114,8 @@ fn generate_bindings_omits_host_cfg_variant_when_feature_not_configured_end_to_e
          (rustwasm/wasm-bindgen#2058), got:\n{declaration}"
     );
     assert!(
-        !declaration.contains("Extended"),
-        "an unconfigured host-owned variant must not reach the generated crate at all through the \
-         real WasmBackend::generate_bindings path, got:\n{declaration}"
+        declaration.contains("Extended"),
+        "the wrapper forwards the feature, so its `--features` build needs the variant, got:\n{declaration}"
     );
 }
 

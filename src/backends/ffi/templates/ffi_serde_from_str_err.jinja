@@ -4,4 +4,4 @@ serde_json::from_str::<{{ ret_ty }}>(&json){% if bare_name %}.or_else(|error| {
         return Err(error);
     }
     serde_json::from_value::<{{ ret_ty }}>(serde_json::Value::String(json.clone())).map_err(|_| error)
-}){% endif %}.map_err(|e| Box::from(e.to_string()) as Box<dyn std::error::Error + Send + Sync>)
+}){% endif %}{{ ret_ty|redact_json }}.map_err(|e| Box::from(e.to_string()) as Box<dyn std::error::Error + Send + Sync>)

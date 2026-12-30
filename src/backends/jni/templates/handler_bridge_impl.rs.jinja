@@ -44,8 +44,14 @@ impl {{ core_import }}::{{ trait_name }} for {{ bridge_name }} {
                     )) as Box<dyn std::error::Error + Send + Sync>)?
             };
 
+{% if resp_path|redact_json %}
+            let response: {{ resp_path }} = serde_json::from_str(&result_json)
+                {{ resp_path|redact_json }}
+                .map_err(<Box<dyn std::error::Error + Send + Sync>>::from)?;
+{% else %}
             let response: {{ resp_path }} = serde_json::from_str(&result_json)
                 .map_err(|e| Box::new(e) as Box<dyn std::error::Error + Send + Sync>)?;
+{% endif %}
             Ok(response)
         });
 

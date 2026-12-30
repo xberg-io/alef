@@ -1,1 +1,1 @@
-        __target.{{ name }} = ::serde_json::from_str(&{{ param }}).expect("valid JSON for {{ name }}");
+        __target.{{ name }} = ::serde_json::from_str(&{{ param }}){{ binding_ty|redact_json }}.expect("valid JSON for {{ name }}");

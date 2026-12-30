@@ -7,7 +7,6 @@ expression: "&file.content"
 name = "demo-swift"
 version = "0.1.0"
 edition = "2024"
-license = "MIT"
 
 # Cargo-machete cannot always see dependencies used by generated bridge code.
 [package.metadata.cargo-machete]

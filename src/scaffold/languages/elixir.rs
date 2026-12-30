@@ -432,6 +432,7 @@ pub(crate) fn scaffold_elixir(api: &ApiSurface, config: &ResolvedCrateConfig) ->
     if lib_populated {
         files_entries.insert(0, "lib".into());
     }
+    files_entries.extend(crate::scaffold::license::license_file_names(config));
     let files_line = files_entries.join(" ");
 
     const FILES_LINE_WRAP_OVERHEAD: usize = 17;

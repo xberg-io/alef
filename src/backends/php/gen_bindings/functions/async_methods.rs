@@ -10,7 +10,7 @@ use heck::ToLowerCamelCase;
 
 use super::super::helpers::{
     gen_php_call_args, gen_php_call_args_with_let_bindings, gen_php_function_params, gen_php_named_let_bindings,
-    guard_panics, has_json_param, php_wrap_return,
+    guard_panics, has_json_param, param_conversion_is_fallible, php_wrap_return,
 };
 use super::params::{
     PhpEnumReturnSets, PhpFunctionTarget, PhpParamTypeSets, apply_bridge_none_substitutions,
@@ -33,12 +33,13 @@ pub(crate) fn gen_async_function_as_static_method(
     let enum_returns = PhpEnumReturnSets {
         string_enum_names: &mapper.enum_names,
         json_string_enum_names: &mapper.json_string_enum_names,
+        debug_enum_names: &mapper.debug_enum_names,
     };
     let body = gen_async_function_body(
         func,
         &type_sets,
         target,
-        &mapper.enum_names,
+        &mapper.debug_enum_names,
         bridges,
         mutex_types,
         &enum_returns,
@@ -53,7 +54,7 @@ pub(crate) fn gen_async_function_as_static_method(
     let visible_params = promote_default_params(&visible_params, type_sets.default, type_sets.opaque);
     let params = gen_php_function_params(&visible_params, mapper, type_sets.opaque, &AHashSet::new());
     let return_type = mapper.map_type(&func.return_type);
-    let json_wrap = func.error_type.is_none() && has_json_param(&func.params);
+    let json_wrap = func.error_type.is_none() && has_fallible_param(func, &type_sets);
     let mut return_annotation = mapper.wrap_return(&return_type, func.error_type.is_some() || json_wrap);
     if is_php_bytes_return(&func.return_type) {
         return_annotation = override_bytes_return_type(&return_annotation);
@@ -97,6 +98,13 @@ pub(crate) fn gen_async_function_as_static_method(
     out
 }
 
+/// Whether decoding an argument of `func` can fail, so that an infallible function returns a result.
+fn has_fallible_param(func: &FunctionDef, type_sets: &PhpParamTypeSets<'_>) -> bool {
+    func.params
+        .iter()
+        .any(|p| param_conversion_is_fallible(p, type_sets.opaque, type_sets.enums))
+}
+
 /// `core_call` with the handles it borrows locked inside the future.
 fn held(
     core_call: String,
@@ -126,7 +134,11 @@ fn gen_async_function_body(
     let can_delegate = shared::can_auto_delegate_function(func, type_sets.opaque);
     let needs_serde = func.error_type.is_some()
         && (has_ref_named_params(&func.params, type_sets.opaque) || has_sanitized_recoverable(&func.params));
-    if can_delegate || needs_serde {
+    // As in the sync form, a borrowed struct or slice is lent from its `_core` binding. ~keep
+    let lends = !func.sanitized
+        && crate::codegen::str_slices::params_lend_by_borrow(&func.params, type_sets.opaque)
+        && shared::is_delegatable_return(&func.return_type);
+    if can_delegate || lends || needs_serde {
         let promoted_params = promote_default_params(&func.params, type_sets.default, type_sets.opaque);
         let promoted_names = promoted_default_param_names(&func.params, type_sets.default, type_sets.opaque);
         let let_bindings = if needs_serde && !can_delegate {
@@ -194,7 +206,7 @@ fn gen_async_function_body(
                     core_call => &core_call,
                         error_converter => error_converter,
                     result_wrap => &result_wrap,
-                    fallible => func.error_type.is_none() && has_json_param(&func.params),
+                    fallible => func.error_type.is_none() && has_fallible_param(func, type_sets),
                 },
             )
         }

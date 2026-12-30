@@ -21,7 +21,7 @@ fn fixture() -> tempfile::TempDir {
     std::fs::create_dir_all(root.join("src")).expect("create src");
     std::fs::write(
         root.join("Cargo.toml"),
-        "[package]\nname = \"structural-fixture\"\nversion = \"0.1.0\"\nedition = \"2024\"\n",
+        "[package]\nname = \"structural-fixture\"\nversion = \"0.1.0\"\nedition = \"2024\"\nlicense = \"MIT\"\n",
     )
     .expect("write Cargo.toml");
     std::fs::write(root.join("Cargo.lock"), "").expect("write Cargo.lock");
@@ -32,9 +32,10 @@ fn fixture() -> tempfile::TempDir {
     .expect("write source");
     std::fs::write(
         root.join("alef.toml"),
-        "[workspace]\nlanguages = [\"swift\"]\n\n[workspace.scaffold]\nrepository = \"https://example.invalid/structural/fixture\"\nlicense = \"MIT\"\nauthors = [\"Sample Author <sample@example.invalid>\"]\ndescription = \"Structural verification fixture\"\n\n[[crates]]\nname = \"structural-fixture\"\nsources = [\"src/lib.rs\"]\nversion_from = \"Cargo.toml\"\n",
+        "[workspace]\nlanguages = [\"swift\"]\n\n[workspace.scaffold]\nrepository = \"https://example.invalid/structural/fixture\"\nlicense = \"MIT\"\nauthors = [\"Sample Author <sample@example.invalid>\"]\ndescription = \"Structural verification fixture\"\n\n[workspace.package_metadata]\nlicense = \"MIT\"\n\n[[crates]]\nname = \"structural-fixture\"\nsources = [\"src/lib.rs\"]\nversion_from = \"Cargo.toml\"\n",
     )
     .expect("write alef.toml");
+    std::fs::write(root.join("LICENSE"), "license text\n").expect("write LICENSE");
     // `emit_swift_bridge_files` resolves `package_root` through `Sources/`; create the real tree
     // up front so it does not take its repo-root fallback (the fixture in
     // `post_build_format_order_tests` documents that separate defect).

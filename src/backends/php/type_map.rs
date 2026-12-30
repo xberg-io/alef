@@ -24,6 +24,9 @@ pub struct PhpMapper {
     /// Names of externally-tagged data enums (within enum_names). These have
     /// at least one variant with fields, requiring serde_json serialization on return.
     pub json_string_enum_names: AHashSet<String>,
+    /// Enums a function returning one directly formats with `Debug`: all but plain unit enums with
+    /// serde, whose serde wire value needs no `Debug`.
+    pub debug_enum_names: AHashSet<String>,
 }
 
 impl TypeMapper for PhpMapper {

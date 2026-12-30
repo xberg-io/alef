@@ -64,9 +64,6 @@ fn test_scaffold_license_files_emitted_when_license_exists() {
     let all_files = scaffold(&api, &config, &[Language::Python, Language::Dart]).unwrap();
     let license_files: Vec<_> = all_files.iter().filter(|f| f.path.ends_with("LICENSE")).collect();
 
-    // One LICENSE per unique package dir (packages/python and packages/dart)
-    assert_eq!(license_files.len(), 2, "should emit one LICENSE per unique package dir");
-
     let paths: Vec<_> = license_files.iter().map(|f| f.path.as_path()).collect();
     assert!(
         paths.iter().any(|p| *p == Path::new("packages/python/LICENSE")),
@@ -109,10 +106,9 @@ fn test_scaffold_license_files_skips_gracefully_when_absent() {
     );
 }
 
-/// FFI, JNI, Rust, and C languages must not get a LICENSE copy — they do not
-/// produce a standalone publishable package directory.
+/// The FFI crate is published on its own, so it gets a copy too.
 #[test]
-fn test_scaffold_license_files_skips_internal_languages() {
+fn test_scaffold_license_files_cover_the_ffi_crate() {
     let dir = tempfile::tempdir().expect("tempdir");
     let workspace_root = dir.path().to_path_buf();
     std::fs::write(workspace_root.join("LICENSE"), "Apache-2.0\n").expect("write LICENSE");
@@ -122,11 +118,11 @@ fn test_scaffold_license_files_skips_internal_languages() {
     let api = test_api();
 
     let all_files = scaffold(&api, &config, &[Language::Ffi]).unwrap();
-    let license_files: Vec<_> = all_files.iter().filter(|f| f.path.ends_with("LICENSE")).collect();
 
     assert!(
-        license_files.is_empty(),
-        "FFI language must not produce a LICENSE copy; got: {license_files:?}"
+        all_files
+            .iter()
+            .any(|f| f.path == Path::new("crates/my-lib-ffi/LICENSE"))
     );
 }
 
@@ -145,18 +141,15 @@ fn test_scaffold_license_files_deduplicates_same_package_dir() {
     let all_files = scaffold(&api, &config, &[Language::Dart]).unwrap();
     let license_files: Vec<_> = all_files.iter().filter(|f| f.path.ends_with("LICENSE")).collect();
 
-    assert_eq!(license_files.len(), 1, "one language → one LICENSE, no duplicates");
-    assert_eq!(
-        license_files[0].path,
-        PathBuf::from("packages/dart/LICENSE"),
-        "Dart LICENSE must live in packages/dart/"
-    );
+    let paths: std::collections::BTreeSet<_> = license_files.iter().map(|f| f.path.clone()).collect();
+    assert_eq!(paths.len(), license_files.len(), "no duplicates");
+    assert!(paths.contains(Path::new("packages/dart/LICENSE")));
 }
 
 /// Regression for alef task #477: `PathBuf::from(format!("{pkg_dir}/LICENSE"))` produced a
 /// double-slash path (`packages/python-custom//LICENSE`) whenever a configured package
 /// directory already ended in `/`, which `alef adopt` could never match against the real
-/// on-disk file, permanently stranding it as unadoptable. `scaffold_license_files` must join
+/// on-disk file, permanently stranding it as unadoptable. `the licence copy step` must join
 /// with `Path::join` (or otherwise normalise) so a trailing-slash `pkg_dir` produces the same
 /// path as the equivalent directory without one.
 #[test]
@@ -175,7 +168,10 @@ scaffold_output = "packages/python-custom/"
     let api = test_api();
 
     let all_files = scaffold(&api, &config, &[Language::Python]).unwrap();
-    let license_files: Vec<_> = all_files.iter().filter(|f| f.path.ends_with("LICENSE")).collect();
+    let license_files: Vec<_> = all_files
+        .iter()
+        .filter(|f| f.path.ends_with("LICENSE") && f.path.starts_with("packages"))
+        .collect();
 
     assert_eq!(
         license_files.len(),
@@ -208,7 +204,10 @@ scaffold_output = "packages/python-custom"
     let api = test_api();
 
     let all_files = scaffold(&api, &config, &[Language::Python]).unwrap();
-    let license_files: Vec<_> = all_files.iter().filter(|f| f.path.ends_with("LICENSE")).collect();
+    let license_files: Vec<_> = all_files
+        .iter()
+        .filter(|f| f.path.ends_with("LICENSE") && f.path.starts_with("packages"))
+        .collect();
 
     assert_eq!(license_files.len(), 1);
     assert_eq!(license_files[0].path, PathBuf::from("packages/python-custom/LICENSE"));

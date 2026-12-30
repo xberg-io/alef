@@ -147,3 +147,29 @@ fn defaulted_fallible_input_keeps_unwrap_and_propagates_conversion_errors() {
         )
     );
 }
+
+#[test]
+fn an_input_error_omits_the_parser_message_for_a_secret_bearing_type() {
+    let api = crate::core::ir::ApiSurface {
+        types: vec![crate::core::ir::TypeDef {
+            name: "Policy".to_string(),
+            fields: vec![crate::core::ir::FieldDef {
+                sensitive: true,
+                ..Default::default()
+            }],
+            ..Default::default()
+        }],
+        ..Default::default()
+    };
+    let _secrets = crate::codegen::secret_errors::record_secret_bearing_types(&api);
+
+    for closure in [
+        invalid_arg("sample_core::Policy"),
+        invalid_serde_arg("sample_core::Policy"),
+        invalid_input("Policy"),
+    ] {
+        assert!(closure.contains("details omitted"), "{closure}");
+        assert!(!closure.contains("{error}"), "{closure}");
+    }
+    assert_eq!(invalid_input("Other"), INVALID_ARG);
+}

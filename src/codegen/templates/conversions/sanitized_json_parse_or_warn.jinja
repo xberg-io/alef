@@ -1,7 +1,12 @@
 match serde_json::from_str(&{{ access }}) {
     Ok(v) => v,
+{% if secret %}
+    Err(_) => {
+        tracing::warn!({{ context }}, "{{ message }}");
+{% else %}
     Err(e) => {
         tracing::warn!({{ context }}, value = %{{ access }}, error = %e, "{{ message }}");
+{% endif %}
         Default::default()
     }
 }

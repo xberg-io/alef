@@ -404,7 +404,11 @@ pub(in crate::backends::csharp::gen_bindings) fn gen_record_type_with_plan(
 
     out.push_str(&render(
         "record_from_json_method.jinja",
-        crate::alef_context! { class_name, exception_class },
+        crate::alef_context! {
+            class_name,
+            exception_class,
+            secret_bearing => crate::codegen::secret_errors::is_secret_bearing(&typ.name),
+        },
     ));
     out.push_str(&render("record_json_options.jinja", crate::alef_context! {}));
 

@@ -12,15 +12,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `alef test --e2e --coverage` instruments the project's own `e2e` commands for Python (pytest-cov), Ruby (`Coverage`),
   C# (coverlet) and Java (JaCoCo), so these need no `e2e_coverage` command. The report names repository paths. The
   generated e2e projects depend on `pytest-cov` and `coverlet.collector`: run `alef e2e generate` once (#1297).
-
-### Changed (BREAKING)
-
-- **Breaking** (Rust API): `SerdeDeserializationPolicy` gains the public fields `static_borrow_fields` (#1323),
-  `unassignable_fields` (#1325), `opaque_fields` (#1367), and `wrapped_value_fields` (#1325). Migration: end a struct literal with `..Default::default()`.
-- **Breaking** (Node): a tagged-union member declares an `Option` field and a bare `#[serde(default)]` field as
-  optional (#1329). A consumer that reads such a key from a returned value now sees `T | undefined` under strict
-  checks. Migration: handle the missing case, for example `value.additionalFiles ?? []`. A field with
-  `#[serde(default = "path")]` stays required.
+- Python: a unit variant of an enum that also has data variants is a class attribute, such as `Backend.CPU`, and is
+  declared in the `.pyi` (#1357). Without `PartialEq` on the Rust enum, `==` is identity comparison, so a variant a
+  method or function returns does not equal `Backend.CPU`.
+- Python: a data enum wrapper exposes the enum's public inherent methods, with their stubs (#1358). Not covered:
+  fieldless enums, `async`, `unsafe` and `&mut self` methods, and a method whose Python name a variant accessor or
+  constructor already has. Parameters are limited to scalars, strings, byte and scalar slices, and `Option` or `Vec`
+  of scalars, and none may be named `py`; returns are limited to those, the types with a class, and `Result` with a
+  string, `anyhow` or surface error. A method left out is warned about. `exclude.methods` now applies to enum methods.
+- The root `LICENSE*`, `NOTICE*`, `ATTRIBUTIONS.md` and `THIRD_PARTY_LICENSES*` files, and any file listed in the new
+  `[package_metadata] notice_files`, are copied into every package directory, listed by the generated manifests and
+  added to the `alef publish` archives. Publishable Cargo workspace members receive them too, unless they declare
+  another licence; so does a `packages/node` holding a non-private `package.json` whose name differs from the Node
+  crate's npm package name. Copies follow the root file;
+  a hand-written or hand-edited file at the same path is kept and reported, as is a nested licence file that differs
+  from the root one, and `alef adopt` hands a kept copy back to alef. An unconfigured licence falls back to Cargo's `[workspace.package] license` (#1371).
 
 ### Changed
 
@@ -28,21 +34,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   crate the scaffold creates and the Elixir modules under `lib/`, not into the package root (#1341). Delete the
   files an earlier run left in `packages/ruby`, `packages/elixir`, `packages/r` and `packages/rR`, and any
   hand-written shim that includes one of them, such as `packages/ruby/lib.rs`.
+- Python, Node, Ruby, PHP, Elixir, WebAssembly and R: generation warns with `unsupported_borrow_shape` for a
+  parameter the binding cannot borrow from its own value, whose crate may not compile or whose item may be a stub
+  (#1368): `&[&Struct]`, `Option<&Vec<Struct>>`, `&Option<Struct>`, `&Box<T>`, `&Arc<T>`, `&[Box<T>]` of a struct or
+  enum, and `'static` borrows of structs, enums, string slices or char slices. The output is unchanged.
 
 ### Fixed
 
 - Windows: the default R source directory is spelled with forward slashes, so `alef generate` writes the R wrapper
   files to `packages/r/R` again (#1341).
-- Node, WebAssembly, Elixir, R, Ruby and Python: functions and methods taking `&Struct`, `&[Struct]` or an `Option`
-  of either delegate and compile (#1359). Other borrows of them (`&[&Struct]`, `Option<&Vec<Struct>>`, `&Box<Struct>`,
-  `&Arc<Struct>`, `'static`) are not covered.
 - Every Rust binding: a `&[char]` parameter is converted from the strings the binding receives, taking the first
   character of each, and `*` for an empty one (#1360).
 - R: a method's numeric arguments are cast beside a let-bound parameter, and a fallible method returning an unsigned
   integer casts its result (#1361).
-- Elixir, Ruby, Python, Node and R: a match over a mirrored enum no longer misses the arm of a variant whose feature
-  is off. Passing such a variant to the core panics with a message naming the enum. In Python and R, the enum's default
-  moves to a variant the build has. WebAssembly (#1363) and PHP data enums (#1364) still break (#1353).
 - Python: a documentation snippet builds a `json_object` argument with the class the core signature declares when
   the call configures no `options_type`, instead of passing a dict the function rejects (#1356).
 - Dart: a carried map field, stored as a list of records, compares the collections inside each record by value
@@ -159,6 +163,74 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - e2e (C): streaming requests, byte-result requests and engine actions substitute `$mock_url` too; an Option-returning
   engine-factory snippet no longer reads the mock server environment; a snippet documenting a failure fails when the
   call succeeds; repeated argument types never redeclare a handle (#1349, #1327).
+- e2e (Dart): `dart_test.yaml` sets a 90 s test timeout, above the 30 s default request timeout, so a slow request
+  fails with its own error instead of the runner's (xberg-io/crawlberg#841).
+- Bindings: a refused decode into a type that holds an `alef(sensitive)` field, at any depth, no longer quotes
+  the input in the error, panic or log it produces; the message names the type and, for JSON, the line and column. A
+  field sanitized from a secret-bearing type counts. Covers `from_json`, parameters, callback replies and C#'s
+  `FromJson` (xberg-io/crawlberg#835). Not covered: Java trait-bridge and return-value decodes, and Kotlin and Kotlin
+  Android Jackson decodes, and `JsonUtil.fromJson` into a container target such as `List` or `Map` (#1376).
+- WebAssembly required tagged-enum fields, R config constructors, Node service handler replies, and Java's
+  `JsonUtil.fromJson` and untagged-union `fromJson` no longer quote the input for secret-bearing types; Java also drops
+  the parser exception as the cause.
+- Python: data-enum factory methods keep serde's message for DTOs without a secret, and omit it only for
+  secret-bearing ones.
+- PHP: a function with a sanitized `Vec<String>` parameter generates compilable Rust.
+- e2e: `contains`, `contains_all`, `contains_any` and `not_contains` on a call that returns `Vec<String>` test
+  membership of a whole element (#1369). Rust and Go tests of such a call compile again, and `markdown_extra` no
+  longer satisfies `markdown` in Rust, Go, C#, Ruby, Elixir, R, C and Zig. PHP and Gleam use their list
+  membership functions, and R parses the result as JSON only where the binding returns JSON text.
+- PHP: an async free function taking `&Struct`, `&[Struct]` or an `Option` of the slice delegates to the core function
+  instead of failing the build with `compile_error!` or raising `Not implemented` (#1362).
+- PHP: the factory of a data variant gated on a feature compiles with that feature off and throws (#1364).
+- Elixir, Ruby, Python, Node and R: a match over a mirrored enum no longer misses the arm of a variant whose feature
+  is off. Passing such a variant to the core panics with a message naming the enum. In Python and R, the enum's default
+  moves to a variant the build has.
+- Every Rust binding: `&[&String]` and `&[&char]` parameters, their `Option` and `&Vec` forms, compile (#1368).
+- PHP: a `&Vec<Struct>` parameter compiles (#1368).
+- PHP: a function returning a unit enum that derives serde no longer requires `Debug` (#1381). Data enums and enums
+  without serde are unchanged.
+- Node, WebAssembly, Elixir, R, Ruby and Python: functions and methods taking `&Struct`, `&[Struct]` or an `Option`
+  of either delegate and compile (#1359).
+
+### Changed (BREAKING)
+
+- **Breaking** (Rust API): `SerdeDeserializationPolicy` gains the public fields `static_borrow_fields` (#1323),
+  `unassignable_fields` (#1325), `opaque_fields` (#1367), and `wrapped_value_fields` (#1325). Migration: end a struct literal with `..Default::default()`.
+- **Breaking** (Rust API): `PackageMetadataConfig` gains the public field `notice_files`, `DocsOnly` gains
+  `value_traits`, and `ValidationCode` gains the variant `UnsupportedBorrowShape`. Migration: end a struct literal with
+  `..Default::default()` and add a match arm for the variant.
+- **Breaking** (Node): a tagged-union member declares an `Option` field and a bare `#[serde(default)]` field as
+  optional (#1329). A consumer that reads such a key from a returned value now sees `T | undefined` under strict
+  checks. Migration: handle the missing case, for example `value.additionalFiles ?? []`. A field with
+  `#[serde(default = "path")]` stays required.
+- **Breaking** (WebAssembly): an enum declares every variant gated on a feature the crate forwards, so a build with
+  `--features` compiles (#1363). A build without the feature now lists the variant too, and accepts its wire string
+  where it used to reject it: `from_api_str` and the `Vec<String>` setters take it, and passing the value to the core
+  panics with a message naming the enum. The numbers of the other variants do not change; the added ones follow them.
+  A gated `#[default]` applies only where its feature is compiled in.
+- **Breaking** (Python): a struct or data enum that implements `PartialEq` compares by value, not by identity, and
+  orders when it implements `PartialOrd`; the Rust implementations decide (#1365). Its instances are unhashable
+  unless the type also implements `Hash`, so they can no longer be put in a `set` or used as `dict` keys. Migration:
+  derive `Hash` on the Rust type, or key on `id(value)`. Not covered: fieldless enums, the `@dataclass` options
+  types, and structs that cannot be rebuilt from their wrapper without loss (private or excluded fields,
+  `Duration`, paths, JSON values, `char`, newtypes); a comparison left out is warned about. An `impl` behind a
+  `#[cfg]`, its own or an enclosing module's, is not bound.
+- **Breaking** (Python): the conversion cache of an options value holding a binding object (anything but a scalar or
+  a container) matches it by identity, not by equality, so an equal but distinct object is converted again.
+- **Breaking** (PHP): a free function, associated function or method of a non-opaque type returning a unit enum
+  that derives serde returns the serde wire value, as opaque methods and the class constants already did (#1381).
+  A variant renamed by `serde(rename_all)` or `serde(rename)` reads `"second"` where it read `"Second"`. Migration:
+  compare against the class constants. A value serde does not write as a string, through `serde(into)` or a
+  `serde(skip)` variant, returns `""`.
+- **Breaking**: generation fails when no licence can be determined, or when there is no root `LICENSE` file to ship.
+  Migration: set `[workspace.package_metadata] license` and commit the licence text.
+- **Breaking**: `alef verify` fails when a package copy differs from the root file, when a manifest omits the licence,
+  declares another one or leaves the files out of the package, and when the root text is another licence. Create-once
+  manifests are not rewritten: apply what `alef verify` reports by hand.
+- **Breaking** (C#): projects declare `PackageLicenseExpression` instead of `PackageLicenseFile` for licences
+  nuget.org accepts. (R): `DESCRIPTION` uses R's licence names. (Dart, Swift, WebAssembly): generated crates no longer
+  default to `MIT`.
 
 ## [1.5.0] - 2026-12-29
 

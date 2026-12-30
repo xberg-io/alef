@@ -153,6 +153,7 @@ fn gen_java_untagged_wrapper(package: &str, enum_def: &EnumDef, main_class: &str
             class_name => &enum_def.name,
             doc => doc,
             exception_class => exception_class,
+            secret_bearing => crate::codegen::secret_errors::is_secret_bearing(&enum_def.name),
             emit_text => emit_text,
             typed_list_writers => untagged_typed_list_writers(enum_def),
         },

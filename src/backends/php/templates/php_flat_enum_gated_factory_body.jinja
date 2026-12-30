@@ -1,0 +1,13 @@
+#[cfg({{ cfg }})]
+    {
+        {{ body }}
+    }
+    #[cfg(not({{ cfg }}))]
+    {
+{%- for name in param_names %}
+        let _ = &{{ name }};
+{%- endfor %}
+        Err(ext_php_rs::exception::PhpException::from_message(
+            "this binding was built without the feature that provides this variant".to_string(),
+        ))
+    }

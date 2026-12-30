@@ -49,6 +49,9 @@ const E2E_DEFER_FIXTURE_ALEF_TOML: &str = r#"
 [workspace]
 languages = ["python"]
 
+[workspace.package_metadata]
+license = "MIT"
+
 [[crates]]
 name = "deferlib"
 sources = ["src/lib.rs"]
@@ -95,6 +98,7 @@ fn write_e2e_defer_fixture_workspace(root: &std::path::Path, field: &str) {
     std::fs::write(root.join("fixtures/complete_basic.json"), e2e_defer_fixture_json(field))
         .expect("write fixture json");
     std::fs::write(root.join("alef.toml"), E2E_DEFER_FIXTURE_ALEF_TOML).expect("write fixture alef.toml");
+    std::fs::write(root.join("LICENSE"), "license text\n").expect("write LICENSE");
 }
 
 fn e2e_defer_all_command() -> Commands {
@@ -261,6 +265,7 @@ fn write_e2e_defer_duplicate_id_fixture_workspace(root: &std::path::Path) {
     std::fs::write(root.join("fixtures/a.json"), &fixture_json).expect("write first fixture json");
     std::fs::write(root.join("fixtures/b.json"), &fixture_json).expect("write duplicate-id fixture json");
     std::fs::write(root.join("alef.toml"), E2E_DEFER_FIXTURE_ALEF_TOML).expect("write fixture alef.toml");
+    std::fs::write(root.join("LICENSE"), "license text\n").expect("write LICENSE");
 }
 
 /// Regression for task #362: a fatal (non-`generator_error`) e2e codegen failure must still

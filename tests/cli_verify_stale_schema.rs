@@ -17,6 +17,9 @@ const FIXTURE_ALEF_TOML: &str = r#"
 [workspace]
 languages = ["python"]
 
+[workspace.package_metadata]
+license = "MIT"
+
 [[crates]]
 name = "schema-fixture"
 sources = ["src/lib.rs"]
@@ -41,10 +44,11 @@ fn verify_names_a_stale_vendored_schema_as_the_cause_of_its_failure() {
     .expect("source");
     fs::write(
         root.join("Cargo.toml"),
-        "[package]\nname = \"schema-fixture\"\nversion = \"0.1.0\"\nedition = \"2024\"\n",
+        "[package]\nname = \"schema-fixture\"\nversion = \"0.1.0\"\nedition = \"2024\"\nlicense = \"MIT\"\n",
     )
     .expect("manifest");
     fs::write(root.join("alef.toml"), FIXTURE_ALEF_TOML).expect("config");
+    std::fs::write(root.join("LICENSE"), "license text\n").expect("write LICENSE");
     assert!(run_alef(&root, &["all", "--skip-frb"]).status.success(), "alef all");
     let clean = run_alef(&root, &["verify"]);
     assert!(clean.status.success(), "{}", String::from_utf8_lossy(&clean.stderr));

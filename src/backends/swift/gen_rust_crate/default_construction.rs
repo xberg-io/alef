@@ -129,6 +129,7 @@ pub(crate) fn emit_default_construction_body(
         },
     ));
     for f in &ty.fields {
+        let redact = crate::codegen::secret_errors::redact_json(&crate::codegen::secret_errors::named_in(&f.ty));
         if !feature_gate::cfg_satisfied(f.cfg.as_deref(), configured_features) {
             continue;
         }
@@ -162,7 +163,7 @@ pub(crate) fn emit_default_construction_body(
                 } else {
                     native_ty
                 };
-                format!("::serde_json::from_str::<{binding_ty}>(&{param}).expect(\"valid JSON for {name}\")")
+                format!("::serde_json::from_str::<{binding_ty}>(&{param}){redact}.expect(\"valid JSON for {name}\")")
             } else {
                 param.clone()
             };
@@ -183,8 +184,9 @@ pub(crate) fn emit_default_construction_body(
                 } else {
                     native_ty
                 };
-                let decoded =
-                    format!("::serde_json::from_str::<{native_ty}>(&{param}).expect(\"valid JSON for {name}\")");
+                let decoded = format!(
+                    "::serde_json::from_str::<{native_ty}>(&{param}){redact}.expect(\"valid JSON for {name}\")"
+                );
                 if f.optional {
                     let inner = wrap_scalar_leaves("value", &f.ty, wrapper);
                     format!("({decoded}).map(|value| {inner})")
@@ -203,6 +205,7 @@ pub(crate) fn emit_default_construction_body(
                 crate::alef_context! {
                     param => &param,
                     name => &name,
+                    binding_ty => crate::codegen::secret_errors::named_in(&f.ty),
                 },
             ));
         } else if let TypeRef::Named(n) = &f.ty {
@@ -445,6 +448,7 @@ pub(crate) fn emit_direct_field_inits(
     ty.fields
         .iter()
         .map(|f| {
+            let redact = crate::codegen::secret_errors::redact_json(&crate::codegen::secret_errors::named_in(&f.ty));
             let name = f.name.to_snake_case();
             if !feature_gate::cfg_satisfied(f.cfg.as_deref(), configured_features) {
                 return format!("            {name}: ::std::default::Default::default()");
@@ -477,7 +481,7 @@ pub(crate) fn emit_direct_field_inits(
                         native_ty
                     };
                     format!(
-                        "::serde_json::from_str::<{binding_ty}>(&{name}).expect(\"valid JSON for {name}\")"
+                        "::serde_json::from_str::<{binding_ty}>(&{name}){redact}.expect(\"valid JSON for {name}\")"
                     )
                 } else {
                     name.clone()
@@ -501,7 +505,7 @@ pub(crate) fn emit_direct_field_inits(
                 let native_ty = swift_bridge_rust_type(&f.ty);
                 let opt_ty = if f.optional { format!("Option<{native_ty}>") } else { native_ty };
                 format!(
-                    "            {name}: serde_json::from_str::<{opt_ty}>(&{name}).expect(\"valid JSON for {name}\")"
+                    "            {name}: serde_json::from_str::<{opt_ty}>(&{name}){redact}.expect(\"valid JSON for {name}\")"
                 )
             } else if let TypeRef::Named(n) = &f.ty {
                 let is_enum = enum_kinds.contains(n);

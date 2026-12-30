@@ -527,11 +527,13 @@ fn gen_struct_methods_impl(
             .any(|field| field.default.is_some() || field.typed_default.is_some());
         let use_from_json = has_serde && (has_named_params || typ.has_default || has_field_defaults);
         if use_from_json {
-            let constructor = "#[php(name = \"from_json\")]\npub fn from_json(json: String) -> PhpResult<Self> {\n    \
+            let constructor = format!(
+                "#[php(name = \"from_json\")]\npub fn from_json(json: String) -> PhpResult<Self> {{\n    \
                  serde_json::from_str(&json)\n        \
-                 .map_err(|e| PhpException::from_message(e.to_string()))\n\
-                 }"
-            .to_string();
+                 .map_err({})\n\
+                 }}",
+                crate::backends::php::gen_bindings::helpers::json_error_closure(&typ.name)
+            );
             impl_builder.add_method(&constructor);
 
             // Also generate a #[php(constructor)] for named construction.

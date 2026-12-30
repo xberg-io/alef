@@ -468,6 +468,7 @@ pub fn gen_serde_let_bindings(
                         template,
                         crate::alef_context! {
                             name => &p.name,
+                            original_type => &p.original_type,
                             err_conv => err_conv,
                             indent => indent,
                         },

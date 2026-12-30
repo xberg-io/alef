@@ -162,9 +162,10 @@ fn explicit_newtype_to_core_expr(field: &FieldDef, binding: &str, config: &Conve
         config.wasm_explicit_newtype_containers_use_jsvalue && explicit_newtype_uses_wasm_jsvalue(wrapper);
     let source = if wasm_jsvalue {
         let binding_ty = core_container_type(&field.ty, config.core_type_paths);
+        let redact = crate::codegen::secret_errors::redact_value(&binding_ty);
         let deserialize = |value: &str| {
             format!(
-                "serde_wasm_bindgen::from_value::<{binding_ty}>({value}).unwrap_or_else(|error| \
+                "serde_wasm_bindgen::from_value::<{binding_ty}>({value}){redact}.unwrap_or_else(|error| \
                  wasm_bindgen::throw_val(wasm_bindgen::JsValue::from_str(&error.to_string())))"
             )
         };
@@ -223,6 +224,16 @@ fn explicit_newtype_from_core_expr(field: &FieldDef, binding: &str, config: &Con
         .replace(&format!("val.{binding}"), &converted)
 }
 
+/// True when the field's text must stay out of the log: the field is sensitive, or the type that
+/// sanitization replaced holds a secret.
+fn holds_secret(field: &FieldDef) -> bool {
+    field.sensitive
+        || field
+            .original_type
+            .as_deref()
+            .is_some_and(crate::codegen::secret_errors::is_secret_bearing)
+}
+
 /// Wrap a sanitized field's JSON deserialize so a value that fails to parse emits a
 /// `tracing::warn!` before falling back to `Default::default()`, instead of swallowing the
 /// parse error with no diagnostic. Only reachable for `binding_enums_have_data: true` backends
@@ -230,12 +241,13 @@ fn explicit_newtype_from_core_expr(field: &FieldDef, binding: &str, config: &Con
 /// infallible on purpose: this expression sits inside `impl From<Binding> for Core`, and every
 /// backend call site uses `.into()`, so returning `Result` here would require a coordinated
 /// `TryFrom` migration across backends outside this module's territory. ~keep
-fn sanitized_field_parse_or_warn(access: &str, variant_name: &str, field_name: &str) -> String {
+fn sanitized_field_parse_or_warn(access: &str, variant_name: &str, field_name: &str, secret: bool) -> String {
     let context = format!("variant = \"{variant_name}\", field = \"{field_name}\"");
     crate::codegen::template_env::render(
         "conversions/sanitized_json_parse_or_warn",
         crate::alef_context! {
             access => access,
+            secret => secret,
             context => context,
             message => "binding provided unparseable JSON for enum variant field; substituting default",
         },
@@ -252,12 +264,12 @@ fn tuple_variant_field_to_core_expr(f: &FieldDef, variant_name: &str, config: &C
         let expr = if let TypeRef::Vec(_) = &f.ty {
             sanitized_vec_field_to_core_expr(name, &f.ty)
         } else {
-            sanitized_field_parse_or_warn(name, variant_name, name)
+            sanitized_field_parse_or_warn(name, variant_name, name, holds_secret(f))
         };
         return if f.is_boxed { format!("Box::new({expr})") } else { expr };
     }
     if !config.exclude_types.is_empty() && field_references_excluded_type(&f.ty, config.exclude_types) {
-        let expr = sanitized_field_parse_or_warn(name, variant_name, name);
+        let expr = sanitized_field_parse_or_warn(name, variant_name, name, holds_secret(f));
         return if f.is_boxed { format!("Box::new({expr})") } else { expr };
     }
     if f.newtype_wrapper.as_deref().is_some_and(super::is_explicit_newtype) {
@@ -299,7 +311,7 @@ fn named_variant_field_to_core_init(f: &FieldDef, variant_name: &str, config: &C
             let expr = sanitized_vec_field_to_core_expr(&f.name, &f.ty);
             return format!("{}: {expr}", f.name);
         }
-        let expr = sanitized_field_parse_or_warn(&f.name, variant_name, &f.name);
+        let expr = sanitized_field_parse_or_warn(&f.name, variant_name, &f.name, holds_secret(f));
         return format!("{}: {expr}", f.name);
     }
     if f.newtype_wrapper.as_deref().is_some_and(super::is_explicit_newtype) {

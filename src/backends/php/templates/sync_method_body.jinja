@@ -25,7 +25,7 @@ match result {
             Ok(native.clone().into())
         } else {
             let json_str = val.string().unwrap_or_default();
-            serde_json::from_str(&json_str).map_err(|e| {{ deserialize_error_expr }})
+            serde_json::from_str(&json_str){{ return_type|redact_json }}.map_err(|e| {{ deserialize_error_expr }})
         }
 {%- elif native_decodable %}
         // The return type is php-native (String/primitive/Vec of those, recursively) — decode
@@ -34,7 +34,7 @@ match result {
             .ok_or_else(|| {{ native_decode_error_expr }})
 {%- else %}
         let json_str = val.string().unwrap_or_default();
-        serde_json::from_str(&json_str).map_err(|e| {{ deserialize_error_expr }})
+        serde_json::from_str(&json_str){{ return_type|redact_json }}.map_err(|e| {{ deserialize_error_expr }})
 {%- endif %}
     }
 {% endif %}
@@ -68,7 +68,7 @@ match result {
             native.clone().into()
         } else {
             match val.string() {
-                Some(json_str) => match serde_json::from_str(&json_str) {
+                Some(json_str) => match serde_json::from_str(&json_str){{ return_type|redact_json }} {
                     Ok(v) => v,
                     Err(e) => {
                         tracing::warn!(wrapper = "{{ wrapper }}", method = "{{ method_name }}", error = %e, "host returned an unparseable value; returning default");
@@ -93,7 +93,7 @@ match result {
         }
 {%- else %}
         match val.string() {
-            Some(json_str) => match serde_json::from_str(&json_str) {
+            Some(json_str) => match serde_json::from_str(&json_str){{ return_type|redact_json }} {
                 Ok(v) => v,
                 Err(e) => {
                     tracing::warn!(wrapper = "{{ wrapper }}", method = "{{ method_name }}", error = %e, "host returned an unparseable value; returning default");

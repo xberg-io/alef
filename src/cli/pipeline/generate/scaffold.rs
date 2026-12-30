@@ -40,6 +40,7 @@ fn scaffold_with_extensions(
 ) -> anyhow::Result<Vec<GeneratedFile>> {
     let projected_api = crate::codegen::binding_projection::project(api);
     let api = &projected_api;
+    crate::scaffold::license::enforce(config, languages)?;
     let mut files = crate::scaffold::scaffold(api, config, languages)?;
     if !config.components.is_empty() {
         files.extend(crate::codegen::component_producer::generate_component_producers(
@@ -127,9 +128,13 @@ pub fn reconcile_managed_scaffold_manifests(
     canonical: Option<&str>,
 ) -> anyhow::Result<(super::write::WriteReport, Option<anyhow::Error>)> {
     let mut manifests = Vec::new();
-    for file in files.iter().filter(|file| file.generated_header) {
+    let mirrors = crate::scaffold::license::Mirrors::of(base_dir);
+    for file in files
+        .iter()
+        .filter(|file| file.generated_header || mirrors.contains(file))
+    {
         let path = base_dir.join(&file.path);
-        if !path.exists() {
+        if mirrors.contains(file) || !path.exists() {
             manifests.push(file.clone());
             continue;
         }
@@ -249,6 +254,9 @@ pub fn write_scaffold_files_report(
     let mut report = super::write::WriteReport::default();
     let mut prepared = std::collections::BTreeMap::new();
     let pages = PageRecorder::new(base_dir);
+    let mirrors = crate::scaffold::license::Mirrors::of(base_dir);
+    let recorded_copies = crate::cli::cache::generation_record::recorded_copies(base_dir);
+    let mut copies = std::collections::BTreeMap::new();
     for file in files {
         if let Some(existing) = prepared.insert(file.path.clone(), file) {
             anyhow::ensure!(
@@ -268,7 +276,9 @@ pub fn write_scaffold_files_report(
             continue;
         }
         let ruby_gemfile = ruby_gemfile::MergeCandidate::new(file, &full_path);
-        if ruby_gemfile.should_skip_scaffold(overwrite) {
+        // Licence copies are verbatim and follow the root file on every run. ~keep
+        let mirror = mirrors.contains(file);
+        if !mirror && ruby_gemfile.should_skip_scaffold(overwrite) {
             report.expected_paths.insert(full_path.clone());
             debug!("  skipped (already exists): {}", full_path.display());
             continue;
@@ -329,7 +339,12 @@ pub fn write_scaffold_files_report(
             }
             file.content.clone()
         };
-        let normalized = normalize_content(base_dir, &full_path, &content);
+        let copy_key = crate::scaffold::license::copy_key(&file.path);
+        let normalized = if mirror {
+            content.clone()
+        } else {
+            normalize_content(base_dir, &full_path, &content)
+        };
         // Seeded unstamped -- see `super::user_owned::skip_declared_existing`. ~keep
         // Explicit adoption remains durable even when this emitter produces an unmarked seed. ~keep
         let normalized = if !declared.matches(base_dir, &full_path)
@@ -343,9 +358,18 @@ pub fn write_scaffold_files_report(
         if full_path.exists() {
             let existing_text = std::fs::read_to_string(&full_path).ok();
             let is_unchanged = existing_text.as_deref().is_some_and(|existing| {
-                crate::core::hash::strip_hash_line(existing) == crate::core::hash::strip_hash_line(&normalized)
+                if mirror {
+                    crate::scaffold::license::copy_digest(existing)
+                        == crate::scaffold::license::copy_digest(&normalized)
+                } else {
+                    crate::core::hash::strip_hash_line(existing) == crate::core::hash::strip_hash_line(&normalized)
+                }
             });
             if is_unchanged {
+                // A copy equal to its root file keeps following it, whoever put it there. ~keep
+                if mirror && !declared.matches(base_dir, &full_path) {
+                    copies.insert(copy_key.clone(), crate::scaffold::license::copy_digest(&normalized));
+                }
                 pages.note(&full_path, &normalized, existing_text.as_deref());
                 apply_shebang_chmod(&full_path, &normalized)?;
                 debug!("  unchanged: {}", full_path.display());
@@ -405,8 +429,14 @@ pub fn write_scaffold_files_report(
                 //
                 // Delegates to `write::is_owned_by_ownership_record` rather than inlining its own
                 // copy of the OR-chain -- see that function's doc for the drift this closes. ~keep
-                let owned =
-                    has_marker || (!is_markable && super::write::is_owned_by_ownership_record(base_dir, &full_path));
+                // A copy carries no marker, and the path record cannot tell an edit from alef's
+                // own bytes: it is overwritten only while it holds what alef last wrote. ~keep
+                let owned = if mirror {
+                    let on_disk = existing_text.as_deref().map(crate::scaffold::license::copy_digest);
+                    on_disk.is_some() && on_disk.as_ref() == recorded_copies.get(&copy_key)
+                } else {
+                    has_marker || (!is_markable && super::write::is_owned_by_ownership_record(base_dir, &full_path))
+                };
                 if !owned {
                     // Distinguishes "nothing here even tried" from "something here tried and got
                     // the spelling wrong" -- see `hash::near_miss_marker`'s doc. Kept deliberately
@@ -441,13 +471,16 @@ pub fn write_scaffold_files_report(
             pages.note(&full_path, &normalized, None);
         }
         apply_shebang_chmod(&full_path, &normalized)?;
+        if mirror && !declared.matches(base_dir, &full_path) {
+            copies.insert(copy_key, crate::scaffold::license::copy_digest(&normalized));
+        }
         // A snippet already owned by the coverage ledger is deliberately NOT copied into
         // `.alef-ownership.toml`. Recording it would put one fact in two records that can then
         // disagree -- the defect this release is named for -- and would add one committed line per
         // generated snippet (thousands, on a consumer with a full snippet tree) to a file whose
         // whole value is being readable. ~keep
         if !is_poly_merge_target
-            && super::write::marker_comment_style(&full_path).is_none()
+            && (mirror || super::write::marker_comment_style(&full_path).is_none())
             && !crate::e2e::snippets::ownership::is_ledger_owned_snippet_path(base_dir, &full_path)
             && !declared.matches(base_dir, &full_path)
         {
@@ -470,6 +503,7 @@ pub fn write_scaffold_files_report(
     // which is how `alef all` came to report the scaffold phase's refusals while silently omitting
     // every binding-phase one. Callers accumulate with `absorb_unwritten` and report once. ~keep
     pages.commit()?;
+    crate::cli::cache::generation_record::record_copies(base_dir, copies)?;
     Ok(report)
 }
 

@@ -21,6 +21,10 @@ where
     match ::serde_json::from_str::<InboundEnvelope<T>>(json) {
         Ok(InboundEnvelope::Ok(value)) => Ok(value),
         Ok(InboundEnvelope::Err(message)) => Err(plugin_error_from_string(message{% if uses_trait_name %}, alef_trait_name{% endif %})),
+{% if redact_envelope %}
+        Err(e) => Err(plugin_error_from_string(format!("swift returned malformed envelope at line {} column {}", e.line(), e.column()){% if uses_trait_name %}, alef_trait_name{% endif %})),
+{% else %}
         Err(e) => Err(plugin_error_from_string(format!("swift returned malformed envelope: {e}"){% if uses_trait_name %}, alef_trait_name{% endif %})),
+{% endif %}
     }
 }

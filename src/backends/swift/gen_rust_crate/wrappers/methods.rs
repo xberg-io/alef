@@ -134,6 +134,7 @@ pub(crate) fn emit_type_method_shims(
             .params
             .iter()
             .map(|p| {
+                let redact = crate::codegen::secret_errors::redact_json(&crate::codegen::secret_errors::named_in(&p.ty));
                 let name = p.name.to_snake_case();
                 if param_has_newtype_conversion(p) {
                     let binding_expr = if needs_json_bridge(&p.ty) {
@@ -144,7 +145,7 @@ pub(crate) fn emit_type_method_shims(
                             binding_ty
                         };
                         format!(
-                            "::serde_json::from_str::<{binding_ty}>(&{name}).expect(\"valid JSON for {name}\")"
+                            "::serde_json::from_str::<{binding_ty}>(&{name}){redact}.expect(\"valid JSON for {name}\")"
                         )
                     } else {
                         name.clone()
@@ -205,7 +206,7 @@ pub(crate) fn emit_type_method_shims(
                 {
                     let native_ty = source_type(n);
                     let map_expr = format!(
-                        "values.into_iter().map(|s| ::serde_json::from_str::<{native_ty}>(&s).expect(\"valid JSON for {name} element\")).collect::<Vec<_>>()"
+                        "values.into_iter().map(|s| ::serde_json::from_str::<{native_ty}>(&s){redact}.expect(\"valid JSON for {name} element\")).collect::<Vec<_>>()"
                     );
                     if p.optional {
                         return format!("{name}.map(|values| {map_expr})");
@@ -221,7 +222,7 @@ pub(crate) fn emit_type_method_shims(
                 {
                     let native_ty = source_type(n);
                     let deserialize = |value: &str| {
-                        format!("::serde_json::from_str::<{native_ty}>({value}).expect(\"valid JSON for {name}\")")
+                        format!("::serde_json::from_str::<{native_ty}>({value}){redact}.expect(\"valid JSON for {name}\")")
                     };
                     if p.optional {
                         let converted = format!("{name}.as_ref().map(|value| {})", deserialize("value"));
@@ -263,7 +264,7 @@ pub(crate) fn emit_type_method_shims(
                 }
                 if needs_json_bridge(&p.ty) {
                     let native_ty = swift_bridge_rust_type(&p.ty);
-                    return format!("serde_json::from_str::<{native_ty}>(&{name}).expect(\"valid JSON for {name}\")");
+                    return format!("serde_json::from_str::<{native_ty}>(&{name}){redact}.expect(\"valid JSON for {name}\")");
                 }
                 if p.optional
                     && let TypeRef::Named(n) = &p.ty
@@ -551,8 +552,9 @@ pub(crate) fn emit_first_class_dto_method_wrappers(
         } else {
             "let __self"
         };
+        let json_redaction = crate::codegen::secret_errors::redact_json(type_name);
         out.push_str(&format!(
-            "    {self_binding}: {core_ty} = serde_json::from_str(&json)\n"
+            "    {self_binding}: {core_ty} = serde_json::from_str(&json){json_redaction}\n"
         ));
         out.push_str(&format!(
             "        .map_err(|e| format!(\"Failed to deserialize {type_name}: {{}}\", e))?;\n"
@@ -563,6 +565,8 @@ pub(crate) fn emit_first_class_dto_method_wrappers(
             .params
             .iter()
             .map(|p| {
+                let redact =
+                    crate::codegen::secret_errors::redact_json(&crate::codegen::secret_errors::named_in(&p.ty));
                 let name = p.name.to_snake_case();
                 if param_has_newtype_conversion(p) {
                     let binding_expr = if needs_json_bridge(&p.ty) {
@@ -572,7 +576,9 @@ pub(crate) fn emit_first_class_dto_method_wrappers(
                         } else {
                             binding_ty
                         };
-                        format!("::serde_json::from_str::<{binding_ty}>(&{name}).expect(\"valid JSON for {name}\")")
+                        format!(
+                            "::serde_json::from_str::<{binding_ty}>(&{name}){redact}.expect(\"valid JSON for {name}\")"
+                        )
                     } else {
                         name.clone()
                     };

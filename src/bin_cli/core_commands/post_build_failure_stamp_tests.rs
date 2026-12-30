@@ -44,6 +44,9 @@ const MIXED_FIXTURE_ALEF_TOML: &str = r#"
 [workspace]
 languages = ["python", "swift"]
 
+[workspace.package_metadata]
+license = "MIT"
+
 [[crates]]
 name = "stamp-fixture"
 sources = ["src/lib.rs"]
@@ -57,6 +60,9 @@ const PYTHON_NODE_FIXTURE_ALEF_TOML: &str = r#"
 [workspace]
 languages = ["python", "node"]
 
+[workspace.package_metadata]
+license = "MIT"
+
 [[crates]]
 name = "stamp-fixture"
 sources = ["src/lib.rs"]
@@ -68,6 +74,7 @@ fn write_mixed_fixture_workspace(root: &Path) {
     std::fs::write(root.join("src/lib.rs"), FIXTURE_SOURCE).expect("write fixture source");
     std::fs::write(root.join("Cargo.toml"), FIXTURE_CARGO_TOML).expect("write fixture Cargo.toml");
     std::fs::write(root.join("alef.toml"), MIXED_FIXTURE_ALEF_TOML).expect("write fixture alef.toml");
+    std::fs::write(root.join("LICENSE"), "license text\n").expect("write LICENSE");
     std::fs::write(root.join("Cargo.lock"), "").expect("write fixture Cargo.lock");
     // Same swift package-root workaround `post_build_format_order_tests::write_fixture_workspace`
     // uses, for the same reason (see that function's doc): without it, swift's in-process
@@ -257,6 +264,7 @@ fn every_marked_generated_file_is_stamped_after_generate() {
     std::fs::write(root.join("src/lib.rs"), FIXTURE_SOURCE).expect("write fixture source");
     std::fs::write(root.join("Cargo.toml"), FIXTURE_CARGO_TOML).expect("write fixture Cargo.toml");
     std::fs::write(root.join("alef.toml"), PYTHON_NODE_FIXTURE_ALEF_TOML).expect("write fixture alef.toml");
+    std::fs::write(root.join("LICENSE"), "license text\n").expect("write LICENSE");
     std::fs::write(root.join("Cargo.lock"), "").expect("write fixture Cargo.lock");
 
     let expected = expected_stamped_relative_paths(&root);

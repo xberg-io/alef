@@ -37,8 +37,14 @@ impl {{ core_import }}::{{ trait_name }} for {{ bridge_name }} {
                 (self.response_free)(resp_ptr);
 
                 // Deserialize response from JSON
+{% if resp_path|redact_json %}
+                let response: {{ resp_path }} = serde_json::from_str(&resp_json)
+                    {{ resp_path|redact_json }}
+                    .map_err(<{{ box_err }}>::from)?;
+{% else %}
                 let response: {{ resp_path }} = serde_json::from_str(&resp_json)
                     .map_err(|e| Box::new(e) as {{ box_err }})?;
+{% endif %}
 
                 Ok(response)
             }

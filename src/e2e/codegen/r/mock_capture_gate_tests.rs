@@ -43,6 +43,8 @@ fn render(assertions: Vec<Assertion>) -> String {
             config: &config,
             type_defs: &[],
             errors: &[],
+            functions: &[],
+            enums: &[],
         },
     )
 }

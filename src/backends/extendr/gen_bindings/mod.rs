@@ -2,6 +2,7 @@ mod bridges;
 mod cfg_registration;
 mod components;
 mod enum_conversions;
+pub(crate) mod json_bridge;
 mod options;
 mod r_package;
 mod r_wrappers;
@@ -22,7 +23,7 @@ use crate::core::backend::{
     Backend, BuildConfig, BuildDependency, Capabilities, GeneratedFile, TraitBridgeRegistrationSurface,
 };
 use crate::core::config::{Language, ResolvedCrateConfig, resolve_output_dir};
-use crate::core::ir::{ApiSurface, TypeRef};
+use crate::core::ir::ApiSurface;
 use std::path::PathBuf;
 
 pub struct ExtendrBackend;
@@ -49,6 +50,7 @@ impl Backend for ExtendrBackend {
     }
 
     fn generate_bindings(&self, api: &ApiSurface, config: &ResolvedCrateConfig) -> anyhow::Result<Vec<GeneratedFile>> {
+        let _secrets = crate::codegen::secret_errors::record_secret_bearing_types(api);
         let deduped_api = crate::backends::ir_order::with_sorted_items(api)
             .with_deduped_functions()
             .with_private_accessor_fields();
@@ -142,18 +144,7 @@ impl Backend for ExtendrBackend {
             .unwrap_or_default();
         let visitor_accessors =
             crate::codegen::visitor_accessor::VisitorAccessorSpec::resolve(api, &active_trait_bridges, &lazy_readers)?;
-        let arc_incompatible_opaque: ahash::AHashSet<String> = api
-            .types
-            .iter()
-            .filter(|t| {
-                t.is_opaque
-                    && crate::codegen::generators::trait_bridge::is_bridge_handle_type_ref(
-                        &TypeRef::Named(t.name.clone()),
-                        &active_trait_bridges,
-                    )
-            })
-            .map(|t| t.name.clone())
-            .collect();
+        let arc_incompatible_opaque = json_bridge::arc_incompatible_opaque_types(&api.types, &active_trait_bridges);
         let arc_incompatible_opaque_vec: Vec<String> = arc_incompatible_opaque.iter().cloned().collect();
         let mutex_types: ahash::AHashSet<String> = api
             .types
@@ -235,43 +226,15 @@ impl Backend for ExtendrBackend {
             }
         };
 
-        //   • Enum types — ExternalPtr-backed after #[extendr] on enum.
-        let is_extendr_native_incompatible = |ty: &crate::core::ir::TypeRef| -> bool {
-            let is_vec_element_incompatible =
-                |n: &str| !opaque_types.contains(n) && !arc_incompatible_opaque.contains(n);
-            match ty {
-                crate::core::ir::TypeRef::Vec(inner) => match inner.as_ref() {
-                    crate::core::ir::TypeRef::Named(n) if is_vec_element_incompatible(n) => true,
-                    crate::core::ir::TypeRef::Vec(_) => true,
-                    _ => false,
-                },
-                crate::core::ir::TypeRef::Optional(inner) => {
-                    if let crate::core::ir::TypeRef::Vec(inner2) = inner.as_ref() {
-                        match inner2.as_ref() {
-                            crate::core::ir::TypeRef::Named(n) if is_vec_element_incompatible(n) => true,
-                            crate::core::ir::TypeRef::Vec(_) => true,
-                            _ => false,
-                        }
-                    } else {
-                        false
-                    }
-                }
-                _ => false,
-            }
-        };
+        let json_bridging = json_bridge::JsonBridging::new(&api.types, &api.enums, &active_trait_bridges);
+        let is_extendr_native_incompatible = |ty: &crate::core::ir::TypeRef| json_bridging.native_incompatible(ty);
 
         // A method cannot be exposed in a #[extendr] impl if any parameter is a type extendr
         let method_params_use_extendr_incompatible =
             |m: &crate::core::ir::MethodDef| -> bool { m.params.iter().any(|p| is_extendr_native_incompatible(&p.ty)) };
 
         // from #[extendr] impl block generation and from extendr_module! registration.
-        let extendr_incompatible_types: ahash::AHashSet<String> = api
-            .types
-            .iter()
-            .filter(|t| !t.is_opaque && !t.is_trait)
-            .filter(|t| t.fields.iter().any(|f| is_extendr_native_incompatible(&f.ty)))
-            .map(|t| t.name.clone())
-            .collect();
+        let extendr_incompatible_types = json_bridging.incompatible_types();
 
         let input_type_names: ahash::AHashSet<String> = {
             fn collect_named(ty: &crate::core::ir::TypeRef, set: &mut ahash::AHashSet<String>) {
@@ -430,10 +393,11 @@ impl Backend for ExtendrBackend {
                     {
                         let type_name = &struct_typ.name;
                         let core_path = struct_typ.rust_path.replace('-', "_");
+                        let redact = crate::codegen::secret_errors::redact_json(type_name);
                         // #[serde(default)] on all fields, etc.) applies. The binding has
                         format!(
                             "    pub fn from_json(json: String) -> extendr_api::Result<{type_name}> {{\n        \
-                             let core: {core_path} = serde_json::from_str(&json)\n            \
+                             let core: {core_path} = serde_json::from_str(&json){redact}\n            \
                              .map_err(|e| extendr_api::Error::Other(e.to_string()))?;\n        \
                              Ok(core.into())\n    \
                              }}\n"
@@ -682,54 +646,14 @@ impl Backend for ExtendrBackend {
                 let item = prepend_cfg(func.cfg.as_deref(), item);
                 builder.add_item(&item);
             } else {
-                let func_return_needs_json = bridges::return_type_needs_json(
-                    &func.return_type,
-                    &extendr_incompatible_types,
-                    &enum_names,
-                    &opaque_types,
-                );
-                let func_params_need_json = func.params.iter().any(|p| {
-                    is_extendr_native_incompatible(&p.ty)
-                        || matches!(&p.ty, crate::core::ir::TypeRef::Named(n)
-                            if extendr_incompatible_types.contains(n.as_str()) || enum_names.contains(n.as_str()))
-                        || matches!(&p.ty, crate::core::ir::TypeRef::Optional(inner)
-                            if matches!(inner.as_ref(), crate::core::ir::TypeRef::Named(n)
-                                if enum_names.contains(n.as_str())))
-                        || (!cfg.named_non_opaque_params_by_ref
-                            && (matches!(&p.ty, crate::core::ir::TypeRef::Named(n)
-                                if !opaque_types.contains(n.as_str())
-                                    && !enum_names.contains(n.as_str())
-                                    && !extendr_incompatible_types.contains(n.as_str())
-                                    && api.types.iter().any(|t| !t.is_opaque && !t.is_trait && t.name == *n))
-                                || matches!(&p.ty, crate::core::ir::TypeRef::Optional(inner)
-                                if matches!(inner.as_ref(), crate::core::ir::TypeRef::Named(n)
-                                    if !opaque_types.contains(n.as_str())
-                                        && !enum_names.contains(n.as_str())
-                                        && !extendr_incompatible_types.contains(n.as_str())
-                                        && api.types.iter().any(|t| !t.is_opaque && !t.is_trait && t.name == *n)))))
-                        || (cfg.named_non_opaque_params_by_ref
-                            && matches!(&p.ty, crate::core::ir::TypeRef::Optional(inner)
-                            if matches!(inner.as_ref(), crate::core::ir::TypeRef::Named(n)
-                                if !opaque_types.contains(n.as_str())
-                                    && !enum_names.contains(n.as_str())
-                                    && !extendr_incompatible_types.contains(n.as_str())
-                                    && api.types.iter().any(|t| !t.is_opaque && !t.is_trait && t.name == *n))))
-                        || (cfg.named_non_opaque_params_by_ref
-                            && matches!(&p.ty, crate::core::ir::TypeRef::Optional(inner)
-                            if matches!(inner.as_ref(), crate::core::ir::TypeRef::Named(n)
-                                if !opaque_types.contains(n.as_str())
-                                    && !enum_names.contains(n.as_str())
-                                    && !extendr_incompatible_types.contains(n.as_str())
-                                    && api.types.iter().any(|t| !t.is_opaque && !t.is_trait && t.name == *n))))
-                });
-                if func_return_needs_json || func_params_need_json {
+                if json_bridging.function_needs_json(func) {
                     let item = bridges::gen_extendr_json_bridged_function(
                         func,
                         self,
                         &core_import,
                         &opaque_types,
                         &cfg,
-                        &extendr_incompatible_types,
+                        extendr_incompatible_types,
                         &enum_names,
                         &mutex_types,
                     );
@@ -852,6 +776,7 @@ impl Backend for ExtendrBackend {
         api: &ApiSurface,
         config: &ResolvedCrateConfig,
     ) -> anyhow::Result<Vec<GeneratedFile>> {
+        let _secrets = crate::codegen::secret_errors::record_secret_bearing_types(api);
         r_package::generate_public_api(
             &crate::backends::ir_order::with_sorted_items(api).with_private_accessor_fields(),
             config,
@@ -863,6 +788,7 @@ impl Backend for ExtendrBackend {
         api: &ApiSurface,
         config: &ResolvedCrateConfig,
     ) -> anyhow::Result<Vec<GeneratedFile>> {
+        let _secrets = crate::codegen::secret_errors::record_secret_bearing_types(api);
         service_api::generate(&crate::backends::ir_order::with_sorted_items(api), config)
     }
 

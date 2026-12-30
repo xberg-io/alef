@@ -23,12 +23,13 @@ fn write_project(root: &Path) {
     fs::write(
         root.join("alef.toml"),
         format!(
-            "[workspace]\nalef_version = \"{}\"\nlanguages = [\"ffi\", \"zig\"]\n\n[[crates]]\nname = \"sample\"\n\
+            "[workspace]\nalef_version = \"{}\"\nlanguages = [\"ffi\", \"zig\"]\n\n[workspace.package_metadata]\nlicense = \"MIT\"\n\n[[crates]]\nname = \"sample\"\n\
              sources = [\"src/lib.rs\"]\nversion_from = \"Cargo.toml\"\n",
             env!("CARGO_PKG_VERSION")
         ),
     )
     .expect("write alef.toml");
+    std::fs::write(root.join("LICENSE"), "license text\n").expect("write LICENSE");
 }
 
 fn write_tool(bin_dir: &Path, name: &str, script: &str) {

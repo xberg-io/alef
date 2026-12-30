@@ -1,2 +1,2 @@
             ;
-        let __ret: {{ core_path }} = serde_json::from_str(&__ret_bridge.json)?;
+        let __ret: {{ core_path }} = serde_json::from_str(&__ret_bridge.json){{ core_path|redact_serde }}?;

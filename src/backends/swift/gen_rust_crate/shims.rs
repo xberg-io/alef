@@ -254,6 +254,7 @@ pub(crate) fn swift_call_arg(
     type_paths: &HashMap<String, String>,
     pre_call_bindings: &mut Vec<String>,
 ) -> String {
+    let redact = crate::codegen::secret_errors::redact_json(&crate::codegen::secret_errors::named_in(&p.ty));
     let name = p.name.to_snake_case();
     let original = p.original_type.as_deref().unwrap_or("");
     let stripped_orig = original
@@ -297,10 +298,10 @@ pub(crate) fn swift_call_arg(
             let binding_ty = swift_bridge_rust_type(&p.ty);
             if p.optional {
                 format!(
-                    "{name}.map(|json| ::serde_json::from_str::<{binding_ty}>(&json).expect(\"valid JSON for {name}\"))"
+                    "{name}.map(|json| ::serde_json::from_str::<{binding_ty}>(&json){redact}.expect(\"valid JSON for {name}\"))"
                 )
             } else {
-                format!("::serde_json::from_str::<{binding_ty}>(&{name}).expect(\"valid JSON for {name}\")")
+                format!("::serde_json::from_str::<{binding_ty}>(&{name}){redact}.expect(\"valid JSON for {name}\")")
             }
         } else {
             name.clone()
@@ -348,8 +349,9 @@ pub(crate) fn swift_call_arg(
         && tagged_enum_names.contains(n.as_str())
     {
         let native_ty = source_type(n);
-        let deserialize =
-            |value: &str| format!("::serde_json::from_str::<{native_ty}>({value}).expect(\"valid JSON for {name}\")");
+        let deserialize = |value: &str| {
+            format!("::serde_json::from_str::<{native_ty}>({value}){redact}.expect(\"valid JSON for {name}\")")
+        };
         if p.optional {
             let converted = format!("{name}.as_ref().map(|value| {})", deserialize("value"));
             if p.is_ref {
@@ -399,7 +401,7 @@ pub(crate) fn swift_call_arg(
         if tagged_enum_names.contains(n.as_str()) {
             let native_ty = source_type(n);
             let map_expr = format!(
-                "values.into_iter().map(|s| ::serde_json::from_str::<{native_ty}>(&s).expect(\"valid JSON for {name} element\")).collect::<Vec<_>>()"
+                "values.into_iter().map(|s| ::serde_json::from_str::<{native_ty}>(&s){redact}.expect(\"valid JSON for {name} element\")).collect::<Vec<_>>()"
             );
             let converted = if p.optional {
                 format!("{name}.map(|values| {map_expr})")
@@ -429,7 +431,7 @@ pub(crate) fn swift_call_arg(
 
     if needs_json_bridge(&p.ty) {
         let native_ty = swift_bridge_rust_type(&p.ty);
-        let deser = format!("::serde_json::from_str::<{native_ty}>(&{name}).expect(\"valid JSON for {name}\")");
+        let deser = format!("::serde_json::from_str::<{native_ty}>(&{name}){redact}.expect(\"valid JSON for {name}\")");
         if p.is_ref {
             return format!("&{deser}");
         }

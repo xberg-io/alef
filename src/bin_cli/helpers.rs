@@ -216,6 +216,9 @@ fn load_config_in(
     let config_dir = crate::core::config::component::config_dir_relative_to(path, cwd);
     crate::core::config::new_config::validate_physical_producer_paths(&resolved, cwd, &config_dir)
         .with_context(|| format!("invalid component paths in {}", path.display()))?;
+    for resolved_cfg in &mut resolved {
+        crate::scaffold::license::apply_cargo_license_fallback(resolved_cfg, cwd);
+    }
     for resolved_cfg in &resolved {
         crate::core::config::validation::validate_resolved(resolved_cfg)
             .with_context(|| format!("invalid resolved config for crate `{}`", resolved_cfg.name))?;

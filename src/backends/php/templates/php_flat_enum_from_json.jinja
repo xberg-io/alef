@@ -1,11 +1,15 @@
 #[php(name = "from_json")]
 pub fn from_json(json: String) -> PhpResult<Self> {
-    let value: Self = serde_json::from_str(&json).map_err(|e| PhpException::from_message(e.to_string()))?;
+    let value: Self = serde_json::from_str(&json).map_err({{ json_error }})?;
     if !matches!(value.{{ tag_field }}_tag.as_str(), {{ allowed_tags }} ) {
+{% if secret_bearing %}
+        return Err(PhpException::from_message("Invalid {{ enum_name }} tag".to_string()));
+{% else %}
         return Err(PhpException::from_message(format!(
             "Invalid {{ enum_name }} tag: {}",
             value.{{ tag_field }}_tag,
         )));
+{% endif %}
     }
     Ok(value)
 }

@@ -34,6 +34,22 @@ pub(super) fn render_assertion(
         return;
     }
 
+    if crate::e2e::codegen::string_list::try_render(
+        out,
+        assertion,
+        field_resolver,
+        |value| {
+            format!(
+                "{result_var}.include?('{}')",
+                crate::e2e::escape::escape_ruby_single(value)
+            )
+        },
+        " || ",
+        |expected, check| format!("    expect({check}).to be({expected})"),
+    ) {
+        return;
+    }
+
     // For simple-result methods (e.g. `speech` returning bytes), every field-based
     // assertion targets the result itself — there's no struct to access. Drop
     // length-only assertions onto the result directly and skip anything else.

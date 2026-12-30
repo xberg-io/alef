@@ -15,6 +15,9 @@ fn drift_test_config() -> crate::core::config::ResolvedCrateConfig {
         r#"
 [workspace]
 languages = ["rust"]
+[workspace.package_metadata]
+license = "MIT"
+
 [[crates]]
 name = "sample"
 sources = ["src/lib.rs"]
@@ -45,6 +48,9 @@ fn e2e_owned_output_config() -> crate::core::config::ResolvedCrateConfig {
         r#"
 [workspace]
 languages = ["rust"]
+[workspace.package_metadata]
+license = "MIT"
+
 [[crates]]
 name = "sample"
 sources = ["src/lib.rs"]
@@ -261,6 +267,11 @@ result_var = "result"
 "#;
     let config_path = dir.path().join("alef.toml");
     std::fs::write(&config_path, config_toml).expect("write config");
+    std::fs::write(
+        config_path.parent().expect("config directory").join("LICENSE"),
+        "license text\n",
+    )
+    .expect("write LICENSE");
     let config: crate::core::config::NewAlefConfig = toml::from_str(config_toml).expect("config parses");
     let resolved = config.resolve().expect("config resolves").remove(0);
     let _cwd = crate::test_support::CwdGuard::enter(dir.path());
@@ -333,6 +344,11 @@ sources = ["src/lib.rs"]
 "#;
     let config_path = dir.path().join("alef.toml");
     std::fs::write(&config_path, config_toml).expect("write config");
+    std::fs::write(
+        config_path.parent().expect("config directory").join("LICENSE"),
+        "license text\n",
+    )
+    .expect("write LICENSE");
     let config: crate::core::config::NewAlefConfig = toml::from_str(config_toml).expect("config parses");
     let resolved = config.resolve().expect("config resolves").remove(0);
     let _cwd = crate::test_support::CwdGuard::enter(dir.path());
@@ -456,6 +472,7 @@ fn drifted_managed_paths_ignores_a_declared_user_owned_file_even_when_it_still_h
          [[crates]]\nname = \"sample\"\nsources = [\"src/lib.rs\"]\n",
     )
     .expect("ownership config");
+    std::fs::write(dir.path().join("LICENSE"), "license text\n").expect("write LICENSE");
     let old_file = gen_file("test/manual.rs", "pub fn manual() -> u8 { 1 }\n");
     let rendered = crate::cli::commands::adopt::managed_outputs(std::slice::from_ref(&old_file), dir.path());
     std::fs::write(dir.path().join("test/manual.rs"), &rendered[0].content).expect("marked legacy file");
@@ -617,6 +634,9 @@ fn e2e_override_config() -> crate::core::config::ResolvedCrateConfig {
         r#"
 [workspace]
 languages = ["rust"]
+[workspace.package_metadata]
+license = "MIT"
+
 [[crates]]
 name = "sample"
 sources = ["src/lib.rs"]
@@ -813,6 +833,9 @@ languages = ["rust"]
 path = "{path}"
 search = "old"
 replace = "new"
+
+[workspace.package_metadata]
+license = "MIT"
 
 [[crates]]
 name = "sample"

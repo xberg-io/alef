@@ -327,7 +327,7 @@ pub(crate) fn gen_php_call_args_vec(
                                 if p.optional {
                                     format!("{php_name}_core.as_ref().map(|v| &v[..])")
                                 } else {
-                                    format!("&{php_name}_core[..]")
+                                    format!("&{php_name}_core")
                                 }
                             } else {
                                 format!("{php_name}_core")
@@ -495,7 +495,8 @@ pub(crate) fn gen_php_named_let_bindings(
                     out.push_str(&crate::backends::php::template_env::render(
                         "php_sanitized_vec_let_binding.jinja",
                         crate::alef_context! {
-                            param_name => &php_param_name,
+                            php_name => &php_param_name,
+                            original_type => &p.original_type,
                             is_optional => p.optional,
                         },
                     ));
@@ -626,7 +627,7 @@ pub(crate) fn gen_php_call_args_with_let_bindings_vec(
                             if p.optional {
                                 format!("{php_name}_core.as_ref().map(|v| &v[..])")
                             } else {
-                                format!("&{php_name}_core[..]")
+                                format!("&{php_name}_core")
                             }
                         } else {
                             format!("{php_name}_core")

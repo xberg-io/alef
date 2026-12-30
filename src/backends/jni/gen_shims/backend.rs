@@ -25,6 +25,7 @@ impl Backend for JniBackend {
     }
 
     fn generate_bindings(&self, api: &ApiSurface, config: &ResolvedCrateConfig) -> anyhow::Result<Vec<GeneratedFile>> {
+        let _secrets = crate::codegen::secret_errors::record_secret_bearing_types(api);
         // No hard requirement on `[crates.kotlin_android]` here: every downstream
         // accessor (`jni_kotlin_package`, `jni_excluded_functions`, `jni_excluded_types`,
         // `jni_capsule_types`) already tolerates its absence, falling back to the same
@@ -46,6 +47,7 @@ impl Backend for JniBackend {
         api: &ApiSurface,
         config: &ResolvedCrateConfig,
     ) -> anyhow::Result<Vec<GeneratedFile>> {
+        let _secrets = crate::codegen::secret_errors::record_secret_bearing_types(api);
         super::service_api::generate(&crate::backends::ir_order::with_sorted_items(api), config)
     }
 

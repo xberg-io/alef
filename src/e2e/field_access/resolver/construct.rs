@@ -8,7 +8,7 @@ use super::super::types::{
     PythonTypedDictMap, SwiftFirstClassMap, VariantAccessorMap,
 };
 use crate::core::config::e2e::CallConfig;
-use crate::e2e::codegen::call_ir::{CallIr, declared_result_list_depth};
+use crate::e2e::codegen::call_ir::{CallIr, declared_result_is_string_list, declared_result_list_depth};
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
@@ -120,6 +120,7 @@ impl FieldResolver {
             declared_result_value_type: None,
             result_is_byte_payload: false,
             list_result_depth: 0,
+            returns_string_list: false,
             python_typeddict_map: PythonTypedDictMap::default(),
             python_map_value_edges: HashMap::new(),
         }
@@ -174,6 +175,7 @@ impl FieldResolver {
             declared_result_value_type: None,
             result_is_byte_payload: false,
             list_result_depth: 0,
+            returns_string_list: false,
             python_typeddict_map: PythonTypedDictMap::default(),
             python_map_value_edges: HashMap::new(),
         }
@@ -318,7 +320,12 @@ impl FieldResolver {
             || call.result_is_vec
             || overrides.is_some_and(|o| o.result_is_array || o.result_is_vec);
         self.list_result_depth = declared_result_list_depth(call, language, ir).max(usize::from(declared_list));
+        self.returns_string_list = declared_result_is_string_list(call, language, ir);
         self
+    }
+
+    pub(crate) fn returns_string_list(&self) -> bool {
+        self.returns_string_list
     }
 
     pub fn with_enum_fields(mut self, fields: HashSet<String>) -> Self {

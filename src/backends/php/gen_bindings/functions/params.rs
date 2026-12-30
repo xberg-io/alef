@@ -22,6 +22,7 @@ pub(crate) struct PhpParamTypeSets<'a> {
 pub(crate) struct PhpEnumReturnSets<'a> {
     pub(crate) string_enum_names: &'a AHashSet<String>,
     pub(crate) json_string_enum_names: &'a AHashSet<String>,
+    pub(crate) debug_enum_names: &'a AHashSet<String>,
 }
 
 /// Format the `-> ReturnType` part of a function signature.
@@ -291,6 +292,7 @@ pub(super) fn gen_php_serde_let_bindings(
                             "php_let_binding_sanitized_vec_string_optional.jinja",
                             crate::alef_context! {
                                 pname => &php_param_name,
+                                original_type => &p.original_type,
                             },
                         ));
                     } else {
@@ -298,6 +300,7 @@ pub(super) fn gen_php_serde_let_bindings(
                             "php_let_binding_sanitized_vec_string.jinja",
                             crate::alef_context! {
                                 pname => &php_param_name,
+                                original_type => &p.original_type,
                             },
                         ));
                     }

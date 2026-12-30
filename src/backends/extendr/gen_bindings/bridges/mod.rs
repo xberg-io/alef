@@ -112,6 +112,7 @@ pub(super) fn gen_extendr_json_passthrough_enum_struct(
 ) -> String {
     let name = &enum_def.name;
     let core_path = enum_core_path(enum_def, core_import);
+    let redact = crate::codegen::secret_errors::redact_json(&core_path);
     let is_host_enum = is_host_owned_rust_path(core_import, &enum_def.rust_path);
     let variant_constructors = gen_extendr_enum_variant_constructors(enum_def, mapper, &core_path, is_host_enum);
     let variant_constructors_block = if variant_constructors.is_empty() {
@@ -157,7 +158,7 @@ impl {name} {{
     }}
     pub fn from_json(json: String) -> extendr_api::Result<{name}> {{
         let core: {core_path} =
-            serde_json::from_str(&json).map_err(|e| extendr_api::Error::Other(e.to_string()))?;
+            serde_json::from_str(&json){redact}.map_err(|e| extendr_api::Error::Other(e.to_string()))?;
         Ok(core.into())
     }}{variant_constructors_block}
 }}

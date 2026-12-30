@@ -29,6 +29,31 @@ pub fn gen_static_method(
     opaque_types: &AHashSet<String>,
     mutex_types: &AHashSet<String>,
 ) -> String {
+    gen_associated_method(
+        method,
+        mapper,
+        cfg,
+        typ,
+        adapter_bodies,
+        opaque_types,
+        mutex_types,
+        None,
+    )
+}
+
+/// Generate a wrapper that calls `Type::method(..)`. With a `receiver` expression the wrapper takes
+/// `&self` and passes that expression first, which is how enum `self` methods delegate.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn gen_associated_method(
+    method: &MethodDef,
+    mapper: &dyn TypeMapper,
+    cfg: &RustBindingConfig,
+    typ: &TypeDef,
+    adapter_bodies: &AdapterBodies,
+    opaque_types: &AHashSet<String>,
+    mutex_types: &AHashSet<String>,
+    receiver: Option<&str>,
+) -> String {
     let type_name = &typ.name;
     let core_type_path = typ.rust_path.replace('-', "_");
     let map_fn = |ty: &crate::core::ir::TypeRef| mapper.map_type(ty);
@@ -44,6 +69,7 @@ pub fn gen_static_method(
         String::new()
     };
     let params = param_strings.join(", ");
+    let receiver_prefix = if receiver.is_some() { "&self, " } else { "" };
     let return_type = mapper.map_type(&method.return_type);
     let ret = mapper.wrap_return(&return_type, method.error_type.is_some());
 
@@ -227,11 +253,16 @@ pub fn gen_static_method(
             method.error_type.as_deref(),
         )
     } else {
-        let call = format!("{core_type_path}::{}({call_args})", actual_method_name);
+        let arguments = match receiver {
+            Some(receiver) if call_args.is_empty() => receiver.to_string(),
+            Some(receiver) => format!("{receiver}, {call_args}"),
+            None => call_args.clone(),
+        };
+        let call = format!("{core_type_path}::{actual_method_name}({arguments})");
         let core_call = crate::codegen::handle_locks::locked_call(call, &method.params, mutex_types, None);
         let core_call = if !static_sync_detach {
             core_call
-        } else if method.params.is_empty() {
+        } else if method.params.is_empty() && receiver.is_none() {
             // A zero-argument call is the function item itself; wrapping it in `move || f()` is
             // `clippy::redundant_closure` under `-D warnings`. ~keep
             format!("py.detach({core_type_path}::{actual_method_name})")
@@ -310,37 +341,47 @@ pub fn gen_static_method(
         let wrapped_params = param_strings.join(",\n        ");
         if static_needs_py {
             (
-                format!("pub fn {}{method_lifetime}(py: Python<'py>,\n        ", method.name),
+                format!(
+                    "pub fn {}{method_lifetime}({receiver_prefix}py: Python<'py>,\n        ",
+                    method.name
+                ),
                 wrapped_params,
                 "\n    ) -> ".to_string(),
             )
         } else if static_sync_detach {
             (
-                format!("pub fn {}(py: Python<'_>,\n        ", method.name),
+                format!("pub fn {}({receiver_prefix}py: Python<'_>,\n        ", method.name),
                 wrapped_params,
                 "\n    ) -> ".to_string(),
             )
         } else {
             (
-                format!("pub fn {}(\n        ", method.name),
+                format!("pub fn {}({receiver_prefix}\n        ", method.name),
                 wrapped_params,
                 "\n    ) -> ".to_string(),
             )
         }
     } else if static_needs_py {
         (
-            format!("pub fn {}{method_lifetime}(py: Python<'py>, ", method.name),
+            format!(
+                "pub fn {}{method_lifetime}({receiver_prefix}py: Python<'py>, ",
+                method.name
+            ),
             params,
             ") -> ".to_string(),
         )
     } else if static_sync_detach {
         (
-            format!("pub fn {}(py: Python<'_>, ", method.name),
+            format!("pub fn {}({receiver_prefix}py: Python<'_>, ", method.name),
             params,
             ") -> ".to_string(),
         )
     } else {
-        (format!("pub fn {}(", method.name), params, ") -> ".to_string())
+        (
+            format!("pub fn {}({receiver_prefix}", method.name),
+            params,
+            ") -> ".to_string(),
+        )
     };
 
     let total_params = method.params.len() + if static_needs_py { 1 } else { 0 };
@@ -349,7 +390,7 @@ pub fn gen_static_method(
     } else {
         String::new()
     };
-    let static_attr_str = if let Some(attr) = cfg.static_attr {
+    let static_attr_str = if let Some(attr) = cfg.static_attr.filter(|_| receiver.is_none()) {
         format!("#[{attr}]")
     } else {
         String::new()

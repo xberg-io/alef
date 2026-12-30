@@ -10,7 +10,7 @@ let snapshot = match take_handle::<{{ handle_qualified }}>(this) {
     Ok(value) => value,
     Err(error) => { set_handle_error(&error); {{ fail_ret }} }
 };
-let obj: {{ qualified }} = match serde_json::from_str(&snapshot.json) {
+let obj: {{ qualified }} = match serde_json::from_str(&snapshot.json){{ qualified|redact_json }} {
     Ok(value) => value,
     Err(error) => { set_last_error(ALEF_FFI_CONVERSION_ERROR, &error.to_string()); {{ fail_ret }} }
 };

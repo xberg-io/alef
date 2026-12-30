@@ -2,6 +2,7 @@ mod defaults;
 pub(crate) mod disambiguation;
 mod functions;
 pub(crate) mod helpers;
+mod module_scan;
 mod paths;
 mod postprocess;
 mod reexports;
@@ -9,6 +10,7 @@ mod result_hints;
 pub(crate) mod service;
 mod types;
 pub(crate) mod value_enums;
+mod value_traits;
 mod wasm32;
 
 use std::path::Path;
@@ -176,6 +178,8 @@ pub fn extract(
     }
 
     paths::validate_no_private_path_leaks(&surface, crate_name, &private_module_paths)?;
+
+    module_scan::settle(sources, crate_name, &mut surface);
 
     paths::settle_docs_only(&mut surface);
 
@@ -610,6 +614,8 @@ fn extract_items(
             );
         }
     }
+
+    value_traits::record(items, crate_name, module_path, surface);
 
     // Merge derive and manual impl evidence so asymmetric serde implementations are recognized.
     let complete_serde_names = collect_complete_serde_type_names(items);

@@ -5,6 +5,7 @@ mod params;
 mod primitives;
 mod return_wrapping;
 mod runtime;
+mod secret_errors;
 mod struct_conversion;
 
 #[allow(unused_imports)]
@@ -22,4 +23,5 @@ pub(crate) use params::{
 pub(crate) use primitives::core_prim_str;
 pub(crate) use return_wrapping::php_wrap_return;
 pub(crate) use runtime::gen_tokio_runtime;
+pub(crate) use secret_errors::json_error_closure;
 pub(crate) use struct_conversion::gen_php_lossy_binding_to_core_fields;

@@ -34,7 +34,7 @@ crate::alef_r_call(move || {
             }
 {%- endif %}
             let payload = val.as_str().unwrap_or("");
-            serde_json::from_str::<{{ return_type }}>(payload).map_err(|_| {{ deserialization_error }})
+            serde_json::from_str::<{{ return_type }}>(payload){{ return_type|redact_json }}.map_err(|_| {{ deserialization_error }})
         }
     }
 })

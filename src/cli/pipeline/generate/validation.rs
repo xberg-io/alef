@@ -117,6 +117,7 @@ fn language_backend_readiness_diagnostics(
     diagnostics.extend(ffi_json_return_diagnostics(api, config, languages));
     diagnostics.extend(unconsumed_custom_modules_diagnostics(config));
     diagnostics.extend(unreadable_field_default_diagnostics(api, config));
+    diagnostics.extend(super::borrow_shapes::borrow_shape_diagnostics(api, config, languages));
     diagnostics
 }
 

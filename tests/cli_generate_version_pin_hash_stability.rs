@@ -30,11 +30,12 @@ fn write_fixture(root: &Path, alef_version: &str) {
         root.join("alef.toml"),
         format!(
             "[workspace]\nalef_version = \"{alef_version}\"\nlanguages = [\"go\", \"zig\"]\n\n\
-             [[crates]]\nname = \"pin-stability-fixture\"\nsources = [\"src/lib.rs\"]\n\
+             [workspace.package_metadata]\nlicense = \"MIT\"\n\n[[crates]]\nname = \"pin-stability-fixture\"\nsources = [\"src/lib.rs\"]\n\
              version_from = \"Cargo.toml\"\n\n[crates.generate]\npublic_api = false\n",
         ),
     )
     .expect("write alef config");
+    std::fs::write(root.join("LICENSE"), "license text\n").expect("write LICENSE");
 }
 
 /// Swift is deliberately excluded from this fixture's `languages`: its post-build step

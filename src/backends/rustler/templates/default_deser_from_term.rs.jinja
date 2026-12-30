@@ -7,7 +7,7 @@ let {{ name }}_core: Option<{{ core_type }}> = if rustler::types::atom::nil().eq
     let __alef_decoded: Result<{{ core_type }}, String> =
         match {{ name }}.decode::<String>() {
             Ok(__alef_json) => {
-                serde_json::from_str::<{{ core_type }}>(&__alef_json).map_err(|error| error.to_string())
+                serde_json::from_str::<{{ core_type }}>(&__alef_json){{ core_type|redact_json }}.map_err(|error| error.to_string())
             }
             Err(_) => {{ binding_type }}::from_term({{ name }}).map(Into::into),
         };

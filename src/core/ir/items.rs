@@ -466,9 +466,8 @@ pub struct EnumDef {
     #[serde(default)]
     pub original_rust_path: String,
     pub variants: Vec<EnumVariant>,
-    /// Associated functions (static factory methods) declared in `impl EnumName { ... }`.
-    /// Only associated functions (no `self` receiver, i.e. `is_static = true`) are collected here.
-    /// Instance methods on enums are not expressible across most FFI boundaries and are excluded.
+    /// Public inherent methods declared in `impl EnumName { ... }`, associated functions and
+    /// `self` methods alike. Only the PyO3 backend binds them, and only on data enums.
     #[serde(default)]
     pub methods: Vec<MethodDef>,
     pub doc: String,

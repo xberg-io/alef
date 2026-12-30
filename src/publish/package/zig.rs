@@ -70,7 +70,8 @@ pub fn package_zig(
     }
     fs::copy(&header_src, include_dir.join(&header_name)).context("copying FFI header into Zig package")?;
 
-    add_bundled_paths_to_manifest(&staging.join("build.zig.zon"))?;
+    let license_names = crate::scaffold::license::stage(config, workspace_root, &staging)?;
+    add_bundled_paths_to_manifest(&staging.join("build.zig.zon"), &license_names)?;
 
     fs::write(
         staging.join("build.zig"),
@@ -165,7 +166,7 @@ const PATHS_MARKER: &str = ".paths = .{";
 /// comment) used to satisfy the check and skip the patch entirely, shipping a package whose
 /// `b.path("lib")` resolves to nothing. Each entry is also added only when that entry is
 /// missing, so a manifest already listing one of them does not end up with it twice. ~keep
-fn add_bundled_paths_to_manifest(manifest: &Path) -> Result<()> {
+fn add_bundled_paths_to_manifest(manifest: &Path, license_names: &[String]) -> Result<()> {
     let zon = fs::read_to_string(manifest).context("reading staged build.zig.zon")?;
     let Some(pos) = zon.find(PATHS_MARKER) else {
         anyhow::bail!("build.zig.zon is missing a `.paths` block: {}", manifest.display());
@@ -181,6 +182,7 @@ fn add_bundled_paths_to_manifest(manifest: &Path) -> Result<()> {
     let missing: Vec<&str> = BUNDLED_MANIFEST_PATHS
         .iter()
         .copied()
+        .chain(license_names.iter().map(String::as_str))
         .filter(|entry| !paths_block.contains(&format!("\"{entry}\"")))
         .collect();
     if missing.is_empty() {
@@ -421,12 +423,12 @@ pub fn build(b: *std.Build) void {
         )
         .expect("write manifest");
 
-        add_bundled_paths_to_manifest(&manifest).expect("first patch");
+        add_bundled_paths_to_manifest(&manifest, &[]).expect("first patch");
         let once = fs::read_to_string(&manifest).expect("read");
         assert!(once.contains("\"lib\""), "lib added:\n{once}");
         assert!(once.contains("\"include\""), "include added:\n{once}");
 
-        add_bundled_paths_to_manifest(&manifest).expect("second patch");
+        add_bundled_paths_to_manifest(&manifest, &[]).expect("second patch");
         let twice = fs::read_to_string(&manifest).expect("read");
         assert_eq!(
             once.matches("\"lib\"").count(),
@@ -459,7 +461,7 @@ pub fn build(b: *std.Build) void {
         )
         .expect("write manifest");
 
-        add_bundled_paths_to_manifest(&manifest).expect("patch");
+        add_bundled_paths_to_manifest(&manifest, &[]).expect("patch");
 
         let patched = fs::read_to_string(&manifest).expect("read");
         let body = paths_block_body(patched.split_once(PATHS_MARKER).expect("paths block").1).expect("closed block");
@@ -489,7 +491,7 @@ pub fn build(b: *std.Build) void {
         )
         .expect("write manifest");
 
-        add_bundled_paths_to_manifest(&manifest).expect("patch");
+        add_bundled_paths_to_manifest(&manifest, &[]).expect("patch");
 
         let patched = fs::read_to_string(&manifest).expect("read");
         assert_eq!(
@@ -511,7 +513,7 @@ pub fn build(b: *std.Build) void {
         let manifest = dir.path().join("build.zig.zon");
         fs::write(&manifest, ".{\n    .paths = .{\n        \"build.zig\",\n").expect("write manifest");
 
-        let error = add_bundled_paths_to_manifest(&manifest).unwrap_err().to_string();
+        let error = add_bundled_paths_to_manifest(&manifest, &[]).unwrap_err().to_string();
         assert!(
             error.contains("unterminated `.paths` block"),
             "unexpected error: {error}"

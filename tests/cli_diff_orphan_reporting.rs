@@ -32,6 +32,9 @@ const FIXTURE_ALEF_TOML: &str = r#"
 [workspace]
 languages = ["python"]
 
+[workspace.package_metadata]
+license = "MIT"
+
 [[crates]]
 name = "diff-orphan-fixture"
 sources = ["src/lib.rs"]
@@ -49,6 +52,7 @@ fn write_fixture(root: &Path) {
     fs::write(root.join("src/lib.rs"), FIXTURE_SOURCE).expect("write fixture source");
     fs::write(root.join("Cargo.toml"), FIXTURE_CARGO_TOML).expect("write fixture Cargo.toml");
     fs::write(root.join("alef.toml"), FIXTURE_ALEF_TOML).expect("write fixture alef.toml");
+    std::fs::write(root.join("LICENSE"), "license text\n").expect("write LICENSE");
 }
 
 fn run_alef(root: &Path, args: &[&str]) -> Output {

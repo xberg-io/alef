@@ -24,10 +24,14 @@ fn context(output: &Output) -> String {
 }
 
 const SOURCE: &str = "/// Greet somebody.\npub fn greet(name: String) -> String {\n    name\n}\n";
-const CARGO_TOML: &str = "[package]\nname = \"page-fixture\"\nversion = \"0.1.0\"\nedition = \"2024\"\n";
+const CARGO_TOML: &str =
+    "[package]\nname = \"page-fixture\"\nversion = \"0.1.0\"\nedition = \"2024\"\nlicense = \"MIT\"\n";
 const ALEF_TOML: &str = r#"
 [workspace]
 languages = ["python"]
+
+[workspace.package_metadata]
+license = "MIT"
 
 [[crates]]
 name = "page-fixture"
@@ -77,6 +81,7 @@ fn a_formatted_page_is_kept_and_verified_without_poly_until_its_render_changes()
     fs::write(root.join("src/lib.rs"), SOURCE).expect("write source");
     fs::write(root.join("Cargo.toml"), CARGO_TOML).expect("write manifest");
     fs::write(root.join("alef.toml"), ALEF_TOML).expect("write config");
+    std::fs::write(root.join("LICENSE"), "license text\n").expect("write LICENSE");
 
     let generated = run_alef_without_tools(&root, &["all"]);
     assert!(generated.status.success(), "{}", context(&generated));
@@ -131,6 +136,7 @@ fn a_page_command_leaves_a_conflicted_record_alone() {
     fs::write(root.join("src/lib.rs"), SOURCE).expect("write source");
     fs::write(root.join("Cargo.toml"), CARGO_TOML).expect("write manifest");
     fs::write(root.join("alef.toml"), ALEF_TOML).expect("write config");
+    std::fs::write(root.join("LICENSE"), "license text\n").expect("write LICENSE");
     let record = root.join(".alef-generation.toml");
     let conflicted = "<<<<<<< HEAD\n[crates]\n=======\n>>>>>>> branch\n";
     fs::write(&record, conflicted).expect("write conflicted record");
@@ -153,6 +159,7 @@ fn workspace(dir: &Path) -> PathBuf {
     fs::write(root.join("src/lib.rs"), SOURCE).expect("write source");
     fs::write(root.join("Cargo.toml"), CARGO_TOML).expect("write manifest");
     fs::write(root.join("alef.toml"), ALEF_TOML).expect("write config");
+    std::fs::write(root.join("LICENSE"), "license text\n").expect("write LICENSE");
     root
 }
 

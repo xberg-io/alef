@@ -286,6 +286,11 @@ fn write_neutral_config(root: &std::path::Path, cargo_toml: &str, hash: &str) ->
         hash
     );
     std::fs::write(&config_path, config).expect("write alef.toml");
+    std::fs::write(
+        config_path.parent().expect("config directory").join("LICENSE"),
+        "license text\n",
+    )
+    .expect("write LICENSE");
     config_path
 }
 
@@ -363,6 +368,11 @@ fn write_config_with_snippet_roots(root: &std::path::Path, dirs: &[&str], exclud
         cargo_path.to_string_lossy(),
     );
     std::fs::write(&config_path, config).expect("write alef.toml");
+    std::fs::write(
+        config_path.parent().expect("config directory").join("LICENSE"),
+        "license text\n",
+    )
+    .expect("write LICENSE");
     config_path
 }
 
@@ -604,6 +614,9 @@ const LANG_MANIFEST_FIXTURE_ALEF_TOML: &str = r#"
 [workspace]
 languages = ["python"]
 
+[workspace.package_metadata]
+license = "MIT"
+
 [[crates]]
 name = "test-lib"
 sources = ["src/lib.rs"]
@@ -621,6 +634,7 @@ fn write_lang_manifest_fixture_workspace(root: &std::path::Path) {
     std::fs::write(root.join("src/lib.rs"), LANG_MANIFEST_FIXTURE_SOURCE).expect("write fixture source");
     std::fs::write(root.join("Cargo.toml"), LANG_MANIFEST_FIXTURE_CARGO_TOML).expect("write fixture Cargo.toml");
     std::fs::write(root.join("alef.toml"), LANG_MANIFEST_FIXTURE_ALEF_TOML).expect("write fixture alef.toml");
+    std::fs::write(root.join("LICENSE"), "license text\n").expect("write LICENSE");
 }
 
 fn lang_manifest_all_command() -> Commands {

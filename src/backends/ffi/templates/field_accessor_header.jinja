@@ -15,7 +15,7 @@ pub unsafe extern "C" fn {{ prefix }}_{{ type_snake }}_{{ field_name }}({% if ne
     }
     let result = with_handle::<{% if serialized_handle %}SerializedHandle<{{ qualified }}>{% else %}{{ qualified }}{% endif %}, _>(handle, |{% if serialized_handle %}snapshot{% else %}obj{% endif %}| {
 {% if serialized_handle %}
-        serde_json::from_str::<{{ qualified }}>(&snapshot.json).map(|obj| {
+        serde_json::from_str::<{{ qualified }}>(&snapshot.json){{ qualified|redact_json }}.map(|obj| {
 {{ body }}
         })
 {% else %}

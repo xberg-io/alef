@@ -38,6 +38,19 @@ pub(super) fn render_assertion(
     if super::assertion_mock_capture::try_render_mock_capture_assertion(out, assertion) {
         return;
     }
+    if crate::e2e::codegen::string_list::try_render(
+        out,
+        assertion,
+        context.field_resolver,
+        |value| format!("\"{}\" %in% {result_var}", crate::e2e::escape::escape_r(value)),
+        " || ",
+        |expected, check| {
+            let verb = if expected { "expect_true" } else { "expect_false" };
+            format!("  {verb}({check})")
+        },
+    ) {
+        return;
+    }
     // Handle synthetic / derived fields before the is_valid_for_result check
     // so they are never treated as struct attribute accesses on the result.
     if let Some(f) = &assertion.field {

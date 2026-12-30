@@ -31,12 +31,13 @@ fn write_fixture(root: &Path) {
         root.join("alef.toml"),
         format!(
             "[workspace]\nalef_version = \"{}\"\nlanguages = [\"swift\", \"go\", \"zig\"]\n\n\
-             [[crates]]\nname = \"atomicity-fixture\"\nsources = [\"src/lib.rs\"]\n\
+             [workspace.package_metadata]\nlicense = \"MIT\"\n\n[[crates]]\nname = \"atomicity-fixture\"\nsources = [\"src/lib.rs\"]\n\
              version_from = \"Cargo.toml\"\n\n[crates.generate]\npublic_api = false\n",
             env!("CARGO_PKG_VERSION")
         ),
     )
     .expect("write alef config");
+    std::fs::write(root.join("LICENSE"), "license text\n").expect("write LICENSE");
 }
 
 fn seed_owned_files(root: &Path) {

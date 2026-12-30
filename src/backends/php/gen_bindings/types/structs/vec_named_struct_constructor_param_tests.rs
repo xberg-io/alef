@@ -32,6 +32,7 @@ fn mapper() -> PhpMapper {
         data_enum_names: AHashSet::new(),
         untagged_data_enum_names: AHashSet::new(),
         json_string_enum_names: AHashSet::new(),
+        debug_enum_names: Default::default(),
     }
 }
 
@@ -202,6 +203,7 @@ fn vec_of_enum_field_does_not_force_php_result() {
         data_enum_names: AHashSet::new(),
         untagged_data_enum_names: AHashSet::new(),
         json_string_enum_names: AHashSet::new(),
+        debug_enum_names: Default::default(),
     };
 
     let out = gen_struct_methods_with_exclude(

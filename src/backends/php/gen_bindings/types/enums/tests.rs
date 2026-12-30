@@ -10,6 +10,7 @@ mod variant_constructor_tests {
             data_enum_names: AHashSet::new(),
             untagged_data_enum_names: AHashSet::new(),
             json_string_enum_names: AHashSet::new(),
+            debug_enum_names: Default::default(),
         }
     }
 
@@ -564,6 +565,7 @@ mod flat_data_enum_from_impls_tests {
             data_enum_names: AHashSet::from_iter(["Message".to_string()]),
             untagged_data_enum_names: AHashSet::new(),
             json_string_enum_names: AHashSet::new(),
+            debug_enum_names: Default::default(),
         };
         let generated_struct = gen_flat_data_enum(&enum_def, &mapper, None);
         let empty = AHashSet::new();
@@ -716,6 +718,7 @@ mod arc_variant_tests {
             data_enum_names: AHashSet::new(),
             untagged_data_enum_names: AHashSet::new(),
             json_string_enum_names: AHashSet::new(),
+            debug_enum_names: Default::default(),
         }
     }
 

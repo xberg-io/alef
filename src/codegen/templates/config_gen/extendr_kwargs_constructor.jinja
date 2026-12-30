@@ -8,7 +8,7 @@ pub fn new_{{ type_name_lower }}(
 {% for field in body_assignments -%}
 {% if field.is_named_enum %}
     if let Some(v) = {{ field.name }} {
-        let parsed = serde_json::from_value(serde_json::Value::String(v))
+        let parsed = serde_json::from_value(serde_json::Value::String(v)){{ field.redact }}
             .map_err(|e| extendr_api::Error::Other(format!("invalid value for `{{ field.name }}`: {e}")))?;
 {% if field.optional_enum %}        __out.{{ field.name }} = Some(parsed);
 {% else %}        __out.{{ field.name }} = parsed;

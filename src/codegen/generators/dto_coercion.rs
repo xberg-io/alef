@@ -313,6 +313,8 @@ pub fn data_enum_needs_dto_coercion(
 /// const so the dataclass round-trips with full serde-rename fidelity (a `Seq`/`Map` field applies
 /// it to each element/value).
 ///
+/// A `dto` that holds a secret replaces the helper's error, which can quote the input.
+///
 /// `promoted` is true when the binding signature widened a non-optional core field to `Option<T>`
 /// because it follows an optional param; the coerced value is unwrapped to the field default.
 pub(crate) fn coercible_field_init(
@@ -328,12 +330,18 @@ pub(crate) fn coercible_field_init(
         CoercibleShape::Seq => "__alef_coerce_dto_seq",
         CoercibleShape::Map => "__alef_coerce_dto_map",
     };
+    let redact = crate::codegen::secret_errors::secret_type_in(dto)
+        .map(|secret| {
+            let message = crate::codegen::secret_errors::value_message(&secret);
+            format!(".map_err(|_| pyo3::exceptions::PyValueError::new_err(\"{message}\"))")
+        })
+        .unwrap_or_default();
     if optional {
-        format!("{name}.map(|v| {helper}(py, v, {schema})).transpose()?")
+        format!("{name}.map(|v| {helper}(py, v, {schema}){redact}).transpose()?")
     } else if promoted {
-        format!("{name}.map(|v| {helper}(py, v, {schema})).transpose()?.unwrap_or_default()")
+        format!("{name}.map(|v| {helper}(py, v, {schema}){redact}).transpose()?.unwrap_or_default()")
     } else {
-        format!("{helper}(py, {name}, {schema})?")
+        format!("{helper}(py, {name}, {schema}){redact}?")
     }
 }
 

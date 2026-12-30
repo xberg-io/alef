@@ -18,6 +18,9 @@ fn drift_test_config() -> crate::core::config::ResolvedCrateConfig {
         r#"
 [workspace]
 languages = ["rust"]
+[workspace.package_metadata]
+license = "MIT"
+
 [[crates]]
 name = "sample"
 sources = ["src/lib.rs"]
@@ -32,6 +35,9 @@ fn e2e_poly_config() -> crate::core::config::ResolvedCrateConfig {
         r#"
 [workspace]
 languages = ["rust"]
+[workspace.package_metadata]
+license = "MIT"
+
 [[crates]]
 name = "sample"
 sources = ["src/lib.rs"]
@@ -912,6 +918,9 @@ const FIRST_RUN_FIXTURE_ALEF_TOML: &str = r#"
 [workspace]
 languages = ["python"]
 
+[workspace.package_metadata]
+license = "MIT"
+
 [[crates]]
 name = "test-lib"
 sources = ["src/lib.rs"]
@@ -929,6 +938,7 @@ fn write_first_run_fixture(root: &std::path::Path) {
     std::fs::write(root.join("src/lib.rs"), FIRST_RUN_FIXTURE_SOURCE).expect("write fixture source");
     std::fs::write(root.join("Cargo.toml"), FIRST_RUN_FIXTURE_CARGO_TOML).expect("write fixture Cargo.toml");
     std::fs::write(root.join("alef.toml"), FIRST_RUN_FIXTURE_ALEF_TOML).expect("write fixture alef.toml");
+    std::fs::write(root.join("LICENSE"), "license text\n").expect("write LICENSE");
 }
 
 fn first_run_all_command() -> crate::bin_cli::args::Commands {

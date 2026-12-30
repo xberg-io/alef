@@ -21,7 +21,7 @@ pub unsafe extern "C" fn {{ prefix }}_{{ enum_snake }}_from_json(json: *const c_
             return 0;
         }
     };
-    match serde_json::from_str::<{{ qualified }}>(c_str) {
+    match serde_json::from_str::<{{ qualified }}>(c_str){{ qualified|redact_json }} {
         Ok(val) => match insert_handle(val) {
             Ok(handle) => handle,
             Err(error) => { set_handle_error(&error); 0 }

@@ -79,14 +79,12 @@ pub fn enum_variant_declaration(
 /// `cast_clauses` unconditionally maps every variant name), not merely inferred from the error
 /// shape. ~keep
 ///
-/// A host-owned variant's gate is therefore evaluated directly against `configured_features`
-/// here -- REQUIRED, unlike `enum_variant_declaration`'s optional parameter, because this caller
-/// has no compiler-deferred escape hatch to fall back on the way a `#[cfg(...)]`-gated arm does.
-/// A foreign-owned variant defers to `enum_variant_declaration` with `None`, keeping it always
-/// unconditionally present exactly as before this function existed: proving a foreign variant
-/// disabled here, while the conversion side's catch-all computation (which does not thread
-/// `configured_features`) still assumes it might exist, would reopen the same "declaration and
-/// conversion disagree" defect one level down. ~keep
+/// A host-owned gate naming a feature is declared whatever this build configures: the wrapper
+/// forwards that feature, so `--features` reaches the variant and both conversions name it. The
+/// declaration is then a mirror of the core enum, and the binding-to-core conversion needs
+/// `ConversionConfig::declaration_keeps_gated_host_variants`. Any other host-owned gate is decided
+/// against `configured_features`. A foreign-owned variant defers to `enum_variant_declaration` with
+/// `None`, which keeps it unconditionally. ~keep
 #[must_use]
 pub fn enum_variant_declaration_without_cfg_attribute(
     variant: &EnumVariant,
@@ -96,7 +94,9 @@ pub fn enum_variant_declaration_without_cfg_attribute(
     if is_host_enum {
         return match variant.cfg.as_deref() {
             None => VariantDeclaration::Keep { cfg: None },
-            Some(cfg) if crate::core::ir::cfg_feature_satisfied(Some(cfg), configured_features) => {
+            Some(cfg)
+                if crate::core::ir::cfg_feature_satisfied(Some(cfg), configured_features) || names_a_feature(cfg) =>
+            {
                 VariantDeclaration::Keep { cfg: None }
             }
             Some(_) => VariantDeclaration::Drop,
@@ -111,6 +111,12 @@ pub fn enum_variant_declaration_without_cfg_attribute(
     // `ConversionConfig` does not thread `configured_features` into that computation -- passing
     // `None` here keeps the two in lockstep the same way they already were. ~keep
     enum_variant_declaration(variant, is_host_enum, None)
+}
+
+fn names_a_feature(cfg: &str) -> bool {
+    let mut names = std::collections::BTreeSet::new();
+    crate::codegen::cfg::collect_cfg_feature_names(cfg, &mut names);
+    !names.is_empty()
 }
 
 /// Whether `cfg` (a foreign-owned variant's gate) is proven unsatisfied by this binding's own
@@ -340,7 +346,9 @@ pub fn gen_enum_from_binding_to_core_cfg(enum_def: &EnumDef, core_import: &str, 
 
     // An existing catch-all already covers a gated-off variant. A backend whose declaration drops the
     // variants its build lacks has nothing to cover. ~keep
-    let gated_off = (!needs_catch_all && config.declaration_drops_unreachable_foreign_variants)
+    let mirrors_host_variants =
+        config.declaration_drops_unreachable_foreign_variants || config.declaration_keeps_gated_host_variants;
+    let gated_off = (!needs_catch_all && mirrors_host_variants)
         .then(|| gated_off_variant_cfg(enum_def, is_host_enum))
         .flatten();
 
