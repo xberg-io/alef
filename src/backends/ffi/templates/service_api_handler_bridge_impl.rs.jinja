@@ -15,16 +15,21 @@ impl {{ core_import }}::{{ trait_name }} for {{ bridge_name }} {
                 // Raw pointers are not `Send`, so the context and result pointers cross the
                 // spawn_blocking boundary as `usize`; the owned `CString` moves in to stay alive.
                 let callback = self.callback;
-                let context = self.context as usize;
-                let resp_addr = tokio::task::spawn_blocking(move || {
-                    (callback)(context as *mut c_void, req_c_str.as_ptr()) as usize
+                // The blocking call holds the context too: dropping this future does not stop it.
+                let context = Arc::clone(&self.context);
+                let (resp_addr, handler_error) = tokio::task::spawn_blocking(move || {
+                    HANDLER_ERROR.with_borrow_mut(|slot| *slot = None);
+                    let response = (callback)(context.pointer(), req_c_str.as_ptr()) as usize;
+                    (response, HANDLER_ERROR.with_borrow_mut(Option::take))
                 })
                 .await
                 .map_err(|e| Box::new(e) as {{ box_err }})?;
                 let resp_ptr = resp_addr as *mut c_char;
 
                 if resp_ptr.is_null() {
-                    return Err("C callback returned null response".into());
+                    return Err(handler_error
+                        .unwrap_or_else(|| "C callback returned null response".to_owned())
+                        .into());
                 }
 
                 // SAFETY: resp_ptr was returned by the C callback and must be a null-terminated string.

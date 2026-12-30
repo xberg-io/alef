@@ -12,6 +12,7 @@ pub extern "C" fn {{ fn_name }}(
 ) -> {{ return_type }} {
     catch_ffi_panic({{ null_return }}, || {
     if owner == 0 {
+        set_last_error(ALEF_INVALID_HANDLE_ERROR, "zero is not a valid handle");
         return {{ null_return }};
     }
 {{ pre_call_body }}    // SAFETY: owner was allocated by _new() and is valid until freed.
@@ -23,7 +24,10 @@ pub extern "C" fn {{ fn_name }}(
     };
     let inner = match service.inner {
         Some(boxed) => *boxed,
-        None => return {{ null_return }},
+        None => {
+            set_last_error(ALEF_INVALID_HANDLE_ERROR, "the service was already consumed");
+            return {{ null_return }};
+        }
     };
 {{ return_body }}    })
 }

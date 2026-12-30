@@ -6,14 +6,60 @@
     unused_imports
 )]
 
+use std::cell::RefCell;
 use std::ffi::{c_char, c_void, CStr, CString};
 use std::sync::Arc;
 use std::panic;
-use super::{AlefHandle, HandleError, insert_handle, remove_handle, set_handle_error, set_last_error, set_last_error_from, take_handle, with_handle, with_handle_mut};
+use super::{ALEF_FFI_INVALID_ARGUMENT_ERROR, ALEF_FFI_PANIC_ERROR, ALEF_INVALID_HANDLE_ERROR, AlefHandle, HandleError, insert_handle, remove_handle, set_handle_error, set_last_error, set_last_error_from, take_handle, with_handle, with_handle_mut};
 
 fn catch_ffi_panic<T>(fallback: T, body: impl FnOnce() -> T) -> T {
     match panic::catch_unwind(panic::AssertUnwindSafe(body)) {
         Ok(value) => value,
-        Err(_) => fallback,
+        Err(_) => {
+            set_last_error(ALEF_FFI_PANIC_ERROR, "a panic was caught in the service API");
+            fallback
+        }
     }
 }
+
+thread_local! {
+    static HANDLER_ERROR: RefCell<Option<String>> = const { RefCell::new(None) };
+}
+
+/// Report why the handler callback running on this thread failed. The callback then returns null,
+/// and the dispatch fails with `message`.
+///
+/// # Safety
+/// `message` must be null or a valid null-terminated string.
+#[unsafe(no_mangle)]
+pub extern "C" fn {{ set_handler_error_fn }}(message: *const c_char) {
+    catch_ffi_panic((), || {
+        // SAFETY: non-null per the check, and null-terminated per the caller's contract.
+        let message = (!message.is_null()).then(|| unsafe { CStr::from_ptr(message) }.to_string_lossy().into_owned());
+        HANDLER_ERROR.with_borrow_mut(|slot| *slot = message);
+    })
+}
+
+/// The host's handler context, released when the last user of the handler is gone.
+struct AlefHandlerContext {
+    context: *mut c_void,
+    context_free: Option<extern "C" fn(*mut c_void)>,
+}
+
+impl AlefHandlerContext {
+    fn pointer(&self) -> *mut c_void {
+        self.context
+    }
+}
+
+impl Drop for AlefHandlerContext {
+    fn drop(&mut self) {
+        if let Some(context_free) = self.context_free {
+            context_free(self.context);
+        }
+    }
+}
+
+// SAFETY: the context is an opaque handle which the host promises is usable from any thread.
+unsafe impl Send for AlefHandlerContext {}
+unsafe impl Sync for AlefHandlerContext {}

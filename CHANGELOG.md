@@ -44,6 +44,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- FFI services: every registration function has a `_with_context_free` form that takes a destructor for `context`,
+  called once when the handler is dropped, also when registration fails. A handler reports why it failed with
+  `<prefix>_service_set_handler_error` before returning null. Every non-zero service return now sets the last error,
+  and a registration on a consumed service no longer returns 0 (#1446).
 - Dart e2e tests pass `dart analyze` with trait-bridge stubs: a numeric vector return is a typed list,
   an optional parameter is nullable, `Uint64List` comes from flutter_rust_bridge and `dart:typed_data` is imported
   only when used. Error field checks compare `u64` and `usize` values as `BigInt`.

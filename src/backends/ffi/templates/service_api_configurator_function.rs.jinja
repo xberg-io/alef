@@ -11,6 +11,7 @@ pub extern "C" fn {{ fn_name }}(
 ) -> AlefHandle {
     catch_ffi_panic(0, || {
     if owner == 0 {
+        set_last_error(ALEF_INVALID_HANDLE_ERROR, "zero is not a valid handle");
         return 0;
     }
 {{ pre_call_body }}    // SAFETY: owner was allocated by _new() and is valid until freed.
@@ -25,7 +26,10 @@ pub extern "C" fn {{ fn_name }}(
         true
     }) {
         Ok(true) => owner,
-        Ok(false) => 0,
+        Ok(false) => {
+            set_last_error(ALEF_INVALID_HANDLE_ERROR, "the service was already consumed");
+            0
+        }
         Err(error) => { set_handle_error(&error); 0 }
     }
     })

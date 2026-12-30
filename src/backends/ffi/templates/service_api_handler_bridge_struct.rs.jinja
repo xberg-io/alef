@@ -5,12 +5,10 @@
 pub struct {{ bridge_name }} {
     callback: extern "C" fn(*mut c_void, *const c_char) -> *mut c_char,
     response_free: extern "C" fn(*mut c_char),
-    context: *mut c_void,
+    context: Arc<AlefHandlerContext>,
 }
 
-// SAFETY: The C callback/deallocator function pointers and context pointer are opaque handles.
-// The caller is responsible for maintaining the invariant that the context
-// pointer remains valid for the lifetime of the bridge. Both callbacks must
-// be safe to call from async Rust code.
+// SAFETY: The C callback and deallocator function pointers must be safe to call from async Rust
+// code.
 unsafe impl Send for {{ bridge_name }} {}
 unsafe impl Sync for {{ bridge_name }} {}

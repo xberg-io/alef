@@ -259,6 +259,15 @@ struct FfiParamBinding {
     pointer: bool,
 }
 
+/// The names of the parameters `param_decl_suffix` declares, to forward them in a delegating call.
+fn param_name_suffix(bindings: &[FfiParamBinding]) -> String {
+    bindings
+        .iter()
+        .filter_map(|binding| binding.decl.split_once(':'))
+        .map(|(name, _)| format!(", {name}"))
+        .collect()
+}
+
 fn param_decl_suffix(bindings: &[FfiParamBinding]) -> String {
     bindings
         .iter()
@@ -270,19 +279,15 @@ fn pointer_null_checks<'a>(
     params: impl Iterator<Item = &'a crate::core::ir::ParamDef>,
     bindings: &[FfiParamBinding],
     null_return: &str,
-    include_comment: bool,
 ) -> String {
     params
         .zip(bindings)
-        .filter_map(|(param, binding)| {
-            if !binding.pointer {
-                return None;
-            }
-            let comment = if include_comment { " // Error: null pointer" } else { "" };
-            Some(format!(
-                "    if {}.is_null() {{\n        return {null_return}{comment};\n    }}\n",
-                param.name
-            ))
+        .filter(|(_, binding)| binding.pointer)
+        .map(|(param, _)| {
+            render(
+                "service_api_null_check.rs.jinja",
+                crate::alef_context! { name => param.name.clone(), null_return => null_return.to_owned() },
+            )
         })
         .collect()
 }
@@ -328,8 +333,10 @@ fn ffi_param_binding(
             FfiParamBinding {
                 decl: format!("{}: i32", p.name),
                 conversion: format!(
-                    "    let {0} = {1}::{0}_from_i32({0})\n        \
-                     .ok_or_else(|| \"invalid discriminant for {2}\")?;\n",
+                    "    let Some({0}) = {1}::{0}_from_i32({0}) else {{\n        \
+                     set_last_error(ALEF_FFI_INVALID_ARGUMENT_ERROR, \"invalid discriminant for {2}\");\n        \
+                     return {failure_return};\n    \
+                     }};\n",
                     enum_snake, core_import, n
                 ),
                 arg: enum_snake,
@@ -383,7 +390,10 @@ fn gen_service_rs(api: &ApiSurface, config: &ResolvedCrateConfig) -> String {
     let prefix = config.ffi_prefix();
     let mut out = String::new();
 
-    out.push_str(&render("service_api_rs_header.rs.jinja", crate::alef_context! {}));
+    out.push_str(&render(
+        "service_api_rs_header.rs.jinja",
+        crate::alef_context! { set_handler_error_fn => c_consumer::service_set_handler_error_symbol(&prefix) },
+    ));
 
     let referenced_contracts: Vec<&HandlerContractDef> = {
         let mut names: Vec<&str> = api
@@ -566,7 +576,7 @@ fn gen_registration_function(
 
     let pre_bridge_body = format!(
         "{}\n{}",
-        pointer_null_checks(reg.metadata_params.iter(), &meta_bindings, "1", true),
+        pointer_null_checks(reg.metadata_params.iter(), &meta_bindings, "1"),
         conversion_body(&meta_bindings, true)
     );
     out.push_str(&render(
@@ -577,6 +587,7 @@ fn gen_registration_function(
             fn_name,
             opaque_name => opaque_name.to_owned(),
             param_decls => param_decl_suffix(&meta_bindings),
+            param_names => param_name_suffix(&meta_bindings),
             pre_bridge_body,
             bridge_name,
             handler_trait_path => format!("{}::{}", core_import, contract.trait_name),
@@ -739,7 +750,7 @@ fn gen_registration_variant(
 
     let pre_wrapper_body = format!(
         "{}\n{}",
-        pointer_null_checks(variant.signature_params.iter(), &sig_bindings, "1", true),
+        pointer_null_checks(variant.signature_params.iter(), &sig_bindings, "1"),
         conversion_body(&sig_bindings, true)
     );
     out.push_str(&render(
@@ -750,6 +761,7 @@ fn gen_registration_variant(
             variant_fn_name,
             opaque_name => opaque_name.to_owned(),
             param_decls => param_decl_suffix(&sig_bindings),
+            param_names => param_name_suffix(&sig_bindings),
             pre_wrapper_body,
             metadata_param => wrapper_call.metadata_param.clone(),
             wrapper_type_path => wrapper_call.wrapper_type_path.clone(),
@@ -787,7 +799,7 @@ fn gen_configurator_function(
 
     let pre_call_body = format!(
         "{}\n{}",
-        pointer_null_checks(cfg.params.iter(), &param_bindings, "std::ptr::null_mut()", false,),
+        pointer_null_checks(cfg.params.iter(), &param_bindings, "0"),
         conversion_body(&param_bindings, true)
     );
     out.push_str(&render(
@@ -872,7 +884,7 @@ fn gen_entrypoint_function(
 
     let pre_call_body = format!(
         "{}\n{}",
-        pointer_null_checks(ep.params.iter(), &param_bindings, null_return, false),
+        pointer_null_checks(ep.params.iter(), &param_bindings, null_return),
         conversion_body(&param_bindings, false)
     );
     out.push_str(&render(

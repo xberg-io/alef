@@ -1,10 +1,12 @@
-    if let Err(error) = with_handle_mut::<{{ opaque_name }}, _>(owner, |service| {
-        match service.inner.as_mut() {
-            Some(owner_ref) => owner_ref.{{ method_name }}({{ meta_args }}handler),
-            None => return,
-        }
+    match with_handle_mut::<{{ opaque_name }}, _>(owner, |service| {
+        service.inner.as_mut().map(|owner_ref| {
+            owner_ref.{{ method_name }}({{ meta_args }}handler);
+        })
     }) {
-        set_handle_error(&error);
-        return 1;
+        Ok(Some(())) => 0,
+        Ok(None) => {
+            set_last_error(ALEF_INVALID_HANDLE_ERROR, "the service was already consumed");
+            1
+        }
+        Err(error) => { set_handle_error(&error); 1 }
     }
-    0
