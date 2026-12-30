@@ -197,6 +197,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - **Breaking** (Rust API): `SerdeDeserializationPolicy` gains the public fields `static_borrow_fields` (#1323),
   `unassignable_fields` (#1325), `opaque_fields` (#1367), and `wrapped_value_fields` (#1325). Migration: end a struct literal with `..Default::default()`.
+- **Breaking** (Rust API): `PackageMetadataConfig` gains the public field `notice_files`, `DocsOnly` gains
+  `value_traits`, and `ValidationCode` gains the variant `UnsupportedBorrowShape`. Migration: end a struct literal with
+  `..Default::default()` and add a match arm for the variant.
 - **Breaking** (Node): a tagged-union member declares an `Option` field and a bare `#[serde(default)]` field as
   optional (#1329). A consumer that reads such a key from a returned value now sees `T | undefined` under strict
   checks. Migration: handle the missing case, for example `value.additionalFiles ?? []`. A field with
