@@ -394,6 +394,28 @@ fn cfg_present_for_pyo3_stub(cfg: &str) -> bool {
     false
 }
 
+/// The declarations of the inherent methods a data enum wrapper exposes.
+pub(super) fn gen_enum_method_stubs(
+    enum_def: &crate::core::ir::EnumDef,
+    api: &ApiSurface,
+    config: &ResolvedCrateConfig,
+    capsule_names: &std::collections::HashSet<&str>,
+) -> Vec<String> {
+    crate::backends::pyo3::enum_methods::exposed_enum_methods(enum_def, api, config)
+        .into_iter()
+        .map(|method| {
+            gen_method_stub(
+                method,
+                method.is_static,
+                capsule_names,
+                Some(&enum_def.name),
+                &std::collections::HashMap::new(),
+                &[],
+            )
+        })
+        .collect()
+}
+
 /// Generate a method stub.
 fn gen_method_stub(
     method: &MethodDef,

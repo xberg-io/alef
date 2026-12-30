@@ -57,6 +57,9 @@ impl {{ name }} {
 {{ string_methods_content }}
 {{ variant_accessors_content }}
 {%- endif %}
+{%- if unit_variants_content %}
+{{ unit_variants_content }}
+{%- endif %}
 {%- if variant_constructors_content %}
 {{ variant_constructors_content }}
 {%- endif %}

@@ -190,11 +190,26 @@ pub struct DocsOnly {
     /// Modules a `pub use module::*` outside a hidden module publishes. ~keep
     #[serde(skip)]
     pub published_modules: std::collections::BTreeSet<String>,
+    /// Comparison traits each type or enum implements unconditionally, by Rust path. The one entry
+    /// bindings do read: the PyO3 backend exposes them as Python comparisons. ~keep
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub value_traits: std::collections::BTreeMap<String, std::collections::BTreeSet<ValueTrait>>,
+}
+
+/// A comparison trait a source type implements.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+pub enum ValueTrait {
+    PartialEq,
+    PartialOrd,
+    Hash,
 }
 
 impl DocsOnly {
     fn is_empty(&self) -> bool {
-        self.rust_methods.is_empty() && self.hidden_names.is_empty() && self.hidden_fields.is_empty()
+        self.rust_methods.is_empty()
+            && self.hidden_names.is_empty()
+            && self.hidden_fields.is_empty()
+            && self.value_traits.is_empty()
     }
 
     /// Records `method` for the type at `owner_path` unless a method of that name is already recorded.
@@ -222,6 +237,9 @@ impl DocsOnly {
         self.hidden_names.extend(other.hidden_names);
         self.hidden_fields.extend(other.hidden_fields);
         self.published_names.extend(other.published_names);
+        for (owner_path, traits) in other.value_traits {
+            self.value_traits.entry(owner_path).or_default().extend(traits);
+        }
     }
 }
 

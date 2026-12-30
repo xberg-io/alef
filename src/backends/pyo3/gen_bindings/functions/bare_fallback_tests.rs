@@ -207,8 +207,8 @@ fn config_converter_reuses_the_module_level_native_cache() {
         "the fingerprint must guard against cyclic containers:\n{api_py}"
     );
     assert!(
-        api_py.contains("return (\"id\", _alef_builtins.id(value))"),
-        "an unhashable leaf must fall back to its id instead of raising:\n{api_py}"
+        api_py.contains("return _AlefIdentity(value)"),
+        "a non-scalar leaf must be matched by identity while being held:\n{api_py}"
     );
     assert!(
         api_py.contains("for name in fields or ()))"),
@@ -463,6 +463,14 @@ for name in ("hash", "getattr", "frozenset", "isinstance", "id", "type", "list",
     setattr(api, name, shadow)
 fingerprint = api._alef_cache_fingerprint([{"a": {1}}, "b"])
 assert fingerprint[0] == "seq", fingerprint
+
+class EqualToAll:
+    def __eq__(self, other):
+        return True
+
+first, second = EqualToAll(), EqualToAll()
+assert api._alef_cache_fingerprint([first]) == api._alef_cache_fingerprint([first])
+assert api._alef_cache_fingerprint([first]) != api._alef_cache_fingerprint([second])
 "#;
     let output = std::process::Command::new(&python)
         .arg("-c")

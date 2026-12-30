@@ -1,0 +1,7 @@
+
+{% if cfg %}    #[cfg({{ cfg }})]
+{% endif %}    #[classattr]
+    #[pyo3(name = "{{ python_name }}")]
+    fn {{ rust_fn_name }}() -> Self {
+        Self { inner: {% if shared %}std::sync::Arc::new({{ core_path }}::{{ variant_name }}){% else %}{{ core_path }}::{{ variant_name }}{% endif %} }
+    }

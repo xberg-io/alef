@@ -207,6 +207,12 @@ pub(super) fn apply_filters(mut api: ApiSurface, config: &ResolvedCrateConfig) -
                 !exclude.methods.contains(&key)
             });
         }
+        for enum_def in &mut api.enums {
+            let name = enum_def.name.clone();
+            enum_def
+                .methods
+                .retain(|m| !exclude.methods.contains(&format!("{name}.{}", m.name)));
+        }
         for (owner_path, methods) in &mut api.docs_only.rust_methods {
             let type_name = owner_path.rsplit("::").next().unwrap_or(owner_path);
             methods.retain(|m| !exclude.methods.contains(&format!("{type_name}.{}", m.name)));
@@ -400,6 +406,10 @@ fn method_entry_extracted(api: &ApiSurface, entry: &str) -> bool {
     api.types
         .iter()
         .any(|typ| typ.methods.iter().any(|m| format!("{}.{}", typ.name, m.name) == entry))
+        || api
+            .enums
+            .iter()
+            .any(|e| e.methods.iter().any(|m| format!("{}.{}", e.name, m.name) == entry))
         || api.services.iter().any(|service| {
             service
                 .configurators

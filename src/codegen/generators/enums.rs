@@ -137,6 +137,8 @@ pub fn gen_pyo3_data_enum_with_coercion(
     let variant_accessors = through_arc(variant_accessors);
     let serde_tag_content = through_arc(serde_tag_content);
 
+    let unit_variants_content = unit_variant_attributes(enum_def, &core_path, is_host_enum);
+
     crate::codegen::template_env::render(
         "generators/enums/pyo3_data_enum.jinja",
         crate::alef_context! {
@@ -151,8 +153,50 @@ pub fn gen_pyo3_data_enum_with_coercion(
             serde_tag_content => serde_tag_content,
             serde_tag => enum_def.serde_tag,
             variant_constructors_content => variant_constructors_content,
+            unit_variants_content => unit_variants_content,
         },
     )
+}
+
+/// The unit variants of a data enum that PyO3 exposes as class attributes, each with its Python
+/// name. The `.pyi` stub declares exactly this list. ~keep
+pub(crate) fn pyo3_unit_variants(enum_def: &EnumDef, is_host_enum: bool) -> Vec<(&EnumVariant, String)> {
+    let mut names = HashSet::new();
+    enum_def
+        .variants
+        .iter()
+        .filter(|v| {
+            v.fields.is_empty()
+                && !v.originally_had_data_fields
+                && !v.binding_excluded
+                && !v.is_non_exhaustive
+                && variant_constructor_is_reachable(v, is_host_enum)
+        })
+        .map(|v| {
+            let screaming = crate::codegen::naming::pascal_to_screaming_snake(&v.name);
+            (v, crate::core::keywords::python_str_enum_ident(&screaming))
+        })
+        .filter(|(_, name)| names.insert(name.clone()))
+        .collect()
+}
+
+fn unit_variant_attributes(enum_def: &EnumDef, core_path: &str, is_host_enum: bool) -> String {
+    pyo3_unit_variants(enum_def, is_host_enum)
+        .into_iter()
+        .map(|(variant, python_name)| {
+            crate::codegen::template_env::render(
+                "generators/enums/pyo3_unit_variant.jinja",
+                crate::alef_context! {
+                    core_path => core_path,
+                    variant_name => variant.name,
+                    python_name => python_name,
+                    rust_fn_name => format!("_unit_{}", crate::codegen::naming::pascal_to_snake(&variant.name)),
+                    cfg => variant.cfg,
+                    shared => !enum_def.is_clone,
+                },
+            )
+        })
+        .collect::<String>()
 }
 
 /// A data-carrying struct variant prepared for constructor generation.

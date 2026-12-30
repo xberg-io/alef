@@ -28,6 +28,9 @@ pub(super) fn merge_external_type_roots(api: &mut ApiSurface, config: &ResolvedC
         api.docs_only
             .hidden_fields
             .extend(std::mem::take(&mut external_api.docs_only.hidden_fields));
+        for (owner_path, traits) in std::mem::take(&mut external_api.docs_only.value_traits) {
+            api.docs_only.value_traits.entry(owner_path).or_default().extend(traits);
+        }
 
         let root_names = resolve_root_names(&external_api, &source_crate.roots, &crate_name)?;
 

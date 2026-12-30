@@ -35,6 +35,7 @@ mod capsule_methods;
 mod cfg_fields;
 #[cfg(test)]
 mod cfg_variant_e2e_tests;
+mod value_members;
 
 /// The interpreter the generated Python is exercised with: `PYO3_PYTHON` when the environment
 /// names one (the interpreter the binding targets), otherwise `python3` from `PATH`.
@@ -461,6 +462,7 @@ impl Backend for ConfiguredPyo3Backend {
         // `binding_excluded`, the mirror loses the field while `#[new]` keeps assigning it:
         // `error[E0560]: struct RunOptions has no field named on_progress` (alef #480). Same
         // filtered list the wrapper and stub passes already use. ~keep
+        let convertible = crate::codegen::conversions::convertible_types(api);
         for typ in api
             .types
             .iter()
@@ -516,6 +518,7 @@ impl Backend for ConfiguredPyo3Backend {
                 {
                     impl_block = opaque_helpers::inject_into_impl_block(&impl_block, &ctor_body);
                 }
+                impl_block = value_members::add_type_comparisons(impl_block, typ, api, config, &convertible);
                 opaque_helpers::add_opaque_items(&mut builder, typ, &struct_code, impl_block, &default_required_types);
                 // Client constructor — emit a separate #[pymethods] impl with #[new]
                 if let Some(ctor) = config.client_constructors.get(&typ.name) {
@@ -746,6 +749,7 @@ impl Backend for ConfiguredPyo3Backend {
                 // struct declaration above; their Python names are exactly the ones the field
                 // getter used to bind. ~keep
                 impl_block = host_getters::inject_into_impl(impl_block, &typ.name, &getters);
+                impl_block = value_members::add_type_comparisons(impl_block, typ, api, config, &convertible);
                 if !impl_block.is_empty() {
                     builder.add_item(&impl_block);
                 }
@@ -800,6 +804,7 @@ impl Backend for ConfiguredPyo3Backend {
         }
 
         for e in &api.enums {
+            value_members::warn_unbound_enum_members(e, api, config);
             if generators::enum_has_data_variants(e) {
                 // Emit a `#[staticmethod]` constructor for each data-carrying struct variant
                 // magic `type="..."` string. The `#[new]` dict/kwargs/string constructor stays as-is
@@ -816,6 +821,16 @@ impl Backend for ConfiguredPyo3Backend {
                 // in `default_required_types`) but the core `impl Default` is `#[alef(skip)]`'d
                 let needs_default = default_required_types.contains(e.name.as_str())
                     && !data_enum_code.contains(&format!("impl Default for {}", e.name));
+                let env = value_members::MethodEnv {
+                    api,
+                    config,
+                    mapper: &mapper,
+                    cfg: &methods_cfg,
+                    opaque_types: &opaque_types,
+                    mutex_types: &mutex_types,
+                };
+                let core_path = crate::codegen::conversions::core_enum_path(e, &core_import);
+                let data_enum_code = value_members::add_enum_members(data_enum_code, e, &core_path, &env);
                 builder.add_item(&data_enum_code);
                 if needs_default {
                     builder.add_item(&opaque_helpers::emit_inner_default_impl(&e.name));
@@ -1009,6 +1024,15 @@ impl Backend for ConfiguredPyo3Backend {
         // no signature takes them. ~keep
         let mut input_types = crate::codegen::conversions::input_type_names(api);
         input_types.extend(to_json_types.iter().cloned());
+        input_types.extend(
+            api.types
+                .iter()
+                .filter(|typ| {
+                    crate::backends::pyo3::value_traits::type_comparisons(typ, api, config, &convertible)
+                        .is_some_and(|c| c.value != crate::backends::pyo3::value_traits::CoreValue::Inner)
+                })
+                .map(|typ| typ.name.clone()),
+        );
         crate::codegen::conversions::close_over_field_types(api, &mut input_types);
         let py_field_renames = cfg_fields::py_field_renames(api, config);
         let pyo3_conversion_cfg = crate::codegen::conversions::ConversionConfig {
