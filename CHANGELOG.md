@@ -44,6 +44,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Java: a method of an opaque type that returns a `Vec` or a map, directly or through `Option`, decodes it instead
+  of throwing `unsupported return shape`. A collection of opaque handles is still unsupported (#1406).
 - Dart e2e tests pass `dart analyze` with trait-bridge stubs: a numeric vector return is a typed list,
   an optional parameter is nullable, `Uint64List` comes from flutter_rust_bridge and `dart:typed_data` is imported
   only when used. Error field checks compare `u64` and `usize` values as `BigInt`.
