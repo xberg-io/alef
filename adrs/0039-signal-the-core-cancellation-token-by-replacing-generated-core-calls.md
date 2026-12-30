@@ -35,8 +35,8 @@ every host cancellation at once, and one replacement per binding file covers eve
 
 * Good, because asyncio, `AbortSignal` and the FFI cancel token need no change of their own.
 * Good, because a call that returns leaves its token alone.
-* Bad, because the replacement reads generated source: a call spelled other than as the function's core path
-  is missed. Generation fails when a function has no call at all, not when only some are missed.
+* Bad, because the replacement reads generated source. A file that still names a configured function
+  afterwards, by another path or an import, fails generation instead of being rewritten.
 * Bad, because only exported async free functions are covered, not methods or streams.
 
 ### Confirmation

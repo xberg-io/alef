@@ -3,25 +3,28 @@
 //! Every backend spells the call of a function as its core path followed by the arguments, from a
 //! dozen emitters. Each such call is replaced by a macro that calls the per-call entry point with a
 //! token of its own and cancels that token if the call's future is dropped before it returns, which
-//! is what every host cancellation does.
+//! is what every host cancellation does. A generated file that still names a configured function
+//! afterwards is refused.
+
+mod calls;
 
 use crate::core::config::ResolvedCrateConfig;
-use crate::core::ir::{ApiSurface, FunctionDef};
+use crate::core::ir::FunctionDef;
 use anyhow::Context;
-use regex::{Captures, Regex};
+use std::collections::BTreeSet;
 
 #[derive(serde::Serialize)]
 struct Call {
     macro_name: String,
     entry: String,
-    cfg: Option<String>,
 }
 
-/// Route the configured calls of `source` through the core token. `excluded` names the functions
-/// the language does not export.
+/// Route the configured calls of `source` through the core token. `functions` are the ones the
+/// backend emits from, after it has merged cfg variants, and `excluded` names those the language
+/// does not export.
 pub(crate) fn apply(
     source: &mut String,
-    api: &ApiSurface,
+    functions: &[FunctionDef],
     config: &ResolvedCrateConfig,
     excluded: impl Fn(&str) -> bool,
 ) -> anyhow::Result<()> {
@@ -42,21 +45,34 @@ pub(crate) fn apply(
     let mut calls = Vec::new();
     for (name, entry) in &cancellation.functions {
         rust_path(entry)?;
-        let function = exported_async_function(api, name)?;
+        let variants = exported_async_functions(functions, name)?;
         if excluded(name) {
             continue;
         }
         let macro_name = format!("alef_core_cancel_{name}");
-        let core_path = crate::codegen::handle_locks::core_function_path(function, &core_import);
+        // Variants the backend could not merge keep their own core paths.
+        let core_paths: BTreeSet<String> = variants
+            .iter()
+            .map(|function| crate::codegen::handle_locks::core_function_path(function, &core_import))
+            .collect();
+        let mut count = 0;
+        for core_path in &core_paths {
+            count += calls::replace(source, core_path, &macro_name)?;
+        }
         anyhow::ensure!(
-            replace_calls(source, &core_path, &macro_name)? > 0,
-            "core_cancellation.functions.{name}: the generated binding never calls `{core_path}`, so \
+            count > 0,
+            "core_cancellation.functions.{name}: the generated binding never calls {core_paths:?}, so \
              cancelling it would not reach the core token"
         );
+        if let Some(path) = calls::remaining(source, &core_import, name)? {
+            anyhow::bail!(
+                "core_cancellation.functions.{name}: the generated binding still names `{path}` without the \
+                 core token"
+            );
+        }
         calls.push(Call {
             macro_name,
             entry: entry.clone(),
-            cfg: function.cfg.clone(),
         });
     }
     if calls.is_empty() {
@@ -83,44 +99,20 @@ fn rust_path(path: &str) -> anyhow::Result<()> {
         .with_context(|| format!("core_cancellation: `{path}` is not a Rust path"))
 }
 
-fn exported_async_function<'a>(api: &'a ApiSurface, name: &str) -> anyhow::Result<&'a FunctionDef> {
-    let function = api
-        .functions
+fn exported_async_functions<'a>(functions: &'a [FunctionDef], name: &str) -> anyhow::Result<Vec<&'a FunctionDef>> {
+    let variants: Vec<&FunctionDef> = functions
         .iter()
-        .find(|function| function.name == name && !function.binding_excluded)
-        .with_context(|| format!("core_cancellation.functions.{name}: no exported function has this name"))?;
+        .filter(|function| function.name == name && !function.binding_excluded)
+        .collect();
     anyhow::ensure!(
-        function.is_async,
+        !variants.is_empty(),
+        "core_cancellation.functions.{name}: no exported function has this name"
+    );
+    anyhow::ensure!(
+        variants.iter().all(|function| function.is_async),
         "core_cancellation.functions.{name}: only an async function can be cancelled"
     );
-    Ok(function)
-}
-
-/// Replace every call of `core_path` outside comments, returning how many there were.
-fn replace_calls(source: &mut String, core_path: &str, macro_name: &str) -> anyhow::Result<usize> {
-    // A body rewritten through `syn` arrives token-spaced.
-    let path = core_path
-        .split("::")
-        .map(regex::escape)
-        .collect::<Vec<_>>()
-        .join(r"\s*::\s*");
-    let call = Regex::new(&format!(r"(^|[^\w:]){path}\s*\(")).context("building the core call pattern")?;
-    let mut count = 0;
-    let replaced: String = source
-        .split_inclusive('\n')
-        .map(|line| {
-            if line.trim_start().starts_with("//") {
-                return line.to_string();
-            }
-            call.replace_all(line, |captures: &Captures<'_>| {
-                count += 1;
-                format!("{}{macro_name}!(", &captures[1])
-            })
-            .into_owned()
-        })
-        .collect();
-    *source = replaced;
-    Ok(count)
+    Ok(variants)
 }
 
 /// The offset just past the file's leading comments and inner attributes.

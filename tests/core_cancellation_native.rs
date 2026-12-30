@@ -1,7 +1,8 @@
 //! Cancelling a call from the host signals the core's own per-call token (#1389, #1390, #1391).
 //!
 //! The fixture's native work runs on its own thread: dropping the future cannot stop it, so each
-//! probe passes only when the work observes the token.
+//! probe passes only when the work observes the token. The probes need the host toolchains and are
+//! ignored by default; the generation tests above them are not.
 
 #[path = "support/ffi_cancel.rs"]
 mod ffi_cancel;
@@ -11,6 +12,7 @@ mod mise_task;
 mod python_native;
 
 use alef::backends::csharp::CsharpBackend;
+use alef::backends::ffi::FfiBackend;
 use alef::backends::java::JavaBackend;
 use alef::backends::napi::NapiBackend;
 use alef::backends::pyo3::Pyo3Backend;
@@ -53,6 +55,78 @@ fn prepare(root: &Path, language: &str) -> (ApiSurface, ResolvedCrateConfig) {
     // The pipeline drops skipped items before any backend sees them.
     api.functions.retain(|function| !function.binding_excluded);
     (api, config)
+}
+
+/// Every configured function of the generated `lib.rs` is called through its macro.
+fn assert_calls_go_through_the_token(backend: &dyn Backend, language: &str) {
+    let directory = tempfile::tempdir().expect("fixture directory");
+    let (api, config) = prepare(directory.path(), language);
+    let source = lib_rs(backend, &api, &config);
+    for function in ["scan", "scan_batch", "scan_limited"] {
+        assert!(
+            source.contains(&format!("alef_core_cancel_{function}!(")),
+            "{function}: {source}"
+        );
+    }
+}
+
+fn lib_rs(backend: &dyn Backend, api: &ApiSurface, config: &ResolvedCrateConfig) -> String {
+    backend
+        .generate_bindings(api, config)
+        .expect("bindings")
+        .into_iter()
+        .find(|file| file.path.ends_with("lib.rs"))
+        .expect("native source")
+        .content
+}
+
+#[test]
+fn python_bindings_call_the_configured_functions_through_the_token() {
+    assert_calls_go_through_the_token(&Pyo3Backend, "python");
+}
+
+#[test]
+fn node_bindings_call_the_configured_functions_through_the_token() {
+    assert_calls_go_through_the_token(&NapiBackend, "node");
+}
+
+/// Java and C# call the functions through this library.
+#[test]
+fn ffi_bindings_call_the_configured_functions_through_the_token() {
+    assert_calls_go_through_the_token(&FfiBackend, "ffi");
+}
+
+/// A real function and its stub under the opposite feature share one exported symbol.
+#[test]
+fn a_function_with_a_stub_under_another_cfg_is_routed_through_the_token() {
+    let directory = tempfile::tempdir().expect("fixture directory");
+    for (language, backend) in [
+        ("ffi", &FfiBackend as &dyn Backend),
+        ("python", &Pyo3Backend),
+        ("node", &NapiBackend),
+    ] {
+        let (mut api, config) = prepare(directory.path(), language);
+        let real = api
+            .functions
+            .iter_mut()
+            .find(|function| function.name == "scan")
+            .expect("scan");
+        real.cfg = Some("feature = \"reader\"".to_string());
+        real.rust_path = "sample_core::reader::scan".to_string();
+        let mut stub = real.clone();
+        stub.cfg = Some("not(feature = \"reader\")".to_string());
+        stub.rust_path = "sample_core::scan".to_string();
+        stub.params[0].name = "_label".to_string();
+        api.functions.insert(0, stub);
+
+        let source = lib_rs(backend, &api, &config);
+
+        assert!(source.contains("alef_core_cancel_scan!("), "{language}: {source}");
+        // Defined in every build that can expand it.
+        let definition = source.find("macro_rules! alef_core_cancel_scan ").expect("macro");
+        let attributes = &source[source[..definition].rfind("\n\n").expect("blank line")..definition];
+        assert!(!attributes.contains("cfg("), "{language}: {attributes}");
+    }
 }
 
 #[test]

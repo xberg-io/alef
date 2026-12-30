@@ -346,7 +346,7 @@ process = "my_crate::process_with_options" # same parameters as `process`, then 
 ```
 
 Only exported async free functions. The per-call entry point is skipped from extraction
-(`#[cfg_attr(alef, alef(skip))]`).
+(`#[cfg_attr(alef, alef(skip))]`) and exists under every `cfg` the function does.
 
 ## Debugging
 

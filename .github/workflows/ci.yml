@@ -399,6 +399,10 @@ jobs:
       - name: asyncio task cancellation in Python
         if: runner.os != 'Windows'
         run: mise run test:run -- --test pyo3_cancel_native -- --ignored --test-threads=1 --nocapture
+      # The host cancellations above stop the Rust future; these require the core's own token too. ~keep
+      - name: Core cancellation token from Python, Node, Java and C#
+        if: runner.os != 'Windows'
+        run: mise run test:run -- --test core_cancellation_native -- --ignored --test-threads=1 --nocapture
       - name: Data enums with serde impls outside their derives from Python
         if: runner.os != 'Windows'
         run: mise run test:run -- --test pyo3_distant_serde_native -- --ignored --nocapture

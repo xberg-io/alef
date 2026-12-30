@@ -922,7 +922,9 @@ impl Backend for NapiBackend {
         let serves_async = api.services.iter().any(|service| !service.entrypoints.is_empty());
         cancellation::append_exports(&mut content, &config.adapters, &config.node_type_prefix(), serves_async)?;
         static_members::make_configurable(&mut content)?;
-        crate::codegen::core_cancellation::apply(&mut content, api, config, |name| exclude_functions.contains(name))?;
+        crate::codegen::core_cancellation::apply(&mut content, &api.functions, config, |name| {
+            exclude_functions.contains(name)
+        })?;
         let output_dir = resolve_output_dir(config.output_paths.get("node"), &config.name, "crates/{name}-node/src/");
         Ok(vec![GeneratedFile {
             path: PathBuf::from(&output_dir).join("lib.rs"),

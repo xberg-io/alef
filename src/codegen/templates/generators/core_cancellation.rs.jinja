@@ -31,9 +31,8 @@ impl Drop for AlefCoreCancel {
 }
 {% for call in calls %}
 
-{% if call.cfg %}
-#[cfg({{ call.cfg }})]
-{% endif %}
+// Without a cfg of its own: it is expanded only where a call of the function is compiled.
+#[allow(unused_macros)]
 macro_rules! {{ call.macro_name }} {
     ($($argument:expr),* $(,)?) => {
         async {

@@ -1023,7 +1023,9 @@ pub(super) fn gen_lib_rs(api: &ApiSurface, prefix: &str, config: &ResolvedCrateC
     // the marker is part of the file body the pipeline's `finalize_hashes` pass later hashes —
     // stamping after `inject_hash_line` would make every stamped file read as stale. ~keep
     let mut content = builder.build();
-    crate::codegen::core_cancellation::apply(&mut content, api, config, |name| ffi_exclude_functions.contains(name))?;
+    crate::codegen::core_cancellation::apply(&mut content, &ffi_functions, config, |name| {
+        ffi_exclude_functions.contains(name)
+    })?;
     Ok(crate::core::hash::inject_stamp_line(
         &content,
         crate::core::hash::HANDLE_ABI_STAMP_KEY,

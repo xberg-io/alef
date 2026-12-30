@@ -1,5 +1,6 @@
 use super::*;
 use crate::core::config::NewAlefConfig;
+use crate::core::ir::ApiSurface;
 
 const SOURCE: &str = "#![allow(dead_code)]\n#![allow(\n    unused_imports\n)]\n\nuse std::fmt;\n\n\
 /// Calls `sample::scan(label)`.\n\
@@ -35,7 +36,7 @@ fn api(is_async: bool) -> ApiSurface {
 
 fn apply_to(source: &str, config: &ResolvedCrateConfig, api: &ApiSurface) -> anyhow::Result<String> {
     let mut source = source.to_string();
-    apply(&mut source, api, config, |_| false)?;
+    apply(&mut source, &api.functions, config, |_| false)?;
     Ok(source)
 }
 
@@ -43,11 +44,7 @@ fn apply_to(source: &str, config: &ResolvedCrateConfig, api: &ApiSurface) -> any
 fn only_calls_of_the_configured_function_are_routed_through_the_token() {
     let generated = apply_to(SOURCE, &configured("scan"), &api(true)).expect("applies");
 
-    assert_eq!(
-        generated.matches("alef_core_cancel_scan!(label)").count(),
-        2,
-        "{generated}"
-    );
+    assert_eq!(generated.matches("alef_core_cancel_scan!").count(), 2, "{generated}");
     assert!(generated.contains("/// Calls `sample::scan(label)`."), "{generated}");
     assert!(generated.contains("sample::scan_all(label)"), "{generated}");
     assert!(generated.contains("other_sample::scan(label)"), "{generated}");
@@ -82,7 +79,10 @@ fn a_crate_without_the_table_is_left_alone() {
 fn a_function_the_language_excludes_is_left_alone() {
     let mut source = SOURCE.to_string();
 
-    apply(&mut source, &api(true), &configured("scan"), |name| name == "scan").expect("applies");
+    apply(&mut source, &api(true).functions, &configured("scan"), |name| {
+        name == "scan"
+    })
+    .expect("applies");
 
     assert_eq!(source, SOURCE);
 }
@@ -92,15 +92,42 @@ fn a_configuration_that_could_not_cancel_anything_is_refused() {
     for (config, api, source, expected) in [
         (configured("missing"), api(true), SOURCE, "no exported function"),
         (configured("scan"), api(false), SOURCE, "only an async function"),
-        (
-            configured("scan"),
-            api(true),
-            "fn empty() {}\n",
-            "never calls `sample::scan`",
-        ),
+        (configured("scan"), api(true), "fn empty() {}\n", "never calls"),
     ] {
         let error = apply_to(source, &config, &api).expect_err(expected);
 
         assert!(error.to_string().contains(expected), "{error}");
     }
+}
+
+#[test]
+fn a_call_spelled_another_way_is_refused() {
+    for other in [
+        "let read = sample::scan;",
+        "sample::scan::<u8>(label);",
+        "::sample::reader::scan(label);",
+        "run!(sample::reader::scan(label));",
+        "use sample::{reader::scan as read, Signal};",
+    ] {
+        let source = format!("async fn scan(label: String) {{\n    sample::scan(label).await;\n    {other}\n}}\n");
+
+        let error = apply_to(&source, &configured("scan"), &api(true)).expect_err(other);
+
+        assert!(error.to_string().contains("without the core token"), "{other}: {error}");
+    }
+}
+
+#[test]
+fn literals_docs_and_members_of_a_type_are_left_alone() {
+    let rest = "#[doc = \"sample::scan(label)\"]\nfn other() {\n    log(\"sample::scan(label)\"); /* sample::scan(x) */\n    \
+                sample::Reader::scan(1);\n}\n";
+    let source = format!("async fn scan(label: String) {{\n    ::sample::scan(label).await;\n}}\n{rest}");
+
+    let generated = apply_to(&source, &configured("scan"), &api(true)).expect("applies");
+
+    assert!(
+        generated.contains("    alef_core_cancel_scan!(label).await;"),
+        "{generated}"
+    );
+    assert!(generated.ends_with(rest), "{generated}");
 }
