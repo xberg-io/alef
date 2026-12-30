@@ -49,6 +49,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Python: **Breaking** an awaited `async` method or function returning `()` or `Result<(), E>` gives `None`, not an
   empty tuple (#1409).
+- Python: an `async` method of a dataclass-style struct runs the core method instead of raising
+  `NotImplementedError`, where the binding would delegate the same method if it were not `async` (#1452).
 - Python: a dataclass field holding a map of dataclasses or enums, including `HashMap<String, Vec<Nested>>`, converts
   to the native class instead of raising `TypeError` (#1415).
 - Python: the accessors of a data enum with a single variant no longer emit an unreachable `_` arm, which failed the
