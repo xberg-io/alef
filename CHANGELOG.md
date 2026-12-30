@@ -44,6 +44,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Java: a free function returning a map, or an optional map, decodes it instead of returning the native pointer, which
+  did not compile (#1398).
 - Windows: the default R source directory is spelled with forward slashes, so `alef generate` writes the R wrapper
   files to `packages/r/R` again (#1341).
 - Every Rust binding: a `&[char]` parameter is converted from the strings the binding receives, taking the first

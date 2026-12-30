@@ -13,6 +13,7 @@ pub(super) fn emit_sync_return(out: &mut String, invocation: &SyncInvocation<'_>
         ty if is_ffi_string_return(ty) => emit_string_return(out, invocation),
         TypeRef::Named(name) => emit_named_return(out, invocation, name),
         TypeRef::Vec(inner) => emit_vec_return(out, invocation, inner),
+        TypeRef::Map(key, value) => emit_map_return(out, invocation, key, value),
         TypeRef::Bytes if is_bytes_result(invocation.func) => emit_bytes_return(out, invocation),
         _ => emit_primitive_return(out, invocation),
     }
@@ -195,6 +196,28 @@ fn emit_vec_return(out: &mut String, invocation: &SyncInvocation<'_>, inner: &Ty
         template,
         crate::alef_context! { type_ref },
     ));
+    emit_catch(out, invocation.class_name);
+}
+
+/// A map crosses the C ABI as an owned JSON string.
+fn emit_map_return(out: &mut String, invocation: &SyncInvocation<'_>, key: &TypeRef, value: &TypeRef) {
+    emit_result_pointer_call(out, invocation);
+    emit_null_check(out, invocation.is_optional_return);
+    out.push_str("            nativeResources.register(resultPtr, handle -> NativeLib.");
+    out.push_str(&invocation.prefix.to_uppercase());
+    out.push_str("_FREE_STRING.invoke(handle));\n");
+    let token = format!(
+        "new com.fasterxml.jackson.core.type.TypeReference<java.util.Map<{}, {}>>() {{ }}",
+        java_boxed_type(key),
+        java_boxed_type(value)
+    );
+    // The key and value types are not one class name, so redaction is decided by `JsonUtil`.
+    let read = if crate::codegen::secret_errors::has_secret_bearing_types() {
+        format!("JsonUtil.readList(MAPPER, readCStringBytes(resultPtr), {token})")
+    } else {
+        format!("MAPPER.readValue(readCStringBytes(resultPtr), {token})")
+    };
+    emit_optional_expression_return(out, &read, invocation.is_optional_return);
     emit_catch(out, invocation.class_name);
 }
 

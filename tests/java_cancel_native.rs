@@ -47,6 +47,8 @@ const POM: &str = r#"<project xmlns="http://maven.apache.org/POM/4.0.0">
 
 const WIDTHS: &str = include_str!("fixtures/java_param_widths/widths.rs.txt");
 const WIDTHS_PROBE: &str = include_str!("fixtures/java_param_widths/Probe.java");
+const MAPS: &str = include_str!("fixtures/java_map_return/core.rs.txt");
+const MAPS_PROBE: &str = include_str!("fixtures/java_map_return/Probe.java");
 const UPCALLS: &str = include_str!("fixtures/java_upcall_widths/core.rs.txt");
 const UPCALLS_PROBE: &str = include_str!("fixtures/java_upcall_widths/Probe.java");
 const UPCALLS_CONFIG: &str = r#"
@@ -120,4 +122,12 @@ fn native_parameters_arrive_at_their_c_width_in_java() {
 fn native_upcalls_arrive_at_their_c_width_in_java() {
     let output = run_probe(UPCALLS, UPCALLS_CONFIG, UPCALLS_PROBE);
     assert_eq!(output.trim_end(), "upcall widths: passed");
+}
+
+/// Free functions returning a map decode it, rather than returning the native pointer (#1398).
+#[test]
+#[ignore = "requires Cargo FFI dependencies, a JDK 25 and Maven"]
+fn native_map_returns_reach_java() {
+    let output = run_probe(MAPS, "", MAPS_PROBE);
+    assert_eq!(output.trim_end(), "map returns: 8 checks passed");
 }
