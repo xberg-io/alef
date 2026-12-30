@@ -53,8 +53,8 @@ pub(crate) fn verify_license(
         }
         match std::fs::read_to_string(&path) {
             Ok(existing) if same_text(&existing, &file.content) => {}
-            Ok(_) => issues.push(format!("{}: differs from the root file", file.path.display())),
-            Err(_) => issues.push(format!("{}: missing", file.path.display())),
+            Ok(_) => issues.push(format!("{}: differs from the root file", super::copy_key(&file.path))),
+            Err(_) => issues.push(format!("{}: missing", super::copy_key(&file.path))),
         }
     }
 
@@ -63,7 +63,7 @@ pub(crate) fn verify_license(
         let Ok(content) = std::fs::read_to_string(base_dir.join(&path)) else {
             continue;
         };
-        let shown = path.display();
+        let shown = super::copy_key(&path);
         match manifest::declared(&path, &content, workspace_license.as_deref()) {
             Declared::Missing => issues.push(format!("{shown}: declares no licence, expected `{license}`")),
             Declared::License(found) if manifest::alternatives(&found) != manifest::alternatives(&license) => {
@@ -126,7 +126,7 @@ fn nested_copies(
                 .zip(std::fs::read_to_string(source).ok())
                 .is_some_and(|(copy, root)| same_text(&copy, &root));
             if !same {
-                found.insert(format!("{}: differs from the root file", relative.display()));
+                found.insert(format!("{}: differs from the root file", super::copy_key(relative)));
             }
         }
     }
