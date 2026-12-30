@@ -68,6 +68,12 @@ mod service_tests {
     use super::*;
     #[test]
     fn async_and_sync_handlers_serve_requests() {
+        // A shutdown that hangs would hang the test. ~keep
+        std::thread::spawn(|| {
+            std::thread::sleep(std::time::Duration::from_secs(90));
+            eprintln!("FAIL the service entrypoint never returned");
+            std::process::exit(1);
+        });
         Python::initialize();
         Python::attach(|py| {
             let module = PyModule::new(py, "_sample").unwrap();
@@ -76,6 +82,7 @@ mod service_tests {
                 py,
                 cr#"
 import asyncio
+import time
 
 loops = []
 
@@ -86,6 +93,34 @@ async def asynchronous(request):
 
 def synchronous(request):
     return request
+
+async def ignore_cancellation():
+    while True:
+        try:
+            await asyncio.sleep(3600)
+        except asyncio.CancelledError:
+            pass
+
+tasks = []
+
+async def leaves_a_task(request):
+    tasks.append(asyncio.create_task(ignore_cancellation()))
+    await asyncio.sleep(0)
+    return request
+
+async def block_when_cancelled():
+    try:
+        await asyncio.sleep(3600)
+    except asyncio.CancelledError:
+        time.sleep(3600)
+
+async def blocks_the_loop(request):
+    tasks.append(asyncio.create_task(block_when_cancelled()))
+    await asyncio.sleep(0)
+    return request
+
+stubborn = [("register", ("/stubborn",), leaves_a_task)]
+blocking = [("register", ("/blocking",), blocks_the_loop)]
 
 registrations = [
     ("register", ("/async",), asynchronous),
@@ -107,6 +142,12 @@ assert loops[0] is loops[1] and loops[2] is loops[3], "one loop per server"
 assert all(loop.is_closed() for loop in loops), "loop outlived its server"
 "#;
             py.run(check, Some(&handlers.dict()), None).unwrap();
+            // Neither a task that ignores cancellation nor a call that blocks the loop
+            // keeps the entrypoint from returning.
+            for name in ["stubborn", "blocking"] {
+                let registrations = handlers.getattr(name).unwrap();
+                run.call1((&registrations,)).unwrap();
+            }
         });
     }
 }

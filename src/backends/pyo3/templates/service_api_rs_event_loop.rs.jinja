@@ -3,12 +3,21 @@
 struct AlefEventLoop {
     event_loop: Py<PyAny>,
     thread: Py<PyAny>,
+    stop: Py<PyAny>,
 }
 
 impl AlefEventLoop {
     const SOURCE: &'static std::ffi::CStr = cr#"
 import asyncio
 import threading
+
+# Seconds that stopping the loop waits for work that does not finish.
+_GRACE = 5
+
+
+async def _settle(tasks):
+    if tasks:
+        await asyncio.wait(tasks, timeout=_GRACE)
 
 
 def _serve(loop):
@@ -20,8 +29,8 @@ def _serve(loop):
             tasks = asyncio.all_tasks(loop)
             for task in tasks:
                 task.cancel()
-            loop.run_until_complete(asyncio.gather(*tasks, return_exceptions=True))
-            loop.run_until_complete(loop.shutdown_asyncgens())
+            loop.run_until_complete(_settle(tasks))
+            loop.run_until_complete(_settle([loop.create_task(loop.shutdown_asyncgens())]))
         finally:
             loop.close()
 
@@ -31,12 +40,23 @@ def start():
     thread = threading.Thread(target=_serve, args=(loop,), name="alef-event-loop", daemon=True)
     thread.start()
     return loop, thread
+
+
+def stop(loop, thread):
+    loop.call_soon_threadsafe(loop.stop)
+    # The thread is a daemon: one that a blocking call holds is left behind.
+    thread.join(_GRACE * 3)
 "#;
 
     fn start(py: Python<'_>) -> PyResult<Self> {
         let module = pyo3::types::PyModule::from_code(py, Self::SOURCE, c"alef_event_loop.py", c"alef_event_loop")?;
         let (event_loop, thread) = module.getattr("start")?.call0()?.extract::<(Py<PyAny>, Py<PyAny>)>()?;
-        Ok(Self { event_loop, thread })
+        let stop = module.getattr("stop")?.unbind();
+        Ok(Self {
+            event_loop,
+            thread,
+            stop,
+        })
     }
 
     fn task_locals(&self, py: Python<'_>) -> pyo3_async_runtimes::TaskLocals {
@@ -47,12 +67,7 @@ def start():
 impl Drop for AlefEventLoop {
     fn drop(&mut self) {
         Python::attach(|py| {
-            let stopped = self.event_loop.bind(py).getattr("stop").and_then(|stop| {
-                self.event_loop
-                    .call_method1(py, "call_soon_threadsafe", (stop,))
-            });
-            // Joining a loop that was never told to stop would hang. ~keep
-            if let Err(error) = stopped.and_then(|_| self.thread.call_method0(py, "join")) {
+            if let Err(error) = self.stop.call1(py, (&self.event_loop, &self.thread)) {
                 error.write_unraisable(py, None);
             }
         });
