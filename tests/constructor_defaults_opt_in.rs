@@ -200,7 +200,6 @@ fn should_reject_an_extension_default_dart_has_no_constant_for() {
         ("Vec<std::time::Duration>", "frb"),
         ("Vec<u8>", "frb"),
         ("Vec<u8>", "ffi"),
-        ("u64", "frb"),
         ("u64", "ffi"),
     ] {
         let error = extension(ty, style).expect_err(ty).to_string();
@@ -208,6 +207,17 @@ fn should_reject_an_extension_default_dart_has_no_constant_for() {
     }
     for (ty, style) in [("Vec<String>", "frb"), ("Vec<bool>", "frb"), ("Vec<u32>", "ffi")] {
         assert!(extension(ty, style).is_ok(), "{ty} {style}");
+    }
+}
+
+#[test]
+fn should_fall_back_to_big_int_zero_for_a_wide_integer_extension_default() {
+    for ty in ["u64", "usize"] {
+        let source = extension(ty, "frb").expect(ty);
+
+        // The bridge crate marks the fallback; the constructor rewrite after FRB codegen applies it. ~keep
+        let marker = r#"alef-field-fallback: ["Response","added","BigInt.zero"]"#;
+        assert!(source.contains(marker), "{ty}: {source}");
     }
 }
 

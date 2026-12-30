@@ -213,6 +213,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Dart e2e tests and snippets pass a typed `config` object by name when the wrapper declares `{T? config}` (#1393).
 - Dart e2e builds `u64` and `usize` lists as `Uint64List` with `BigInt` elements, opaque methods returning `Option` or
   `Vec` of widened integers convert them, and the Dart API docs show `BigInt` for `u64`.
+- Dart (flutter_rust_bridge style): a constructor extension field of type `u64` or `usize` falls back to its Rust default
+  instead of failing generation.
 
 ### Changed (BREAKING)
 
