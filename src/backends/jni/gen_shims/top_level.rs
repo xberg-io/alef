@@ -92,6 +92,7 @@ fn emit_jni_type_shims(out: &mut String, params: JniTypeShimsParams) {
             client_types: &client_types,
             api,
             config,
+            excluded_types,
             opaque_types,
             capsule_types,
             package,
@@ -417,6 +418,7 @@ struct OpaqueReturnDestructorsParams<'a> {
     client_types: &'a [&'a TypeDef],
     api: &'a ApiSurface,
     config: &'a ResolvedCrateConfig,
+    excluded_types: &'a std::collections::HashSet<&'a str>,
     opaque_types: &'a std::collections::HashSet<&'a str>,
     capsule_types: &'a std::collections::HashMap<String, crate::core::config::FfiCapsuleTypeConfig>,
     package: &'a str,
@@ -444,11 +446,16 @@ fn emit_opaque_return_destructors(out: &mut String, params: OpaqueReturnDestruct
         client_types,
         api,
         config,
+        excluded_types,
         opaque_types,
         capsule_types,
         package,
         bridge,
     } = params;
+    // The surface the Kotlin bridge declares its externals from, so no excluded type is reachable. ~keep
+    let excluded_types = excluded_types.iter().map(|name| (*name).to_string()).collect();
+    let api = crate::backends::kotlin_android::api_without_excluded_types(api, &excluded_types);
+    let api = &api;
     let client_names = client_types.iter().map(|type_def| type_def.name.as_str()).collect();
     let visible_functions = crate::backends::kotlin::kotlin_visible_functions(api, config);
     let exclude_functions = crate::backends::kotlin::kotlin_exclude_functions(config);

@@ -52,6 +52,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `nested_types` or `enum_fields` entry keyed by that field name says, which did not compile (#1427).
 - Kotlin Android: no documentation snippet is generated for a call to a function the `features` compile out,
   which the E2E suite already disables. Both now expand aggregate features as the binding does (#1426).
+- JNI: no `nativeFree<Type>` export is generated for a type `exclude_types` removes, nor for one only a removed
+  function or method returns, matching the Kotlin Android bridge (#1424).
 - Node: a call given an `AbortSignal` no longer overflows the JavaScript thread's stack ("Maximum call stack size
   exceeded", or a V8 abort) when its arguments are large. The cancellable sibling now holds the export's future on the
   heap (#1402).

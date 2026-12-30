@@ -915,4 +915,82 @@ register_fn = "register_backend"
         );
         assert!(!out.contains("req_map.get(\"old_tree\")"), "{out}");
     }
+
+    /// GH#1424: no code can create a handle for an excluded type, so neither side declares its
+    /// destructor, however the type would otherwise be reached.
+    #[test]
+    fn an_excluded_type_gets_no_destructor_in_the_jni_crate_or_the_kotlin_bridge() {
+        use crate::core::backend::Backend;
+        use crate::core::config::NewAlefConfig;
+        use crate::core::ir::{ApiSurface, FunctionDef, MethodDef, ReceiverKind, TypeDef};
+
+        let raw: NewAlefConfig = toml::from_str(
+            r#"
+[workspace]
+languages = ["kotlin_android", "jni"]
+
+[[crates]]
+name = "demo"
+sources = ["src/lib.rs"]
+
+[crates.kotlin_android]
+package = "dev.sample_crate"
+namespace = "dev.sample_crate"
+exclude_types = ["App", "RouteConfig", "RouteBuilder"]
+"#,
+        )
+        .unwrap();
+        let config = raw.resolve().unwrap().remove(0);
+        let opaque = |name: &str, methods: Vec<MethodDef>| TypeDef {
+            name: name.into(),
+            rust_path: format!("demo::{name}"),
+            is_opaque: true,
+            methods,
+            ..Default::default()
+        };
+        let returns = |name: &str, ty: &str| MethodDef {
+            name: name.into(),
+            return_type: TypeRef::Named(ty.into()),
+            receiver: Some(ReceiverKind::Ref),
+            ..Default::default()
+        };
+        let function = |name: &str, ty: &str| FunctionDef {
+            name: name.into(),
+            rust_path: format!("demo::{name}"),
+            return_type: TypeRef::Named(ty.into()),
+            ..Default::default()
+        };
+        let api = ApiSurface {
+            crate_name: "demo".into(),
+            types: vec![
+                // Excluded, with and without instance methods.
+                opaque("App", vec![returns("routes", "RouteConfig")]),
+                opaque("RouteConfig", vec![]),
+                opaque("RouteBuilder", vec![]),
+                opaque("Client", vec![returns("kept", "Kept")]),
+                opaque("Kept", vec![]),
+            ],
+            functions: vec![
+                function("app", "App"),
+                function("route_config", "RouteConfig"),
+                function("route_builder", "RouteBuilder"),
+            ],
+            ..ApiSurface::default()
+        };
+
+        let rust = emit_lib_rs(&api, &config);
+        let kotlin: String = crate::backends::kotlin_android::KotlinAndroidBackend
+            .generate_bindings(&api, &config)
+            .expect("kotlin_android bindings generate")
+            .into_iter()
+            .map(|file| file.content)
+            .collect();
+
+        for output in [&rust, &kotlin] {
+            assert!(output.contains("nativeFreeKept"), "{output}");
+            for excluded in ["nativeFreeApp", "nativeFreeRouteConfig", "nativeFreeRouteBuilder"] {
+                assert!(!output.contains(excluded), "{excluded}: {output}");
+            }
+        }
+    }
 }
