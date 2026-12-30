@@ -223,6 +223,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   instead of failing generation.
 - Ruby: the generated e2e and test app `.rubocop.yml` loads no plugin, since the `Gemfile` beside it lists none, so
   RuboCop no longer fails on it (#1397).
+- C: a call named only by `overrides.c.function` no longer gets an empty result type name (#1404).
 
 ### Changed (BREAKING)
 

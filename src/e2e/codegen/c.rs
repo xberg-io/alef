@@ -885,7 +885,7 @@ fn unresolved_result_type_name(
     ir: CallIr<'_>,
     trait_bridge_registry_identity: Option<&str>,
 ) -> ResultTypeName {
-    let result_type = call.function.to_pascal_case();
+    let result_type = call.core_lookup_name(lang).unwrap_or_default().to_pascal_case();
     // Checked BEFORE `ir.is_absent()`, unlike the other two arms: a registry export is matched
     // against `[[crates.trait_bridges]]` config, which is available whether or not any IR is,
     // so an absent IR tells us strictly less about this call than the config already does.

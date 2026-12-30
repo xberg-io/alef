@@ -643,6 +643,35 @@ fn should_prefer_the_resolved_result_type_over_the_call_name_fallback() {
     );
 }
 
+/// A call may name itself only per language. The name derived without a real type must come from
+/// that override, not from the blank base `function`, which leaves it empty.
+#[test]
+fn should_derive_the_unverified_name_from_a_per_language_override_when_the_base_is_blank() {
+    use crate::e2e::config::CallOverride;
+
+    let mut call = call_named("");
+    call.overrides.insert(
+        "c".to_string(),
+        CallOverride {
+            function: Some("list_models".to_string()),
+            ..CallOverride::default()
+        },
+    );
+    let functions = vec![function_returning("unrelated", TypeRef::String, None)];
+    let mut declared_bytes = call.clone();
+    declared_bytes.result_is_bytes = true;
+
+    for (call, ir) in [(&call, CallIr::default()), (&declared_bytes, ir_functions(&functions))] {
+        assert_eq!(
+            resolve_call_info(call, "c", ir, None)
+                .result_type_name
+                .require()
+                .expect("an unverified name still renders"),
+            "ListModels"
+        );
+    }
+}
+
 /// Task 4: an operator-set `result_type` override short-circuits BOTH the IR lookup and
 /// `unresolved_result_type_name` — so a primitive/pointer spelling there (a call override
 /// typo, or copy-pasting `raw_c_result_type`'s valid values into the wrong field) reached

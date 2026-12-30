@@ -36,7 +36,6 @@ const KNOWN_RAW_FUNCTION_READS: &[&str] = &[
     // and the call did not resolve, naming the `result_type` override that fixes it. The base is
     // the right input here — a C override names a prefixed C export, which would pascal-case into
     // a doubled-prefix type.
-    "src/e2e/codegen/c.rs\tlet result_type = call.function.to_pascal_case();",
     "src/e2e/codegen/c.rs\tcall = %call.function,",
     // Pre-generation export validation. Widening it to a resolved name risks a hard `bail!` on
     // overrides that name a binding symbol rather than a Rust one (C exports carry a prefix),
