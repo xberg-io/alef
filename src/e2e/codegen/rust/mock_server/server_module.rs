@@ -7,6 +7,11 @@ use crate::core::hash::{self, CommentStyle};
 
 /// Generate the complete `mock_server.rs` module source.
 pub fn render_mock_server_module() -> String {
+    render_mock_server_module_with(false)
+}
+
+/// [`render_mock_server_module`], optionally serving `{{mock_tls_origin}}` over TLS.
+pub(in crate::e2e::codegen::rust) fn render_mock_server_module_with(tls: bool) -> String {
     // This is parameterized Axum mock server code identical in structure to
     // a generated mock_server.rs without any project-specific imports.
     //
@@ -18,7 +23,7 @@ pub fn render_mock_server_module() -> String {
     // `cargo test`/`cargo clippy`. The crate-level `#![allow(dead_code)]`
     // mirrors the pattern used by other generated helper modules
     // (e.g. `tests/common.rs`).
-    hash::e2e_header(CommentStyle::DoubleSlash)
+    let out = hash::e2e_header(CommentStyle::DoubleSlash)
         + r#"//
 // Minimal axum-based mock HTTP server for e2e tests.
 
@@ -188,5 +193,9 @@ async fn handle_request(State(state): State<Arc<ServerState>>, req: Request<Body
 }
 "# + RESPONSE_BODY_SOURCE
         + render_origins_source()
-        + render_request_counter_source()
+        + render_request_counter_source();
+    if tls {
+        return super::tls::add_tls_to_module(out);
+    }
+    out
 }

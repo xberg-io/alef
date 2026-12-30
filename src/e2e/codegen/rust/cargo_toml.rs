@@ -21,6 +21,8 @@ pub struct CargoTomlInputs<'a> {
     pub needs_serde_json: bool,
     /// At least one fixture is served by the generated mock HTTP server.
     pub needs_mock_server: bool,
+    /// A fixture uses `{{mock_tls_origin}}`, so the mock servers also serve TLS.
+    pub needs_mock_tls: bool,
     /// At least one fixture drives the `axum-test` HTTP integration pattern.
     pub needs_http_tests: bool,
     /// At least one emitted test is `async`, so it needs the tokio test runtime.
@@ -56,6 +58,7 @@ pub fn render_cargo_toml(inputs: &CargoTomlInputs<'_>) -> String {
         crate_path,
         needs_serde_json,
         needs_mock_server,
+        needs_mock_tls,
         needs_http_tests,
         needs_tokio,
         needs_tokio_stream,
@@ -123,6 +126,11 @@ pub fn render_cargo_toml(inputs: &CargoTomlInputs<'_>) -> String {
     if needs_mock_server {
         machete_ignored.push("\"flate2\"");
         machete_ignored.push("\"brotli\"");
+    }
+    let needs_tls = needs_axum && needs_mock_tls;
+    if needs_tls {
+        machete_ignored.push("\"rcgen\"");
+        machete_ignored.push("\"tokio-rustls\"");
     }
     if needs_tokio_stream {
         machete_ignored.push("\"tokio-stream\"");
@@ -234,6 +242,23 @@ pub fn render_cargo_toml(inputs: &CargoTomlInputs<'_>) -> String {
                 format!("tempfile = \"{tempfile}\"", tempfile = tv::cargo::TEMPFILE),
             ));
         }
+    }
+    // `ring` on both: it builds without cmake or NASM, unlike the default provider. ~keep
+    if needs_tls {
+        dep_entries.push((
+            "rcgen".to_string(),
+            format!(
+                "rcgen = {{ version = \"{}\", default-features = false, features = [\"crypto\", \"pem\", \"ring\"] }}",
+                tv::cargo::RCGEN
+            ),
+        ));
+        dep_entries.push((
+            "tokio-rustls".to_string(),
+            format!(
+                "tokio-rustls = {{ version = \"{}\", default-features = false, features = [\"ring\", \"tls12\"] }}",
+                tv::cargo::TOKIO_RUSTLS
+            ),
+        ));
     }
     // Not nested under `needs_axum`: the crate path lands in the test bodies from the streaming
     // collect recipe, which knows nothing about whether a mock server happens to be present. ~keep
@@ -370,6 +395,7 @@ mod tests {
             crate_path: "../../crates/my-crate",
             needs_serde_json: true,
             needs_mock_server: true,
+            needs_mock_tls: false,
             needs_tokio: true,
             needs_tokio_stream: true,
             dep_mode: DependencyMode::Local,
@@ -405,6 +431,7 @@ mod tests {
             // `needs_serde_json` triggers the machete section; `needs_mock_server` the [[bin]].
             needs_serde_json: true,
             needs_mock_server: true,
+            needs_mock_tls: false,
             needs_tokio: true,
             dep_mode: DependencyMode::Local,
             version: Some("1.2.3"),

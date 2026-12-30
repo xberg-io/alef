@@ -1,0 +1,167 @@
+{% raw %}
+// ---------------------------------------------------------------------------
+// TLS
+// ---------------------------------------------------------------------------
+//
+// A fixture opts in by using `{{mock_tls_origin}}`. The certificate is self-signed and generated
+// when the process first needs it; the private key is never written anywhere. Nothing here changes
+// how a client verifies certificates.
+
+/// Names the certificate is valid for.
+const TLS_SUBJECT_ALT_NAMES: [&str; 2] = ["127.0.0.1", "localhost"];
+
+struct TlsIdentity {
+    acceptor: tokio_rustls::TlsAcceptor,
+    certificate_pem: String,
+}
+
+// `ring` needs no native build tools. rustls deprecates it for lacking post-quantum key exchange,
+// which a loopback test server does not need.
+#[allow(deprecated)]
+fn tls_identity() -> &'static TlsIdentity {
+    static IDENTITY: std::sync::OnceLock<TlsIdentity> = std::sync::OnceLock::new();
+    IDENTITY.get_or_init(|| {
+        use tokio_rustls::rustls;
+        let names = TLS_SUBJECT_ALT_NAMES.map(String::from).to_vec();
+        let certified = rcgen::generate_simple_self_signed(names).expect("mock-server: failed to generate certificate");
+        let key = rustls::pki_types::PrivatePkcs8KeyDer::from(certified.signing_key.serialize_der());
+        // An explicit provider: the client under test may link a second one, which makes the
+        // process-wide default ambiguous.
+        let provider = std::sync::Arc::new(rustls::crypto::ring::default_provider());
+        let config = rustls::ServerConfig::builder_with_provider(provider)
+            .with_safe_default_protocol_versions()
+            .expect("mock-server: no TLS protocol versions")
+            .with_no_client_auth()
+            .with_single_cert(vec![certified.cert.der().clone()], key.into())
+            .expect("mock-server: invalid TLS certificate");
+        TlsIdentity {
+            acceptor: tokio_rustls::TlsAcceptor::from(std::sync::Arc::new(config)),
+            certificate_pem: certified.cert.pem(),
+        }
+    })
+}
+
+type TlsConnection = (tokio_rustls::server::TlsStream<tokio::net::TcpStream>, std::net::SocketAddr);
+
+/// An `axum::serve` listener that yields only connections whose handshake succeeded.
+struct TlsListener {
+    connections: tokio::sync::mpsc::Receiver<TlsConnection>,
+    address: std::net::SocketAddr,
+}
+
+impl TlsListener {
+    /// Bind a loopback port and return the listener with its `https://` origin.
+    async fn bind() -> (Self, String) {
+        let tcp = TcpListener::bind("127.0.0.1:0").await.expect("mock-server: failed to bind TLS port");
+        let address = tcp.local_addr().expect("mock-server: failed to get TLS local addr");
+        let (sender, connections) = tokio::sync::mpsc::channel(64);
+        tokio::spawn(accept_tls_connections(tcp, tls_identity().acceptor.clone(), sender));
+        (Self { connections, address }, format!("https://{address}"))
+    }
+}
+
+/// Handshakes run off the accept loop, so a client that rejects the certificate or never speaks
+/// does not stall the others. Stops once the server using the listener is dropped.
+async fn accept_tls_connections(
+    tcp: TcpListener,
+    acceptor: tokio_rustls::TlsAcceptor,
+    sender: tokio::sync::mpsc::Sender<TlsConnection>,
+) {
+    loop {
+        let accepted = tokio::select! {
+            accepted = tcp.accept() => accepted,
+            () = sender.closed() => return,
+        };
+        let (stream, peer) = match accepted {
+            Ok(connection) => connection,
+            Err(error) => {
+                // There is no peer yet. Back off so a persistent error does not flood stderr.
+                eprintln!("mock-server: TLS accept failed: {error}");
+                tokio::time::sleep(std::time::Duration::from_secs(1)).await;
+                continue;
+            }
+        };
+        let acceptor = acceptor.clone();
+        let sender = sender.clone();
+        tokio::spawn(async move {
+            match acceptor.accept(stream).await {
+                Ok(stream) => {
+                    let _ = sender.send((stream, peer)).await;
+                }
+                Err(error) => eprintln!("mock-server: TLS handshake with {peer} failed: {error}"),
+            }
+        });
+    }
+}
+
+impl axum::serve::Listener for TlsListener {
+    type Io = tokio_rustls::server::TlsStream<tokio::net::TcpStream>;
+    type Addr = std::net::SocketAddr;
+
+    async fn accept(&mut self) -> (Self::Io, Self::Addr) {
+        match self.connections.recv().await {
+            Some(connection) => connection,
+            None => std::future::pending().await,
+        }
+    }
+
+    fn local_addr(&self) -> std::io::Result<Self::Addr> {
+        Ok(self.address)
+    }
+}
+{% endraw %}
+{% if standalone %}{% raw %}
+/// When set, the public certificate (PEM) is written to this path so a client can trust it.
+/// Give each server process its own path: every process has its own certificate, so a shared
+/// path holds only the last one written.
+const TLS_CERT_OUT_ENV: &str = "ALEF_MOCK_TLS_CERT_OUT";
+
+fn export_tls_certificate() {
+    if let Some(path) = std::env::var_os(TLS_CERT_OUT_ENV) {
+        if let Err(error) = std::fs::write(&path, &tls_identity().certificate_pem) {
+            let path = std::path::Path::new(&path).display();
+            panic!("mock-server: failed to write certificate to {path}: {error}");
+        }
+    }
+}
+
+/// Serve `routes` over TLS too when they use `{{mock_tls_origin}}`, and point `origins` at it.
+async fn serve_tls_sibling(routes: &RouteTable, origins: &mut Origins) {
+    let token = "{{mock_tls_origin}}";
+    let uses_tls = routes.values().any(|route| {
+        String::from_utf8_lossy(&route.body).contains(token)
+            || route.stream_chunks.iter().any(|chunk| chunk.contains(token))
+            || route.headers.iter().any(|(_, value)| value.contains(token))
+    });
+    if !uses_tls {
+        return;
+    }
+    let (listener, origin) = TlsListener::bind().await;
+    origins.tls_origin = Some(origin);
+    let state = AppState { routes: Arc::clone(routes), origins: origins.clone() };
+    let app = Router::new().fallback(handle_request).with_state(state);
+    tokio::spawn(async move {
+        axum::serve(listener, app).await.expect("mock-server: TLS server error");
+    });
+}
+{% endraw %}{% else %}{% raw %}
+/// Serve `routes` over TLS too when they use `{{mock_tls_origin}}`, and point `origins` at it.
+async fn serve_tls_sibling(routes: &[MockRoute], origins: &mut Origins) -> Option<tokio::task::JoinHandle<()>> {
+    let token = "{{mock_tls_origin}}";
+    let uses_tls = routes.iter().any(|route| {
+        route.body.contains(token)
+            || route.stream_chunks.iter().any(|chunk| chunk.contains(token))
+            || route.headers.iter().any(|(_, value)| value.contains(token))
+    });
+    if !uses_tls {
+        return None;
+    }
+    let (listener, origin) = TlsListener::bind().await;
+    origins.tls_origin = Some(origin);
+    let state = Arc::new(ServerState { routes: routes.to_vec(), origins: origins.clone() });
+    let app = Router::new().fallback(handle_request).with_state(state);
+    Some(tokio::spawn(async move {
+        axum::serve(listener, app).await.expect("Mock TLS server failed");
+    }))
+}
+{% endraw %}{% endif %}

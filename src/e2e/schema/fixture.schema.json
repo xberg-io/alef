@@ -258,7 +258,7 @@
       "properties": {
         "status": { "type": "integer", "minimum": 100, "maximum": 599 },
         "body": {
-          "description": "Response body. Accepts four host-substitution tokens the mock server replaces before responding, so a fixture can exercise a multi-host call (SSRF policy, redirect targets, cross-origin checks) without hardcoding an address the mock server did not actually bind: `{{mock_origin}}` (the fixture's own mock server origin), `{{mock_alt_origin}}` (a second, distinct origin), `{{mock_sub_origin}}` (a subdomain of the primary origin), `{{mock_foreign_origin}}` (an origin unrelated to the primary one)."
+          "description": "Response body. Accepts five host-substitution tokens the mock server replaces before responding, so a fixture can exercise a multi-host call (SSRF policy, redirect targets, cross-origin checks) without hardcoding an address the mock server did not actually bind: `{{mock_origin}}` (the fixture's own mock server origin), `{{mock_alt_origin}}` (a second, distinct origin), `{{mock_sub_origin}}` (a subdomain of the primary origin), `{{mock_foreign_origin}}` (an origin unrelated to the primary one), `{{mock_tls_origin}}` (an https:// sibling of the serving listener with a self-signed certificate generated at run time; using it makes the generated mock server serve TLS, and ALEF_MOCK_TLS_CERT_OUT=<path> writes the public certificate, one path per server process)."
         },
         "stream_chunks": {
           "type": "array",
