@@ -167,3 +167,40 @@ fn a_snippet_and_a_test_construct_the_type_the_named_calls_argument_names() {
         assert!(out.contains("ClassifyChunks(new ChunkClassificationConfig())"), "{out}");
     }
 }
+
+/// The streaming renderer is a separate path and must resolve the argument's type the same way.
+#[test]
+fn a_streaming_test_constructs_the_type_the_named_calls_argument_names() {
+    let config = config("csharp")
+        + r#"
+[crates.e2e.calls.watch_chunks]
+function = "watch_chunks"
+module = "Sample"
+result_var = "result"
+streaming = { enabled = true, item_type = "Event" }
+args = [{ name = "config", field = "input.config", type = "json_object", element_type = "ChunkClassificationConfig" }]
+"#;
+    let type_defs: Vec<_> = ["GlobalConfig", "ChunkClassificationConfig"]
+        .into_iter()
+        .map(|name| crate::core::ir::TypeDef {
+            name: name.to_string(),
+            has_default: true,
+            ..Default::default()
+        })
+        .collect();
+    let fixture = serde_json::json!({
+        "id": "watch_without_config",
+        "description": "Watching without a config",
+        "call": "watch_chunks",
+        "input": {},
+        "assertions": [{"type": "not_error"}]
+    });
+
+    let out = generate_from_toml(codegen("csharp").as_ref(), &config, &[fixture], &type_defs, &[]);
+
+    assert!(out.contains("await foreach"), "not the streaming renderer:\n{out}");
+    assert!(
+        out.contains("WatchChunksAsync(new ChunkClassificationConfig())"),
+        "{out}"
+    );
+}
