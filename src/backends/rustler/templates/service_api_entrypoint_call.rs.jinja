@@ -2,22 +2,22 @@
     std::thread::Builder::new()
         .name("alef-service".to_owned())
         .spawn(move || {
-            let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(move || {
+            let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(move || -> Result<(), String> {
 {% if is_async %}                crate::alef_nif_runtime().block_on(async move {
-{% if fallible %}                    owner.{{ ep_method }}({{ ep_params }}).await.is_ok()
+{% if fallible %}                    owner.{{ ep_method }}({{ ep_params }}).await.map(drop).map_err(|e| e.to_string())
 {% else %}                    let _ = owner.{{ ep_method }}({{ ep_params }}).await;
-                    true
+                    Ok(())
 {% endif %}                })
-{% elif fallible %}                owner.{{ ep_method }}({{ ep_params }}).is_ok()
+{% elif fallible %}                owner.{{ ep_method }}({{ ep_params }}).map(drop).map_err(|e| e.to_string())
 {% else %}                let _ = owner.{{ ep_method }}({{ ep_params }});
-                true
-{% endif %}            }));
+                Ok(())
+{% endif %}            }))
+            .unwrap_or_else(|_| Err("the service panicked".to_owned()));
             let _ = OwnedEnv::new().send_and_clear(&caller, |env| {
                 let stopped = atoms::alef_service_stopped();
-                match result {
-                    Ok(true) => (stopped, run_id, atoms::ok()).encode(env),
-                    Ok(false) => (stopped, run_id, atoms::error()).encode(env),
-                    Err(_) => (stopped, run_id, (atoms::error(), "the service panicked")).encode(env),
+                match &result {
+                    Ok(()) => (stopped, run_id, atoms::ok()).encode(env),
+                    Err(message) => (stopped, run_id, (atoms::error(), message.as_str())).encode(env),
                 }
             });
         })

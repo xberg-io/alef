@@ -97,6 +97,13 @@ defmodule Check do
     end
   end
 
+  def error(label, result, part) do
+    case result do
+      {:error, message} when is_binary(message) -> check(label, message =~ part, true)
+      other -> check(label, other, {:error, part})
+    end
+  end
+
   def serve(path, handler) do
     task = Task.async(fn -> App.new() |> App.register(path, handler) |> App.run() end)
 
@@ -117,15 +124,15 @@ Check.check("second server", Check.serve("/ok", echo), :ok)
 # A handler process that is already gone fails the request.
 gone = spawn(fn -> :ok end)
 Process.sleep(100)
-Check.check("dead handler", Check.serve("/dead", gone), :error)
+Check.error("dead handler", Check.serve("/dead", gone), "handler process")
 
 # So does one that exits after receiving the request.
 quitter = spawn(fn -> receive(do: ({:trait_call, _, _, _} -> :ok)) end)
-Check.check("exiting handler process", Check.serve("/quit", quitter), :error)
+Check.error("exiting handler process", Check.serve("/quit", quitter), "handler process")
 
 # And a handler function whose process is killed, or exits.
-Check.check("killed handler", Check.serve("/kill", fn _ -> Process.exit(self(), :kill) end), :error)
-Check.check("exit in handler", Check.serve("/exit", fn _ -> exit(:boom) end), :error)
+Check.error("killed handler", Check.serve("/kill", fn _ -> Process.exit(self(), :kill) end), "killed")
+Check.error("exit in handler", Check.serve("/exit", fn _ -> exit(:boom) end), "boom")
 
 # A cancelled request leaves no pending reply behind.
 Check.check("cancelled", Check.serve("/cancel", fn _ -> Process.sleep(:infinity) end), :ok)
