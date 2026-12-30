@@ -30,6 +30,19 @@ pub fn try_reverse(data: &[u8]) -> Result<Vec<u8>, String> {
 pub fn maybe_reverse(data: &[u8]) -> Option<Vec<u8>> {
     (!data.is_empty()).then(|| reverse(data))
 }
+
+/// Reverses on behalf of a handle, so the method shape is checked too.
+pub struct Codec;
+
+impl Codec {
+    pub fn new() -> Codec {
+        Codec
+    }
+
+    pub fn encode(&self, data: &[u8]) -> Vec<u8> {
+        reverse(data)
+    }
+}
 "#;
 
 const ALEF_TOML: &str = r#"
@@ -146,6 +159,47 @@ fn reference_and_fixture_recipes_match_the_byte_buffer_header() {
             .expect("suite renders");
         compile_suite(&fixture, &suite, function);
     }
+
+    let signature = reference_block(page, "codec_encode", 0);
+    let example = reference_block(page, "codec_encode", 1);
+    // The example names its receiver `instance`; the page leaves constructing it to the reader.
+    let program = format!(
+        "#include <stddef.h>\n#include \"{header}\"\n\n{signature}\nint main(void) {{\n\
+         SampleHandle instance = sample_codec_new();\n{example}\n\
+         return (int)sample_last_error_code();\n}}\n"
+    );
+    ffi_fixture::run_c_consumer(&fixture, &library_dir, "sample_core_ffi", &program);
+
+    let mut e2e = fixture.config.e2e.clone().expect("e2e configuration");
+    e2e.call.function = "maybe_reverse".to_string();
+    e2e.call.overrides.entry("c".to_string()).or_default().function = Some("sample_maybe_reverse".to_string());
+    let absent: E2eFixture = serde_json::from_value(serde_json::json!({
+        "id": "maybe_reverse_absent",
+        "description": "Nothing to reverse",
+        "input": {"data": []},
+        "assertions": [{"type": "is_empty"}],
+    }))
+    .expect("fixture");
+    let groups = [FixtureGroup {
+        category: "bytes".to_string(),
+        fixtures: vec![absent],
+    }];
+    let suite = CCodegen
+        .generate(
+            &groups,
+            &e2e,
+            &fixture.config,
+            &fixture.api.types,
+            &fixture.api.enums,
+            &fixture.api.functions,
+            &fixture.api.errors,
+        )
+        .expect("suite renders");
+    compile_suite(&fixture, &suite, "absent");
+    assert!(
+        suite.iter().any(|file| file.content.contains("assert(out_ptr == NULL")),
+        "an `Option` byte result expected absent must check the pointer"
+    );
 
     // An expected failure inverts the snippet's status guard: it must exit successfully only
     // because the call failed.

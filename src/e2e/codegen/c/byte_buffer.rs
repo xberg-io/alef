@@ -18,6 +18,7 @@ pub(super) fn render_free_function(
     result_var: &str,
     args: &FreeCallArgs,
     expects_error: bool,
+    result_is_option: bool,
     errors: &[crate::core::ir::ErrorDef],
     documentation_snippet: bool,
 ) {
@@ -53,7 +54,7 @@ pub(super) fn render_free_function(
         emit_c_error_epilogue(out, prefix, fixture, errors, documentation_snippet);
     } else {
         let _ = writeln!(out, "    assert({result_var} == 0 && \"expected call to succeed\");");
-        render_assertions(out, fixture);
+        render_assertions(out, fixture, result_is_option);
     }
     let _ = writeln!(out, "    {free_bytes}(out_ptr, out_len, out_cap);");
     render_typed_arg_cleanup(out, prefix, &args.handles);
@@ -69,7 +70,7 @@ pub(super) fn render_out_params(out: &mut String) {
 
 /// Render the fixture's assertions against the buffer. Field names such as `audio` are
 /// pseudo-fields naming the buffer itself, so only presence checks apply.
-pub(super) fn render_assertions(out: &mut String, fixture: &Fixture) {
+pub(super) fn render_assertions(out: &mut String, fixture: &Fixture, result_is_option: bool) {
     let mut emitted_len_check = false;
     for assertion in &fixture.assertions {
         // `mock.*` (alef issue #443) reads the mock server's request log, not the buffer. ~keep
@@ -79,6 +80,13 @@ pub(super) fn render_assertions(out: &mut String, fixture: &Fixture) {
         match assertion.assertion_type.as_str() {
             // Covered by the status check.
             "not_error" => {}
+            // An absent value is a NULL buffer; an empty one has no length. ~keep
+            "is_empty" | "is_null" if result_is_option => {
+                let _ = writeln!(out, "    assert(out_ptr == NULL && \"expected no value\");");
+            }
+            "is_empty" => {
+                let _ = writeln!(out, "    assert(out_len == 0 && \"expected empty value\");");
+            }
             "not_empty" | "not_null" => {
                 if !emitted_len_check {
                     let _ = writeln!(out, "    assert(out_len > 0 && \"expected non-empty value\");");
@@ -97,6 +105,7 @@ pub(super) fn render_assertions(out: &mut String, fixture: &Fixture) {
 
 #[cfg(test)]
 mod tests {
+    use super::render_assertions;
     use crate::e2e::codegen::c::call_patterns::render_bytes_test_function;
     use crate::e2e::codegen::c::snippet_regressions::compile_snippet;
     use crate::e2e::fixture::Fixture;
@@ -132,6 +141,7 @@ mod tests {
             "create_client",
             "Client",
             false,
+            false,
             &[],
             false,
         );
@@ -149,5 +159,23 @@ mod tests {
                 "void sample_default_client_free(SampleHandle);\n",
             ),
         );
+    }
+
+    #[test]
+    fn an_expected_absence_checks_the_buffer_pointer() {
+        let fixture: Fixture = serde_json::from_value(serde_json::json!({
+            "id": "absent",
+            "description": "No value",
+            "assertions": [{"type": "is_empty"}],
+        }))
+        .expect("fixture");
+
+        let mut optional = String::new();
+        render_assertions(&mut optional, &fixture, true);
+        assert_eq!(optional, "    assert(out_ptr == NULL && \"expected no value\");\n");
+
+        let mut required = String::new();
+        render_assertions(&mut required, &fixture, false);
+        assert_eq!(required, "    assert(out_len == 0 && \"expected empty value\");\n");
     }
 }

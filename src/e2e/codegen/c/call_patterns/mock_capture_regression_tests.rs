@@ -226,6 +226,7 @@ fn a_mock_assertion_on_a_bytes_returning_call_renders_the_real_comparison() {
         "default_client_new",
         "Client",
         false,
+        false,
         &[],
         false,
     );

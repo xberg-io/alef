@@ -346,6 +346,7 @@ fn engine_actions_and_byte_requests_substitute_mock_urls() {
         "create_client",
         "Client",
         false,
+        false,
         &[],
         false,
     );
