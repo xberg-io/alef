@@ -49,7 +49,7 @@ fn contains_on(field: &str, value: &str) -> Assertion {
 fn typescript_wildcard_contains_quantifies_over_every_element() {
     let out = render(&contains_on("items[].name", "beta"), &array_resolver("items"));
     assert_eq!(
-        out, "    expect((result.items ?? []).some((e) => String(e.name).includes(\"beta\"))).toBe(true);\n",
+        out, "    expect((result.items ?? []).some((e: any) => String(e.name).includes(\"beta\"))).toBe(true);\n",
         "got: {out}"
     );
 }
@@ -60,7 +60,7 @@ fn typescript_wildcard_contains_quantifies_over_every_element() {
 fn typescript_explicit_index_still_lowers_to_a_positional_lookup() {
     let out = render(&contains_on("items[0].name", "beta"), &array_resolver("items"));
     assert!(out.contains("result.items[0].name"), "got: {out}");
-    assert!(!out.contains(".some((e)"), "got: {out}");
+    assert!(!out.contains(".some("), "got: {out}");
 }
 
 /// CANARY. A code-generator unit test cannot execute JavaScript, so it cannot literally
@@ -76,7 +76,7 @@ fn typescript_wildcard_match_in_a_non_first_element_is_not_pinned_to_element_zer
         &array_resolver("items"),
     );
     assert!(!out.contains("[0]"), "index-pinned lookup survived: {out}");
-    assert!(out.contains("(result.items ?? []).some((e) =>"), "got: {out}");
+    assert!(out.contains("(result.items ?? []).some((e: any) =>"), "got: {out}");
     assert!(out.contains("String(e.name)"), "got: {out}");
 }
 
@@ -129,7 +129,7 @@ fn a_numeric_wildcard_containment_compares_numerically_not_as_a_substring() {
     );
     assert_eq!(
         out,
-        "    expect((result.items ?? []).some((e) => e.bar != null && (typeof e.bar === \"bigint\" ? e.bar === BigInt(\"42\") : Number.isSafeInteger(e.bar) && e.bar === Number(\"42\")))).toBe(true);\n",
+        "    expect((result.items ?? []).some((e: any) => e.bar != null && (typeof e.bar === \"bigint\" ? e.bar === BigInt(\"42\") : Number.isSafeInteger(e.bar) && e.bar === Number(\"42\")))).toBe(true);\n",
         "got: {out}"
     );
     assert!(
@@ -155,7 +155,7 @@ fn a_zero_expectation_is_guarded_against_an_absent_leaf() {
 fn a_string_wildcard_containment_keeps_its_substring_lowering() {
     let out = render(&contains_on("items[].name", "beta"), &array_resolver("items"));
     assert_eq!(
-        out, "    expect((result.items ?? []).some((e) => String(e.name).includes(\"beta\"))).toBe(true);\n",
+        out, "    expect((result.items ?? []).some((e: any) => String(e.name).includes(\"beta\"))).toBe(true);\n",
         "got: {out}"
     );
 }
@@ -167,7 +167,7 @@ fn a_boolean_wildcard_containment_compares_by_identity() {
         &array_resolver("items"),
     );
     assert_eq!(
-        out, "    expect((result.items ?? []).some((e) => e.flag === true)).toBe(true);\n",
+        out, "    expect((result.items ?? []).some((e: any) => e.flag === true)).toBe(true);\n",
         "got: {out}"
     );
 }
@@ -185,7 +185,7 @@ fn a_numeric_wildcard_not_contains_uses_the_same_numeric_predicate() {
     let out = render(&assertion, &array_resolver("items"));
     assert_eq!(
         out,
-        "    expect((result.items ?? []).some((e) => e.bar != null && (typeof e.bar === \"bigint\" ? e.bar === BigInt(\"42\") : Number.isSafeInteger(e.bar) && e.bar === Number(\"42\")))).toBe(false);\n",
+        "    expect((result.items ?? []).some((e: any) => e.bar != null && (typeof e.bar === \"bigint\" ? e.bar === BigInt(\"42\") : Number.isSafeInteger(e.bar) && e.bar === Number(\"42\")))).toBe(false);\n",
         "got: {out}"
     );
 }
@@ -198,7 +198,7 @@ fn an_integer_above_javascript_safe_range_is_compared_as_bigint_without_rounding
     );
     assert_eq!(
         out,
-        "    expect((result.items ?? []).some((e) => e.id != null && (typeof e.id === \"bigint\" ? e.id === BigInt(\"9007199254740993\") : Number.isSafeInteger(e.id) && e.id === Number(\"9007199254740993\")))).toBe(true);\n",
+        "    expect((result.items ?? []).some((e: any) => e.id != null && (typeof e.id === \"bigint\" ? e.id === BigInt(\"9007199254740993\") : Number.isSafeInteger(e.id) && e.id === Number(\"9007199254740993\")))).toBe(true);\n",
         "got: {out}"
     );
     assert!(
@@ -217,7 +217,8 @@ fn the_large_integer_predicate_rejects_the_adjacent_bigint_under_node() {
         .trim()
         .strip_prefix("expect(")
         .and_then(|line| line.strip_suffix(").toBe(true);"))
-        .expect("generated quantifier assertion");
+        .expect("generated quantifier assertion")
+        .replace("(e: any)", "(e)");
     let source = format!(
         "const result = {{ items: [{{ id: 9007199254740992n }}] }};\nif ({predicate}) throw new Error('rounded match');\n"
     );

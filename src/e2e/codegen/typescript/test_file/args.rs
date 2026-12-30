@@ -682,7 +682,15 @@ pub(in crate::e2e::codegen::typescript::test_file) fn build_args_and_setup(
                             }
                         } else if lang == "wasm"
                             && let Some(member) = v.as_str().and_then(|wire| {
-                                wasm_unit_enum_member(&opts_type, enums, wire, wasm_type_prefix, referenced_enums)
+                                let expects_error = fixture.assertions.iter().any(|a| a.assertion_type == "error");
+                                wasm_unit_enum_member(
+                                    &opts_type,
+                                    enums,
+                                    wire,
+                                    wasm_type_prefix,
+                                    referenced_enums,
+                                    expects_error,
+                                )
                             })
                         {
                             parts.push(member);

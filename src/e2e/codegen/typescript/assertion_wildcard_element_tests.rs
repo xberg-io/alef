@@ -71,7 +71,7 @@ fn wildcard_container_stays_anchored_to_the_result_variable() {
     let rendered = render(&report_resolver("typescript"), "node");
 
     assert!(
-        rendered.contains("(result.records ?? []).some((e) =>"),
+        rendered.contains("(result.records ?? []).some((e: any) =>"),
         "container half must quantify over the result variable's own field, got: {rendered}"
     );
 }
@@ -84,7 +84,7 @@ fn wildcard_container_keeps_its_envelope_projection() {
     let rendered = render(&envelope_resolver("typescript"), "node");
 
     assert!(
-        rendered.contains("(result.results[0].records ?? []).some((e) =>"),
+        rendered.contains("(result.results[0].records ?? []).some((e: any) =>"),
         "container half must keep the result-anchored envelope projection, got: {rendered}"
     );
     assert_container_accessor_appears_once(&rendered, CONTAINER_ACCESSOR);

@@ -81,6 +81,7 @@ fn should_type_check_fields_read_from_a_union_and_from_any() {
         render("equals", "format.pdf.title", "Report"),
         render("contains", "format.excel.sheet_names", "Totals"),
         render("contains", "cells", "Laptop"),
+        render("contains", "cells[].text", "Laptop"),
     ]
     .concat();
     let source = format!(
