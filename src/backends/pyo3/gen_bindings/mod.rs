@@ -127,6 +127,7 @@ impl Backend for ConfiguredPyo3Backend {
     }
 
     fn generate_bindings(&self, api: &ApiSurface, config: &ResolvedCrateConfig) -> anyhow::Result<Vec<GeneratedFile>> {
+        let _secrets = crate::codegen::secret_errors::record_secret_bearing_types(api);
         let _class_names = crate::codegen::error_gen::reserve_python_class_names(config, &api.types, &api.enums);
         // to the core crate — which resolves the cfg itself — and emits no `#[cfg]` gate on the
         // wrapper, so two same-named entries would otherwise produce duplicate `#[pyfunction]`
@@ -1153,6 +1154,7 @@ impl Backend for ConfiguredPyo3Backend {
         api: &ApiSurface,
         config: &ResolvedCrateConfig,
     ) -> anyhow::Result<Vec<GeneratedFile>> {
+        let _secrets = crate::codegen::secret_errors::record_secret_bearing_types(api);
         let _class_names = crate::codegen::error_gen::reserve_python_class_names(config, &api.types, &api.enums);
         let sorted_api = crate::backends::ir_order::with_sorted_items(api).with_deduped_functions();
         let deduped_api = with_private_accessor_methods(&sorted_api, lazy_readers(config));
@@ -1164,6 +1166,7 @@ impl Backend for ConfiguredPyo3Backend {
         api: &ApiSurface,
         config: &ResolvedCrateConfig,
     ) -> anyhow::Result<Vec<GeneratedFile>> {
+        let _secrets = crate::codegen::secret_errors::record_secret_bearing_types(api);
         let mut files = service_api::generate(&crate::backends::ir_order::with_sorted_items(api), config)?;
         if managed_runtime::has_async(api) {
             for file in files

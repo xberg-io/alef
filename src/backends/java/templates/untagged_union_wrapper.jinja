@@ -92,7 +92,12 @@ public final class {{ class_name }} {
         try {
             return new {{ class_name }}(MAPPER.readTree(json));
         } catch (Exception e) {
+{% if secret_bearing %}
+            // The parser's message can quote the input, which holds a secret.
+            throw new {{ exception_class }}("Failed to parse {{ class_name }} from JSON (details omitted: they can quote a secret)");
+{% else %}
             throw new {{ exception_class }}("Failed to parse {{ class_name }} from JSON: " + e.getMessage(), e);
+{% endif %}
         }
     }
 

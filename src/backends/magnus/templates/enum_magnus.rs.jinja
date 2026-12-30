@@ -114,7 +114,7 @@ impl magnus::TryConvert for {{ enum_name }} {
                     Ok(val) => serde_json::from_value(val),
                     Err(e) => Err(e),
                 }
-            })
+            }){{ enum_name|redact_json }}
             .map_err(|e| magnus::Error::new(unsafe { Ruby::get_unchecked() }.exception_type_error(), e.to_string()))
     }
 }

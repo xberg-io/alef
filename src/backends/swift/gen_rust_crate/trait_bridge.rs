@@ -389,12 +389,13 @@ fn trait_json_to_core_expr(
     visible_type_names: &HashSet<&str>,
     type_paths: &std::collections::HashMap<String, String>,
 ) -> Option<String> {
+    let redact = crate::codegen::secret_errors::redact_json(&crate::codegen::secret_errors::named_in(ty));
     if let TypeRef::Optional(inner) = ty
         && trait_type_is_json_blob(ty, visible_type_names)
     {
         let native_ty = trait_native_type(inner, type_paths);
         return Some(format!(
-            "({expr}).map(|json| serde_json::from_str::<{native_ty}>(&json).expect(\"valid JSON bridge value\"))"
+            "({expr}).map(|json| serde_json::from_str::<{native_ty}>(&json){redact}.expect(\"valid JSON bridge value\"))"
         ));
     }
     if trait_type_is_json_blob(ty, visible_type_names) {
@@ -407,7 +408,7 @@ fn trait_json_to_core_expr(
             _ => crate::backends::swift::gen_rust_crate::type_bridge::swift_bridge_rust_type(ty),
         };
         return Some(format!(
-            "serde_json::from_str::<{native_ty}>(&{expr}).expect(\"valid JSON bridge value\")"
+            "serde_json::from_str::<{native_ty}>(&{expr}){redact}.expect(\"valid JSON bridge value\")"
         ));
     }
     match ty {
@@ -547,6 +548,7 @@ fn hidden_named_call_arg(
     visible_type_names: &HashSet<&str>,
     type_paths: &std::collections::HashMap<String, String>,
 ) -> Option<String> {
+    let redact = crate::codegen::secret_errors::redact_json(&crate::codegen::secret_errors::named_in(&p.ty));
     let TypeRef::Named(named) = &p.ty else {
         return None;
     };
@@ -558,9 +560,11 @@ fn hidden_named_call_arg(
         .map(|p| p.replace('-', "_"))
         .unwrap_or_else(|| named.clone());
     let deser = if p.optional {
-        format!("{name}.map(|json| serde_json::from_str::<{qualified}>(&json).expect(\"valid JSON for {name}\"))")
+        format!(
+            "{name}.map(|json| serde_json::from_str::<{qualified}>(&json){redact}.expect(\"valid JSON for {name}\"))"
+        )
     } else {
-        format!("serde_json::from_str::<{qualified}>(&{name}).expect(\"valid JSON for {name}\")")
+        format!("serde_json::from_str::<{qualified}>(&{name}){redact}.expect(\"valid JSON for {name}\")")
     };
     if !p.is_ref {
         return Some(deser);

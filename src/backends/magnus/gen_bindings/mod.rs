@@ -108,6 +108,7 @@ impl Backend for MagnusBackend {
     }
 
     fn generate_bindings(&self, api: &ApiSurface, config: &ResolvedCrateConfig) -> anyhow::Result<Vec<GeneratedFile>> {
+        let _secrets = crate::codegen::secret_errors::record_secret_bearing_types(api);
         let _class_names = reserve_ruby_class_names(config, &api.types, &api.enums);
         crate::codegen::config_gen::validate_rust_default_functions(api)?;
         // `#[cfg(feature = "X")]`, its `#[cfg(not(...))]` stub, AND an unconditional stub from a
@@ -892,6 +893,7 @@ impl Backend for MagnusBackend {
         api: &ApiSurface,
         config: &ResolvedCrateConfig,
     ) -> anyhow::Result<Vec<GeneratedFile>> {
+        let _secrets = crate::codegen::secret_errors::record_secret_bearing_types(api);
         service_api::generate(&crate::backends::ir_order::with_sorted_items(api), config)
     }
 
@@ -900,6 +902,7 @@ impl Backend for MagnusBackend {
         api: &ApiSurface,
         config: &ResolvedCrateConfig,
     ) -> anyhow::Result<Vec<GeneratedFile>> {
+        let _secrets = crate::codegen::secret_errors::record_secret_bearing_types(api);
         let _class_names = reserve_ruby_class_names(config, &api.types, &api.enums);
         let deduped_api = crate::backends::ir_order::with_sorted_items(api)
             .with_deduped_functions()

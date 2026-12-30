@@ -6,13 +6,13 @@
     let {{ name }}: Option<{{ type_path }}> = if {{ name }}_str.is_empty() {
         None
     } else {
-        match serde_json::from_str::<{{ type_path }}>(&{{ name }}_str) {
+        match serde_json::from_str::<{{ type_path }}>(&{{ name }}_str){{ type_path|redact_json }} {
             Ok(v) => Some(v),
             Err(e) => { throw_jni_error(env, &format!("deserialize: {e}")); return {{ ret_null }}; }
         }
     };
 {% else %}
-    let {{ name }}: {{ type_path }} = match serde_json::from_str(&{{ name }}_str) {
+    let {{ name }}: {{ type_path }} = match serde_json::from_str(&{{ name }}_str){{ type_path|redact_json }} {
         Ok(v) => v,
         Err(e) => { throw_jni_error(env, &format!("deserialize: {e}")); return {{ ret_null }}; }
     };

@@ -103,8 +103,9 @@ pub fn gen_bridge_function(
             if let TypeRef::Named(n) = &p.ty {
                 if default_types.contains(n) {
                     let core_ty = format!("{core_import}::{n}");
+                    let redact = crate::codegen::secret_errors::redact_json(&core_ty);
                     return format!(
-                        "let {name}_core: Option<{core_ty}> = {name}.map(|s| serde_json::from_str::<{core_ty}>(&s){err_conv}).transpose(){err_conv}?;\n    "
+                        "let {name}_core: Option<{core_ty}> = {name}.map(|s| serde_json::from_str::<{core_ty}>(&s){redact}{err_conv}).transpose(){err_conv}?;\n    "
                     );
                 }
                 let core_ty = format!("{core_import}::{n}");
@@ -240,8 +241,8 @@ pub fn gen_bridge_function(
                     && default_types.contains(n) {
                         let core_ty = format!("{core_import}::{n}");
                         return Some(format!(
-                            "let {0}_core: Option<{1}> = {0}.map(|s| serde_json::from_str::<{1}>(&s).map_err(|e| e.to_string())).transpose().map_err(|e| e.to_string())?;\n    ",
-                            p.name, core_ty
+                            "let {0}_core: Option<{1}> = {0}.map(|s| serde_json::from_str::<{1}>(&s){2}.map_err(|e| e.to_string())).transpose().map_err(|e| e.to_string())?;\n    ",
+                            p.name, core_ty, crate::codegen::secret_errors::redact_json(&core_ty)
                         ));
                     }
                 None

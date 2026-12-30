@@ -55,6 +55,7 @@ pub fn gen_extendr_kwargs_constructor(
         .map(|field| {
             crate::alef_context! {
                 name => field.name,
+                redact => crate::codegen::secret_errors::redact_value(&crate::codegen::secret_errors::named_in(&field.ty)),
                 is_named_enum => is_named_enum(&field.ty),
                 optional_enum => field.optional,
                 optional_value => ty_is_optional(&field.ty) || field.optional,

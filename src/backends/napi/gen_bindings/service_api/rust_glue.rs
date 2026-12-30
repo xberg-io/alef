@@ -201,6 +201,7 @@ fn gen_handler_bridge(out: &mut String, contract: &HandlerContractDef, core_impo
             req_path,
             output_type,
             wire_output,
+            resp_path,
             box_err,
             tail,
         },

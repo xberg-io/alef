@@ -1,7 +1,7 @@
 {% if input_optional %}let {{ output_name }}: Option<{{ core_type }}> = {{ name }}
-    .map(|s| serde_json::from_str::<{{ core_type }}>(&s))
+    .map(|s| serde_json::from_str::<{{ core_type }}>(&s){{ core_type|redact_json }})
     .transpose()
     .map_err(|error| format!("failed to deserialize parameter `{{ name }}` for `{{ operation }}`: {error}"))?;
-{% else %}let {{ output_name }}: {{ core_type }} = serde_json::from_str::<{{ core_type }}>(&{{ name }})
+{% else %}let {{ output_name }}: {{ core_type }} = serde_json::from_str::<{{ core_type }}>(&{{ name }}){{ core_type|redact_json }}
     .map_err(|error| format!("failed to deserialize parameter `{{ name }}` for `{{ operation }}`: {error}"))?;
 {% endif %}

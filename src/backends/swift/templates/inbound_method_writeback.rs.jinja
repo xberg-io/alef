@@ -5,7 +5,7 @@
 {% else %}
         let json = {{ call_expr }};
         let __updated: Option<{{ native_ty }}> =
-            match ::serde_json::from_str::<Option<{{ native_ty }}>>(&json) {
+            match ::serde_json::from_str::<Option<{{ native_ty }}>>(&json){{ native_ty|redact_json }} {
                 Ok(__updated) => __updated,
                 Err(e) => {
                     tracing::warn!(

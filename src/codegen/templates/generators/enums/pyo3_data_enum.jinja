@@ -46,7 +46,7 @@ impl {{ name }} {
                 "{{ name }}() requires a positional value or keyword arguments".to_string(),
             ));
         };
-        let inner: {{ core_path }} = serde_json::from_str(&json_str)
+        let inner: {{ core_path }} = serde_json::from_str(&json_str){{ core_path|redact_json }}
             .map_err(|e| pyo3::exceptions::PyValueError::new_err(format!("Invalid {{ name }}: {e}")))?;
         Ok(Self {% if shared %}{ inner: std::sync::Arc::new(inner) }{% else %}{ inner }{% endif %})
     }

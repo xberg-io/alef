@@ -165,30 +165,31 @@ pub(in crate::backends::wasm::gen_bindings) fn wasm_newtype_param_bindings(
                 ""
             };
             let intrinsic_optional = mapped_type_is_optional_jsvalue(&mapped_ty);
+            let redact = crate::codegen::secret_errors::redact_value(&core_ty);
             if param.optional && intrinsic_optional {
                 bindings.push_str(&format!(
                     "let {mutable}{name}: Option<{core_ty}> = {name}.map(|value| value.map(|value| \
-                     serde_wasm_bindgen::from_value(value).unwrap_or_else(|error| \
+                     serde_wasm_bindgen::from_value(value){redact}.unwrap_or_else(|error| \
                      wasm_bindgen::throw_val(wasm_bindgen::JsValue::from_str(&error.to_string()))));\n    ",
                     name = param.name,
                 ));
             } else if param.optional {
                 bindings.push_str(&format!(
                     "let {mutable}{name}: Option<{core_ty}> = {name}.map(|value| \
-                     serde_wasm_bindgen::from_value(value).unwrap_or_else(|error| \
+                     serde_wasm_bindgen::from_value(value){redact}.unwrap_or_else(|error| \
                      wasm_bindgen::throw_val(wasm_bindgen::JsValue::from_str(&error.to_string()))));\n    ",
                     name = param.name,
                 ));
             } else if intrinsic_optional {
                 bindings.push_str(&format!(
-                    "let {mutable}{name}: {core_ty} = {name}.map(|value| serde_wasm_bindgen::from_value(value)\
+                    "let {mutable}{name}: {core_ty} = {name}.map(|value| serde_wasm_bindgen::from_value(value){redact}\
                      .unwrap_or_else(|error| wasm_bindgen::throw_val(\
                      wasm_bindgen::JsValue::from_str(&error.to_string())));\n    ",
                     name = param.name,
                 ));
             } else {
                 bindings.push_str(&format!(
-                    "let {mutable}{name}: {core_ty} = serde_wasm_bindgen::from_value({name})\
+                    "let {mutable}{name}: {core_ty} = serde_wasm_bindgen::from_value({name}){redact}\
                      .unwrap_or_else(|error| wasm_bindgen::throw_val(\
                      wasm_bindgen::JsValue::from_str(&error.to_string())));\n    ",
                     name = param.name,

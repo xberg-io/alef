@@ -38,8 +38,14 @@ impl {{ core_import }}::{{ trait_name }} for {{ bridge_name }} {
                 let resp_json = call_ruby_proc_with_gvl(&self.proc_handle, &req_json)?;
 
                 // Deserialize the JSON result back into the wire response DTO.
+{% if resp_path|redact_json %}
+                let response: {{ resp_path }} = serde_json::from_str(&resp_json)
+                    {{ resp_path|redact_json }}
+                    .map_err(<{{ box_err }}>::from)?;
+{% else %}
                 let response: {{ resp_path }} = serde_json::from_str(&resp_json)
                     .map_err(|e| Box::new(e) as {{ box_err }})?;
+{% endif %}
                 Ok(response)
             })();
 

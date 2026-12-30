@@ -115,6 +115,7 @@ impl Backend for NapiBackend {
     }
 
     fn generate_bindings(&self, api: &ApiSurface, config: &ResolvedCrateConfig) -> anyhow::Result<Vec<GeneratedFile>> {
+        let _secrets = crate::codegen::secret_errors::record_secret_bearing_types(api);
         crate::codegen::config_gen::validate_rust_default_functions(api)?;
         // Collapse same-named cfg-variant functions into one canonical entry. The napi `#[napi]`
         // wrapper delegates to the core crate (which resolves the cfg) and emits no `#[cfg]` gate,
@@ -945,6 +946,7 @@ impl Backend for NapiBackend {
         api: &ApiSurface,
         config: &ResolvedCrateConfig,
     ) -> anyhow::Result<Vec<GeneratedFile>> {
+        let _secrets = crate::codegen::secret_errors::record_secret_bearing_types(api);
         service_api::generate(&crate::backends::ir_order::with_sorted_items(api), config)
     }
 

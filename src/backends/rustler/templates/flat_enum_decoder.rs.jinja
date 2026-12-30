@@ -8,7 +8,7 @@ impl {{ name }} {
                 return Err(format!("expected one of: {}", {{ accepted }}));
             }
             let json = alef_json_value(value).ok_or_else(|| format!("expected one of: {}", {{ accepted }}))?;
-            let parsed = serde_json::from_value::<{{ core_path }}>(json)
+            let parsed = serde_json::from_value::<{{ core_path }}>(json){{ core_path|redact_value }}
                 .map_err(|error| format!("{error}; expected one of: {}", {{ accepted }}))?;
             let decoded = Self::from(parsed);
             if decoded.{{ discriminator }}.is_empty() {

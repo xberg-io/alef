@@ -23,6 +23,7 @@ pub(super) fn gen_from_json_nif(typ: &crate::core::ir::TypeDef, core_import: &st
     let type_name = &typ.name;
     let snake = type_name.to_snake_case();
     let fn_name = format!("{snake}_from_json");
+    let redact = crate::codegen::secret_errors::redact_json(type_name);
     let core_ty = if typ.rust_path.is_empty() {
         format!("{core_import}::{type_name}")
     } else {
@@ -30,7 +31,7 @@ pub(super) fn gen_from_json_nif(typ: &crate::core::ir::TypeDef, core_import: &st
     };
     format!(
         "#[rustler::nif(schedule = \"DirtyCpu\")]\npub fn {fn_name}(json: String) -> Result<{type_name}, String> {{\n    \
-        serde_json::from_str::<{core_ty}>(&json)\n        \
+        serde_json::from_str::<{core_ty}>(&json){redact}\n        \
         .map({type_name}::from)\n        \
         .map_err(|e| e.to_string())\n}}\n"
     )

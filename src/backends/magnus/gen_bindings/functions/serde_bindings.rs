@@ -186,6 +186,7 @@ fn serde_binding_for_param(
                 crate::alef_context! {
                     name => &p.name,
                     optional => p.optional,
+                    original_type => &p.original_type,
                     error_expr => err,
                 },
             ))

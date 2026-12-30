@@ -7,7 +7,7 @@ let {{ options_name }}_core = match {{ bridge_param_name }} {
                     format!("failed to serialize Ruby options to JSON: {}", e),
                 )
             })?;
-            serde_json::from_str::<{{ core_import }}::{{ options_type }}>(&json).map_err(|e| {
+            serde_json::from_str::<{{ core_import }}::{{ options_type }}>(&json){{ options_type|redact_json }}.map_err(|e| {
                 magnus::Error::new(
                     unsafe { magnus::Ruby::get_unchecked() }.exception_runtime_error(),
                     format!("failed to deserialize options JSON: {}", e),

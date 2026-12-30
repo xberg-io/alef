@@ -139,16 +139,17 @@ pub fn gen_bridge_field_function(
                 _ => String::new(),
             };
             let core_path = format!("{core_import}::{core_type_name}");
+            let redact = crate::codegen::secret_errors::redact_json(&core_path);
             if *is_optional {
                 format!(
                     "let {name}_core: Option<{core_path}> = {name}.map(|v| {{ \
                      let json = serde_json::to_string(&v){serde_err_conv}?; \
-                     serde_json::from_str(&json){serde_err_conv} }}).transpose()?;"
+                     serde_json::from_str(&json){redact}{serde_err_conv} }}).transpose()?;"
                 )
             } else {
                 format!(
                     "let {name}_json = serde_json::to_string(&{name}){serde_err_conv}?; \
-                     let {name}_core: {core_path} = serde_json::from_str(&{name}_json){serde_err_conv}?;"
+                     let {name}_core: {core_path} = serde_json::from_str(&{name}_json){redact}{serde_err_conv}?;"
                 )
             }
         })

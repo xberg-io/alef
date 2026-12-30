@@ -17,6 +17,8 @@ mod php_types;
 mod public_api;
 mod rust_bindings;
 mod rust_items;
+#[cfg(test)]
+mod secret_error_tests;
 mod serde_defaults;
 pub mod service_api;
 #[cfg(test)]
@@ -56,6 +58,7 @@ impl Backend for PhpBackend {
     }
 
     fn generate_bindings(&self, api: &ApiSurface, config: &ResolvedCrateConfig) -> anyhow::Result<Vec<GeneratedFile>> {
+        let _secrets = crate::codegen::secret_errors::record_secret_bearing_types(api);
         crate::backends::php::trait_bridge::reject_unsafe_bridges(config)?;
         let visitor_filtered = crate::backends::php::without_excluded_visitor_types(api, config);
         let api = visitor_filtered.as_ref().unwrap_or(api);
@@ -76,6 +79,7 @@ impl Backend for PhpBackend {
         api: &ApiSurface,
         config: &ResolvedCrateConfig,
     ) -> anyhow::Result<Vec<GeneratedFile>> {
+        let _secrets = crate::codegen::secret_errors::record_secret_bearing_types(api);
         crate::backends::php::trait_bridge::reject_unsafe_bridges(config)?;
         let visitor_filtered = crate::backends::php::without_excluded_visitor_types(api, config);
         let api = visitor_filtered.as_ref().unwrap_or(api);
@@ -108,6 +112,7 @@ impl Backend for PhpBackend {
         api: &ApiSurface,
         config: &ResolvedCrateConfig,
     ) -> anyhow::Result<Vec<GeneratedFile>> {
+        let _secrets = crate::codegen::secret_errors::record_secret_bearing_types(api);
         crate::backends::php::trait_bridge::reject_unsafe_bridges(config)?;
         let allow_service_handler_callbacks = config
             .php

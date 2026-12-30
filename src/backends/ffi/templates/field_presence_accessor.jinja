@@ -19,7 +19,7 @@ pub unsafe extern "C" fn {{ presence_symbol }}(handle: AlefHandle) -> i32 {
     }
     let result = with_handle::<{% if serialized_handle %}SerializedHandle<{{ qualified }}>{% else %}{{ qualified }}{% endif %}, _>(handle, |{% if serialized_handle %}snapshot{% else %}obj{% endif %}| {
 {% if serialized_handle %}
-        serde_json::from_str::<{{ qualified }}>(&snapshot.json).map(|obj| obj.{{ field_name }}.is_some() as i32)
+        serde_json::from_str::<{{ qualified }}>(&snapshot.json){{ qualified|redact_json }}.map(|obj| obj.{{ field_name }}.is_some() as i32)
 {% else %}
         obj.{{ field_name }}.is_some() as i32
 {% endif %}

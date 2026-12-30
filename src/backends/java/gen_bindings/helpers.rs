@@ -529,6 +529,11 @@ pub(crate) fn gen_json_util_class(package: &str, main_class: &str) -> String {
             header => header,
             package => package,
             main_class => main_class,
+            secret_classes => crate::codegen::secret_errors::secret_bearing_type_names()
+                .iter()
+                .map(|name| format!("\"{name}\""))
+                .collect::<Vec<_>>()
+                .join(", "),
         },
     )
 }

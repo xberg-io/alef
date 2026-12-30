@@ -474,9 +474,10 @@ pub(super) fn field_core_conversion(
             config.wasm_explicit_newtype_containers_use_jsvalue && explicit_newtype_uses_wasm_jsvalue(wrapper);
         let base = if wasm_jsvalue {
             let binding_ty = core_container_type(&field.ty, config.core_type_paths);
+            let redact = crate::codegen::secret_errors::redact_value(&binding_ty);
             let deserialize = |value: &str| {
                 format!(
-                    "serde_wasm_bindgen::from_value::<{binding_ty}>({value}).unwrap_or_else(|error| \
+                    "serde_wasm_bindgen::from_value::<{binding_ty}>({value}){redact}.unwrap_or_else(|error| \
                      wasm_bindgen::throw_val(wasm_bindgen::JsValue::from_str(&error.to_string())))"
                 )
             };
@@ -841,23 +842,24 @@ pub fn gen_from_lifetime_type_constructor(
                             .enum_string_names
                             .is_some_and(|names| names.contains(type_name.as_str()));
                         if is_enum_string {
+                            let redact = crate::codegen::secret_errors::redact_value(type_name);
                             let fallback_variant = config
                                 .enum_string_fallback_variant
                                 .and_then(|variants| variants.get(type_name.as_str()));
                             if field.optional {
                                 format!(
-                                    "val.{binding_field}.and_then(|s| serde_json::from_value(serde_json::Value::String(s)).map_or_else(|e| {{ ext_php_rs::exception::PhpException::from_message(format!(\"invalid {type_name}: {{e}}\")).throw(); None }}, Some))"
+                                    "val.{binding_field}.and_then(|s| serde_json::from_value(serde_json::Value::String(s)){redact}.map_or_else(|e| {{ ext_php_rs::exception::PhpException::from_message(format!(\"invalid {type_name}: {{e}}\")).throw(); None }}, Some))"
                                 )
                             } else if let Some(variant) = fallback_variant {
                                 format!(
-                                    "serde_json::from_value(serde_json::Value::String(val.{binding_field}.clone())).unwrap_or_else(|e| {{ ext_php_rs::exception::PhpException::from_message(format!(\"invalid {type_name}: {{e}}\")).throw(); {core_import}::{type_name}::{variant} }})"
+                                    "serde_json::from_value(serde_json::Value::String(val.{binding_field}.clone())){redact}.unwrap_or_else(|e| {{ ext_php_rs::exception::PhpException::from_message(format!(\"invalid {type_name}: {{e}}\")).throw(); {core_import}::{type_name}::{variant} }})"
                                 )
                             } else {
                                 // No known fallback variant (should not happen -- populated 1:1
                                 // with `enum_string_names`); fabricating an unsound placeholder
                                 // would be worse than the original panic, so this keeps it. ~keep
                                 format!(
-                                    "serde_json::from_value(serde_json::Value::String(val.{binding_field}.clone())).expect(\"valid {type_name}\")"
+                                    "serde_json::from_value(serde_json::Value::String(val.{binding_field}.clone())){redact}.expect(\"valid {type_name}\")"
                                 )
                             }
                         } else if field.optional {

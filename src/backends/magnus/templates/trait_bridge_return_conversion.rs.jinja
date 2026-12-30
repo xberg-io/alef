@@ -47,10 +47,10 @@
 {{ indent }}    }
 {{ indent }}};
 {%- if has_error %}
-{{ indent }}serde_json::from_str::<{{ rust_ty }}>(&json_str)
+{{ indent }}serde_json::from_str::<{{ rust_ty }}>(&json_str){{ rust_ty|redact_json }}
 {{ indent }}    .map_err(|e| {{ err_deserialize }})
 {%- else %}
-{{ indent }}serde_json::from_str::<{{ rust_ty }}>(&json_str).unwrap_or_else(|e| {
+{{ indent }}serde_json::from_str::<{{ rust_ty }}>(&json_str){{ rust_ty|redact_json }}.unwrap_or_else(|e| {
 {{ indent }}    tracing::warn!(wrapper = "{{ wrapper }}", method = "{{ method_name }}", error = %e, "host returned an unparseable value; returning default");
 {{ indent }}    Default::default()
 {{ indent }}})

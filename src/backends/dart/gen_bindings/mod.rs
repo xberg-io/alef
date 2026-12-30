@@ -53,6 +53,7 @@ impl Backend for DartBackend {
     }
 
     fn generate_bindings(&self, api: &ApiSurface, config: &ResolvedCrateConfig) -> anyhow::Result<Vec<GeneratedFile>> {
+        let _secrets = crate::codegen::secret_errors::record_secret_bearing_types(api);
         let surface = match dart_style(config) {
             DartStyle::Frb => super::field_defaults::Surface::Frb,
             DartStyle::Ffi => super::field_defaults::Surface::Ffi,
@@ -352,6 +353,7 @@ impl Backend for DartBackend {
         api: &ApiSurface,
         config: &ResolvedCrateConfig,
     ) -> anyhow::Result<Vec<GeneratedFile>> {
+        let _secrets = crate::codegen::secret_errors::record_secret_bearing_types(api);
         gen_service_api::generate(api, config)
     }
 

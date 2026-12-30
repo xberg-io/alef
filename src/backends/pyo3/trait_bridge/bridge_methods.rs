@@ -133,17 +133,18 @@ pub fn gen_bridge_function(
                     _ => String::new(),
                 }
             );
+            let redact = crate::codegen::secret_errors::redact_json(&core_path);
             if p.optional || matches!(&p.ty, TypeRef::Optional(_)) {
                 format!(
                     "let {name}_core: Option<{core_path}> = {name}.map(|v| {{\n        \
                  let json = serde_json::to_string(&v){serde_err_conv}?;\n        \
-                 serde_json::from_str(&json){serde_err_conv}\n    \
+                 serde_json::from_str(&json){redact}{serde_err_conv}\n    \
                  }}).transpose()?;\n    "
                 )
             } else {
                 format!(
                     "let {name}_json = serde_json::to_string(&{name}){serde_err_conv}?;\n    \
-                 let {name}_core: {core_path} = serde_json::from_str(&{name}_json){serde_err_conv}?;\n    "
+                 let {name}_core: {core_path} = serde_json::from_str(&{name}_json){redact}{serde_err_conv}?;\n    "
                 )
             }
         })

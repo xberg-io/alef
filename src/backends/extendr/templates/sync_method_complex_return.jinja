@@ -102,7 +102,7 @@ match result {
         }
 {%- endif %}
         let payload = val.as_str().unwrap_or("");
-        match serde_json::from_str::<{{ return_type }}>(payload) {
+        match serde_json::from_str::<{{ return_type }}>(payload){{ return_type|redact_json }} {
 {% if has_error %}
             Ok(parsed) => Ok(parsed),
             Err(_) => Err({{ deserialization_error }}),

@@ -4,7 +4,7 @@
         Ok(s) => s,
         Err(e) => { throw_jni_error(env, &format!("invalid self_json: {e}")); return {{ ret_null }}; }
     };
-    let mut client: core_crate::{{ type_name }} = match serde_json::from_str(&self_str) {
+    let mut client: core_crate::{{ type_name }} = match serde_json::from_str(&self_str){{ type_name|redact_json }} {
         Ok(v) => v,
         Err(e) => { throw_jni_error(env, &format!("{{ type_name }} deserialize: {e}")); return {{ ret_null }}; }
     };

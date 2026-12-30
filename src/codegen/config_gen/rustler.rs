@@ -220,13 +220,14 @@ fn rustler_carried_json_restore(typ: &TypeDef) -> (String, Vec<String>) {
     } else {
         format!("({defaults})")
     };
+    let redact = crate::codegen::secret_errors::redact_json(&tuple_type);
     let restore = format!(
         "let __alef_carried: {tuple_type} = match alef_term_map_field(term, \"__alef_carried_state\")? {{\n            \
          Some(value) => {{\n                \
          let __alef_carried_json: String = value\n                    \
          .decode()\n                    \
          .map_err(|_| \"__alef_carried_state: expected a string\".to_string())?;\n                \
-         serde_json::from_str::<{tuple_type}>(&__alef_carried_json)\n                    \
+         serde_json::from_str::<{tuple_type}>(&__alef_carried_json){redact}\n                    \
          .map_err(|error| format!(\"could not decode carried state: {{error}}\"))?\n            \
          }}\n            \
          None => {defaults},\n        }};"

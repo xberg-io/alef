@@ -173,12 +173,13 @@ fn rustler_manual_decoder(
     if include_carry {
         let tuple_type = carried_tuple_type(carried_fields);
         let default = carried_default_tuple(carried_fields);
+        let redact = crate::codegen::secret_errors::redact_json(&tuple_type);
         carried_decode = format!(
             "            let __alef_carried: {tuple_type} = match term.map_get(atom_alef_carried_state()) {{\n                \
              Err(_) => {default},\n                \
              Ok(value) => {{\n                    \
              let __alef_carried_json: String = ::rustler::Decoder::decode(value)?;\n                    \
-             ::serde_json::from_str::<{tuple_type}>(&__alef_carried_json).map_err(|error| ::rustler::Error::RaiseTerm(Box::new(format!(\"Could not decode carried fields on %{struct_name}: {{error}}\"))))?\n                \
+             ::serde_json::from_str::<{tuple_type}>(&__alef_carried_json){redact}.map_err(|error| ::rustler::Error::RaiseTerm(Box::new(format!(\"Could not decode carried fields on %{struct_name}: {{error}}\"))))?\n                \
              }}\n            }};\n"
         );
         for (index, field) in carried_fields.iter().enumerate() {

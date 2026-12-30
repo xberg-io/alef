@@ -16,9 +16,10 @@ use ahash::AHashSet;
 /// `serde_json::from_value(...)` has no explicit turbofish: the target type is inferred from the
 /// surrounding struct-literal field position, the same convention this file's
 /// `untagged_data_enum_names` branch below already relies on. ~keep
-fn throw_on_decode_error(expression: &str) -> String {
+fn throw_on_decode_error(expression: &str, type_name: &str) -> String {
+    let redact = crate::codegen::secret_errors::redact_value(type_name);
     format!(
-        "{expression}.unwrap_or_else(|error| \
+        "{expression}{redact}.unwrap_or_else(|error| \
          wasm_bindgen::throw_val(wasm_bindgen::JsValue::from_str(&error.to_string())))"
     )
 }
@@ -27,20 +28,24 @@ fn escape_rust_string_literal(value: &str) -> String {
     value.replace('\\', "\\\\").replace('"', "\\\"")
 }
 
-fn camel_core_value(raw_js_expr: &str, rec: &WasmCamelRecasedEnum, required: bool) -> String {
+fn camel_core_value(raw_js_expr: &str, type_name: &str, rec: &WasmCamelRecasedEnum, required: bool) -> String {
     if required {
-        let decoded = throw_on_decode_error(&format!(
-            "serde_wasm_bindgen::from_value::<serde_json::Value>({raw_js_expr})"
-        ));
-        let wire = throw_on_decode_error(&format!("serde_json::from_value::<{}>({decoded})", rec.in_wire_type));
-        let encoded = throw_on_decode_error(&format!("serde_json::to_value({wire})"));
+        let decoded = throw_on_decode_error(
+            &format!("serde_wasm_bindgen::from_value::<serde_json::Value>({raw_js_expr})"),
+            type_name,
+        );
+        let wire = throw_on_decode_error(
+            &format!("serde_json::from_value::<{}>({decoded})", rec.in_wire_type),
+            type_name,
+        );
+        let encoded = throw_on_decode_error(&format!("serde_json::to_value({wire})"), type_name);
         let js_tag_key = escape_rust_string_literal(rec.js_tag_key);
         let core_tag_key = escape_rust_string_literal(rec.core_tag_key);
         let inner = format!(
             "{}({encoded}, \"{}\", \"{}\")",
             rec.retag_fn_name, js_tag_key, core_tag_key
         );
-        return throw_on_decode_error(&format!("serde_json::from_value({inner})"));
+        return throw_on_decode_error(&format!("serde_json::from_value({inner})"), type_name);
     }
     let decoded = format!("serde_wasm_bindgen::from_value::<serde_json::Value>({raw_js_expr}).unwrap_or_default()");
     let inner = in_pipeline_expr(
@@ -425,13 +430,14 @@ pub fn field_conversion_to_core_cfg(name: &str, ty: &TypeRef, optional: bool, co
                     return if optional {
                         format!(
                             "{name}: val.{name}.as_ref().map(|v| {})",
-                            camel_core_value("v.clone()", rec, false)
+                            camel_core_value("v.clone()", n, rec, false)
                         )
                     } else {
                         format!(
                             "{name}: {}",
                             camel_core_value(
                                 &format!("val.{name}.clone()"),
+                                n,
                                 rec,
                                 config.wasm_required_tagged_enum_decode_throws,
                             )
@@ -445,7 +451,7 @@ pub fn field_conversion_to_core_cfg(name: &str, ty: &TypeRef, optional: bool, co
                 }
                 let decoded = format!("serde_wasm_bindgen::from_value(val.{name}.clone())");
                 return if config.wasm_required_tagged_enum_decode_throws {
-                    format!("{name}: {}", throw_on_decode_error(&decoded))
+                    format!("{name}: {}", throw_on_decode_error(&decoded, n))
                 } else {
                     format!("{name}: {decoded}.unwrap_or_default()")
                 };
@@ -454,7 +460,7 @@ pub fn field_conversion_to_core_cfg(name: &str, ty: &TypeRef, optional: bool, co
                 if let Some(rec) = recased(n) {
                     return format!(
                         "{name}: val.{name}.as_ref().map(|v| {})",
-                        camel_core_value("v.clone()", rec, false)
+                        camel_core_value("v.clone()", n, rec, false)
                     );
                 }
                 return format!(

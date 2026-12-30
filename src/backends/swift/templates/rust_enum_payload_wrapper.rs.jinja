@@ -14,5 +14,5 @@ impl {{ enum_name }} {
 
 #[allow(dead_code)]
 fn {{ fn_name }}(value: &str) -> Result<{{ source_path }}, String> {
-    serde_json::from_str::<{{ source_path }}>(value).map_err(|error| error.to_string())
+    serde_json::from_str::<{{ source_path }}>(value){{ source_path|redact_json }}.map_err(|error| error.to_string())
 }

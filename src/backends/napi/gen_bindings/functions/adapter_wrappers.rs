@@ -278,22 +278,21 @@ pub(in crate::backends::napi::gen_bindings) fn gen_adapter_wrapper(
     let param_conversions = param_conversions
         .into_iter()
         .map(|conversion| {
-            let affected = adapter.params.iter().any(|parameter| {
+            let affected = adapter.params.iter().find(|parameter| {
                 let name = parameter.ty.rsplit("::").next().unwrap_or(&parameter.ty);
                 inputs.is_some_and(|inputs| inputs.is_fallible(&crate::core::ir::TypeRef::Named(name.to_string())))
                     && (conversion.contains(&format!("core_{}:", parameter.name))
                         || conversion.contains(&format!("core_{}:", name.to_snake_case())))
             });
-            if affected {
-                conversion.replace(
+            match affected {
+                Some(parameter) => conversion.replace(
                     ".into();",
                     &format!(
                         ".try_into(){}?;",
-                        crate::backends::napi::gen_bindings::inputs::INVALID_ARG
+                        crate::backends::napi::gen_bindings::inputs::invalid_input(&parameter.ty)
                     ),
-                )
-            } else {
-                conversion
+                ),
+                None => conversion,
             }
         })
         .collect::<Vec<_>>();

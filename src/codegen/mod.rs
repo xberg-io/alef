@@ -55,6 +55,9 @@ pub(crate) fn wide_stack_block_on_helper() -> String {
 
 #[cfg(test)]
 mod duration_wire_cross_backend_tests;
+pub(crate) mod secret_errors;
+#[cfg(test)]
+mod secret_errors_cross_backend_tests;
 #[cfg(test)]
 mod serde_enum_wire_cross_backend_tests;
 #[cfg(test)]

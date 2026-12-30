@@ -53,8 +53,14 @@ impl {{ core_import }}::{{ trait_name }} for {{ bridge_name }} {
                 let response_json = rx.await
                     .map_err(|e| Box::new(std::io::Error::other(e)) as {{ box_err }})?;
 
+{% if resp_path|redact_json %}
+                let response: {{ resp_path }} = serde_json::from_str(&response_json)
+                    {{ resp_path|redact_json }}
+                    .map_err(<{{ box_err }}>::from)?;
+{% else %}
                 let response: {{ resp_path }} = serde_json::from_str(&response_json)
                     .map_err(|e| Box::new(e) as {{ box_err }})?;
+{% endif %}
                 Ok(response)
             }
             .await;

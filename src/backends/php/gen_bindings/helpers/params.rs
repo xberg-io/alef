@@ -495,7 +495,8 @@ pub(crate) fn gen_php_named_let_bindings(
                     out.push_str(&crate::backends::php::template_env::render(
                         "php_sanitized_vec_let_binding.jinja",
                         crate::alef_context! {
-                            param_name => &php_param_name,
+                            php_name => &php_param_name,
+                            original_type => &p.original_type,
                             is_optional => p.optional,
                         },
                     ));

@@ -211,6 +211,7 @@ impl Backend for JavaBackend {
     }
 
     fn generate_bindings(&self, api: &ApiSurface, config: &ResolvedCrateConfig) -> anyhow::Result<Vec<GeneratedFile>> {
+        let _secrets = crate::codegen::secret_errors::record_secret_bearing_types(api);
         let api = &*crate::codegen::generators::trait_bridge::optional_scalar_trait_params(api);
         // Java emits one host method per IR method and resolves native symbols eagerly at class
         // init, so binding a symbol the FFI cdylib does not export fails the whole class, not the
