@@ -1,9 +1,11 @@
 mod batches;
 mod owner;
+mod scaffolded;
 mod scope;
 mod stamp_gate;
 
 pub(crate) use owner::{FormattingOwner, PolyCoverage, formatting_owner, push_poly_format_excludes};
+pub(crate) use scaffolded::format_scaffolded_paths;
 pub(crate) use scope::{languages_owning_changed_paths, unowned_changed_paths};
 pub(crate) use stamp_gate::generated_tree_needs_formatting;
 pub use stamp_gate::unstamp_before_formatting;

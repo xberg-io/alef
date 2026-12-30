@@ -2,20 +2,14 @@
 //! merges the generator's spelling into the stamped file on disk, which `poly fmt` skips.
 
 use std::fs;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::Command;
 
 fn alef_binary() -> PathBuf {
     PathBuf::from(env!("CARGO_BIN_EXE_alef"))
 }
 
-#[test]
-fn a_cold_scaffold_over_an_existing_poly_toml_writes_it_formatted() {
-    if which::which("poly").is_err() {
-        return;
-    }
-    let dir = tempfile::tempdir().expect("tempdir");
-    let root = dir.path();
+fn write_fixture(root: &Path) {
     fs::create_dir_all(root.join("src")).expect("create src");
     fs::write(
         root.join("Cargo.toml"),
@@ -35,18 +29,32 @@ fn a_cold_scaffold_over_an_existing_poly_toml_writes_it_formatted() {
     )
     .expect("write alef.toml");
     std::fs::write(root.join("LICENSE"), "license text\n").expect("write LICENSE");
+}
+
+fn scaffold(root: &Path) {
+    let output = Command::new(alef_binary())
+        .arg("scaffold")
+        .current_dir(root)
+        .output()
+        .expect("run alef scaffold");
+    assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+}
+
+#[test]
+fn a_cold_scaffold_over_an_existing_poly_toml_writes_it_formatted() {
+    if which::which("poly").is_err() {
+        return;
+    }
+    let dir = tempfile::tempdir().expect("tempdir");
+    let root = dir.path();
+    write_fixture(root);
 
     // The second, uncached run merges into the stamped manifest the first one left behind.
     for run in ["first", "cold"] {
         if run == "cold" {
             fs::remove_dir_all(root.join(".alef")).expect("clear the alef cache");
         }
-        let output = Command::new(alef_binary())
-            .arg("scaffold")
-            .current_dir(root)
-            .output()
-            .expect("run alef scaffold");
-        assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+        scaffold(root);
 
         let manifest = fs::read_to_string(root.join("poly.toml")).expect("read poly.toml");
         assert!(
@@ -55,4 +63,27 @@ fn a_cold_scaffold_over_an_existing_poly_toml_writes_it_formatted() {
         );
         assert!(manifest.contains("# alef:hash:"), "{run}: {manifest}");
     }
+}
+
+/// `scaffold` and `generate` must write the same bytes for a manifest both produce (alef#1419).
+#[test]
+fn scaffold_writes_manifests_the_formatter_accepts() {
+    if which::which("poly").is_err() {
+        return;
+    }
+    let dir = tempfile::tempdir().expect("tempdir");
+    let root = dir.path();
+    write_fixture(root);
+
+    scaffold(root);
+
+    let manifest = "packages/python/pyproject.toml";
+    let written = fs::read_to_string(root.join(manifest)).expect("read pyproject.toml");
+    let check = Command::new("poly")
+        .args(["fmt", "--fix-generated", manifest])
+        .current_dir(root)
+        .output()
+        .expect("run poly fmt");
+    assert_eq!(check.status.code(), Some(0), "{written}");
+    assert!(written.contains("# alef:hash:"), "{written}");
 }
