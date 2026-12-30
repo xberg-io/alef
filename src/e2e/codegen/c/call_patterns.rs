@@ -494,7 +494,6 @@ pub(super) fn render_bytes_test_function(
     factory: &str,
     _client_owner_type: &str,
     expects_error: bool,
-    result_is_option: bool,
     errors: &[crate::core::ir::ErrorDef],
     documentation_snippet: bool,
 ) {
@@ -693,7 +692,7 @@ pub(super) fn render_bytes_test_function(
         let _ = writeln!(out, "    assert(status == 0 && \"expected call to succeed\");");
     }
 
-    super::byte_buffer::render_assertions(out, fixture, result_is_option);
+    super::byte_buffer::render_assertions(out, fixture);
 
     let _ = writeln!(out, "    {prefix}_free_bytes(out_ptr, out_len, out_cap);");
     for (_, var_name) in &request_handle_vars {

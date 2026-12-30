@@ -18,7 +18,6 @@ pub(super) fn render_free_function(
     result_var: &str,
     args: &FreeCallArgs,
     expects_error: bool,
-    result_is_option: bool,
     errors: &[crate::core::ir::ErrorDef],
     documentation_snippet: bool,
 ) {
@@ -54,7 +53,7 @@ pub(super) fn render_free_function(
         emit_c_error_epilogue(out, prefix, fixture, errors, documentation_snippet);
     } else {
         let _ = writeln!(out, "    assert({result_var} == 0 && \"expected call to succeed\");");
-        render_assertions(out, fixture, result_is_option);
+        render_assertions(out, fixture);
     }
     let _ = writeln!(out, "    {free_bytes}(out_ptr, out_len, out_cap);");
     render_typed_arg_cleanup(out, prefix, &args.handles);
@@ -70,7 +69,7 @@ pub(super) fn render_out_params(out: &mut String) {
 
 /// Render the fixture's assertions against the buffer. Field names such as `audio` are
 /// pseudo-fields naming the buffer itself, so only presence checks apply.
-pub(super) fn render_assertions(out: &mut String, fixture: &Fixture, result_is_option: bool) {
+pub(super) fn render_assertions(out: &mut String, fixture: &Fixture) {
     let mut emitted_len_check = false;
     for assertion in &fixture.assertions {
         // `mock.*` (alef issue #443) reads the mock server's request log, not the buffer. ~keep
@@ -80,12 +79,13 @@ pub(super) fn render_assertions(out: &mut String, fixture: &Fixture, result_is_o
         match assertion.assertion_type.as_str() {
             // Covered by the status check.
             "not_error" => {}
-            // An absent value is a NULL buffer; an empty one has no length. ~keep
-            "is_empty" | "is_null" if result_is_option => {
-                let _ = writeln!(out, "    assert(out_ptr == NULL && \"expected no value\");");
-            }
+            // Empty covers an absent value and a present one with no bytes; null only the former,
+            // so on a result that is never absent it fails rather than being skipped. ~keep
             "is_empty" => {
                 let _ = writeln!(out, "    assert(out_len == 0 && \"expected empty value\");");
+            }
+            "is_null" => {
+                let _ = writeln!(out, "    assert(out_ptr == NULL && \"expected no value\");");
             }
             "not_empty" | "not_null" => {
                 if !emitted_len_check {
@@ -141,7 +141,6 @@ mod tests {
             "create_client",
             "Client",
             false,
-            false,
             &[],
             false,
         );
@@ -161,21 +160,32 @@ mod tests {
         );
     }
 
-    #[test]
-    fn an_expected_absence_checks_the_buffer_pointer() {
+    fn rendered_assertion(assertion_type: &str) -> String {
         let fixture: Fixture = serde_json::from_value(serde_json::json!({
-            "id": "absent",
-            "description": "No value",
-            "assertions": [{"type": "is_empty"}],
+            "id": "presence",
+            "description": "Presence",
+            "assertions": [{"type": assertion_type}],
         }))
         .expect("fixture");
+        let mut rendered = String::new();
+        render_assertions(&mut rendered, &fixture);
+        rendered
+    }
 
-        let mut optional = String::new();
-        render_assertions(&mut optional, &fixture, true);
-        assert_eq!(optional, "    assert(out_ptr == NULL && \"expected no value\");\n");
+    /// Empty means absent or present with no bytes, so only the length is checked.
+    #[test]
+    fn an_expected_empty_buffer_checks_the_length() {
+        assert_eq!(
+            rendered_assertion("is_empty"),
+            "    assert(out_len == 0 && \"expected empty value\");\n"
+        );
+    }
 
-        let mut required = String::new();
-        render_assertions(&mut required, &fixture, false);
-        assert_eq!(required, "    assert(out_len == 0 && \"expected empty value\");\n");
+    #[test]
+    fn an_expected_null_checks_the_pointer_even_when_the_result_is_not_optional() {
+        assert_eq!(
+            rendered_assertion("is_null"),
+            "    assert(out_ptr == NULL && \"expected no value\");\n"
+        );
     }
 }

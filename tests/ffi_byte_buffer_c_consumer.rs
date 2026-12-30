@@ -31,14 +31,27 @@ pub fn maybe_reverse(data: &[u8]) -> Option<Vec<u8>> {
     (!data.is_empty()).then(|| reverse(data))
 }
 
+/// The bytes without their zeros, so a present value can be empty.
+pub fn strip_zeros(data: &[u8]) -> Option<Vec<u8>> {
+    (!data.is_empty()).then(|| data.iter().copied().filter(|byte| *byte != 0).collect())
+}
+
 /// Reverses on behalf of a handle, so the method shape is checked too.
-pub struct Codec;
+pub struct DefaultClient;
 
-impl Codec {
-    pub fn new() -> Codec {
-        Codec
-    }
+/// The factory shape the fixture renderer constructs a client with.
+pub fn create_client(
+    api_key: String,
+    base_url: Option<String>,
+    timeout: Option<u64>,
+    max_retries: Option<u32>,
+    model_hint: Option<String>,
+) -> DefaultClient {
+    let _ = (api_key, base_url, timeout, max_retries, model_hint);
+    DefaultClient
+}
 
+impl DefaultClient {
     pub fn encode(&self, data: &[u8]) -> Vec<u8> {
         reverse(data)
     }
@@ -157,49 +170,45 @@ fn reference_and_fixture_recipes_match_the_byte_buffer_header() {
                 &fixture.api.errors,
             )
             .expect("suite renders");
-        compile_suite(&fixture, &suite, function);
+        run_suite(&fixture, &library_dir, &suite, function).expect("suite passes");
     }
 
-    let signature = reference_block(page, "codec_encode", 0);
-    let example = reference_block(page, "codec_encode", 1);
+    let signature = reference_block(page, "default_client_encode", 0);
+    let example = reference_block(page, "default_client_encode", 1);
     // The example names its receiver `instance`; the page leaves constructing it to the reader.
     let program = format!(
         "#include <stddef.h>\n#include \"{header}\"\n\n{signature}\nint main(void) {{\n\
-         SampleHandle instance = sample_codec_new();\n{example}\n\
+         SampleHandle instance = sample_create_client(\"key\", NULL, (uint64_t)-1, (uint32_t)-1, NULL);\n{example}\n\
          return (int)sample_last_error_code();\n}}\n"
     );
     ffi_fixture::run_c_consumer(&fixture, &library_dir, "sample_core_ffi", &program);
 
+    // Absent and present-but-empty both count as empty; only an absent value is null.
+    for (id, input, assertion) in [
+        ("absent_is_empty", serde_json::json!([]), "is_empty"),
+        ("absent_is_null", serde_json::json!([]), "is_null"),
+        ("present_empty_is_empty", serde_json::json!([0]), "is_empty"),
+    ] {
+        let suite = strip_zeros_suite(&fixture, id, input, assertion);
+        run_suite(&fixture, &library_dir, &suite, id).unwrap_or_else(|failure| panic!("{id}: {failure}"));
+    }
+    let suite = strip_zeros_suite(&fixture, "present_empty_is_null", serde_json::json!([0]), "is_null");
+    let failure =
+        run_suite(&fixture, &library_dir, &suite, "present_empty_is_null").expect_err("a present value is not null");
+    assert!(failure.contains("expected no value"), "{failure}");
+
+    // The client recipe, with a byte argument, against the real client exports.
     let mut e2e = fixture.config.e2e.clone().expect("e2e configuration");
-    e2e.call.function = "maybe_reverse".to_string();
-    e2e.call.overrides.entry("c".to_string()).or_default().function = Some("sample_maybe_reverse".to_string());
-    let absent: E2eFixture = serde_json::from_value(serde_json::json!({
-        "id": "maybe_reverse_absent",
-        "description": "Nothing to reverse",
-        "input": {"data": []},
-        "assertions": [{"type": "is_empty"}],
-    }))
-    .expect("fixture");
-    let groups = [FixtureGroup {
-        category: "bytes".to_string(),
-        fixtures: vec![absent],
-    }];
-    let suite = CCodegen
-        .generate(
-            &groups,
-            &e2e,
-            &fixture.config,
-            &fixture.api.types,
-            &fixture.api.enums,
-            &fixture.api.functions,
-            &fixture.api.errors,
-        )
-        .expect("suite renders");
-    compile_suite(&fixture, &suite, "absent");
+    e2e.call.function = "encode".to_string();
+    e2e.call.overrides.entry("c".to_string()).or_default().client_factory = Some("create_client".to_string());
+    let suite = suite_for(&fixture, &e2e, byte_fixture("encode"));
     assert!(
-        suite.iter().any(|file| file.content.contains("assert(out_ptr == NULL")),
-        "an `Option` byte result expected absent must check the pointer"
+        suite
+            .iter()
+            .any(|file| file.content.contains("sample_default_client_encode(client, data_bytes")),
+        "the client recipe must call the client export"
     );
+    run_suite(&fixture, &library_dir, &suite, "client").expect("client suite passes");
 
     // An expected failure inverts the snippet's status guard: it must exit successfully only
     // because the call failed.
@@ -227,22 +236,83 @@ fn reference_and_fixture_recipes_match_the_byte_buffer_header() {
     ffi_fixture::run_c_consumer(&fixture, &library_dir, "sample_core_ffi", &snippet);
 }
 
-/// Compile the generated test file of the one category against the real header.
-fn compile_suite(fixture: &ffi_fixture::Fixture, suite: &[alef::core::backend::GeneratedFile], function: &str) {
-    let directory = fixture.root.join("suite").join(function);
+fn suite_for(
+    fixture: &ffi_fixture::Fixture,
+    e2e: &alef::e2e::config::E2eConfig,
+    case: E2eFixture,
+) -> Vec<alef::core::backend::GeneratedFile> {
+    let groups = [FixtureGroup {
+        category: "bytes".to_string(),
+        fixtures: vec![case],
+    }];
+    CCodegen
+        .generate(
+            &groups,
+            e2e,
+            &fixture.config,
+            &fixture.api.types,
+            &fixture.api.enums,
+            &fixture.api.functions,
+            &fixture.api.errors,
+        )
+        .expect("suite renders")
+}
+
+fn strip_zeros_suite(
+    fixture: &ffi_fixture::Fixture,
+    id: &str,
+    input: serde_json::Value,
+    assertion: &str,
+) -> Vec<alef::core::backend::GeneratedFile> {
+    let mut e2e = fixture.config.e2e.clone().expect("e2e configuration");
+    e2e.call.function = "strip_zeros".to_string();
+    e2e.call.overrides.entry("c".to_string()).or_default().function = Some("sample_strip_zeros".to_string());
+    let case = serde_json::from_value(serde_json::json!({
+        "id": id,
+        "description": "Strip zeros",
+        "input": {"data": input},
+        "assertions": [{"type": assertion}],
+    }))
+    .expect("fixture");
+    suite_for(fixture, &e2e, case)
+}
+
+/// Build the generated suite of the one category against the real library and run it.
+fn run_suite(
+    fixture: &ffi_fixture::Fixture,
+    library_dir: &std::path::Path,
+    suite: &[alef::core::backend::GeneratedFile],
+    name: &str,
+) -> Result<(), String> {
+    let directory = fixture.root.join("suite").join(name);
     for file in suite {
-        let name = file.path.file_name().expect("file name");
-        ffi_fixture::write(&directory.join(name), &file.content);
+        let file_name = file.path.file_name().expect("file name");
+        ffi_fixture::write(&directory.join(file_name), &file.content);
     }
-    let source = directory.join("test_bytes.c");
-    let rendered = std::fs::read_to_string(&source).expect("generated test file");
-    assert!(rendered.contains("sample_free_bytes("), "{rendered}");
+    let executable = directory.join("probe");
     ffi_fixture::run(
         std::process::Command::new("cc")
-            .args(["-std=c11", "-Wall", "-Werror", "-fsyntax-only", "-I"])
+            .args(["-std=c11", "-Wall", "-Werror", "-I"])
             .arg(fixture.ffi_crate_dir().join("include"))
             .arg("-I")
             .arg(&directory)
-            .arg(&source),
+            .arg(directory.join("test_bytes.c"))
+            .arg(directory.join("main.c"))
+            .arg("-L")
+            .arg(library_dir)
+            .arg("-lsample_core_ffi")
+            .arg(format!("-Wl,-rpath,{}", library_dir.display()))
+            .arg("-o")
+            .arg(&executable),
     );
+    let output = ffi_fixture::output(
+        std::process::Command::new(&executable)
+            .env("DYLD_LIBRARY_PATH", library_dir)
+            .env("LD_LIBRARY_PATH", library_dir),
+    );
+    if output.status.success() {
+        Ok(())
+    } else {
+        Err(String::from_utf8_lossy(&output.stderr).into_owned())
+    }
 }

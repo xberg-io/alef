@@ -923,7 +923,6 @@ pub(super) fn render_test_function_impl(
             factory,
             &client_owner_type,
             expects_error,
-            result_is_option,
             errors,
             documentation_snippet,
         );
@@ -954,7 +953,6 @@ pub(super) fn render_test_function_impl(
             result_var,
             &call_args,
             expects_error,
-            result_is_option,
             errors,
             documentation_snippet,
         );

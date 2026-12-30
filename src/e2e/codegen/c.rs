@@ -547,9 +547,7 @@ fn resolve_call_info(
         .or_else(|| return_shape::resolve_raw_c_result_type(call, lang, ir));
     let c_free_fn = overrides.and_then(|o| o.c_free_fn.clone());
     let c_engine_factory = overrides.and_then(|o| o.c_engine_factory.clone());
-    let result_is_option = overrides
-        .and_then(|o| if o.result_is_option { Some(true) } else { None })
-        .unwrap_or(call.result_is_option);
+    let result_is_option = configured_result_is_option(call, lang);
     let returns_void = call.returns_void;
     // The header follows the core signature, so it decides wherever it resolves; `result_is_bytes`
     // (call-level or per-language) covers a call the IR does not name. ~keep
@@ -600,6 +598,10 @@ fn resolve_call_info(
     }
 }
 
+fn configured_result_is_option(call: &CallConfig, lang: &str) -> bool {
+    call.result_is_option || call.overrides.get(lang).is_some_and(|o| o.result_is_option)
+}
+
 fn is_optional_bytes(return_type: &crate::core::ir::TypeRef) -> bool {
     matches!(return_type, crate::core::ir::TypeRef::Optional(_)) && return_type.returns_bytes_out_params()
 }
@@ -634,7 +636,8 @@ fn apply_client_method_shape(
         return;
     };
     info.result_is_bytes = method.return_type.returns_bytes_out_params();
-    info.result_is_option |= is_optional_bytes(&method.return_type);
+    // Replaces what a same-named free function said, rather than adding to it. ~keep
+    info.result_is_option = configured_result_is_option(call, lang) || is_optional_bytes(&method.return_type);
     if info.result_is_bytes && matches!(info.result_type_name, ResultTypeName::Unresolvable { .. }) {
         info.result_type_name = ResultTypeName::Unverified {
             name: call.function.to_pascal_case(),

@@ -80,3 +80,29 @@ fn a_client_call_reads_its_method_not_the_free_function_of_the_same_name() {
     assert!(info.result_is_option);
     assert!(info.result_type_name.require().is_ok());
 }
+
+#[test]
+fn a_client_method_that_is_not_optional_ignores_an_optional_free_function_of_the_same_name() {
+    let functions = [function("speech", TypeRef::Optional(Box::new(TypeRef::Bytes)))];
+    let type_defs = [client("speech", TypeRef::Bytes)];
+    let ir = CallIr {
+        functions: &functions,
+        type_defs: &type_defs,
+    };
+    let mut e2e = E2eConfig {
+        call: byte_call("speech", false),
+        ..E2eConfig::default()
+    };
+    e2e.call.overrides.insert(
+        "c".into(),
+        crate::core::config::e2e::CallOverride {
+            client_factory: Some("create_client".into()),
+            ..Default::default()
+        },
+    );
+
+    let info = resolve_fixture_call_info(&Fixture::default(), &e2e, &ResolvedCrateConfig::default(), "c", ir);
+
+    assert!(info.result_is_bytes);
+    assert!(!info.result_is_option);
+}
