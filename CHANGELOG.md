@@ -27,6 +27,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   crate's npm package name. Copies follow the root file;
   a hand-written or hand-edited file at the same path is kept and reported, as is a nested licence file that differs
   from the root one, and `alef adopt` hands a kept copy back to alef. An unconfigured licence falls back to Cargo's `[workspace.package] license` (#1371).
+- Cancelling a call from Python (asyncio), Node (`AbortSignal`) or a C FFI host such as C# or Java can signal the
+  core's own per-call cancellation token, named with its options type and per-call entry points in the new
+  `[crates.core_cancellation]` table (#1389, #1390, #1391).
 
 ### Changed
 
@@ -168,8 +171,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Bindings: a refused decode into a type that holds an `alef(sensitive)` field, at any depth, no longer quotes
   the input in the error, panic or log it produces; the message names the type and, for JSON, the line and column. A
   field sanitized from a secret-bearing type counts. Covers `from_json`, parameters, callback replies and C#'s
-  `FromJson` (xberg-io/crawlberg#835). Not covered: Java trait-bridge and return-value decodes, and Kotlin and Kotlin
-  Android Jackson decodes, and `JsonUtil.fromJson` into a container target such as `List` or `Map` (#1376).
+  `FromJson` (xberg-io/crawlberg#835).
 - WebAssembly required tagged-enum fields, R config constructors, Node service handler replies, and Java's
   `JsonUtil.fromJson` and untagged-union `fromJson` no longer quote the input for secret-bearing types; Java also drops
   the parser exception as the cause.
@@ -192,6 +194,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   without serde are unchanged.
 - Node, WebAssembly, Elixir, R, Ruby and Python: functions and methods taking `&Struct`, `&[Struct]` or an `Option`
   of either delegate and compile (#1359).
+- FFI: the generated C header can be included from C++: cbindgen runs with `cpp_compat`, so the error enum is no
+  longer redeclared by an `int32_t` typedef and prototypes have C linkage. In C++ `{Prefix}ErrorCode` is an enum type, so
+  assigning the `int32_t` from `{prefix}_last_error_code()` to it needs a cast (#1395).
+- C: the reference docs and fixtures render the real byte-buffer ABI, a `{name}_len` after each byte slice and, for byte
+  results, an `int32_t` status, the `out_ptr`/`out_len`/`out_cap` triple and `{prefix}_free_bytes`. Free functions get a
+  fixture recipe, client methods pass byte slices with their length, and the core signature now decides whether a call
+  returns bytes, ahead of `result_is_bytes` (#1392).
+- Java, Kotlin, Kotlin Android: decode errors for types that hold a secret no longer quote input values, including
+  trait-bridge callbacks, return values, streams and containers (#1376).
+- Python: keyword-named parameters no longer produce syntax errors in `.pyi` and `api.py`, and the reference docs spell
+  them as the stubs do (#1384).
+- C# documentation snippets use the binding's collection element types for DTO fields and arguments, and import
+  `System.Collections.Generic`, `System.Linq` and `System.Text.Json` when only inline arguments need them (#1394).
+- `alef all` validates the Rust call module and function that the generated tests import (#1379).
+- Generated e2e tests and snippets no longer declare `result` twice when a fixture argument is also named `result`
+  (#1387).
 
 ### Changed (BREAKING)
 
@@ -231,6 +249,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Breaking** (C#): projects declare `PackageLicenseExpression` instead of `PackageLicenseFile` for licences
   nuget.org accepts. (R): `DESCRIPTION` uses R's licence names. (Dart, Swift, WebAssembly): generated crates no longer
   default to `MIT`.
+- **Breaking** (Zig): map fields are `std.json.ArrayHashMap(V)`, not `std.StringHashMap(V)`, and a map that serde
+  reads as empty when absent defaults to `.{}`. Migration: read entries through `.map`, and pass an allocator to `put`
+  and `deinit` (#1388).
+- **Breaking** (Python): a parameter named like a keyword (`from`, `class`, `lambda`, ...) takes a trailing underscore in
+  the native signature, stubs and facade, and method stubs and forwarded dataclass methods list parameters in
+  declaration order. Check positional calls through a forwarded dataclass method (#1384).
+- **Breaking** (Rust API): `ResolvedCrateConfig` and `RawCrateConfig` gain the public field `core_cancellation`.
 
 ## [1.5.0] - 2026-12-29
 
