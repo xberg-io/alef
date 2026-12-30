@@ -225,17 +225,12 @@ impl FieldResolver {
     /// flattens (inline named fields, exposed under their OWN names with no variant-named member
     /// at all), not this one.
     ///
-    /// wasm: an internally-tagged enum (no `#[serde(tag = .., content = ..)]`) is bridged as
-    /// `JsValue` at the FIELD site regardless of shape (`mod.rs`'s `jsvalue_bridged_enum_names`
-    /// covers every `is_tagged_data_enum`), straight off the CORE value via
-    /// `serde_wasm_bindgen` -- and serde's internal tagging FLATTENS a struct-wrapping variant's
-    /// fields onto the SAME JS object as the discriminant. The crossing segment therefore has no
-    /// accessor of its own; the suffix reads directly off the container, untyped (`any`), so
-    /// nothing needs narrowing to compile. `gen_tagged_enum_as_struct`'s standalone class (a
-    /// discriminant plus a positionally-named payload slot shared by every tuple variant) is
-    /// dead code for this purpose -- nothing ever types an actual struct field as that class. An
-    /// adjacently-tagged enum (`tagged_enum_content_key` answers `Some`) does not flatten this
-    /// way, so this arm declines rather than guess a shape it was never shown to produce. ~keep
+    /// wasm: an internally-tagged enum (no `#[serde(tag = .., content = ..)]`) crosses as a plain
+    /// object with the payload's fields FLATTENED beside the camelCased discriminant, so the
+    /// crossing segment has no accessor of its own. The `.d.ts` declares a discriminated union,
+    /// where reading a field without narrowing is a `TS2339`, so the container is narrowed on the
+    /// discriminant first. An adjacently-tagged enum (`tagged_enum_content_key` answers `Some`)
+    /// does not flatten this way, so this arm declines rather than guess its shape. ~keep
     pub fn typescript_tagged_union_accessor(&self, path: &str, language: &str, result_var: &str) -> Option<String> {
         let (prefix, union_type, variant, suffix) = self.ir_tagged_union_split(path)?;
         self.union_variant_payload(&union_type, &variant)?;
@@ -298,19 +293,22 @@ impl FieldResolver {
             }
             "wasm" if self.tagged_enum_content_key(&union_type).is_none() => {
                 if suffix.is_empty() {
-                    Some(container)
-                } else {
-                    // The suffix reads straight off the flattened `serde_wasm_bindgen`-bridged
-                    // JSON object (see this method's doc comment), so it must match the wire
-                    // shape the napi/wasm JSON-passthrough boundary now declares: camelCase all
-                    // the way down. `union_variant_payload` (checked above via `?`) only
-                    // succeeds for the single-Named-type-payload shape, so every segment reached
-                    // here is a payload FIELD name, never a serde `#[serde(rename = "...")]`
-                    // this layer has no access to -- best-effort mechanical camelCase, matching
-                    // `wire_field_name_camel`'s behaviour for the common (unrenamed) case. ~keep
-                    let suffix_chain: Vec<String> = suffix.split('.').map(str::to_lower_camel_case).collect();
-                    Some(format!("{container}.{}", suffix_chain.join(".")))
+                    return Some(container);
                 }
+                // `union_variant_payload` (checked above via `?`) only succeeds for the
+                // single-Named-type payload, so every segment is a payload FIELD name, camelCased
+                // like the discriminant on this boundary. ~keep
+                let suffix_chain: Vec<String> = suffix.split('.').map(str::to_lower_camel_case).collect();
+                let wire = self.ir_enum_map.tagged_enum_wire.get(&union_type);
+                let Some((tag, wire_value)) = wire.and_then(|wire| Some((&wire.tag, wire.variants.get(&variant)?)))
+                else {
+                    return Some(format!("{container}.{}", suffix_chain.join(".")));
+                };
+                let tag = tag.to_lower_camel_case();
+                Some(format!(
+                    "({container}.{tag} === \"{wire_value}\" ? {container} : undefined)?.{}",
+                    suffix_chain.join("?.")
+                ))
             }
             _ => None,
         }
@@ -873,13 +871,13 @@ mod typescript_tagged_union_accessor_tests {
 
     /// wasm bridges an internally-tagged enum as `JsValue` at the field site and serde flattens
     /// the payload onto the same object as the discriminant, so the crossing segment itself has
-    /// no accessor -- the suffix reads straight off the container.
+    /// no accessor -- the suffix reads off the container, narrowed on the discriminant.
     #[test]
     fn wasm_reaches_the_flattened_serde_payload_with_no_variant_segment() {
         let resolver = resolver_over_format_metadata();
         assert_eq!(
             resolver.typescript_tagged_union_accessor("format.html.title", "wasm", "result"),
-            Some("result.format.title".to_string())
+            Some("(result.format.formatType === \"html\" ? result.format : undefined)?.title".to_string())
         );
     }
 
@@ -991,7 +989,7 @@ mod typescript_tagged_union_accessor_tests {
         let resolver = resolver_over_flattened_format_metadata();
         assert_eq!(
             resolver.typescript_tagged_union_accessor("format.excel.sheet_count", "wasm", "result"),
-            Some("result.format.sheetCount".to_string())
+            Some("(result.format.formatType === \"excel\" ? result.format : undefined)?.sheetCount".to_string())
         );
     }
 

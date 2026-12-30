@@ -1278,5 +1278,8 @@ mod wasm_enum_tests;
 #[path = "assertions/napi_enum_tests.rs"]
 mod napi_enum_tests;
 #[cfg(test)]
+#[path = "assertions/wasm_typecheck_tsc_tests.rs"]
+mod wasm_typecheck_tsc_tests;
+#[cfg(test)]
 #[path = "assertions/wildcard_tests.rs"]
 mod wildcard_tests;

@@ -275,6 +275,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   directory, which has none (#1420).
 - `alef update` with pnpm ends with `pnpm install --no-frozen-lockfile`, so the lockfile no longer records the
   `up` step's peer overrides, which a frozen install rejected where `autoInstallPeers: true` (#1413).
+- A `transparent_string` type declared in a private module and re-exported by the facade crate is named by its public
+  path, also under `path_mappings`, not by the module that declares it (`cannot find \`secret\` in ...`) (#1429).
+- `alef build --lang swift` builds the swift-bridge crate and materializes its Swift files before it compiles the
+  package, so a regeneration that changed the bridge surface no longer fails before reaching that step (#1431).
+- WebAssembly: the generated e2e suite type-checks. Trait stubs import the enums they name, a field read off a
+  discriminated union is narrowed on its discriminant, a unit enum argument is its member instead of a cast string,
+  and element callbacks are annotated, in Node suites too (#1430).
 
 ### Changed (BREAKING)
 

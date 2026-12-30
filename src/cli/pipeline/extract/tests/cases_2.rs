@@ -135,3 +135,35 @@ fn sanitize_records_the_pre_sanitization_type_of_an_unknown_named_field() {
     assert!(stages.sanitized);
     assert_eq!(stages.original_type.as_deref(), Some("Vec<StageSpec>"));
 }
+
+#[test]
+fn should_rewrite_newtype_wrapper_paths_with_path_mappings() {
+    let wrapper = crate::core::ir::NewtypeWrapper::encode_explicit(&[
+        crate::core::ir::NewtypeWrapperMetadata::transparent_string("core_impl::SecretString", "from", "into", vec![]),
+    ]);
+    let mut echo = make_funcdef("echo", TypeRef::String, vec![TypeRef::String]);
+    echo.params[0].newtype_wrapper = Some(wrapper.clone());
+    echo.return_newtype_wrapper = Some(wrapper);
+    let mut api = surface_with(Vec::new(), vec![echo]);
+    let raw: crate::core::config::NewAlefConfig = toml::from_str(
+        "[workspace]\nlanguages = [\"python\"]\n[[crates]]\nname = \"sample\"\nsources = [\"src/lib.rs\"]\n\
+         [crates.path_mappings]\ncore_impl = \"facade\"\n",
+    )
+    .expect("configuration");
+    let config = raw.resolve().expect("resolves").remove(0);
+
+    super::super::apply_path_mappings(&mut api, &config);
+
+    let paths = |encoded: Option<&String>| {
+        let decoded = crate::core::ir::NewtypeWrapper::decode(encoded.expect("metadata")).expect("decodes");
+        decoded.explicit_paths()[0].rust_path.clone()
+    };
+    assert_eq!(
+        paths(api.functions[0].params[0].newtype_wrapper.as_ref()),
+        "facade::SecretString"
+    );
+    assert_eq!(
+        paths(api.functions[0].return_newtype_wrapper.as_ref()),
+        "facade::SecretString"
+    );
+}

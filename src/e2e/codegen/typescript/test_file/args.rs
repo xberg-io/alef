@@ -680,6 +680,12 @@ pub(in crate::e2e::codegen::typescript::test_file) fn build_args_and_setup(
                             } else {
                                 parts.push(ts_code);
                             }
+                        } else if lang == "wasm"
+                            && let Some(member) = v.as_str().and_then(|wire| {
+                                wasm_unit_enum_member(&opts_type, enums, wire, wasm_type_prefix, referenced_enums)
+                            })
+                        {
+                            parts.push(member);
                         } else {
                             parts.push(format!("{} as {opts_type}", json_to_js_camel(v)));
                         }

@@ -4,8 +4,10 @@ mod float32;
 mod passthrough;
 
 use super::*;
-pub(in crate::e2e::codegen::typescript::test_file) use enum_members::node_enum_string_literal;
 use enum_members::{declared_enum_member_for_prefixed, is_tagged_data_enum, wasm_enum_bridged_as_raw_value};
+pub(in crate::e2e::codegen::typescript::test_file) use enum_members::{
+    node_enum_string_literal, wasm_unit_enum_member,
+};
 pub(in crate::e2e::codegen::typescript::test_file) use float32::node_float32_literal;
 
 use crate::e2e::codegen::fixture_refusal::RefusalSite;

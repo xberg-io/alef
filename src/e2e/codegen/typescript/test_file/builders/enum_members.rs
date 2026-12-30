@@ -170,3 +170,23 @@ pub(in crate::e2e::codegen::typescript::test_file) fn node_enum_string_literal(
     let member = declared_enum_member_for_prefixed(enum_name, enums, "", wire_value);
     enum_member_reference(enum_name, member.as_deref(), referenced_enums)
 }
+
+/// `WasmRole.Document` for a bare wire value passed where wasm-bindgen declares a numeric enum: a
+/// string cast to it does not type-check. `None` for any enum that takes its raw serde value. ~keep
+pub(in crate::e2e::codegen::typescript::test_file) fn wasm_unit_enum_member(
+    enum_type: &str,
+    enums: &[EnumDef],
+    wire_value: &str,
+    wasm_type_prefix: &str,
+    referenced_enums: &mut std::collections::BTreeSet<String>,
+) -> Option<String> {
+    let name = enum_type.strip_prefix(wasm_type_prefix).unwrap_or(enum_type);
+    let unit_only = enums.iter().any(|definition| {
+        definition.name == name && definition.variants.iter().all(|variant| variant.fields.is_empty())
+    });
+    if !unit_only || wasm_enum_bridged_as_raw_value(enum_type, enums, wasm_type_prefix, &[]) {
+        return None;
+    }
+    let member = declared_enum_member_for_prefixed(enum_type, enums, wasm_type_prefix, wire_value);
+    Some(enum_member_reference(enum_type, member.as_deref(), referenced_enums))
+}
