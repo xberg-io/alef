@@ -305,7 +305,7 @@ pub(in crate::backends::wasm::gen_bindings) fn wasm_call_args(
                 && let Some(argument) =
                     crate::codegen::str_slices::borrowed_dto_argument(param, &param.name, opaque_types)
             {
-                argument
+                crate::codegen::borrow_shapes::rewrap(param, opaque_types, argument)
             } else if let Some(argument) = decoded_map_call_arg(param) {
                 argument
             } else if is_unwrapped_json(param) {

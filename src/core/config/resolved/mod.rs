@@ -280,7 +280,9 @@ impl ResolvedCrateConfig {
         api: &crate::core::ir::ApiSurface,
         language: Language,
     ) -> Option<crate::core::ir::ApiSurface> {
-        crate::codegen::generators::trait_bridge::language_surface(api, self.all_trait_bridges(), language)
+        let pruned =
+            crate::codegen::generators::trait_bridge::language_surface(api, self.all_trait_bridges(), language);
+        crate::codegen::borrow_shapes::omit_unlendable(pruned.as_ref().unwrap_or(api), self, language).or(pruned)
     }
 
     pub fn replace_trait_bridges(&mut self, bridges: Vec<TraitBridgeConfig>) {

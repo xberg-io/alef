@@ -28,7 +28,7 @@ fn borrowed(source: &str) -> ParamDef {
 }
 
 #[test]
-fn only_plain_borrows_of_a_dto_are_lendable() {
+fn a_dto_is_lendable_unless_no_conversion_produces_the_borrow() {
     let opaque = AHashSet::new();
     for ty in [
         "&Doc",
@@ -37,10 +37,6 @@ fn only_plain_borrows_of_a_dto_are_lendable() {
         "&Vec<Doc>",
         "Option<&[Doc]>",
         "&crate::Doc",
-    ] {
-        assert!(is_borrowed_dto(&borrowed(ty), &opaque), "{ty}");
-    }
-    for ty in [
         "&[&Doc]",
         "Option<&[&Doc]>",
         "Option<&Vec<Doc>>",
@@ -48,8 +44,10 @@ fn only_plain_borrows_of_a_dto_are_lendable() {
         "&Box<Doc>",
         "&Arc<Doc>",
         "&[Box<Doc>]",
-        "&'static [Doc]",
     ] {
+        assert!(is_borrowed_dto(&borrowed(ty), &opaque), "{ty}");
+    }
+    for ty in ["&'static [Doc]", "&Rc<Doc>", "&[&Box<Doc>]"] {
         assert!(!is_borrowed_dto(&borrowed(ty), &opaque), "{ty}");
     }
 }

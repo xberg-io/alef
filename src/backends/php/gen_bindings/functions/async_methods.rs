@@ -173,7 +173,7 @@ fn gen_async_function_body(
         let core_call = held(core_call, &func.params, mutex_types, None);
         let is_enum_return = matches!(&func.return_type, TypeRef::Named(n) if enum_names.contains(n.as_str()));
         let result_wrap = if is_enum_return {
-            "format!(\"{:?}\", result)".to_string()
+            "AlefVariantName::alef_variant_name(&result)".to_string()
         } else {
             php_wrap_return(
                 "result",

@@ -14,7 +14,9 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 
 const CORE: &str = include_str!("fixtures/borrow_shapes/core.rs");
+const WRAPPED: &str = include_str!("fixtures/borrow_shapes/wrapped.rs");
 const UNIT_ENUMS: &str = include_str!("fixtures/borrow_shapes/unit_enums.rs");
+const BARE_ENUMS: &str = include_str!("fixtures/borrow_shapes/bare_enums.rs");
 
 fn write(path: &Path, content: &str) {
     std::fs::create_dir_all(path.parent().expect("parent")).expect("fixture directories");
@@ -45,6 +47,8 @@ fn generate(root: &Path, language: Language, backend: &dyn Backend, core: &str) 
     ] {
         config.output_paths.insert(name.into(), root.join(path));
     }
+    // As the pipeline does before any emitter runs. ~keep
+    let api = config.trait_bridge_language_surface(&api, language).unwrap_or(api);
     let scaffold = alef::scaffold::scaffold(&api, &config, &[language]).expect("scaffolds");
     let bindings = backend.generate_bindings(&api, &config).expect("generates");
     let mut manifests = Vec::new();
@@ -57,6 +61,47 @@ fn generate(root: &Path, language: Language, backend: &dyn Backend, core: &str) 
     }
     assert_eq!(manifests.len(), 1, "{language:?}: {manifests:?}");
     manifests.remove(0)
+}
+
+/// Every Rust source below `directory`, concatenated. Empty when it does not exist.
+fn rust_sources(directory: &Path) -> String {
+    let Ok(entries) = std::fs::read_dir(directory) else {
+        return String::new();
+    };
+    entries
+        .map(|entry| entry.expect("directory entry").path())
+        .map(|path| match path.extension() {
+            _ if path.is_dir() => rust_sources(&path),
+            Some(extension) if extension == "rs" => std::fs::read_to_string(&path).expect("Rust source"),
+            _ => String::new(),
+        })
+        .collect()
+}
+
+/// The generated binding sources of the crate under `root`, without the core crate's own.
+fn binding_sources(root: &Path) -> String {
+    [
+        "packages",
+        "crates/sample-core-node",
+        "crates/sample-core-py",
+        "crates/sample-core-wasm",
+        "crates/sample-core-php",
+    ]
+    .iter()
+    .map(|directory| rust_sources(&root.join(directory)))
+    .collect()
+}
+
+fn backends() -> [(Language, &'static dyn Backend); 7] {
+    [
+        (Language::Python, &Pyo3Backend),
+        (Language::Node, &NapiBackend),
+        (Language::Ruby, &MagnusBackend),
+        (Language::Php, &PhpBackend),
+        (Language::Wasm, &WasmBackend),
+        (Language::R, &ExtendrBackend),
+        (Language::Elixir, &RustlerBackend),
+    ]
 }
 
 fn compile(language: Language, backend: &dyn Backend, core: &str, target: Option<&str>) {
@@ -109,10 +154,92 @@ compiles! {
     elixir, Elixir, RustlerBackend, None;
 }
 
+macro_rules! compiles_wrapped {
+    ($($name:ident, $language:ident, $backend:expr, $target:expr;)*) => {$(
+        #[test]
+        #[ignore = "compiles the generated binding and needs the host toolchain"]
+        fn $name() {
+            compile(Language::$language, &$backend, WRAPPED, $target);
+        }
+    )*};
+}
+
+compiles_wrapped! {
+    python_wrapped_borrows, Python, Pyo3Backend, None;
+    node_wrapped_borrows, Node, NapiBackend, None;
+    ruby_wrapped_borrows, Ruby, MagnusBackend, None;
+    php_wrapped_borrows, Php, PhpBackend, None;
+    wasm_wrapped_borrows, Wasm, WasmBackend, Some("wasm32-unknown-unknown");
+    r_wrapped_borrows, R, ExtendrBackend, None;
+    elixir_wrapped_borrows, Elixir, RustlerBackend, None;
+}
+
+#[test]
+fn every_rust_binding_calls_each_convertible_shape_and_omits_the_static_one() {
+    const CALLED: [&str; 15] = [
+        "plain_ref_slice",
+        "plain_opt_ref_slice",
+        "plain_opt_ref_vec",
+        "plain_opt_ref_vec_of_ref",
+        "plain_ref_option",
+        "plain_ref_option_vec",
+        "plain_ref_box",
+        "plain_ref_arc",
+        "plain_opt_ref_box",
+        "plain_box_slice",
+        "plain_arc_slice",
+        "later_ref_box",
+        "boxed_mode",
+        "mode_refs",
+        "optional_mode",
+    ];
+    for (language, backend) in backends() {
+        let root = tempfile::tempdir().expect("tempdir");
+        generate(root.path(), language, backend, WRAPPED);
+        let binding = binding_sources(root.path());
+        for function in CALLED {
+            assert!(
+                binding.contains(&format!("sample_core::{function}(")),
+                "{language:?} does not call {function}"
+            );
+        }
+        assert!(!binding.contains("static_chars"), "{language:?}");
+        assert!(!binding.contains("compile_error!"), "{language:?}");
+    }
+}
+
+#[test]
+fn every_rust_binding_keeps_the_string_and_vector_borrows_it_can_lend() {
+    let api_names: Vec<&str> = CORE
+        .lines()
+        .filter_map(|line| line.trim_start().strip_prefix("pub fn "))
+        .filter_map(|line| line.split('(').next())
+        .filter(|name| name.starts_with("plain_"))
+        .collect();
+    assert!(api_names.contains(&"plain_opt_vec_strings"), "{api_names:?}");
+    for (language, backend) in backends() {
+        let root = tempfile::tempdir().expect("tempdir");
+        generate(root.path(), language, backend, CORE);
+        let binding = binding_sources(root.path());
+        for function in &api_names {
+            assert!(
+                binding.contains(&format!("sample_core::{function}(")),
+                "{language:?} does not call {function}"
+            );
+        }
+    }
+}
+
 #[test]
 #[ignore = "requires PHP with development headers"]
 fn php_unit_enum_returns() {
     compile(Language::Php, &PhpBackend, UNIT_ENUMS, None);
+}
+
+#[test]
+#[ignore = "requires PHP with development headers"]
+fn php_unit_enum_returns_without_serde_or_debug() {
+    compile(Language::Php, &PhpBackend, BARE_ENUMS, None);
 }
 
 #[test]
@@ -124,12 +251,13 @@ fn php_returns_a_serde_unit_enum_without_requiring_debug() {
     assert!(!binding.contains("{:?}"), "{binding}");
 }
 
-/// Assert that the PHP binding of `core` formats the return of `sample_core::{function}()` with `Debug`.
+/// Assert that the PHP binding of `core` names the return of `sample_core::{function}()` through
+/// `AlefVariantName`, not through serde.
 fn assert_php_formats_with_debug(core: &str, function: &str) {
     let root = tempfile::tempdir().expect("tempdir");
     let manifest = generate(root.path(), Language::Php, &PhpBackend, core);
     let binding = std::fs::read_to_string(manifest.with_file_name("src").join("lib.rs")).expect("binding source");
-    let expected = format!("format!(\"{{:?}}\", sample_core::{function}())");
+    let expected = format!("AlefVariantName::alef_variant_name(&sample_core::{function}())");
     assert!(binding.contains(&expected), "{binding}");
 }
 
@@ -151,7 +279,7 @@ pub fn bare() -> Bare { Bare::First }
     let binding = std::fs::read_to_string(manifest.with_file_name("src").join("lib.rs")).expect("binding source");
     for call in ["sample_core::data()", "sample_core::bare()"] {
         assert!(
-            binding.contains(&format!("format!(\"{{:?}}\", {call})")),
+            binding.contains(&format!("AlefVariantName::alef_variant_name(&{call})")),
             "{call}: {binding}"
         );
     }

@@ -14,6 +14,7 @@ use crate::backends::php::gen_bindings::types::{
     self, gen_enum_constants, gen_flat_data_enum, gen_flat_data_enum_from_impls, gen_flat_data_enum_methods,
     gen_php_struct, is_tagged_data_enum, is_untagged_data_enum,
 };
+use crate::backends::php::gen_bindings::variant_names::{VARIANT_NAME_TRAIT, variant_name_impl};
 use crate::backends::php::layout::php_class_output_dir;
 use crate::backends::php::naming::{php_autoload_namespace, php_ext_api_class_name, php_root_exception_name};
 use crate::backends::php::type_map::PhpMapper;
@@ -39,6 +40,26 @@ fn serializes_as_variant_string(enum_def: &crate::core::ir::EnumDef) -> bool {
             .iter()
             .chain(&enum_def.excluded_variants)
             .all(|variant| variant.fields.is_empty() && !variant.originally_had_data_fields && !variant.serde_untagged)
+}
+
+/// Whether a function or method returns the enum `name`, by itself or, with `wrapped`, in an
+/// `Option` or a `Vec`.
+fn returns_enum(api: &ApiSurface, name: &str, wrapped: bool) -> bool {
+    let methods = api
+        .types
+        .iter()
+        .flat_map(|typ| &typ.methods)
+        .map(|method| &method.return_type);
+    api.functions
+        .iter()
+        .map(|function| &function.return_type)
+        .chain(methods)
+        .any(|ty| match ty {
+            TypeRef::Optional(inner) | TypeRef::Vec(inner) if wrapped => {
+                matches!(inner.as_ref(), TypeRef::Named(named) if named == name)
+            }
+            other => matches!(other, TypeRef::Named(named) if named == name),
+        })
 }
 
 pub(super) fn generate_bindings(api: &ApiSurface, config: &ResolvedCrateConfig) -> anyhow::Result<Vec<GeneratedFile>> {
@@ -77,7 +98,7 @@ pub(super) fn generate_bindings(api: &ApiSurface, config: &ResolvedCrateConfig) 
         .cloned()
         .collect();
 
-    // Only a plain unit enum with serde serializes to a string; every other one keeps `Debug`. ~keep
+    // Only a plain unit enum with serde serializes to a string; `variant_names` covers the others. ~keep
     let debug_enum_names: AHashSet<String> = api
         .enums
         .iter()
@@ -420,8 +441,17 @@ pub(super) fn generate_bindings(api: &ApiSurface, config: &ResolvedCrateConfig) 
         }
     }
 
+    if !mapper.enum_names.is_empty() {
+        builder.add_item(VARIANT_NAME_TRAIT);
+    }
     for enum_def in &api.enums {
         let is_host_enum = crate::codegen::cfg::is_host_owned_rust_path(&core_import, &enum_def.rust_path);
+        // Only a returned enum is named, and a data enum, whose name needs `Debug`, only when it is
+        // returned by itself: an `Option` or `Vec` of one is written as JSON. ~keep
+        let unit = !mapper.json_string_enum_names.contains(&enum_def.name);
+        if mapper.enum_names.contains(&enum_def.name) && returns_enum(api, &enum_def.name, unit) {
+            builder.add_item(&variant_name_impl(enum_def, is_host_enum, &configured_features_set));
+        }
         if is_tagged_data_enum(enum_def) {
             builder.add_item(&gen_flat_data_enum(enum_def, &mapper, Some(&php_namespace)));
             builder.add_item(&gen_flat_data_enum_methods(

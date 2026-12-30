@@ -16,7 +16,7 @@ fn php_expr_is_already_arc(expr: &str) -> bool {
 ///
 /// For enum returns:
 /// - json_string_enum_names: externally-tagged data enums (have data variants); need serde_json::to_string()
-/// - string_enum_names: pure unit enums; use serde_json::to_value().as_str() path
+/// - string_enum_names: pure unit enums; call `AlefVariantName::alef_wire_name` (see `variant_names`)
 pub(crate) fn php_wrap_return(
     expr: &str,
     return_type: &TypeRef,
@@ -89,17 +89,11 @@ pub(crate) fn php_wrap_return(
                 }
             } else if string_enum_names.contains(n.as_str()) {
                 if returns_cow {
-                    format!(
-                        "serde_json::to_value(&{expr}.into_owned()).ok().and_then(|v| v.as_str().map(std::string::ToString::to_string)).unwrap_or_default()"
-                    )
+                    format!("{expr}.into_owned().alef_wire_name()")
                 } else if returns_ref {
-                    format!(
-                        "serde_json::to_value(&{expr}.clone()).ok().and_then(|v| v.as_str().map(std::string::ToString::to_string)).unwrap_or_default()"
-                    )
+                    format!("{expr}.clone().alef_wire_name()")
                 } else {
-                    format!(
-                        "serde_json::to_value(&{expr}).ok().and_then(|v| v.as_str().map(std::string::ToString::to_string)).unwrap_or_default()"
-                    )
+                    format!("{expr}.alef_wire_name()")
                 }
             } else {
                 if returns_cow {
@@ -159,17 +153,11 @@ pub(crate) fn php_wrap_return(
                     }
                 } else if string_enum_names.contains(n.as_str()) {
                     if returns_cow {
-                        format!(
-                            "{expr}.map(|v| serde_json::to_value(v.into_owned()).ok().and_then(|j| j.as_str().map(std::string::ToString::to_string)).unwrap_or_default())"
-                        )
+                        format!("{expr}.map(|v| v.into_owned().alef_wire_name())")
                     } else if returns_ref {
-                        format!(
-                            "{expr}.map(|v| serde_json::to_value(&v.clone()).ok().and_then(|j| j.as_str().map(std::string::ToString::to_string)).unwrap_or_default())"
-                        )
+                        format!("{expr}.map(|v| v.clone().alef_wire_name())")
                     } else {
-                        format!(
-                            "{expr}.map(|v| serde_json::to_value(&v).ok().and_then(|j| j.as_str().map(std::string::ToString::to_string)).unwrap_or_default())"
-                        )
+                        format!("{expr}.map(|v| v.alef_wire_name())")
                     }
                 } else {
                     if returns_cow {
@@ -236,13 +224,9 @@ pub(crate) fn php_wrap_return(
                     }
                 } else if string_enum_names.contains(n.as_str()) {
                     if returns_ref {
-                        format!(
-                            "{expr}.iter().map(|v| serde_json::to_value(v).ok().and_then(|j| j.as_str().map(std::string::ToString::to_string)).unwrap_or_default()).collect()"
-                        )
+                        format!("{expr}.iter().map(|v| v.alef_wire_name()).collect()")
                     } else {
-                        format!(
-                            "{expr}.into_iter().map(|v| serde_json::to_value(&v).ok().and_then(|j| j.as_str().map(std::string::ToString::to_string)).unwrap_or_default()).collect()"
-                        )
+                        format!("{expr}.into_iter().map(|v| v.alef_wire_name()).collect()")
                     }
                 } else {
                     if returns_ref {

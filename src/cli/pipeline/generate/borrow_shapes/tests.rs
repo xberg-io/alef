@@ -4,12 +4,15 @@ const SOURCE: &str = "
 #[derive(Clone, serde::Serialize, serde::Deserialize)]
 pub struct Input { pub size: u32 }
 
+#[derive(serde::Serialize, serde::Deserialize)]
+pub struct Unique { pub size: u32 }
+
 #[derive(Clone)]
 pub struct Client { size: u32 }
 
 impl Client {
     pub fn open() -> Client { todo!() }
-    pub fn check(&self, value: &Box<Input>) -> u32 { todo!() }
+    pub fn check(&self, value: &std::rc::Rc<Input>) -> u32 { todo!() }
 }
 
 pub fn slice_refs(value: &[&Input]) -> u32 { todo!() }
@@ -20,20 +23,21 @@ pub fn boxed(value: &Box<Input>) -> u32 { todo!() }
 pub fn arced(value: &std::sync::Arc<Input>) -> u32 { todo!() }
 pub fn slice_boxed(value: &[Box<Input>]) -> u32 { todo!() }
 pub fn static_chars(value: &'static [char]) -> u32 { todo!() }
+pub fn static_input(value: &'static Input) -> u32 { todo!() }
+pub fn counted(value: &std::rc::Rc<Input>) -> u32 { todo!() }
+pub fn boxed_refs(value: &[&Box<Input>]) -> u32 { todo!() }
+pub fn boxed_unique(value: &Box<Unique>) -> u32 { todo!() }
 
 pub fn plain(value: &Input, many: &[Input], maybe: Option<&[Input]>, vec: &Vec<Input>) -> u32 { todo!() }
 pub fn strings(a: &[&String], b: &[&char], c: Option<&[&str]>, d: &Vec<String>) -> u32 { todo!() }
 ";
 
-const REPORTED: [&str; 8] = [
-    "function arced",
-    "function boxed",
-    "function opt_slice_refs",
-    "function opt_vec",
-    "function ref_opt",
-    "function slice_boxed",
-    "function slice_refs",
+const REPORTED: [&str; 5] = [
+    "function boxed_refs",
+    "function boxed_unique",
+    "function counted",
     "function static_chars",
+    "function static_input",
 ];
 
 fn reported(language: Language, extra_config: &str) -> Vec<String> {
@@ -81,8 +85,8 @@ fn should_not_report_a_language_that_is_not_covered() {
 
 #[test]
 fn should_not_report_excluded_items_or_a_suppressed_code() {
-    let excluded = "[crates.python]\nexclude_types = [\"Client\"]\nexclude_functions = [\"arced\", \"boxed\", \
-                    \"opt_slice_refs\", \"opt_vec\", \"ref_opt\", \"slice_boxed\", \"slice_refs\"]\n";
+    let excluded = "[crates.python]\nexclude_types = [\"Client\"]\nexclude_functions = [\"boxed_refs\", \
+                    \"boxed_unique\", \"counted\", \"static_input\"]\n";
     assert_eq!(reported(Language::Python, excluded), ["function static_chars"]);
     let directory = tempfile::tempdir().expect("temporary directory");
     let source = directory.path().join("lib.rs");

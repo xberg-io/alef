@@ -1,2 +1,2 @@
 {{ let_bindings }}let result = {{ core_call }}.map_err({% if error_converter %}{{ error_converter }}{% else %}alef_php_err{% endif %})?;
-    Ok(format!("{:?}", result))
+    Ok(AlefVariantName::alef_variant_name(&result))
