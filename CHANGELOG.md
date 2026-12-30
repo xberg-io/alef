@@ -46,6 +46,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Registry-mode `go mod tidy` defers only a version that is not published yet. A checksum failure is fatal, other
+  failures are reported as themselves and are fatal under `--strict`, and a `GOPROXY` you set, `off` included, is
+  left alone (#1421).
 - Go e2e and test apps require testify only when a generated file imports it and spell `go.mod` as
   `go mod tidy` does. Registry mode now runs `go mod tidy` (with `GOPROXY=direct`), deferring it only when it
   fails, and the stage cache misses when an unstamped output was edited (#1421).

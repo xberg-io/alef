@@ -266,7 +266,7 @@ fn format_language(
     // it is dependency resolution, not formatting) so the Go suite builds.
     if lang == "go" {
         if defer_resolution {
-            run_published_go_mod_tidy(&dir_path, lang, strict, deferred)?;
+            run_published_go_mod_tidy(&|| std::process::Command::new("go"), &dir_path, lang, strict, deferred)?;
         } else {
             run_go_mod_tidy(&dir_path, lang, strict, deferred)?;
         }
@@ -489,7 +489,20 @@ pub fn warn_deferred_for_crate(crate_name: &str, deferred: &[DeferredFormatting]
 /// that says the output was left unformatted.
 fn report_deferred(crate_name: Option<&str>, deferred: &[DeferredFormatting]) {
     let scope = crate_name.map_or_else(String::new, |name| format!("[{name}] "));
-    let (missing, unpublished): (Vec<_>, Vec<_>) = deferred.iter().partition(|entry| entry.is_missing_toolchain());
+    let (missing, resolving): (Vec<_>, Vec<_>) = deferred.iter().partition(|entry| entry.is_missing_toolchain());
+    let (unpublished, failed): (Vec<_>, Vec<_>) = resolving
+        .into_iter()
+        .partition(|entry| entry.reason == UNPUBLISHED_VERSION_REASON);
+    if !failed.is_empty() {
+        warn!(
+            "{scope}{} dependency-resolution step(s) failed, so their output is incomplete. Fix the \
+             cause, or re-run with --strict to make this fatal:",
+            failed.len()
+        );
+        for entry in failed {
+            warn!("  {entry}");
+        }
+    }
     if !missing.is_empty() {
         warn!(
             "{scope}{} formatting step(s) skipped — the executable is not installed, so that \
@@ -524,10 +537,6 @@ fn report_deferred(crate_name: Option<&str>, deferred: &[DeferredFormatting]) {
 fn run_in_dir(program: &str, args: &[&str], dir: &Path, lang: &str) -> Result<(), ShellFailure> {
     let mut command = std::process::Command::new(program);
     command.args(args);
-    run_command_in_dir(command, dir, lang)
-}
-
-fn run_command_in_dir(mut command: std::process::Command, dir: &Path, lang: &str) -> Result<(), ShellFailure> {
     let step = std::iter::once(command.get_program())
         .chain(command.get_args())
         .map(std::ffi::OsStr::to_string_lossy)
@@ -557,36 +566,78 @@ fn run_go_mod_tidy(dir: &Path, lang: &str, strict: bool, deferred: &mut Vec<Defe
     }
 }
 
+/// What `go mod tidy` prints when the pinned version is not there yet.
+const UNPUBLISHED_MARKERS: [&str; 4] = ["unknown revision", "no matching versions", "404 Not Found", "410 Gone"];
+
+/// What it prints when a download does not match its checksum.
+const CHECKSUM_MARKERS: [&str; 2] = ["SECURITY ERROR", "checksum mismatch"];
+
 /// `go mod tidy` for a registry-mode module, whose pin resolves only once it is published.
 ///
-/// `GOPROXY=direct` asks the version control host itself: proxy.golang.org caches "unknown
-/// revision", which would hide a version tagged right after this run. ~keep
+/// Only a missing version is deferred as unpublished. A checksum failure is always fatal; any
+/// other failure is fatal under `strict` and otherwise recorded with what `go` said. ~keep
 fn run_published_go_mod_tidy(
+    go: &dyn Fn() -> std::process::Command,
     dir: &Path,
     lang: &str,
     strict: bool,
     deferred: &mut Vec<DeferredFormatting>,
 ) -> anyhow::Result<()> {
-    let mut command = std::process::Command::new("go");
-    command
-        .args(["mod", "tidy"])
-        .env("GOPROXY", "direct")
-        .env("GOWORK", "off");
-    match run_command_in_dir(command, dir, "go") {
-        Ok(()) => Ok(()),
-        Err(failure) if failure.executable_missing => {
-            resolve_shell_failure(failure, lang, GO_MOD_TIDY_STEP, strict, deferred)
-        }
-        Err(failure) => {
-            warn!("{:#}", failure.error);
-            deferred.push(DeferredFormatting {
-                language: lang.to_owned(),
-                step: GO_MOD_TIDY_STEP.to_owned(),
-                reason: UNPUBLISHED_VERSION_REASON.to_owned(),
-            });
-            Ok(())
-        }
+    let mut command = go();
+    command.args(["mod", "tidy"]).env("GOWORK", "off").current_dir(dir);
+    if uses_public_proxy(go, dir) {
+        // proxy.golang.org caches "unknown revision", which would hide a version tagged right
+        // after this run. ~keep
+        command.env("GOPROXY", "direct");
     }
+    let output = match command.output() {
+        Ok(output) if output.status.success() => return Ok(()),
+        Ok(output) => output,
+        Err(error) => {
+            let failure = ShellFailure {
+                executable_missing: error.kind() == std::io::ErrorKind::NotFound,
+                error: anyhow::Error::new(error).context(format!("failed to run {GO_MOD_TIDY_STEP} for {lang}")),
+            };
+            return resolve_shell_failure(failure, lang, GO_MOD_TIDY_STEP, strict, deferred);
+        }
+    };
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    let failure = format!(
+        "{GO_MOD_TIDY_STEP} exited with {} in {}: {}",
+        output.status,
+        dir.display(),
+        stderr.trim()
+    );
+    let reported = |markers: &[&str]| markers.iter().any(|marker| stderr.contains(marker));
+    let checksum_failed = reported(&CHECKSUM_MARKERS);
+    let unpublished = !checksum_failed && reported(&UNPUBLISHED_MARKERS);
+    if checksum_failed || (strict && !unpublished) {
+        anyhow::bail!(failure);
+    }
+    warn!("{failure}");
+    deferred.push(DeferredFormatting {
+        language: lang.to_owned(),
+        step: GO_MOD_TIDY_STEP.to_owned(),
+        reason: if unpublished {
+            UNPUBLISHED_VERSION_REASON.to_owned()
+        } else {
+            failure
+        },
+    });
+    Ok(())
+}
+
+/// Whether `go` is left on its default module proxy. A proxy the user chose, `off` included, is
+/// never overridden. ~keep
+fn uses_public_proxy(go: &dyn Fn() -> std::process::Command, dir: &Path) -> bool {
+    let Ok(output) = go().args(["env", "GOPROXY"]).current_dir(dir).output() else {
+        return false;
+    };
+    output.status.success()
+        && matches!(
+            String::from_utf8_lossy(&output.stdout).trim(),
+            "" | "https://proxy.golang.org" | "https://proxy.golang.org,direct" | "https://proxy.golang.org|direct"
+        )
 }
 
 /// Format `.ex`/`.exs` in the e2e Elixir directory with `mix format`.
@@ -611,3 +662,7 @@ fn run_dart_format(dir: &Path, lang: &str, strict: bool, deferred: &mut Vec<Defe
 #[cfg(test)]
 #[path = "format_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "format_go_tidy_tests.rs"]
+mod go_tidy_tests;
