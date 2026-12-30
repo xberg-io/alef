@@ -221,7 +221,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `System.Collections.Generic`, `System.Linq` and `System.Text.Json` when only inline arguments need them (#1394).
 - `alef all` validates the Rust call module and function that the generated tests import (#1379).
 - Generated e2e tests and snippets no longer declare `result` twice when a fixture argument is also named `result`
-  (#1387).
+  (#1387, #1451).
 - Dart e2e tests and snippets pass a typed `config` object by name when the wrapper declares `{T? config}` (#1393).
 - Dart e2e builds `u64` and `usize` lists as `Uint64List` with `BigInt` elements, opaque methods returning `Option` or
   `Vec` of widened integers convert them, and the Dart API docs show `BigInt` for `u64`.
