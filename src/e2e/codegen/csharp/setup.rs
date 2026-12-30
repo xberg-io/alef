@@ -730,6 +730,8 @@ pub(super) fn csharp_object_initializer_with_enums(
             // The alef.toml config uses camelCase keys (e.g., "codeBlockStyle"), but fixture
             // JSON uses snake_case keys (e.g., "code_block_style"). So we check both.
             let camel_key = key.to_lower_camel_case();
+            // The declared type beats a mapping keyed by the field name alone. ~keep
+            let declared_scalar = is_declared_scalar_field(type_name, key, type_defs);
             let cs_val = if files.iter().any(|file| file.field == field_pointer) {
                 format!(
                     "System.IO.File.ReadAllBytes(\"{}\")",
@@ -740,7 +742,7 @@ pub(super) fn csharp_object_initializer_with_enums(
                 .or_else(|| enum_fields.get(camel_key.as_str()))
                 .map(String::as_str)
                 .or(implicit_enum_type)
-                .filter(|_| !val.is_array())
+                .filter(|_| !val.is_array() && !declared_scalar)
             {
                 // Enum: EnumType.Member
                 if val.is_null() {
@@ -807,6 +809,7 @@ pub(super) fn csharp_object_initializer_with_enums(
             } else if let Some(nested_type) = nested_types
                 .get(key.as_str())
                 .or_else(|| nested_types.get(camel_key.as_str()))
+                .filter(|_| !declared_scalar)
             {
                 // Explicit nested type mapping: deserialize via JsonSerializer using the binding's custom converters.
                 // This handles sealed records, custom JsonConverters, and sealed unions correctly.
@@ -833,6 +836,26 @@ pub(super) fn csharp_object_initializer_with_enums(
         })
         .collect();
     format!("new {} {{ {} }}", csharp_type_name(type_name), props.join(", "))
+}
+
+/// Whether the IR declares `type_name.field_name` with a type that no binding type can stand in
+/// for. A sanitized field's recorded type is a stand-in, so it does not count.
+fn is_declared_scalar_field(type_name: &str, field_name: &str, type_defs: &[crate::core::ir::TypeDef]) -> bool {
+    type_defs
+        .iter()
+        .find(|definition| definition.name == type_name)
+        .and_then(|definition| definition.fields.iter().find(|field| field.name == field_name))
+        .filter(|field| !field.sanitized)
+        .is_some_and(|field| {
+            let ty = match &field.ty {
+                TypeRef::Optional(inner) => inner.as_ref(),
+                other => other,
+            };
+            matches!(
+                ty,
+                TypeRef::String | TypeRef::Char | TypeRef::Path | TypeRef::Primitive(_)
+            )
+        })
 }
 
 /// Convert enum values in a JSON object to lowercase to match C# [JsonPropertyName] attributes.
@@ -909,6 +932,49 @@ mod tests {
             );
 
             assert_eq!(rendered, format!("new ExtractConfig {{ OutputFormat = {expected} }}"));
+        }
+    }
+
+    /// GH#1427: `nested_types` and `enum_fields` are keyed by field name alone, so a `model`
+    /// mapping for one struct must not retype another struct's declared `String` field.
+    #[test]
+    fn a_declared_scalar_field_is_a_literal_whatever_the_name_keyed_maps_say() {
+        let type_defs = vec![TypeDef {
+            name: "LlmConfig".to_string(),
+            fields: vec![
+                FieldDef {
+                    name: "model".to_string(),
+                    ty: TypeRef::String,
+                    ..FieldDef::default()
+                },
+                FieldDef {
+                    name: "fallback_model".to_string(),
+                    ty: TypeRef::Optional(Box::new(TypeRef::String)),
+                    ..FieldDef::default()
+                },
+            ],
+            ..TypeDef::default()
+        }];
+        let obj = serde_json::json!({ "model": "openai/fixture", "fallback_model": "local/fixture" });
+        let mapped = HashMap::from([
+            ("model".to_string(), "EmbeddingModelType".to_string()),
+            ("fallback_model".to_string(), "EmbeddingModelType".to_string()),
+        ]);
+
+        for (enum_fields, nested_types) in [(HashMap::new(), mapped.clone()), (mapped, HashMap::new())] {
+            let rendered = csharp_object_initializer(
+                obj.as_object().expect("object"),
+                "LlmConfig",
+                &enum_fields,
+                &nested_types,
+                &type_defs,
+                &[],
+                "",
+            );
+
+            assert!(rendered.contains("Model = \"openai/fixture\""), "{rendered}");
+            assert!(rendered.contains("FallbackModel = \"local/fixture\""), "{rendered}");
+            assert!(!rendered.contains("EmbeddingModelType"), "{rendered}");
         }
     }
 

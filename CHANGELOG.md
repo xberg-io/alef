@@ -49,6 +49,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   only when used. Error field checks compare `u64` and `usize` values as `BigInt`.
 - C#: a documentation snippet defaults a config argument to the type the executable E2E test constructs, not to
   the default call's `options_type`, which did not compile for a call whose argument names its own type (#1425).
+- C#: E2E initializers write a declared scalar field, such as a `String` `model`, as a literal, whatever a
+  `nested_types` or `enum_fields` entry keyed by that field name says, which did not compile (#1427).
 - Node: a call given an `AbortSignal` no longer overflows the JavaScript thread's stack ("Maximum call stack size
   exceeded", or a V8 abort) when its arguments are large. The cancellable sibling now holds the export's future on the
   heap (#1402).
