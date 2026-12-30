@@ -993,4 +993,78 @@ exclude_types = ["App", "RouteConfig", "RouteBuilder"]
             }
         }
     }
+
+    /// GH#1424: the desktop bridge builds from a surface of its own, so every external it declares
+    /// must still have an export in the JNI crate.
+    #[test]
+    fn the_desktop_jni_bridge_declares_nothing_an_exclusion_removed_from_the_jni_crate() {
+        use crate::core::backend::Backend;
+        use crate::core::config::NewAlefConfig;
+        use crate::core::ir::{ApiSurface, MethodDef, ReceiverKind, TypeDef};
+
+        let raw: NewAlefConfig = toml::from_str(
+            r#"
+[workspace]
+languages = ["kotlin", "kotlin_android", "jni", "ffi"]
+
+[[crates]]
+name = "demo"
+sources = ["src/lib.rs"]
+
+[crates.kotlin]
+ffi_style = "jni"
+package = "dev.sample_crate"
+
+[crates.ffi]
+exclude_types = ["RouteBuilder"]
+"#,
+        )
+        .unwrap();
+        let config = raw.resolve().unwrap().remove(0);
+        let opaque = |name: &str, methods: Vec<MethodDef>| TypeDef {
+            name: name.into(),
+            rust_path: format!("demo::{name}"),
+            is_opaque: true,
+            methods,
+            ..Default::default()
+        };
+        let returns = |name: &str, ty: &str| MethodDef {
+            name: name.into(),
+            return_type: TypeRef::Named(ty.into()),
+            receiver: Some(ReceiverKind::Ref),
+            ..Default::default()
+        };
+        let api = ApiSurface {
+            crate_name: "demo".into(),
+            types: vec![
+                opaque(
+                    "Client",
+                    vec![returns("builder", "RouteBuilder"), returns("kept", "Kept")],
+                ),
+                opaque("RouteBuilder", vec![]),
+                opaque("Kept", vec![]),
+            ],
+            ..ApiSurface::default()
+        };
+
+        let rust = emit_lib_rs(&api, &config);
+        let kotlin: String = crate::backends::kotlin::KotlinBackend
+            .generate_bindings(&api, &config)
+            .expect("kotlin bindings generate")
+            .into_iter()
+            .map(|file| file.content)
+            .collect();
+
+        let declared: Vec<&str> = kotlin
+            .split("external fun ")
+            .skip(1)
+            .filter_map(|rest| rest.split('(').next())
+            .collect();
+        assert!(declared.contains(&"nativeFreeKept"), "{kotlin}");
+        for name in declared {
+            assert!(rust.contains(&format!("_{name}(")), "{name} has no export:\n{rust}");
+        }
+        assert!(!kotlin.contains("RouteBuilder"), "{kotlin}");
+        assert!(!rust.contains("RouteBuilder("), "{rust}");
+    }
 }

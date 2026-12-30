@@ -867,8 +867,11 @@ fn generate_jvm(api: &ApiSurface, config: &ResolvedCrateConfig) -> anyhow::Resul
 }
 
 fn generate_jni(api: &ApiSurface, config: &ResolvedCrateConfig) -> anyhow::Result<Vec<GeneratedFile>> {
-    let mut files = vec![jni_emitter::emit_jni_bridge_object(api, config)];
-    if let Some(client_file) = jni_emitter::emit_jni_client_class(api, config, None) {
+    // The JNI crate exports nothing for these types, so the bridge must not declare it. ~keep
+    let exclude_types = crate::backends::kotlin_android::effective_exclude_types(config);
+    let exported = crate::backends::kotlin_android::api_without_excluded_types(api, &exclude_types);
+    let mut files = vec![jni_emitter::emit_jni_bridge_object(&exported, config)];
+    if let Some(client_file) = jni_emitter::emit_jni_client_class(&exported, config, None) {
         files.push(client_file);
     }
     let package = jni_emitter::jni_kotlin_package(config);
