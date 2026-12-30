@@ -941,7 +941,8 @@ pub(super) fn generate_bindings(api: &ApiSurface, config: &ResolvedCrateConfig) 
     }];
 
     let extension_name = config.php_extension_name();
-    let config_m4 = generate_config_m4(&extension_name, &config.name);
+    let feature_gate = config.php.as_ref().and_then(|php| php.feature_gate.as_deref());
+    let config_m4 = generate_config_m4(&extension_name, &config.name, feature_gate);
     let mut config_m4_path = PathBuf::from(&output_dir);
     config_m4_path.pop();
     config_m4_path.pop();

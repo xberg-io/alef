@@ -44,6 +44,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- PHP: `config.m4` builds and installs a loadable extension with `phpize`, and passes `[crates.php] feature_gate` to
+  cargo (#1441).
 - FFI services: a configurator that changes the service in place (`&mut self`), or that can fail, compiles and
   reports its error.
 - FFI services: every registration function has a `_with_context_free` form that takes a destructor for `context`,
