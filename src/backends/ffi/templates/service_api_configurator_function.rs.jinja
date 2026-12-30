@@ -18,16 +18,34 @@ pub extern "C" fn {{ fn_name }}(
     // Take the inner box out, transform it, and put the result back. The opaque
     // shell stays at the same address so the caller's handle remains valid.
     match with_handle_mut::<{{ opaque_name }}, _>(owner, |service| {
-        let inner = match service.inner.take() {
+        let {% if in_place %}mut {% endif %}inner = match service.inner.take() {
             Some(boxed) => *boxed,
-            None => return false,
+            None => return Err(None),
         };
+{% if in_place and fallible %}
+        let result = inner.{{ method_name }}({{ call_args }}).map(drop);
+        service.inner = Some(Box::new(inner));
+        result.map_err(|error| Some(error.to_string()))
+{% elif in_place %}
+        inner.{{ method_name }}({{ call_args }});
+        service.inner = Some(Box::new(inner));
+        Ok::<(), Option<String>>(())
+{% elif fallible %}
+        let next = inner.{{ method_name }}({{ call_args }}).map_err(|error| Some(error.to_string()))?;
+        service.inner = Some(Box::new(next));
+        Ok(())
+{% else %}
         service.inner = Some(Box::new(inner.{{ method_name }}({{ call_args }})));
-        true
+        Ok::<(), Option<String>>(())
+{% endif %}
     }) {
-        Ok(true) => owner,
-        Ok(false) => {
+        Ok(Ok(())) => owner,
+        Ok(Err(None)) => {
             set_last_error(ALEF_INVALID_HANDLE_ERROR, "the service was already consumed");
+            0
+        }
+        Ok(Err(Some(message))) => {
+            set_last_error(ALEF_FFI_INVALID_ARGUMENT_ERROR, &message);
             0
         }
         Err(error) => { set_handle_error(&error); 0 }

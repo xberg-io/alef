@@ -351,6 +351,10 @@ impl Owner {{
 struct ServiceOpaque {{ inner: Option<Owner> }}
 struct Handler;
 fn set_handle_error(_: &HandleError) {{}}
+const ALEF_INVALID_HANDLE_ERROR: i32 = 1;
+fn set_last_error(_: i32, message: &str) {{
+    panic!("the owner is live, so no handle error is expected: {{message}}");
+}}
 static LAST_ERROR: std::sync::Mutex<Option<String>> = std::sync::Mutex::new(None);
 fn set_last_error_from(error: &dyn std::any::Any, message: &str) {{
     assert!(error.is::<DomainError>(), "the domain error must reach the last-error channel");
@@ -471,6 +475,10 @@ fn insert_handle<T>(_value: T) -> Result<u64, HandleError> {{
     Ok(1)
 }}
 fn set_handle_error(_: &HandleError) {{}}
+const ALEF_INVALID_HANDLE_ERROR: i32 = 1;
+fn set_last_error(_: i32, message: &str) {{
+    panic!("the owner is live, so no handle error is expected: {{message}}");
+}}
 static LAST_ERROR: std::sync::Mutex<Option<String>> = std::sync::Mutex::new(None);
 fn set_last_error_from(error: &dyn std::any::Any, message: &str) {{
     assert!(error.is::<DomainError>(), "the domain error must reach the last-error channel");

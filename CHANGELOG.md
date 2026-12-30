@@ -44,6 +44,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- FFI services: a configurator that changes the service in place (`&mut self`), or that can fail, compiles and
+  reports its error.
 - FFI services: every registration function has a `_with_context_free` form that takes a destructor for `context`,
   called once when the handler is dropped, also when registration fails. A handler reports why it failed with
   `<prefix>_service_set_handler_error` before returning null. Every non-zero service return now sets the last error,

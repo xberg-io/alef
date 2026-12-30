@@ -16,7 +16,9 @@ pub extern "C" fn {{ variant_fn_name }}(
     response_free: extern "C" fn(*mut c_char),
     context: *mut c_void{{ param_decls }}
 ) -> i32 {
-    {{ variant_fn_name }}_with_context_free(owner, callback, response_free, context, None{{ param_names }})
+    catch_ffi_panic(1, || {
+        {{ variant_fn_name }}_with_context_free(owner, callback, response_free, context, None{{ param_names }})
+    })
 }
 
 /// `{{ variant_fn_name }}` with a destructor for `context`.

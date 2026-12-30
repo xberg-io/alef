@@ -20,8 +20,8 @@ use crate::codegen::c_consumer;
 use crate::core::backend::GeneratedFile;
 use crate::core::config::ResolvedCrateConfig;
 use crate::core::ir::{
-    ApiSurface, EntrypointKind, HandlerContractDef, RegistrationDef, RegistrationVariant, ServiceDef, TypeRef,
-    WrapperConstructorArg,
+    ApiSurface, EntrypointKind, HandlerContractDef, ReceiverKind, RegistrationDef, RegistrationVariant, ServiceDef,
+    TypeRef, WrapperConstructorArg,
 };
 use heck::ToUpperCamelCase;
 use std::path::PathBuf;
@@ -806,6 +806,9 @@ fn gen_configurator_function(
         "service_api_configurator_function.rs.jinja",
         crate::alef_context! {
             method_name => cfg.name.clone(),
+            // A `&mut self` configurator changes the service in place; any other one returns it.
+            in_place => matches!(cfg.receiver, Some(ReceiverKind::Ref | ReceiverKind::RefMut)),
+            fallible => cfg.error_type.is_some(),
             new_fn_name => c_consumer::service_new_symbol(prefix, &service.name),
             fn_name,
             opaque_name => opaque_name.to_owned(),

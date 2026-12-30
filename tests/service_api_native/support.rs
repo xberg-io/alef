@@ -20,10 +20,12 @@ license = "MIT"
 
 [crates.ffi]
 prefix = "sample"
+lib_name = "sample_core_ffi"
 
 [[crates.services]]
 owner_type = "App"
 constructor = "new"
+configurators = ["config"]
 [[crates.services.registrations]]
 method = "route"
 callback_param = "handler"
