@@ -44,6 +44,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Python, Ruby and Node/WASM E2E trait-bridge stubs return the value a fixture authors in
+  `input.backend.<method>`, including for struct returns, so an assertion can show the backend was called
+  (#1403).
 - Go, Java, C#, Zig, Swift and Kotlin E2E tests and snippets leave out, with a warning, a call the configured
   features compile out. The Kotlin JVM JNI bridge no longer declares externs for excluded types (#1450).
 - Extraction resolves a `Default` constant imported from another module or a sibling crate, integer arithmetic

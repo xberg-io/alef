@@ -1,0 +1,277 @@
+//! A trait-bridge stub returns what its fixture authors in `input.backend`, so an assertion on
+//! the value shows the registered backend was called (#1403). The generated tests run against
+//! stand-ins for the binding; a missing toolchain skips the run unless `ALEF_REQUIRE_<TOOL>` is set.
+
+use std::path::Path;
+use std::process::{Command, Output};
+
+use alef::core::config::NewAlefConfig;
+use alef::core::ir::{MethodDef, ParamDef, PrimitiveType, TypeDef, TypeRef};
+
+const RECEIPT: &str = r#"{"id":"invokes_backend","description":"the registered backend is called",
+  "call":"register_backend",
+  "input":{"backend":{"name":"test-backend","supports_language":true,
+                      "process_image":{"content":"receipt from the stub"}}},
+  "follow_up":[{"call":"extract","input":{"path":"page.png"},
+    "assertions":[{"type":"equals","value":"receipt from the stub"}]}]}"#;
+
+fn generate(language: &str, test_file: &str) -> String {
+    let directory = tempfile::tempdir().expect("tempdir");
+    let fixtures = directory.path().join("fixtures/contract");
+    std::fs::create_dir_all(&fixtures).expect("fixtures directory");
+    std::fs::write(fixtures.join("receipt.json"), RECEIPT).expect("fixture");
+    let config: NewAlefConfig = toml::from_str(&format!(
+        r#"
+[workspace]
+languages = ["ffi", "{language}"]
+
+[[crates]]
+name = "sample"
+sources = ["src/lib.rs"]
+
+[[crates.trait_bridges]]
+trait_name = "Backend"
+super_trait = "Plugin"
+register_fn = "register_backend"
+unregister_fn = "unregister_backend"
+
+[crates.e2e]
+fixtures = '{fixtures}'
+output = "e2e"
+
+[crates.e2e.packages.node]
+name = "sample"
+
+[crates.e2e.call]
+function = "extract"
+module = "sample"
+
+[crates.e2e.calls.register_backend]
+function = "register_backend"
+returns_void = true
+[[crates.e2e.calls.register_backend.args]]
+name = "backend"
+field = "input.backend"
+type = "test_backend"
+trait = "Backend"
+
+[crates.e2e.calls.extract]
+function = "extract"
+result_var = "result"
+result_is_simple = true
+[[crates.e2e.calls.extract.args]]
+name = "path"
+field = "input.path"
+type = "string"
+"#,
+        fixtures = directory.path().join("fixtures").display()
+    ))
+    .expect("config parses");
+    let resolved = config.clone().resolve().expect("config resolves").remove(0);
+    let e2e = config.crates[0].e2e.clone().expect("e2e config");
+    let parameter = |name: &str, ty: TypeRef| ParamDef {
+        name: name.to_string(),
+        ty,
+        ..ParamDef::default()
+    };
+    let backend = TypeDef {
+        name: "Backend".to_string(),
+        rust_path: "sample::Backend".to_string(),
+        is_trait: true,
+        methods: vec![
+            MethodDef {
+                name: "supports_language".to_string(),
+                params: vec![parameter("language", TypeRef::String)],
+                return_type: TypeRef::Primitive(PrimitiveType::Bool),
+                has_default_impl: true,
+                ..MethodDef::default()
+            },
+            MethodDef {
+                name: "process_image".to_string(),
+                params: vec![parameter("image", TypeRef::Bytes)],
+                return_type: TypeRef::Named("Document".to_string()),
+                ..MethodDef::default()
+            },
+        ],
+        ..TypeDef::default()
+    };
+    let (files, error) = alef::e2e::generate_e2e(
+        &resolved,
+        &e2e,
+        Some(&[language.to_string()]),
+        &[backend],
+        &[],
+        &[],
+        &[],
+    )
+    .expect("generation succeeds");
+    assert!(error.is_none(), "{language}: {error:?}");
+    files
+        .into_iter()
+        .find(|file| file.path.ends_with(test_file))
+        .unwrap_or_else(|| panic!("{language}: no {test_file}"))
+        .content
+}
+
+fn available(tool: &str, probe: &[&str]) -> bool {
+    let found = Command::new(tool)
+        .args(probe)
+        .output()
+        .is_ok_and(|output| output.status.success());
+    let required = format!("ALEF_REQUIRE_{}", tool.to_uppercase());
+    assert!(
+        found || std::env::var_os(&required).is_none(),
+        "{required} is set but {tool} is unavailable"
+    );
+    found
+}
+
+fn write(root: &Path, path: &str, content: &str) {
+    let path = root.join(path);
+    std::fs::create_dir_all(path.parent().expect("parent")).expect("directory");
+    std::fs::write(path, content).expect("source");
+}
+
+fn run(root: &Path, tool: &str, arguments: &[&str]) -> Output {
+    Command::new(tool)
+        .args(arguments)
+        .current_dir(root)
+        .output()
+        .unwrap_or_else(|error| panic!("run {tool}: {error}"))
+}
+
+/// The run passes against a binding that calls the backend and fails against one that never does.
+fn assert_receipt(tool: &str, source: &str, outcome: impl Fn(bool) -> Output) {
+    for calls_backend in [true, false] {
+        let output = outcome(calls_backend);
+        let report = format!(
+            "{}{}",
+            String::from_utf8_lossy(&output.stdout),
+            String::from_utf8_lossy(&output.stderr)
+        );
+        assert_eq!(output.status.success(), calls_backend, "{tool}\n{report}\n{source}");
+        if !calls_backend {
+            assert!(report.contains("receipt from the stub"), "{tool}\n{report}");
+        }
+    }
+}
+
+#[test]
+fn python_stub_returns_the_authored_receipt() {
+    let source = generate("python", "test_contract.py");
+    if !available("python3", &["--version"]) {
+        return;
+    }
+    assert_receipt("python3", &source, |calls_backend| {
+        let directory = tempfile::tempdir().expect("tempdir");
+        let root = directory.path();
+        let body = if calls_backend {
+            "    assert backend.supports_language('xx')\n    return backend.process_image(b'')['content']\n"
+        } else {
+            "    return 'plain text'\n"
+        };
+        write(
+            root,
+            "sample.py",
+            &format!(
+                "registry = []\ndef register_backend(backend):\n    registry.append(backend)\n\
+                 def unregister_backend(name):\n    registry.clear()\n\
+                 def extract(path):\n    backend = registry[0]\n{body}"
+            ),
+        );
+        write(root, "pytest.py", "");
+        write(root, "test_contract.py", &source);
+        write(
+            root,
+            "probe.py",
+            "import test_contract\ntest_contract.test_invokes_backend()\n",
+        );
+        run(root, "python3", &["probe.py"])
+    });
+}
+
+#[test]
+fn ruby_stub_returns_the_authored_receipt() {
+    let source = generate("ruby", "contract_spec.rb");
+    if !available("ruby", &["-e", "require 'rspec/core'"]) {
+        return;
+    }
+    assert_receipt("ruby", &source, |calls_backend| {
+        let directory = tempfile::tempdir().expect("tempdir");
+        let root = directory.path();
+        // The stand-in reads the one field it needs, so the run needs no native `json` gem. ~keep
+        let body = if calls_backend {
+            "raise 'declined' unless @backend.supports_language('xx')\n\
+             @backend.process_image('')[/\"content\":\"([^\"]*)\"/, 1]"
+        } else {
+            "'plain text'"
+        };
+        write(
+            root,
+            "sample.rb",
+            &format!(
+                "module Sample\n  def self.register_backend(backend, *)\n    @backend = backend\n  end\n\
+                 def self.unregister_backend(_name)\n    @backend = nil\n  end\n\
+                 def self.extract(_path)\n{body}\n  end\nend\n"
+            ),
+        );
+        write(root, "json.rb", "");
+        write(root, "contract_spec.rb", &source);
+        let runner = "require 'rspec/core'; exit RSpec::Core::Runner.run(['contract_spec.rb'])";
+        run(root, "ruby", &["-I", ".", "-e", runner])
+    });
+}
+
+#[test]
+fn node_stub_returns_the_authored_receipt() {
+    let source = generate("node", "contract.test.ts");
+    if !available("node", &["--version"]) {
+        return;
+    }
+    assert_receipt("node", &source, |calls_backend| {
+        let directory = tempfile::tempdir().expect("tempdir");
+        let root = directory.path();
+        let body = if calls_backend {
+            "if (!registry[0].supportsLanguage('xx')) throw new Error('declined');\n\
+             return JSON.parse(registry[0].processImage(null)).content;"
+        } else {
+            "return 'plain text';"
+        };
+        write(root, "package.json", r#"{"type":"module"}"#);
+        let sample = format!(
+            "const registry = [];\nexport const Document = null;\n\
+             export function registerBackend(backend) {{ registry.push(backend); }}\n\
+             export function unregisterBackend() {{ registry.length = 0; }}\n\
+             export function extract() {{ {body} }}\n"
+        );
+        let vitest = "import assert from 'node:assert/strict';\nexport const cases = [];\n\
+                      export function describe(_name, body) { body(); }\n\
+                      export function it(_name, body) { cases.push(body); }\n\
+                      export function expect(actual) { return {\n\
+                        toBe: (expected) => assert.equal(actual, expected),\n\
+                        toEqual: (expected) => assert.deepEqual(actual, expected),\n\
+                        toBeDefined: () => assert.notEqual(actual, undefined),\n\
+                        not: { toThrow: () => actual() },\n\
+                      }; }\n";
+        for (package, code) in [("sample", sample.as_str()), ("vitest", vitest)] {
+            write(
+                root,
+                &format!("node_modules/{package}/package.json"),
+                r#"{"type":"module","exports":{".":"./index.js"}}"#,
+            );
+            write(root, &format!("node_modules/{package}/index.js"), code);
+        }
+        write(root, "contract.test.ts", &source);
+        write(
+            root,
+            "probe.mjs",
+            "import { cases } from 'vitest';\nawait import('./contract.test.ts');\n\
+             for (const run of cases) await run();\n",
+        );
+        run(
+            root,
+            "node",
+            &["--experimental-strip-types", "--no-warnings", "probe.mjs"],
+        )
+    });
+}

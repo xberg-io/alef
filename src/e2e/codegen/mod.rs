@@ -56,6 +56,7 @@ pub(crate) mod field_skip;
 mod file_inputs;
 pub(crate) mod fixture_refusal;
 pub(crate) mod follow_up;
+mod stub_returns;
 pub(crate) use follow_up::{declares_assertions, with_follow_up_steps};
 #[cfg(test)]
 mod free_function_call_tests;

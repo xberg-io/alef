@@ -568,6 +568,16 @@ fn emit_ts_stub_method(
         other => defaults.emit_default(other),
     };
     let return_type = ts_stub_return_type(&method.return_type, enums, wasm_type_prefix);
+    let default_val = match fixture_backend_value(backend_input, &method.name) {
+        // A struct crosses the bridge as JSON text, so an authored one is serialized. ~keep
+        Some(value) if matches!(&method.return_type, crate::core::ir::TypeRef::Named(_)) && value.is_object() => {
+            format!("\"{}\" as unknown as {return_type}", escape_js(&value.to_string()))
+        }
+        Some(value) if matches!(&method.return_type, crate::core::ir::TypeRef::Vec(_)) && value.is_array() => {
+            value.to_string()
+        }
+        _ => default_val,
+    };
 
     if method.is_async {
         let _ = writeln!(
