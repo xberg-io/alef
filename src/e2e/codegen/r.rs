@@ -36,8 +36,8 @@ impl E2eCodegen for RCodegen {
         e2e_config: &E2eConfig,
         config: &ResolvedCrateConfig,
         type_defs: &[crate::core::ir::TypeDef],
-        _enums: &[crate::core::ir::EnumDef],
-        _functions: &[crate::core::ir::FunctionDef],
+        enums: &[crate::core::ir::EnumDef],
+        functions: &[crate::core::ir::FunctionDef],
         errors: &[crate::core::ir::ErrorDef],
     ) -> Result<Vec<GeneratedFile>> {
         let lang = self.language_name();
@@ -128,6 +128,8 @@ impl E2eCodegen for RCodegen {
                     config,
                     type_defs,
                     errors,
+                    functions,
+                    enums,
                 },
             );
             files.push(GeneratedFile {
@@ -197,6 +199,8 @@ fn render_snippet_in_session(
             config,
             type_defs,
             &[],
+            session.functions(),
+            session.enums(),
         );
     }
     let body = test_case

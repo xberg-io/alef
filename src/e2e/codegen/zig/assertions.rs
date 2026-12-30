@@ -542,6 +542,32 @@ pub(super) fn render_assertion(
         return;
     }
 
+    if crate::e2e::codegen::string_list::try_render(
+        out,
+        assertion,
+        field_resolver,
+        |value| {
+            crate::e2e::codegen::string_list::json_array_element_fragments(value)
+                .map(|fragment| {
+                    format!(
+                        "std.mem.indexOf(u8, {result_var}, \"{}\") != null",
+                        escape_zig(&fragment)
+                    )
+                })
+                .join(" or ")
+        },
+        " or ",
+        |expected, check| {
+            if expected {
+                format!("    try testing.expect({check});")
+            } else {
+                format!("    try testing.expect(!({check}));")
+            }
+        },
+    ) {
+        return;
+    }
+
     // Bare-result assertions on `?T` (Optional) translate to null-checks instead
     // of `.len`. Mirrors the same behaviour in kotlin.rs (bare_result_is_option).
     let bare_result_is_option = result_is_option && assertion.field.as_deref().filter(|f| !f.is_empty()).is_none();

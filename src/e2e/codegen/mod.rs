@@ -95,6 +95,9 @@ pub(crate) mod snippet_error_branch;
 pub mod streaming_assertions;
 #[cfg(test)]
 mod streaming_result_binding_tests;
+pub(crate) mod string_list;
+#[cfg(test)]
+mod string_list_tests;
 pub mod swift;
 mod swift_visitors;
 pub mod typescript;

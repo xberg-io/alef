@@ -23,6 +23,24 @@ pub(super) fn render_assertion(
     is_streaming: bool,
     variant_access: &super::enum_variant_access::PhpVariantAccess<'_>,
 ) {
+    if crate::e2e::codegen::string_list::try_render(
+        out,
+        assertion,
+        field_resolver,
+        |value| {
+            format!(
+                "in_array(\"{}\", ${result_var}, true)",
+                crate::e2e::escape::escape_php(value)
+            )
+        },
+        " || ",
+        |expected, check| {
+            let verb = if expected { "True" } else { "False" };
+            format!("        $this->assert{verb}({check}, \"list membership mismatch\");")
+        },
+    ) {
+        return;
+    }
     // Handle synthetic / derived fields before the is_valid_for_result check
     // so they are never treated as struct property accesses on the result.
     if let Some(f) = &assertion.field {

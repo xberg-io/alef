@@ -97,6 +97,26 @@ pub fn render_assertion_with_streaming(
     streaming_item_type: Option<&str>,
     is_streaming: bool,
 ) {
+    if !is_error_context
+        && crate::e2e::codegen::string_list::try_render(
+            out,
+            assertion,
+            field_resolver,
+            |value| {
+                format!(
+                    "{result_var}.iter().any(|item| *item == {})",
+                    crate::e2e::escape::rust_raw_string(value)
+                )
+            },
+            " || ",
+            |expected, check| {
+                let not = if expected { "" } else { "!" };
+                format!("    assert!({not}({check}), \"list membership mismatch: {{:?}}\", {result_var});")
+            },
+        )
+    {
+        return;
+    }
     // Vec<T> result: iterate per-element so each assertion checks every element.
     // Field-path assertions become `for r in &{result} { <assert using r> }`.
     // Length-style assertions on the Vec itself (no field path) operate on the

@@ -58,6 +58,28 @@ pub(super) fn render_assertion(out: &mut String, context: &AssertionRenderContex
     if super::assertion_mock_capture::try_render_mock_capture_assertion(out, assertion) {
         return;
     }
+    if crate::e2e::codegen::string_list::try_render(
+        out,
+        assertion,
+        context.field_resolver,
+        |value| {
+            format!(
+                "slices.Contains({}, {})",
+                context.effective_result_var,
+                crate::e2e::escape::go_string_literal(value)
+            )
+        },
+        " || ",
+        |expected, check| {
+            let not = if expected { "!" } else { "" };
+            format!(
+                "\tif {not}({check}) {{\n\t\tt.Errorf(\"list membership mismatch: %v\", {})\n\t}}",
+                context.effective_result_var
+            )
+        },
+    ) {
+        return;
+    }
     if enum_collection::try_render(out, context, assertion) {
         return;
     }

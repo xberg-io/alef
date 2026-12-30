@@ -1475,6 +1475,25 @@ pub(super) fn render_test_function_impl(
             if super::assertion_mock_capture::try_render_mock_capture_assertion(out, assertion) {
                 continue;
             }
+            if raw_type == "char*"
+                && crate::e2e::codegen::string_list::try_render(
+                    out,
+                    assertion,
+                    field_resolver,
+                    |value| {
+                        crate::e2e::codegen::string_list::json_array_element_fragments(value)
+                            .map(|fragment| format!("strstr({result_var}, \"{}\") != NULL", escape_c(&fragment)))
+                            .join(" || ")
+                    },
+                    " || ",
+                    |expected, check| {
+                        let not = if expected { "" } else { "!" };
+                        format!("    assert({not}({check}) && \"list membership mismatch\");")
+                    },
+                )
+            {
+                continue;
+            }
             if raw_type == "char*" && super::list_element::try_render(out, assertion, result_var, field_resolver) {
                 continue;
             }

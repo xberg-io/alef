@@ -41,6 +41,19 @@ pub(super) fn render_assertion(
         return;
     }
 
+    if crate::e2e::codegen::string_list::try_render(
+        out,
+        assertion,
+        field_resolver,
+        |value| format!("\"{}\" in {result_var}", escape_elixir(value)),
+        " or ",
+        |expected, check| {
+            let verb = if expected { "assert" } else { "refute" };
+            format!("      {verb} {check}")
+        },
+    ) {
+        return;
+    }
     // Handle synthetic / derived fields before the is_valid_for_result check
     // so they are never treated as struct field accesses on the result.
     if let Some(f) = &assertion.field {

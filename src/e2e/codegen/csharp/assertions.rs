@@ -52,6 +52,20 @@ pub(super) fn render_assertion(
         return;
     }
 
+    if crate::e2e::codegen::string_list::try_render(
+        out,
+        assertion,
+        field_resolver,
+        |value| format!("{result_var}.Contains(\"{}\")", escape_csharp(value)),
+        " || ",
+        |expected, check| {
+            let verb = if expected { "True" } else { "False" };
+            format!("        Assert.{verb}({check}, \"list membership mismatch\");")
+        },
+    ) {
+        return;
+    }
+
     // Byte-buffer returns: emit length-based assertions instead of struct-field
     // accessors. The result is a `byte[]` and has no named fields like
     // `result.Audio` or `result.Content`.

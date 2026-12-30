@@ -334,6 +334,9 @@ pub(super) fn render_test_file(category: &str, fixtures: &[&Fixture], context: G
     if needs_strings {
         let _ = writeln!(out, "\t\"strings\"");
     }
+    if body.contains("slices.Contains(") {
+        let _ = writeln!(out, "\t\"slices\"");
+    }
     let _ = writeln!(out, "\t\"testing\"");
     if needs_assert {
         let _ = writeln!(out);
