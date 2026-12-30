@@ -207,7 +207,15 @@ pub(in crate::backends::pyo3::gen_bindings) fn gen_api_py(
 
     for func in &api.functions {
         for param in &func.params {
-            if let Some((name, _)) = classify_param_type(&param.ty) {
+            let mut names = AHashSet::new();
+            if super::map_fields::holds_map(&param.ty) {
+                collect_named_types(&param.ty, &mut names);
+            } else if let Some((name, _)) = classify_param_type(&param.ty) {
+                names.insert(name.to_string());
+            }
+            let mut names: Vec<_> = names.into_iter().collect();
+            names.sort();
+            for name in &names {
                 collect_needed(name, &default_types, &mut needed_converters, &mut visited);
             }
         }
@@ -547,6 +555,7 @@ pub(in crate::backends::pyo3::gen_bindings) fn gen_api_py(
         &bridge_param_names,
         &options_field_bridges,
         &default_types,
+        &enum_names,
         &data_enum_names,
         &return_type_names,
         &reexported_names,

@@ -52,6 +52,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Python: an `async` method of a dataclass-style struct runs the core method instead of raising
   `NotImplementedError`, where the binding would delegate the same method if it were not `async` (#1452).
 - Python and other Rust backends: a struct field holding a list of maps of structs compiles (#1453).
+- Python: a function parameter that is a map of structs or enums compiles and accepts the public
+  dataclasses; the shared Rust backends convert the map values into their core types (#1454).
 - Python: a dataclass field holding a map of dataclasses or enums, including `HashMap<String, Vec<Nested>>`, converts
   to the native class instead of raising `TypeError` (#1415).
 - Python: the accessors of a data enum with a single variant no longer emit an unreachable `_` arm, which failed the

@@ -1,5 +1,7 @@
 use crate::codegen::checked_int::checked_r_number_expr;
-use crate::codegen::conversions::helpers::{apply_param_newtype_to_core, needs_f64_cast, needs_i32_cast};
+use crate::codegen::conversions::helpers::{
+    apply_param_newtype_to_core, map_holds_named, needs_f64_cast, needs_i32_cast,
+};
 use crate::core::ir::{CoreWrapper, ParamDef, TypeRef};
 use ahash::AHashSet;
 
@@ -68,6 +70,56 @@ fn apply_param_newtype_argument(expr: &str, param: &ParamDef, promoted: bool) ->
     }
 }
 
+/// The argument for a map whose values are binding structs or enums, or lists of them, which the
+/// core function takes as their core types. Each value is converted on the way into a map of the
+/// kind the core declares.
+fn named_map_argument(p: &ParamDef, opaque_types: &AHashSet<String>, promoted: bool) -> Option<String> {
+    let TypeRef::Map(_, value) = &p.ty else {
+        return None;
+    };
+    let (element, in_list) = match value.as_ref() {
+        TypeRef::Vec(element) => (element.as_ref(), true),
+        other => (other, false),
+    };
+    let converts =
+        map_holds_named(&p.ty) && !matches!(element, TypeRef::Named(name) if opaque_types.contains(name.as_str()));
+    if !converts || p.sanitized || p.newtype_wrapper.is_some() {
+        return None;
+    }
+    let value = if in_list {
+        "v.into_iter().map(Into::into).collect()"
+    } else {
+        "v.into()"
+    };
+    let collect = |map: &str| {
+        let kind = if p.map_is_btree {
+            "std::collections::BTreeMap"
+        } else if p.map_is_ahash {
+            "ahash::AHashMap"
+        } else {
+            "std::collections::HashMap"
+        };
+        format!("{map}.into_iter().map(|(k, v)| (k, {value})).collect::<{kind}<_, _>>()")
+    };
+    let borrow = match (p.is_ref, p.is_mut) {
+        (true, true) => "&mut ",
+        (true, false) => "&",
+        _ => "",
+    };
+    Some(if p.optional && !promoted {
+        let mapped = format!("{}.map(|m| {})", p.name, collect("m"));
+        match (p.is_ref, p.is_mut) {
+            (true, true) => format!("{mapped}.as_mut()"),
+            (true, false) => format!("{mapped}.as_ref()"),
+            _ => mapped,
+        }
+    } else if promoted {
+        format!("{borrow}{}", collect(&format!("{}.unwrap_or_default()", p.name)))
+    } else {
+        format!("{borrow}{}", collect(&p.name))
+    })
+}
+
 /// The argument for the optional opaque handle `name`, which the binding holds as `inner: Arc<T>`.
 ///
 /// A callee borrowing the value takes `Option<&T>`, and no deref coercion reaches inside an
@@ -100,6 +152,9 @@ fn gen_call_args_vec_inner(params: &[ParamDef], opaque_types: &AHashSet<String>,
             if let Some(argument) =
                 crate::codegen::str_slices::str_slice_argument(p, &format!("{}{unwrap_suffix}", p.name))
             {
+                return argument;
+            }
+            if let Some(argument) = named_map_argument(p, opaque_types, promoted) {
                 return argument;
             }
             if p.newtype_wrapper.is_some() {
@@ -410,6 +465,9 @@ fn gen_call_args_with_let_bindings_inner(
             if let Some(argument) =
                 crate::codegen::str_slices::str_slice_argument(p, &format!("{}{unwrap_suffix}", p.name))
             {
+                return argument;
+            }
+            if let Some(argument) = named_map_argument(p, opaque_types, promoted) {
                 return argument;
             }
             if let TypeRef::Primitive(prim) = &p.ty {
