@@ -115,6 +115,7 @@ pub(in crate::backends::rustler::gen_bindings) fn gen_nif_async_function(
             .params
             .iter()
             .map(|p| {
+                let argument = (|| {
                 if let TypeRef::Named(n) = &p.ty
                     && default_types.contains(n) {
                         let core_ty = resolve_core_type_path(n, types_by_name, core_import);
@@ -278,6 +279,8 @@ pub(in crate::backends::rustler::gen_bindings) fn gen_nif_async_function(
                     }
                     _ => p.name.clone(),
                 }
+                })();
+                crate::codegen::borrow_shapes::rewrap(p, opaque_types, argument)
             })
             .collect();
 

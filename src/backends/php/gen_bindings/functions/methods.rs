@@ -498,7 +498,7 @@ pub(crate) fn gen_static_method(
             matches!(&method.return_type, TypeRef::Named(n) if mapper.debug_enum_names.contains(n.as_str()));
         if method.error_type.is_some() {
             if is_enum_return {
-                format!("{core_call}.map(|val| format!(\"{{:?}}\", val)).map_err(alef_php_err)")
+                format!("{core_call}.map(|val| AlefVariantName::alef_variant_name(&val)).map_err(alef_php_err)")
             } else {
                 let wrap = php_wrap_return(
                     "val",
@@ -519,7 +519,7 @@ pub(crate) fn gen_static_method(
                 }
             }
         } else if is_enum_return {
-            format!("format!(\"{{:?}}\", {core_call})")
+            format!("AlefVariantName::alef_variant_name(&{core_call})")
         } else {
             php_wrap_return(
                 &core_call,

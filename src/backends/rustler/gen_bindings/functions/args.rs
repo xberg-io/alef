@@ -10,7 +10,10 @@ pub(super) fn gen_rustler_method_call_args(
 ) -> String {
     params
         .iter()
-        .map(|p| method_call_arg(p, opaque_types, default_types))
+        .map(|p| {
+            let argument = method_call_arg(p, opaque_types, default_types);
+            crate::codegen::borrow_shapes::rewrap(p, opaque_types, argument)
+        })
         .collect::<Vec<_>>()
         .join(", ")
 }

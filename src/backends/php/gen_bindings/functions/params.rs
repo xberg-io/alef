@@ -150,7 +150,13 @@ pub(super) fn apply_default_param_substitutions(
                     if param.is_mut {
                         format!("{php_name}_core.get_or_insert_default()")
                     } else {
-                        format!("&{php_name}_core.unwrap_or_default()")
+                        // The binding holds an `Option`, but the core parameter itself is not one. ~keep
+                        let core = crate::core::ir::ParamDef {
+                            optional: false,
+                            ..param.clone()
+                        };
+                        let plain = format!("&{php_name}_core.unwrap_or_default()");
+                        crate::codegen::borrow_shapes::rewrap(&core, &AHashSet::new(), plain)
                     }
                 } else {
                     format!("{term}.unwrap_or_default()")

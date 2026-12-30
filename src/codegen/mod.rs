@@ -4,6 +4,7 @@
 pub(crate) mod template_env;
 
 pub(crate) mod binding_projection;
+pub(crate) mod borrow_shapes;
 pub mod builder;
 pub mod c_consumer;
 pub mod cfg;

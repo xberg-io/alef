@@ -1,6 +1,7 @@
 //! A binding receives `Vec<String>` for a core `&[String]` or `&[&str]` parameter. Every call-argument
 //! builder lends it through [`str_slice_argument`], so no builder depends on a separate binding.
 
+use crate::codegen::borrow_shapes::{Borrow, classify, generic_argument, rewrap};
 use crate::core::ir::{ParamDef, TypeRef};
 
 /// How the source spells a borrowed parameter that a binding can lend.
@@ -41,19 +42,6 @@ fn lending(param: &ParamDef, element: fn(&syn::Type) -> bool) -> Option<Lending>
         target => (target, false),
     };
     element(item).then_some(Lending { borrows_vec })
-}
-
-/// The type argument of `ty` when it is spelled `wrapper<T>`.
-fn generic_argument<'a>(ty: &'a syn::Type, wrapper: &str) -> Option<&'a syn::Type> {
-    let syn::Type::Path(path) = ty else { return None };
-    let segment = path.path.segments.last().filter(|segment| segment.ident == wrapper)?;
-    let syn::PathArguments::AngleBracketed(arguments) = &segment.arguments else {
-        return None;
-    };
-    arguments.args.iter().find_map(|argument| match argument {
-        syn::GenericArgument::Type(inner) => Some(inner),
-        _ => None,
-    })
 }
 
 /// A path without generic arguments, such as `Doc` or `crate::Doc`.
@@ -124,20 +112,19 @@ pub(crate) fn is_str_slice(param: &ParamDef) -> bool {
     str_slice_lending(param).is_some()
 }
 
-/// Whether `param` is a `&Struct` or `&[Struct]` (optionally in `Option`) that a binding can lend from
-/// an owned conversion of its own value. `Option<&Vec<Struct>>` is not: the builders lend an optional
-/// vector as a slice.
+/// Whether `param` borrows a struct or enum that a binding can lend from an owned conversion of its
+/// own value, converted by [`crate::codegen::borrow_shapes::rewrap`] where the core spells a wrapper.
 pub(crate) fn is_borrowed_dto(param: &ParamDef, opaque_types: &ahash::AHashSet<String>) -> bool {
-    let named = match &param.ty {
-        TypeRef::Named(name) => Some(name),
-        TypeRef::Vec(inner) => match inner.as_ref() {
-            TypeRef::Named(name) => Some(name),
-            _ => None,
-        },
-        _ => None,
+    let element = match &param.ty {
+        TypeRef::Vec(inner) => inner.as_ref(),
+        other => other,
     };
-    named.is_some_and(|name| !opaque_types.contains(name.as_str()))
-        && lending(param, is_plain_path).is_some_and(|lending| !(param.optional && lending.borrows_vec))
+    matches!(element, TypeRef::Named(name) if !opaque_types.contains(name.as_str()))
+        && param.is_ref
+        && !param.is_mut
+        && !param.sanitized
+        && param.newtype_wrapper.is_none()
+        && classify(param) != Borrow::Unsupported
 }
 
 /// Whether every parameter converts to its core argument for a builder that lends with
@@ -178,14 +165,11 @@ pub(crate) fn lend_optional_bindings(
         .filter(|p| p.optional && matches!(p.ty, TypeRef::Named(_)) && is_borrowed_dto(p, opaque_types))
         .fold(call_args, |args, p| {
             let bound = format!("{}_core", p.name);
+            // The builder wrote the owned binding, converted for a wrapped shape. ~keep
+            let written = rewrap(p, opaque_types, bound.clone());
+            let lent = rewrap(p, opaque_types, format!("{bound}.as_ref()"));
             args.split(", ")
-                .map(|arg| {
-                    if arg == bound {
-                        format!("{bound}.as_ref()")
-                    } else {
-                        arg.to_string()
-                    }
-                })
+                .map(|arg| if arg == written { lent.clone() } else { arg.to_string() })
                 .collect::<Vec<_>>()
                 .join(", ")
         })

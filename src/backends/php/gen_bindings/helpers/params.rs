@@ -241,96 +241,110 @@ pub(crate) fn gen_php_call_args_vec(
     params
         .iter()
         .map(|p| {
-            let php_name = to_php_name(&p.name);
-            if let Some(argument) = crate::codegen::str_slices::str_slice_argument(p, &php_name) {
-                return argument;
-            }
-            if let Some(wrapper) = &p.newtype_wrapper {
-                return crate::codegen::conversions::helpers::apply_field_newtype_to_core(
-                    &php_name, &p.ty, p.optional, wrapper,
-                );
-            }
-            match &p.ty {
-                TypeRef::Primitive(prim) if needs_i64_cast(prim) => {
-                    let core_ty = core_prim_str(prim);
-                    if p.optional {
-                        format!("{php_name}.map(|v| {})", checked_int_expr("v", core_ty, &p.name))
-                    } else {
-                        checked_int_expr(&php_name, core_ty, &p.name)
-                    }
+            let argument = (|| {
+                let php_name = to_php_name(&p.name);
+                if let Some(argument) = crate::codegen::str_slices::str_slice_argument(p, &php_name) {
+                    return argument;
                 }
-                TypeRef::Named(name) if opaque_types.contains(name.as_str()) => {
-                    if p.optional {
-                        opaque_optional_arg(&php_name, p)
-                    } else {
-                        format!("&{php_name}.inner")
-                    }
+                if let Some(wrapper) = &p.newtype_wrapper {
+                    return crate::codegen::conversions::helpers::apply_field_newtype_to_core(
+                        &php_name, &p.ty, p.optional, wrapper,
+                    );
                 }
-                TypeRef::Named(name) if enum_names.contains(name.as_str()) => {
-                    if p.optional {
-                        super::optional_enum_expr(name, &php_name)
-                    } else {
-                        super::required_enum_expr(name, &php_name)
+                match &p.ty {
+                    TypeRef::Primitive(prim) if needs_i64_cast(prim) => {
+                        let core_ty = core_prim_str(prim);
+                        if p.optional {
+                            format!("{php_name}.map(|v| {})", checked_int_expr("v", core_ty, &p.name))
+                        } else {
+                            checked_int_expr(&php_name, core_ty, &p.name)
+                        }
                     }
-                }
-                TypeRef::Named(_) => {
-                    if p.optional {
-                        format!("{php_name}.map(|v| v.clone().into())")
-                    } else {
-                        format!("{php_name}.clone().into()")
+                    TypeRef::Named(name) if opaque_types.contains(name.as_str()) => {
+                        if p.optional {
+                            opaque_optional_arg(&php_name, p)
+                        } else {
+                            format!("&{php_name}.inner")
+                        }
                     }
-                }
-                TypeRef::String | TypeRef::Char => {
-                    if p.optional {
-                        if p.is_ref {
-                            format!("{php_name}.as_deref()")
+                    TypeRef::Named(name) if enum_names.contains(name.as_str()) => {
+                        if p.optional {
+                            super::optional_enum_expr(name, &php_name)
+                        } else {
+                            super::required_enum_expr(name, &php_name)
+                        }
+                    }
+                    TypeRef::Named(_) => {
+                        if p.optional {
+                            format!("{php_name}.map(|v| v.clone().into())")
+                        } else {
+                            format!("{php_name}.clone().into()")
+                        }
+                    }
+                    TypeRef::String | TypeRef::Char => {
+                        if p.optional {
+                            if p.is_ref {
+                                format!("{php_name}.as_deref()")
+                            } else {
+                                php_name
+                            }
+                        } else if p.is_ref {
+                            format!("&{php_name}")
                         } else {
                             php_name
                         }
-                    } else if p.is_ref {
-                        format!("&{php_name}")
-                    } else {
-                        php_name
                     }
-                }
-                TypeRef::Path => {
-                    if p.optional {
-                        if p.is_ref {
-                            format!("{php_name}.as_deref().map(std::path::Path::new)")
-                        } else {
-                            format!("{php_name}.map(std::path::PathBuf::from)")
-                        }
-                    } else if p.is_ref {
-                        format!("std::path::Path::new(&{php_name})")
-                    } else {
-                        format!("std::path::PathBuf::from({php_name})")
-                    }
-                }
-                TypeRef::Bytes if p.core_wrapper == CoreWrapper::Bytes => php_core_bytes_argument(&php_name, p),
-                TypeRef::Bytes => {
-                    if p.optional {
-                        if p.is_ref {
-                            format!("{php_name}.as_ref().map(|s| &s.0[..])")
-                        } else {
-                            format!("{php_name}.map(|b| b.0)")
-                        }
-                    } else if p.is_ref {
-                        format!("&{php_name}.0[..]")
-                    } else {
-                        format!("{php_name}.0")
-                    }
-                }
-                TypeRef::Vec(inner) => {
-                    if let TypeRef::Named(name) = inner.as_ref() {
-                        if !opaque_types.contains(name.as_str()) {
+                    TypeRef::Path => {
+                        if p.optional {
                             if p.is_ref {
-                                if p.optional {
-                                    format!("{php_name}_core.as_ref().map(|v| &v[..])")
+                                format!("{php_name}.as_deref().map(std::path::Path::new)")
+                            } else {
+                                format!("{php_name}.map(std::path::PathBuf::from)")
+                            }
+                        } else if p.is_ref {
+                            format!("std::path::Path::new(&{php_name})")
+                        } else {
+                            format!("std::path::PathBuf::from({php_name})")
+                        }
+                    }
+                    TypeRef::Bytes if p.core_wrapper == CoreWrapper::Bytes => php_core_bytes_argument(&php_name, p),
+                    TypeRef::Bytes => {
+                        if p.optional {
+                            if p.is_ref {
+                                format!("{php_name}.as_ref().map(|s| &s.0[..])")
+                            } else {
+                                format!("{php_name}.map(|b| b.0)")
+                            }
+                        } else if p.is_ref {
+                            format!("&{php_name}.0[..]")
+                        } else {
+                            format!("{php_name}.0")
+                        }
+                    }
+                    TypeRef::Vec(inner) => {
+                        if let TypeRef::Named(name) = inner.as_ref() {
+                            if !opaque_types.contains(name.as_str()) {
+                                if p.is_ref {
+                                    if p.optional {
+                                        format!("{php_name}_core.as_ref().map(|v| &v[..])")
+                                    } else {
+                                        format!("&{php_name}_core")
+                                    }
                                 } else {
-                                    format!("&{php_name}_core")
+                                    format!("{php_name}_core")
                                 }
                             } else {
-                                format!("{php_name}_core")
+                                if p.optional {
+                                    if p.is_ref {
+                                        format!("{php_name}.as_deref()")
+                                    } else {
+                                        php_name
+                                    }
+                                } else if p.is_ref {
+                                    format!("&{php_name}[..]")
+                                } else {
+                                    php_name
+                                }
                             }
                         } else {
                             if p.optional {
@@ -345,51 +359,40 @@ pub(crate) fn gen_php_call_args_vec(
                                 php_name
                             }
                         }
-                    } else {
-                        if p.optional {
-                            if p.is_ref {
-                                format!("{php_name}.as_deref()")
-                            } else {
-                                php_name
-                            }
+                    }
+                    TypeRef::Map(_, _) if p.map_is_ahash && p.map_key_is_cow => {
+                        let bound_name = format!("__{}_ahash", p.name);
+                        if p.optional && p.is_ref {
+                            format!("{bound_name}.as_ref()")
                         } else if p.is_ref {
-                            format!("&{php_name}[..]")
+                            format!("{bound_name}.as_ref().unwrap()")
                         } else {
-                            php_name
+                            bound_name
                         }
                     }
-                }
-                TypeRef::Map(_, _) if p.map_is_ahash && p.map_key_is_cow => {
-                    let bound_name = format!("__{}_ahash", p.name);
-                    if p.optional && p.is_ref {
-                        format!("{bound_name}.as_ref()")
-                    } else if p.is_ref {
-                        format!("{bound_name}.as_ref().unwrap()")
-                    } else {
-                        bound_name
-                    }
-                }
-                TypeRef::Map(_, _) if p.map_is_btree => {
-                    let collect = "iter().map(|(k, v)| (k.clone(), v.clone()))\
+                    TypeRef::Map(_, _) if p.map_is_btree => {
+                        let collect = "iter().map(|(k, v)| (k.clone(), v.clone()))\
                         .collect::<std::collections::BTreeMap<_, _>>()";
-                    if p.optional {
-                        format!("{php_name}.as_ref().map(|m| m.{collect})")
-                    } else if p.is_ref {
-                        format!("&{php_name}.{collect}")
-                    } else {
-                        format!("{php_name}.{collect}")
+                        if p.optional {
+                            format!("{php_name}.as_ref().map(|m| m.{collect})")
+                        } else if p.is_ref {
+                            format!("&{php_name}.{collect}")
+                        } else {
+                            format!("{php_name}.{collect}")
+                        }
                     }
-                }
-                TypeRef::Duration => {
-                    if p.optional {
-                        format!("{php_name}.map(|v| {})", checked_millis_expr("v", &p.name))
-                    } else {
-                        checked_millis_expr(&php_name, &p.name)
+                    TypeRef::Duration => {
+                        if p.optional {
+                            format!("{php_name}.map(|v| {})", checked_millis_expr("v", &p.name))
+                        } else {
+                            checked_millis_expr(&php_name, &p.name)
+                        }
                     }
+                    TypeRef::Json => php_json_decode_expr(&php_name, &p.name, p.optional),
+                    _ => php_name,
                 }
-                TypeRef::Json => php_json_decode_expr(&php_name, &p.name, p.optional),
-                _ => php_name,
-            }
+            })();
+            crate::codegen::borrow_shapes::rewrap(p, opaque_types, argument)
         })
         .collect::<Vec<_>>()
 }
@@ -474,8 +477,9 @@ pub(crate) fn gen_php_named_let_bindings(
                                 "php_let_binding_vec_named.jinja",
                                 crate::alef_context! {
                                     pname => php_param_name.as_str(),
-                                    core_import => core_import,
-                                    name => name.as_str(),
+                                    core_path => crate::codegen::generators::type_paths::resolve_type_path_opt(name, core_import, type_paths),
+                                    decode => super::enum_params::required_enum_expr(name, "item"),
+                                    is_optional => p.optional,
                                 },
                             ));
                         } else {
@@ -529,110 +533,52 @@ pub(crate) fn gen_php_call_args_with_let_bindings_vec(
     params
         .iter()
         .map(|p| {
-            let php_name = to_php_name(&p.name);
-            if let Some(argument) = crate::codegen::str_slices::str_slice_argument(p, &php_name) {
-                return argument;
-            }
-            match &p.ty {
-                TypeRef::Primitive(prim) if needs_i64_cast(prim) => {
-                    let core_ty = core_prim_str(prim);
-                    if p.optional {
-                        format!("{php_name}.map(|v| {})", checked_int_expr("v", core_ty, &p.name))
-                    } else {
-                        checked_int_expr(&php_name, core_ty, &p.name)
-                    }
+            let argument = (|| {
+                let php_name = to_php_name(&p.name);
+                if let Some(argument) = crate::codegen::str_slices::str_slice_argument(p, &php_name) {
+                    return argument;
                 }
-                TypeRef::Named(name) if opaque_types.contains(name.as_str()) => {
-                    let is_mutex = mutex_types.contains(name.as_str());
-                    if p.optional {
-                        if p.is_mut && is_mutex {
-                            format!("{php_name}.as_ref().map(|v| &mut *v.inner.lock().unwrap())")
-                        } else {
-                            opaque_optional_arg(&php_name, p)
-                        }
-                    } else if p.is_mut && is_mutex {
-                        format!("&mut *{php_name}.inner.lock().unwrap()")
-                    } else {
-                        format!("&{php_name}.inner")
-                    }
-                }
-                TypeRef::Named(_) => {
-                    if p.is_ref {
+                match &p.ty {
+                    TypeRef::Primitive(prim) if needs_i64_cast(prim) => {
+                        let core_ty = core_prim_str(prim);
                         if p.optional {
-                            if p.is_mut {
-                                format!("{php_name}_core.as_mut()")
+                            format!("{php_name}.map(|v| {})", checked_int_expr("v", core_ty, &p.name))
+                        } else {
+                            checked_int_expr(&php_name, core_ty, &p.name)
+                        }
+                    }
+                    TypeRef::Named(name) if opaque_types.contains(name.as_str()) => {
+                        let is_mutex = mutex_types.contains(name.as_str());
+                        if p.optional {
+                            if p.is_mut && is_mutex {
+                                format!("{php_name}.as_ref().map(|v| &mut *v.inner.lock().unwrap())")
                             } else {
-                                format!("{php_name}_core.as_ref()")
+                                opaque_optional_arg(&php_name, p)
                             }
-                        } else if p.is_mut {
-                            format!("&mut {php_name}_core")
+                        } else if p.is_mut && is_mutex {
+                            format!("&mut *{php_name}.inner.lock().unwrap()")
                         } else {
-                            format!("&{php_name}_core")
+                            format!("&{php_name}.inner")
                         }
-                    } else {
-                        format!("{php_name}_core")
                     }
-                }
-                TypeRef::String | TypeRef::Char => {
-                    if p.optional {
-                        if p.is_ref {
-                            format!("{php_name}.as_deref()")
-                        } else {
-                            php_name
-                        }
-                    } else if p.is_ref {
-                        format!("&{php_name}")
-                    } else {
-                        php_name
-                    }
-                }
-                TypeRef::Path => {
-                    if p.optional {
-                        if p.is_ref {
-                            format!("{php_name}.as_deref().map(std::path::Path::new)")
-                        } else {
-                            format!("{php_name}.map(std::path::PathBuf::from)")
-                        }
-                    } else if p.is_ref {
-                        format!("std::path::Path::new(&{php_name})")
-                    } else {
-                        format!("std::path::PathBuf::from({php_name})")
-                    }
-                }
-                TypeRef::Bytes if p.core_wrapper == CoreWrapper::Bytes => php_core_bytes_argument(&php_name, p),
-                TypeRef::Bytes => {
-                    if p.optional {
-                        if p.is_ref {
-                            format!("{php_name}.as_ref().map(|s| &s.0[..])")
-                        } else {
-                            format!("{php_name}.map(|b| b.0)")
-                        }
-                    } else if p.is_ref {
-                        format!("&{php_name}.0[..]")
-                    } else {
-                        format!("{php_name}.0")
-                    }
-                }
-                TypeRef::Vec(inner) => {
-                    let uses_binding = if let TypeRef::Named(name) = inner.as_ref() {
-                        !opaque_types.contains(name.as_str())
-                    } else {
-                        false
-                    };
-                    let uses_sanitized_binding =
-                        matches!(inner.as_ref(), TypeRef::String) && p.sanitized && p.original_type.is_some();
-
-                    if uses_binding || uses_sanitized_binding {
+                    TypeRef::Named(_) => {
                         if p.is_ref {
                             if p.optional {
-                                format!("{php_name}_core.as_ref().map(|v| &v[..])")
+                                if p.is_mut {
+                                    format!("{php_name}_core.as_mut()")
+                                } else {
+                                    format!("{php_name}_core.as_ref()")
+                                }
+                            } else if p.is_mut {
+                                format!("&mut {php_name}_core")
                             } else {
                                 format!("&{php_name}_core")
                             }
                         } else {
                             format!("{php_name}_core")
                         }
-                    } else {
+                    }
+                    TypeRef::String | TypeRef::Char => {
                         if p.optional {
                             if p.is_ref {
                                 format!("{php_name}.as_deref()")
@@ -640,56 +586,117 @@ pub(crate) fn gen_php_call_args_with_let_bindings_vec(
                                 php_name
                             }
                         } else if p.is_ref {
-                            format!("&{php_name}[..]")
+                            format!("&{php_name}")
                         } else {
                             php_name
                         }
                     }
-                }
-                TypeRef::Map(_, _) if p.map_is_ahash && p.map_key_is_cow => {
-                    let bound_name = format!("__{}_ahash", p.name);
-                    if p.optional && p.is_ref {
-                        format!("{bound_name}.as_ref()")
-                    } else if p.is_ref {
-                        format!("{bound_name}.as_ref().unwrap()")
-                    } else {
-                        bound_name
+                    TypeRef::Path => {
+                        if p.optional {
+                            if p.is_ref {
+                                format!("{php_name}.as_deref().map(std::path::Path::new)")
+                            } else {
+                                format!("{php_name}.map(std::path::PathBuf::from)")
+                            }
+                        } else if p.is_ref {
+                            format!("std::path::Path::new(&{php_name})")
+                        } else {
+                            format!("std::path::PathBuf::from({php_name})")
+                        }
                     }
-                }
-                TypeRef::Map(_, _) if p.map_is_btree => {
-                    let collect = "iter().map(|(k, v)| (k.clone(), v.clone()))\
+                    TypeRef::Bytes if p.core_wrapper == CoreWrapper::Bytes => php_core_bytes_argument(&php_name, p),
+                    TypeRef::Bytes => {
+                        if p.optional {
+                            if p.is_ref {
+                                format!("{php_name}.as_ref().map(|s| &s.0[..])")
+                            } else {
+                                format!("{php_name}.map(|b| b.0)")
+                            }
+                        } else if p.is_ref {
+                            format!("&{php_name}.0[..]")
+                        } else {
+                            format!("{php_name}.0")
+                        }
+                    }
+                    TypeRef::Vec(inner) => {
+                        let uses_binding = if let TypeRef::Named(name) = inner.as_ref() {
+                            !opaque_types.contains(name.as_str())
+                        } else {
+                            false
+                        };
+                        let uses_sanitized_binding =
+                            matches!(inner.as_ref(), TypeRef::String) && p.sanitized && p.original_type.is_some();
+
+                        if uses_binding || uses_sanitized_binding {
+                            if p.is_ref {
+                                if p.optional {
+                                    format!("{php_name}_core.as_ref().map(|v| &v[..])")
+                                } else {
+                                    format!("&{php_name}_core")
+                                }
+                            } else {
+                                format!("{php_name}_core")
+                            }
+                        } else {
+                            if p.optional {
+                                if p.is_ref {
+                                    format!("{php_name}.as_deref()")
+                                } else {
+                                    php_name
+                                }
+                            } else if p.is_ref {
+                                format!("&{php_name}[..]")
+                            } else {
+                                php_name
+                            }
+                        }
+                    }
+                    TypeRef::Map(_, _) if p.map_is_ahash && p.map_key_is_cow => {
+                        let bound_name = format!("__{}_ahash", p.name);
+                        if p.optional && p.is_ref {
+                            format!("{bound_name}.as_ref()")
+                        } else if p.is_ref {
+                            format!("{bound_name}.as_ref().unwrap()")
+                        } else {
+                            bound_name
+                        }
+                    }
+                    TypeRef::Map(_, _) if p.map_is_btree => {
+                        let collect = "iter().map(|(k, v)| (k.clone(), v.clone()))\
                         .collect::<std::collections::BTreeMap<_, _>>()";
-                    if p.optional {
-                        format!("{php_name}.as_ref().map(|m| m.{collect})")
-                    } else if p.is_ref {
-                        format!("&{php_name}.{collect}")
-                    } else {
-                        format!("{php_name}.{collect}")
+                        if p.optional {
+                            format!("{php_name}.as_ref().map(|m| m.{collect})")
+                        } else if p.is_ref {
+                            format!("&{php_name}.{collect}")
+                        } else {
+                            format!("{php_name}.{collect}")
+                        }
                     }
-                }
-                TypeRef::Map(_, _) => {
-                    if p.optional {
-                        if p.is_ref {
-                            format!("{php_name}.as_ref()")
+                    TypeRef::Map(_, _) => {
+                        if p.optional {
+                            if p.is_ref {
+                                format!("{php_name}.as_ref()")
+                            } else {
+                                php_name
+                            }
+                        } else if p.is_ref {
+                            format!("&{php_name}")
                         } else {
                             php_name
                         }
-                    } else if p.is_ref {
-                        format!("&{php_name}")
-                    } else {
-                        php_name
                     }
-                }
-                TypeRef::Duration => {
-                    if p.optional {
-                        format!("{php_name}.map(|v| {})", checked_millis_expr("v", &p.name))
-                    } else {
-                        checked_millis_expr(&php_name, &p.name)
+                    TypeRef::Duration => {
+                        if p.optional {
+                            format!("{php_name}.map(|v| {})", checked_millis_expr("v", &p.name))
+                        } else {
+                            checked_millis_expr(&php_name, &p.name)
+                        }
                     }
+                    TypeRef::Json => php_json_decode_expr(&php_name, &p.name, p.optional),
+                    _ => php_name,
                 }
-                TypeRef::Json => php_json_decode_expr(&php_name, &p.name, p.optional),
-                _ => php_name,
-            }
+            })();
+            crate::codegen::borrow_shapes::rewrap(p, opaque_types, argument)
         })
         .collect::<Vec<_>>()
 }

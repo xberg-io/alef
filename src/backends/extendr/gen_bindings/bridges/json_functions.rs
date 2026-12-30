@@ -305,83 +305,86 @@ pub fn gen_extendr_json_bridged_function(
         .params
         .iter()
         .map(|param| {
-            let needs_json = match &param.ty {
-                TypeRef::Vec(inner) => match inner.as_ref() {
-                    TypeRef::Named(_n) => true,
+            let argument = {
+                let needs_json = match &param.ty {
+                    TypeRef::Vec(inner) => match inner.as_ref() {
+                        TypeRef::Named(_n) => true,
+                        _ => false,
+                    },
                     _ => false,
-                },
-                _ => false,
-            };
-            let needs_json_enum = matches!(&param.ty, TypeRef::Named(n)
+                };
+                let needs_json_enum = matches!(&param.ty, TypeRef::Named(n)
                 if enum_names.contains(n.as_str()))
-                || matches!(&param.ty, TypeRef::Optional(inner)
+                    || matches!(&param.ty, TypeRef::Optional(inner)
                     if matches!(inner.as_ref(), TypeRef::Named(n) if enum_names.contains(n.as_str())));
-            let is_named_incompatible = matches!(&param.ty, TypeRef::Named(n)
+                let is_named_incompatible = matches!(&param.ty, TypeRef::Named(n)
                 if extendr_incompatible_types.contains(n.as_str()));
-            let needs_json_struct = !needs_json_enum
-                && (is_named_incompatible
-                    || (matches!(&param.ty, TypeRef::Named(n)
+                let needs_json_struct = !needs_json_enum
+                    && (is_named_incompatible
+                        || (matches!(&param.ty, TypeRef::Named(n)
                         if !opaque_types.contains(n.as_str())
                             && !enum_names.contains(n.as_str())
                             && !extendr_incompatible_types.contains(n.as_str()))
-                        || matches!(&param.ty, TypeRef::Optional(inner)
+                            || matches!(&param.ty, TypeRef::Optional(inner)
                         if matches!(inner.as_ref(), TypeRef::Named(n)
                             if !opaque_types.contains(n.as_str())
                                 && !enum_names.contains(n.as_str())
                                 && !extendr_incompatible_types.contains(n.as_str()))))
-                        && (param.optional || !cfg.named_non_opaque_params_by_ref || return_type_requires_json));
-            if needs_json {
-                if param.optional && param.is_ref {
-                    format!("{}_core.as_deref()", param.name)
-                } else if param.optional {
-                    format!("{}_core", param.name)
-                } else if param.is_mut {
-                    format!("&mut {}_core", param.name)
-                } else if param.is_ref {
-                    format!("&{}_core", param.name)
-                } else {
-                    format!("{}_core", param.name)
-                }
-            } else if needs_json_struct || needs_json_enum {
-                if param.optional && param.is_ref {
-                    format!("{}_core.as_ref()", param.name)
-                } else if param.optional {
-                    format!("{}_core", param.name)
-                } else if param.is_mut {
-                    format!("&mut {}_core", param.name)
-                } else if param.is_ref {
-                    format!("&{}_core", param.name)
-                } else {
-                    format!("{}_core", param.name)
-                }
-            } else if matches!(&param.ty, TypeRef::Named(n) if !opaque_types.contains(n.as_str())) {
-                if cfg.named_non_opaque_params_by_ref && !param.optional {
-                    if param.is_ref {
+                            && (param.optional || !cfg.named_non_opaque_params_by_ref || return_type_requires_json));
+                if needs_json {
+                    if param.optional && param.is_ref {
+                        format!("{}_core.as_deref()", param.name)
+                    } else if param.optional {
+                        format!("{}_core", param.name)
+                    } else if param.is_mut {
+                        format!("&mut {}_core", param.name)
+                    } else if param.is_ref {
                         format!("&{}_core", param.name)
                     } else {
                         format!("{}_core", param.name)
                     }
-                } else if param.optional {
-                    if param.is_ref {
+                } else if needs_json_struct || needs_json_enum {
+                    if param.optional && param.is_ref {
                         format!("{}_core.as_ref()", param.name)
+                    } else if param.optional {
+                        format!("{}_core", param.name)
+                    } else if param.is_mut {
+                        format!("&mut {}_core", param.name)
+                    } else if param.is_ref {
+                        format!("&{}_core", param.name)
                     } else {
                         format!("{}_core", param.name)
                     }
-                } else if param.is_mut {
-                    format!("&mut {}_core", param.name)
-                } else if param.is_ref {
-                    format!("&{}_core", param.name)
+                } else if matches!(&param.ty, TypeRef::Named(n) if !opaque_types.contains(n.as_str())) {
+                    if cfg.named_non_opaque_params_by_ref && !param.optional {
+                        if param.is_ref {
+                            format!("&{}_core", param.name)
+                        } else {
+                            format!("{}_core", param.name)
+                        }
+                    } else if param.optional {
+                        if param.is_ref {
+                            format!("{}_core.as_ref()", param.name)
+                        } else {
+                            format!("{}_core", param.name)
+                        }
+                    } else if param.is_mut {
+                        format!("&mut {}_core", param.name)
+                    } else if param.is_ref {
+                        format!("&{}_core", param.name)
+                    } else {
+                        format!("{}_core", param.name)
+                    }
                 } else {
-                    format!("{}_core", param.name)
+                    gen_call_args_cfg(
+                        std::slice::from_ref(param),
+                        opaque_types,
+                        cfg.cast_uints_to_i32,
+                        cfg.cast_large_ints_to_f64,
+                    )
                 }
-            } else {
-                gen_call_args_cfg(
-                    std::slice::from_ref(param),
-                    opaque_types,
-                    cfg.cast_uints_to_i32,
-                    cfg.cast_large_ints_to_f64,
-                )
-            }
+            };
+            crate::codegen::borrow_shapes::rewrap(param, opaque_types, argument)
         })
         .collect();
     let final_call_args_str = final_call_args.join(", ");

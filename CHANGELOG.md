@@ -44,10 +44,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   crate the scaffold creates and the Elixir modules under `lib/`, not into the package root (#1341). Delete the
   files an earlier run left in `packages/ruby`, `packages/elixir`, `packages/r` and `packages/rR`, and any
   hand-written shim that includes one of them, such as `packages/ruby/lib.rs`.
-- Python, Node, Ruby, PHP, Elixir, WebAssembly and R: generation warns with `unsupported_borrow_shape` for a
-  parameter the binding cannot borrow from its own value, whose crate may not compile or whose item may be a stub
-  (#1368): `&[&Struct]`, `Option<&Vec<Struct>>`, `&Option<Struct>`, `&Box<T>`, `&Arc<T>`, `&[Box<T>]` of a struct or
-  enum, and `'static` borrows of structs, enums, string slices or char slices. The output is unchanged.
 
 ### Fixed
 
@@ -209,8 +205,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   moves to a variant the build has.
 - Every Rust binding: `&[&String]` and `&[&char]` parameters, their `Option` and `&Vec` forms, compile (#1368).
 - PHP: a `&Vec<Struct>` parameter compiles (#1368).
-- PHP: a function returning a unit enum that derives serde no longer requires `Debug` (#1381). Data enums and enums
-  without serde are unchanged.
+- PHP: a function or method returning a unit enum no longer requires `Debug`, and one without serde no longer requires
+  `Serialize` (#1381). Data enums are unchanged.
+- PHP: a `&[Enum]` or `Vec<Enum>` parameter compiles; each value is decoded as a single enum parameter is.
+- Python, Node, Ruby, PHP, Elixir, WebAssembly and R: `&[&T]`, `&[Box<T>]`, `&[Arc<T>]`, `&Box<T>`, `&Arc<T>`,
+  `&Option<T>`, `Option<&Vec<T>>` and the `Option` forms of these, where `T` is a struct or enum, compile (#1368).
 - Node, WebAssembly, Elixir, R, Ruby and Python: functions and methods taking `&Struct`, `&[Struct]` or an `Option`
   of either delegate and compile (#1359).
 - FFI: the generated C header can be included from C++: cbindgen runs with `cpp_compat`, so the error enum is no
@@ -286,10 +285,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Breaking** (Python): the conversion cache of an options value holding a binding object (anything but a scalar or
   a container) matches it by identity, not by equality, so an equal but distinct object is converted again.
 - **Breaking** (PHP): a free function, associated function or method of a non-opaque type returning a unit enum
-  that derives serde returns the serde wire value, as opaque methods and the class constants already did (#1381).
+  that is `Serialize` returns the serde wire value, as opaque methods and the class constants already did (#1381).
   A variant renamed by `serde(rename_all)` or `serde(rename)` reads `"second"` where it read `"Second"`. Migration:
   compare against the class constants. A value serde does not write as a string, through `serde(into)` or a
   `serde(skip)` variant, returns `""`.
+- **Breaking** (Python, Node, Ruby, PHP, Elixir, WebAssembly and R): a function or method with a parameter the binding
+  cannot borrow from its own value is left out of that binding, with an `unsupported_borrow_shape` warning (#1368): a
+  `'static` borrow of a struct, enum, string slice or char slice, `&Rc<T>`, deeper nestings such as `&[&Box<T>]`, and a
+  pointer or `Option` around a type that is not `Clone`; also a borrow of a type with lifetimes that has no
+  static constructor with a parameter named after each field, which did not compile before either. Trait methods are kept. Migration: take `&T`, `&[T]` or
+  `Option` of either, derive `Clone`, or give the item an adapter; remove calls to it from the host code.
+- **Breaking** (Rust API): `ResolvedCrateConfig::trait_bridge_language_surface` now also removes those functions and
+  methods, so it returns `Some` for a surface without trait bridges too. Migration: do not read `Some` as "a bridge
+  field was pruned".
 - **Breaking**: generation fails when no licence can be determined, or when there is no root `LICENSE` file to ship.
   Migration: set `[workspace.package_metadata] license` and commit the licence text.
 - **Breaking**: `alef verify` fails when a package copy differs from the root file, when a manifest omits the licence,

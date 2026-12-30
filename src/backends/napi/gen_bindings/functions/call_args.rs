@@ -147,12 +147,12 @@ pub(in crate::backends::napi::gen_bindings) fn napi_gen_call_args(
                 return borrowed;
             }
             if let Some(borrowed) = crate::codegen::str_slices::borrowed_dto_argument(p, &p.name, opaque_types) {
-                return borrowed;
+                return crate::codegen::borrow_shapes::rewrap(p, opaque_types, borrowed);
             }
             if let Some(converted) = f32_vec_call_arg(p) {
                 return converted;
             }
-            typed_call_arg(p, opaque_types)
+            crate::codegen::borrow_shapes::rewrap(p, opaque_types, typed_call_arg(p, opaque_types))
         })
         .collect::<Vec<_>>()
         .join(", ")

@@ -91,126 +91,54 @@ fn gen_call_args_vec_inner(params: &[ParamDef], opaque_types: &AHashSet<String>,
         .iter()
         .enumerate()
         .map(|(idx, p)| {
-            let promoted = promote && crate::codegen::shared::is_promoted_optional(params, idx);
-            let unwrap_suffix = if promoted {
-                format!(".expect(\"'{}' is required\")", p.name)
-            } else {
-                String::new()
-            };
-            if let Some(argument) =
-                crate::codegen::str_slices::str_slice_argument(p, &format!("{}{unwrap_suffix}", p.name))
-            {
-                return argument;
-            }
-            if p.newtype_wrapper.is_some() {
-                let expr = if promoted {
-                    format!("{}{}", p.name, unwrap_suffix)
+            let argument = (|| {
+                let promoted = promote && crate::codegen::shared::is_promoted_optional(params, idx);
+                let unwrap_suffix = if promoted {
+                    format!(".expect(\"'{}' is required\")", p.name)
                 } else {
-                    p.name.clone()
+                    String::new()
                 };
-                if let Some(converted) = apply_param_newtype_argument(&expr, p, promoted) {
-                    return converted;
+                if let Some(argument) =
+                    crate::codegen::str_slices::str_slice_argument(p, &format!("{}{unwrap_suffix}", p.name))
+                {
+                    return argument;
                 }
-            }
-            match &p.ty {
-                TypeRef::Named(name) if opaque_types.contains(name.as_str()) => {
-                    if p.optional {
-                        opaque_optional_arg(&p.name, p)
-                    } else if promoted {
-                        format!("{}{}.inner.as_ref()", p.name, unwrap_suffix)
-                    } else {
-                        format!("&{}.inner", p.name)
-                    }
-                }
-                TypeRef::Named(_) => {
-                    if p.optional {
-                        if p.is_ref {
-                            format!("{}.as_ref()", p.name)
-                        } else {
-                            format!("{}.map(Into::into)", p.name)
-                        }
-                    } else if promoted {
-                        format!("{}{}.into()", p.name, unwrap_suffix)
-                    } else if p.is_mut {
-                        format!("&mut {}", p.name)
-                    } else {
-                        format!("{}.into()", p.name)
-                    }
-                }
-                TypeRef::String | TypeRef::Char => {
-                    if p.optional {
-                        if p.is_ref {
-                            format!("{}.as_deref()", p.name)
-                        } else {
-                            p.name.clone()
-                        }
-                    } else if promoted {
-                        if p.is_ref {
-                            format!("&{}{}", p.name, unwrap_suffix)
-                        } else {
-                            format!("{}{}", p.name, unwrap_suffix)
-                        }
-                    } else if p.is_ref {
-                        format!("&{}", p.name)
+                if p.newtype_wrapper.is_some() {
+                    let expr = if promoted {
+                        format!("{}{}", p.name, unwrap_suffix)
                     } else {
                         p.name.clone()
+                    };
+                    if let Some(converted) = apply_param_newtype_argument(&expr, p, promoted) {
+                        return converted;
                     }
                 }
-                TypeRef::Path => {
-                    if p.optional && p.is_ref {
-                        format!("{}.as_deref().map(std::path::Path::new)", p.name)
-                    } else if p.optional {
-                        format!("{}.map(std::path::PathBuf::from)", p.name)
-                    } else if promoted {
-                        format!("std::path::PathBuf::from({}{})", p.name, unwrap_suffix)
-                    } else if p.is_ref {
-                        format!("std::path::Path::new(&{})", p.name)
-                    } else {
-                        format!("std::path::PathBuf::from({})", p.name)
-                    }
-                }
-                TypeRef::Bytes if p.core_wrapper == CoreWrapper::Bytes => core_bytes_argument(p, promoted),
-                TypeRef::Bytes => {
-                    if p.optional {
-                        if p.is_ref {
-                            format!("{}.as_deref()", p.name)
+                match &p.ty {
+                    TypeRef::Named(name) if opaque_types.contains(name.as_str()) => {
+                        if p.optional {
+                            opaque_optional_arg(&p.name, p)
+                        } else if promoted {
+                            format!("{}{}.inner.as_ref()", p.name, unwrap_suffix)
                         } else {
-                            p.name.clone()
-                        }
-                    } else if promoted {
-                        if p.is_ref {
-                            format!("&{}{}", p.name, unwrap_suffix)
-                        } else {
-                            format!("{}{}", p.name, unwrap_suffix)
-                        }
-                    } else {
-                        if p.is_ref {
-                            format!("&{}", p.name)
-                        } else {
-                            p.name.clone()
+                            format!("&{}.inner", p.name)
                         }
                     }
-                }
-                TypeRef::Duration => {
-                    if p.optional {
-                        format!("{}.map(std::time::Duration::from_millis)", p.name)
-                    } else if promoted {
-                        format!("std::time::Duration::from_millis({}{})", p.name, unwrap_suffix)
-                    } else {
-                        format!("std::time::Duration::from_millis({})", p.name)
+                    TypeRef::Named(_) => {
+                        if p.optional {
+                            if p.is_ref {
+                                format!("{}.as_ref()", p.name)
+                            } else {
+                                format!("{}.map(Into::into)", p.name)
+                            }
+                        } else if promoted {
+                            format!("{}{}.into()", p.name, unwrap_suffix)
+                        } else if p.is_mut {
+                            format!("&mut {}", p.name)
+                        } else {
+                            format!("{}.into()", p.name)
+                        }
                     }
-                }
-                TypeRef::Json => {
-                    if p.optional {
-                        format!("{}.as_ref().and_then(|s| serde_json::from_str(s).ok())", p.name)
-                    } else if promoted {
-                        format!("serde_json::from_str(&{}{}).unwrap_or_default()", p.name, unwrap_suffix)
-                    } else {
-                        format!("serde_json::from_str(&{}).unwrap_or_default()", p.name)
-                    }
-                }
-                TypeRef::Vec(inner) => {
-                    if matches!(inner.as_ref(), TypeRef::Named(_)) {
+                    TypeRef::String | TypeRef::Char => {
                         if p.optional {
                             if p.is_ref {
                                 format!("{}.as_deref()", p.name)
@@ -228,63 +156,138 @@ fn gen_call_args_vec_inner(params: &[ParamDef], opaque_types: &AHashSet<String>,
                         } else {
                             p.name.clone()
                         }
-                    } else if matches!(inner.as_ref(), TypeRef::String | TypeRef::Char)
-                        && p.is_ref
-                        && p.vec_inner_is_ref
-                    {
-                        if p.optional {
-                            format!(
-                                "{}.as_ref().map(|v| v.iter().map(String::as_str).collect::<Vec<_>>()).as_deref()",
-                                p.name
-                            )
+                    }
+                    TypeRef::Path => {
+                        if p.optional && p.is_ref {
+                            format!("{}.as_deref().map(std::path::Path::new)", p.name)
+                        } else if p.optional {
+                            format!("{}.map(std::path::PathBuf::from)", p.name)
+                        } else if promoted {
+                            format!("std::path::PathBuf::from({}{})", p.name, unwrap_suffix)
+                        } else if p.is_ref {
+                            format!("std::path::Path::new(&{})", p.name)
                         } else {
-                            format!("&{}.iter().map(String::as_str).collect::<Vec<_>>()", p.name)
+                            format!("std::path::PathBuf::from({})", p.name)
                         }
-                    } else if promoted {
-                        format!("{}{}", p.name, unwrap_suffix)
-                    } else if p.is_mut && p.optional {
-                        format!("{}.as_deref_mut()", p.name)
-                    } else if p.is_mut {
-                        format!("&mut {}", p.name)
-                    } else if p.is_ref && p.optional {
-                        format!("{}.as_deref()", p.name)
-                    } else if p.is_ref {
-                        format!("&{}", p.name)
-                    } else {
-                        p.name.clone()
+                    }
+                    TypeRef::Bytes if p.core_wrapper == CoreWrapper::Bytes => core_bytes_argument(p, promoted),
+                    TypeRef::Bytes => {
+                        if p.optional {
+                            if p.is_ref {
+                                format!("{}.as_deref()", p.name)
+                            } else {
+                                p.name.clone()
+                            }
+                        } else if promoted {
+                            if p.is_ref {
+                                format!("&{}{}", p.name, unwrap_suffix)
+                            } else {
+                                format!("{}{}", p.name, unwrap_suffix)
+                            }
+                        } else {
+                            if p.is_ref {
+                                format!("&{}", p.name)
+                            } else {
+                                p.name.clone()
+                            }
+                        }
+                    }
+                    TypeRef::Duration => {
+                        if p.optional {
+                            format!("{}.map(std::time::Duration::from_millis)", p.name)
+                        } else if promoted {
+                            format!("std::time::Duration::from_millis({}{})", p.name, unwrap_suffix)
+                        } else {
+                            format!("std::time::Duration::from_millis({})", p.name)
+                        }
+                    }
+                    TypeRef::Json => {
+                        if p.optional {
+                            format!("{}.as_ref().and_then(|s| serde_json::from_str(s).ok())", p.name)
+                        } else if promoted {
+                            format!("serde_json::from_str(&{}{}).unwrap_or_default()", p.name, unwrap_suffix)
+                        } else {
+                            format!("serde_json::from_str(&{}).unwrap_or_default()", p.name)
+                        }
+                    }
+                    TypeRef::Vec(inner) => {
+                        if matches!(inner.as_ref(), TypeRef::Named(_)) {
+                            if p.optional {
+                                if p.is_ref {
+                                    format!("{}.as_deref()", p.name)
+                                } else {
+                                    p.name.clone()
+                                }
+                            } else if promoted {
+                                if p.is_ref {
+                                    format!("&{}{}", p.name, unwrap_suffix)
+                                } else {
+                                    format!("{}{}", p.name, unwrap_suffix)
+                                }
+                            } else if p.is_ref {
+                                format!("&{}", p.name)
+                            } else {
+                                p.name.clone()
+                            }
+                        } else if matches!(inner.as_ref(), TypeRef::String | TypeRef::Char)
+                            && p.is_ref
+                            && p.vec_inner_is_ref
+                        {
+                            if p.optional {
+                                format!(
+                                    "{}.as_ref().map(|v| v.iter().map(String::as_str).collect::<Vec<_>>()).as_deref()",
+                                    p.name
+                                )
+                            } else {
+                                format!("&{}.iter().map(String::as_str).collect::<Vec<_>>()", p.name)
+                            }
+                        } else if promoted {
+                            format!("{}{}", p.name, unwrap_suffix)
+                        } else if p.is_mut && p.optional {
+                            format!("{}.as_deref_mut()", p.name)
+                        } else if p.is_mut {
+                            format!("&mut {}", p.name)
+                        } else if p.is_ref && p.optional {
+                            format!("{}.as_deref()", p.name)
+                        } else if p.is_ref {
+                            format!("&{}", p.name)
+                        } else {
+                            p.name.clone()
+                        }
+                    }
+                    TypeRef::Map(_, _) => {
+                        if promoted {
+                            format!("{}{}", p.name, unwrap_suffix)
+                        } else if p.is_mut && p.optional {
+                            format!("{}.as_mut()", p.name)
+                        } else if p.is_mut {
+                            format!("&mut {}", p.name)
+                        } else if p.is_ref && p.optional {
+                            format!("{}.as_ref()", p.name)
+                        } else if p.is_ref {
+                            format!("&{}", p.name)
+                        } else {
+                            p.name.clone()
+                        }
+                    }
+                    _ => {
+                        if promoted {
+                            format!("{}{}", p.name, unwrap_suffix)
+                        } else if p.is_mut && p.optional {
+                            format!("{}.as_deref_mut()", p.name)
+                        } else if p.is_mut {
+                            format!("&mut {}", p.name)
+                        } else if p.is_ref && p.optional {
+                            format!("{}.as_deref()", p.name)
+                        } else if p.is_ref {
+                            format!("&{}", p.name)
+                        } else {
+                            p.name.clone()
+                        }
                     }
                 }
-                TypeRef::Map(_, _) => {
-                    if promoted {
-                        format!("{}{}", p.name, unwrap_suffix)
-                    } else if p.is_mut && p.optional {
-                        format!("{}.as_mut()", p.name)
-                    } else if p.is_mut {
-                        format!("&mut {}", p.name)
-                    } else if p.is_ref && p.optional {
-                        format!("{}.as_ref()", p.name)
-                    } else if p.is_ref {
-                        format!("&{}", p.name)
-                    } else {
-                        p.name.clone()
-                    }
-                }
-                _ => {
-                    if promoted {
-                        format!("{}{}", p.name, unwrap_suffix)
-                    } else if p.is_mut && p.optional {
-                        format!("{}.as_deref_mut()", p.name)
-                    } else if p.is_mut {
-                        format!("&mut {}", p.name)
-                    } else if p.is_ref && p.optional {
-                        format!("{}.as_deref()", p.name)
-                    } else if p.is_ref {
-                        format!("&{}", p.name)
-                    } else {
-                        p.name.clone()
-                    }
-                }
-            }
+            })();
+            crate::codegen::borrow_shapes::rewrap(p, opaque_types, argument)
         })
         .collect()
 }
@@ -401,195 +404,198 @@ fn gen_call_args_with_let_bindings_inner(
         .iter()
         .enumerate()
         .map(|(idx, p)| {
-            let promoted = promote && crate::codegen::shared::is_promoted_optional(params, idx);
-            let unwrap_suffix = if promoted {
-                format!(".expect(\"'{}' is required\")", p.name)
-            } else {
-                String::new()
-            };
-            if let Some(argument) =
-                crate::codegen::str_slices::str_slice_argument(p, &format!("{}{unwrap_suffix}", p.name))
-            {
-                return argument;
-            }
-            if let TypeRef::Primitive(prim) = &p.ty {
-                let needs_cast =
-                    (cast_uints_to_i32 && needs_i32_cast(prim)) || (cast_large_ints_to_f64 && needs_f64_cast(prim));
-                if needs_cast {
-                    return if p.optional {
-                        format!("{}.map(|v| {})", p.name, checked_r_number_expr("v", prim, &p.name))
-                    } else if promoted {
-                        checked_r_number_expr(&format!("({}{})", p.name, unwrap_suffix), prim, &p.name)
-                    } else {
-                        checked_r_number_expr(&p.name, prim, &p.name)
-                    };
-                }
-            }
-            if p.newtype_wrapper.is_some() {
-                let expr = if promoted {
-                    format!("{}{}", p.name, unwrap_suffix)
+            let argument = (|| {
+                let promoted = promote && crate::codegen::shared::is_promoted_optional(params, idx);
+                let unwrap_suffix = if promoted {
+                    format!(".expect(\"'{}' is required\")", p.name)
                 } else {
-                    p.name.clone()
+                    String::new()
                 };
-                if let Some(converted) = apply_param_newtype_argument(&expr, p, promoted) {
-                    return converted;
+                if let Some(argument) =
+                    crate::codegen::str_slices::str_slice_argument(p, &format!("{}{unwrap_suffix}", p.name))
+                {
+                    return argument;
                 }
-            }
-            match &p.ty {
-                TypeRef::Named(name) if opaque_types.contains(name.as_str()) => {
-                    if p.optional {
-                        opaque_optional_arg(&p.name, p)
-                    } else if promoted {
-                        format!("{}{}.inner.as_ref()", p.name, unwrap_suffix)
-                    } else {
-                        format!("&{}.inner", p.name)
+                if let TypeRef::Primitive(prim) = &p.ty {
+                    let needs_cast =
+                        (cast_uints_to_i32 && needs_i32_cast(prim)) || (cast_large_ints_to_f64 && needs_f64_cast(prim));
+                    if needs_cast {
+                        return if p.optional {
+                            format!("{}.map(|v| {})", p.name, checked_r_number_expr("v", prim, &p.name))
+                        } else if promoted {
+                            checked_r_number_expr(&format!("({}{})", p.name, unwrap_suffix), prim, &p.name)
+                        } else {
+                            checked_r_number_expr(&p.name, prim, &p.name)
+                        };
                     }
                 }
-                TypeRef::Named(_) => {
-                    if p.optional && p.is_ref {
-                        format!("{}_core", p.name)
-                    } else if p.is_mut {
-                        format!("&mut {}_core", p.name)
-                    } else if p.is_ref {
-                        format!("&{}_core", p.name)
-                    } else {
-                        format!("{}_core", p.name)
-                    }
-                }
-                TypeRef::String | TypeRef::Char => {
-                    if p.optional {
-                        if p.is_ref {
-                            format!("{}.as_deref()", p.name)
-                        } else {
-                            p.name.clone()
-                        }
-                    } else if promoted {
-                        if p.is_ref {
-                            format!("&{}{}", p.name, unwrap_suffix)
-                        } else {
-                            format!("{}{}", p.name, unwrap_suffix)
-                        }
-                    } else if p.is_ref {
-                        format!("&{}", p.name)
+                if p.newtype_wrapper.is_some() {
+                    let expr = if promoted {
+                        format!("{}{}", p.name, unwrap_suffix)
                     } else {
                         p.name.clone()
+                    };
+                    if let Some(converted) = apply_param_newtype_argument(&expr, p, promoted) {
+                        return converted;
                     }
                 }
-                TypeRef::Path => {
-                    if promoted {
-                        format!("std::path::PathBuf::from({}{})", p.name, unwrap_suffix)
-                    } else if p.optional && p.is_ref {
-                        format!("{}.as_deref().map(std::path::Path::new)", p.name)
-                    } else if p.optional {
-                        format!("{}.map(std::path::PathBuf::from)", p.name)
-                    } else if p.is_ref {
-                        format!("std::path::Path::new(&{})", p.name)
-                    } else {
-                        format!("std::path::PathBuf::from({})", p.name)
+                match &p.ty {
+                    TypeRef::Named(name) if opaque_types.contains(name.as_str()) => {
+                        if p.optional {
+                            opaque_optional_arg(&p.name, p)
+                        } else if promoted {
+                            format!("{}{}.inner.as_ref()", p.name, unwrap_suffix)
+                        } else {
+                            format!("&{}.inner", p.name)
+                        }
                     }
-                }
-                TypeRef::Bytes if p.core_wrapper == CoreWrapper::Bytes => core_bytes_argument(p, promoted),
-                TypeRef::Bytes => {
-                    if p.optional {
-                        if p.is_ref {
-                            format!("{}.as_deref()", p.name)
+                    TypeRef::Named(_) => {
+                        if p.optional && p.is_ref {
+                            format!("{}_core", p.name)
+                        } else if p.is_mut {
+                            format!("&mut {}_core", p.name)
+                        } else if p.is_ref {
+                            format!("&{}_core", p.name)
+                        } else {
+                            format!("{}_core", p.name)
+                        }
+                    }
+                    TypeRef::String | TypeRef::Char => {
+                        if p.optional {
+                            if p.is_ref {
+                                format!("{}.as_deref()", p.name)
+                            } else {
+                                p.name.clone()
+                            }
+                        } else if promoted {
+                            if p.is_ref {
+                                format!("&{}{}", p.name, unwrap_suffix)
+                            } else {
+                                format!("{}{}", p.name, unwrap_suffix)
+                            }
+                        } else if p.is_ref {
+                            format!("&{}", p.name)
                         } else {
                             p.name.clone()
                         }
-                    } else if promoted {
-                        if p.is_ref {
-                            format!("&{}{}", p.name, unwrap_suffix)
+                    }
+                    TypeRef::Path => {
+                        if promoted {
+                            format!("std::path::PathBuf::from({}{})", p.name, unwrap_suffix)
+                        } else if p.optional && p.is_ref {
+                            format!("{}.as_deref().map(std::path::Path::new)", p.name)
+                        } else if p.optional {
+                            format!("{}.map(std::path::PathBuf::from)", p.name)
+                        } else if p.is_ref {
+                            format!("std::path::Path::new(&{})", p.name)
                         } else {
-                            format!("{}{}", p.name, unwrap_suffix)
+                            format!("std::path::PathBuf::from({})", p.name)
                         }
-                    } else {
-                        if p.is_ref {
+                    }
+                    TypeRef::Bytes if p.core_wrapper == CoreWrapper::Bytes => core_bytes_argument(p, promoted),
+                    TypeRef::Bytes => {
+                        if p.optional {
+                            if p.is_ref {
+                                format!("{}.as_deref()", p.name)
+                            } else {
+                                p.name.clone()
+                            }
+                        } else if promoted {
+                            if p.is_ref {
+                                format!("&{}{}", p.name, unwrap_suffix)
+                            } else {
+                                format!("{}{}", p.name, unwrap_suffix)
+                            }
+                        } else {
+                            if p.is_ref {
+                                format!("&{}", p.name)
+                            } else {
+                                p.name.clone()
+                            }
+                        }
+                    }
+                    TypeRef::Duration => {
+                        if p.optional {
+                            format!("{}.map(std::time::Duration::from_millis)", p.name)
+                        } else if promoted {
+                            format!("std::time::Duration::from_millis({}{})", p.name, unwrap_suffix)
+                        } else {
+                            format!("std::time::Duration::from_millis({})", p.name)
+                        }
+                    }
+                    TypeRef::Json if json_from_str => {
+                        if p.optional {
+                            format!("{}.as_ref().and_then(|s| serde_json::from_str(s).ok())", p.name)
+                        } else if promoted {
+                            format!("serde_json::from_str(&{}{}).unwrap_or_default()", p.name, unwrap_suffix)
+                        } else {
+                            format!("serde_json::from_str(&{}).unwrap_or_default()", p.name)
+                        }
+                    }
+                    TypeRef::Vec(inner) => {
+                        if matches!(inner.as_ref(), TypeRef::String) && p.sanitized && p.original_type.is_some() {
+                            if p.optional && p.is_ref {
+                                format!("{}_core.as_deref()", p.name)
+                            } else if p.optional {
+                                format!("{}_core", p.name)
+                            } else if p.is_ref {
+                                format!("&{}_core", p.name)
+                            } else {
+                                format!("{}_core", p.name)
+                            }
+                        } else if matches!(inner.as_ref(), TypeRef::Named(_)) {
+                            if p.optional && p.is_ref {
+                                format!("{}_core.as_deref()", p.name)
+                            } else if p.optional {
+                                format!("{}_core", p.name)
+                            } else if p.is_ref {
+                                format!("&{}_core", p.name)
+                            } else {
+                                format!("{}_core", p.name)
+                            }
+                        } else if promoted {
+                            format!("{}{}", p.name, unwrap_suffix)
+                        } else if p.is_ref && p.optional {
+                            format!("{}.as_deref()", p.name)
+                        } else if p.is_ref {
+                            format!("&{}", p.name)
+                        } else {
+                            p.name.clone()
+                        }
+                    }
+                    TypeRef::Map(_, _) => {
+                        let to_btree = |expr: String| {
+                            if p.map_is_btree {
+                                format!("{expr}.into_iter().collect::<std::collections::BTreeMap<_, _>>()")
+                            } else {
+                                expr
+                            }
+                        };
+                        if promoted {
+                            let owned = to_btree(format!("{}.unwrap_or_default()", p.name));
+                            if p.is_ref { format!("&{owned}") } else { owned }
+                        } else if p.is_ref && p.optional {
+                            format!("{}.as_ref()", p.name)
+                        } else if p.is_ref {
+                            format!("&{}", to_btree(p.name.clone()))
+                        } else {
+                            to_btree(p.name.clone())
+                        }
+                    }
+                    _ => {
+                        if promoted {
+                            format!("{}{}", p.name, unwrap_suffix)
+                        } else if p.is_ref && p.optional {
+                            format!("{}.as_deref()", p.name)
+                        } else if p.is_ref {
                             format!("&{}", p.name)
                         } else {
                             p.name.clone()
                         }
                     }
                 }
-                TypeRef::Duration => {
-                    if p.optional {
-                        format!("{}.map(std::time::Duration::from_millis)", p.name)
-                    } else if promoted {
-                        format!("std::time::Duration::from_millis({}{})", p.name, unwrap_suffix)
-                    } else {
-                        format!("std::time::Duration::from_millis({})", p.name)
-                    }
-                }
-                TypeRef::Json if json_from_str => {
-                    if p.optional {
-                        format!("{}.as_ref().and_then(|s| serde_json::from_str(s).ok())", p.name)
-                    } else if promoted {
-                        format!("serde_json::from_str(&{}{}).unwrap_or_default()", p.name, unwrap_suffix)
-                    } else {
-                        format!("serde_json::from_str(&{}).unwrap_or_default()", p.name)
-                    }
-                }
-                TypeRef::Vec(inner) => {
-                    if matches!(inner.as_ref(), TypeRef::String) && p.sanitized && p.original_type.is_some() {
-                        if p.optional && p.is_ref {
-                            format!("{}_core.as_deref()", p.name)
-                        } else if p.optional {
-                            format!("{}_core", p.name)
-                        } else if p.is_ref {
-                            format!("&{}_core", p.name)
-                        } else {
-                            format!("{}_core", p.name)
-                        }
-                    } else if matches!(inner.as_ref(), TypeRef::Named(_)) {
-                        if p.optional && p.is_ref {
-                            format!("{}_core.as_deref()", p.name)
-                        } else if p.optional {
-                            format!("{}_core", p.name)
-                        } else if p.is_ref {
-                            format!("&{}_core", p.name)
-                        } else {
-                            format!("{}_core", p.name)
-                        }
-                    } else if promoted {
-                        format!("{}{}", p.name, unwrap_suffix)
-                    } else if p.is_ref && p.optional {
-                        format!("{}.as_deref()", p.name)
-                    } else if p.is_ref {
-                        format!("&{}", p.name)
-                    } else {
-                        p.name.clone()
-                    }
-                }
-                TypeRef::Map(_, _) => {
-                    let to_btree = |expr: String| {
-                        if p.map_is_btree {
-                            format!("{expr}.into_iter().collect::<std::collections::BTreeMap<_, _>>()")
-                        } else {
-                            expr
-                        }
-                    };
-                    if promoted {
-                        let owned = to_btree(format!("{}.unwrap_or_default()", p.name));
-                        if p.is_ref { format!("&{owned}") } else { owned }
-                    } else if p.is_ref && p.optional {
-                        format!("{}.as_ref()", p.name)
-                    } else if p.is_ref {
-                        format!("&{}", to_btree(p.name.clone()))
-                    } else {
-                        to_btree(p.name.clone())
-                    }
-                }
-                _ => {
-                    if promoted {
-                        format!("{}{}", p.name, unwrap_suffix)
-                    } else if p.is_ref && p.optional {
-                        format!("{}.as_deref()", p.name)
-                    } else if p.is_ref {
-                        format!("&{}", p.name)
-                    } else {
-                        p.name.clone()
-                    }
-                }
-            }
+            })();
+            crate::codegen::borrow_shapes::rewrap(p, opaque_types, argument)
         })
         .collect()
 }

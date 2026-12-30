@@ -36,6 +36,11 @@ struct Declared {
     traits: BTreeMap<ValueTrait, Gate>,
 }
 
+/// `Serialize` is recorded with the comparison traits but is not one.
+fn is_comparison(implemented: &&ValueTrait) -> bool {
+    **implemented != ValueTrait::Serialize
+}
+
 fn declared(api: &ApiSurface, config: &ResolvedCrateConfig, rust_path: &str, original: &str) -> Declared {
     let docs = &api.docs_only;
     let mut declared = Declared::default();
@@ -49,6 +54,7 @@ fn declared(api: &ApiSurface, config: &ResolvedCrateConfig, rust_path: &str, ori
         declared.traits.extend(
             gated
                 .iter()
+                .filter(|(implemented, _)| is_comparison(implemented))
                 .map(|(implemented, gate)| (*implemented, Some(gate.clone()))),
         );
     }
@@ -57,9 +63,12 @@ fn declared(api: &ApiSurface, config: &ResolvedCrateConfig, rust_path: &str, ori
         .get(original)
         .or_else(|| docs.value_traits.get(rust_path))
     {
-        declared
-            .traits
-            .extend(traits.iter().map(|implemented| (*implemented, None)));
+        declared.traits.extend(
+            traits
+                .iter()
+                .filter(is_comparison)
+                .map(|implemented| (*implemented, None)),
+        );
     }
     declared
 }
@@ -86,12 +95,14 @@ pub(super) fn warn_foreign_gates(api: &ApiSurface, config: &ResolvedCrateConfig,
         .gated_value_traits
         .get(original)
         .or_else(|| docs.gated_value_traits.get(rust_path));
-    if let Some(gated) = gated
-        && !crate::codegen::cfg::is_host_owned_rust_path(&config.core_import_name(), rust_path)
-    {
+    let gated: Vec<_> = gated
+        .into_iter()
+        .flat_map(|traits| traits.keys())
+        .filter(is_comparison)
+        .collect();
+    if !gated.is_empty() && !crate::codegen::cfg::is_host_owned_rust_path(&config.core_import_name(), rust_path) {
         tracing::warn!(
-            "comparisons {:?} of `{rust_path}` are not bound: they are gated in a crate the binding cannot gate on",
-            gated.keys().collect::<Vec<_>>()
+            "comparisons {gated:?} of `{rust_path}` are not bound: they are gated in a crate the binding cannot gate on"
         );
     }
 }
