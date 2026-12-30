@@ -45,6 +45,13 @@ impl AlefCancellation {
     }
 }
 
+/// Builds a call's future on the heap, in a frame of its own. Held by value it would be part of every future around it,
+/// which the export moves through the JavaScript thread's small stack. ~keep
+#[inline(never)]
+fn alef_boxed<F>(work: impl FnOnce() -> F) -> std::pin::Pin<Box<F>> {
+    Box::pin(work())
+}
+
 async fn alef_cancellable<T>(
     cancellation: AlefCancellation,
     work: impl std::future::Future<Output = napi::Result<T>>,

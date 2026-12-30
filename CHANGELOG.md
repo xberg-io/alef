@@ -44,6 +44,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Node: a call given an `AbortSignal` no longer overflows the JavaScript thread's stack ("Maximum call stack size
+  exceeded", or a V8 abort) when its arguments are large. The cancellable sibling now holds the export's future on the
+  heap (#1402).
 - Windows: the default R source directory is spelled with forward slashes, so `alef generate` writes the R wrapper
   files to `packages/r/R` again (#1341).
 - Every Rust binding: a `&[char]` parameter is converted from the strings the binding receives, taking the first

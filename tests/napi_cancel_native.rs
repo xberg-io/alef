@@ -19,6 +19,8 @@ const SERVICE_CORE: &str = include_str!("fixtures/napi_cancel/service_core.rs.tx
 const SERVICE_PROBE: &str = include_str!("fixtures/napi_cancel/service_probe.cjs");
 const SYNC_SERVICE_CORE: &str = include_str!("fixtures/napi_cancel/service_sync_core.rs.txt");
 const SYNC_SERVICE_PROBE: &str = include_str!("fixtures/napi_cancel/service_sync_probe.cjs");
+const LARGE_OPTION_FIELDS: usize = 1000;
+const LARGE_PROBE: &str = include_str!("fixtures/napi_cancel/large_future_probe.cjs");
 
 fn write(root: &Path, relative: &Path, content: &str) {
     let path = root.join(relative);
@@ -309,6 +311,72 @@ fn a_callback_in_converted_options_is_called_in_node() {
     let binding = directory.path().join("crates/sample-core-node");
     build_addon(&binding, "index.node");
     assert_eq!(run_probe(&binding, BRIDGE_PROBE), "converted bridge: called\n");
+}
+
+/// A core whose options are large: the export's future holds each argument by value, both as the binding
+/// struct it is passed and as the core struct it converts that into. Four of them fit Node's default
+/// stack as an export and overflowed it as a sibling; one struct with more fields crashes rustc. ~keep
+fn large_options_core() -> String {
+    let fields: String = (0..LARGE_OPTION_FIELDS)
+        .map(|index| format!("    pub field{index}: Option<String>,\n"))
+        .collect();
+    format!(
+        "#[derive(Clone, Default, serde::Serialize, serde::Deserialize)]\n#[serde(default)]\n\
+         pub struct Options {{\n{fields}}}\n\n\
+         pub async fn heavy(first: Options, second: Options, third: Options, fourth: Options) -> u32 {{\n    \
+         tokio::time::sleep(std::time::Duration::from_millis(1)).await;\n    \
+         let values = [first, second, third, fourth].into_iter().filter_map(|options| options.field0);\n    \
+         values.map(|value| value.len() as u32).sum()\n}}\n"
+    )
+}
+
+/// A crate whose only export has a future too large to be copied around the JavaScript thread (#1402).
+fn prepare_large_future(root: &Path) {
+    write(root, Path::new("crates/sample-core/src/lib.rs"), &large_options_core());
+    write(
+        root,
+        Path::new("crates/sample-core/Cargo.toml"),
+        "[package]\nname='sample-core'\nversion='0.1.0'\nedition='2024'\n\
+         [dependencies]\ntokio={version='1',features=['time']}\n\
+         serde={version='1',features=['derive']}\n",
+    );
+    let raw: NewAlefConfig = toml::from_str(
+        "[workspace]\nlanguages=['node']\n[[crates]]\nname='sample-core'\nsources=['crates/sample-core/src/lib.rs']\n",
+    )
+    .expect("configuration");
+    let mut config = raw.resolve().expect("resolved configuration").remove(0);
+    config.workspace_root = Some(root.to_path_buf());
+    config
+        .output_paths
+        .insert("node".into(), root.join("crates/sample-core-node/src"));
+    let source = root.join("crates/sample-core/src/lib.rs");
+    let api = alef::extract::extractor::extract(&[&source], "sample_core", "0.1.0", None).expect("public extraction");
+    write(
+        root,
+        Path::new("crates/sample-core-node/build.rs"),
+        "fn main() { napi_build::setup(); }\n",
+    );
+    for file in alef::scaffold::scaffold(&api, &config, &[Language::Node]).expect("canonical scaffold") {
+        if file.path.starts_with("crates/sample-core-node")
+            || file.path.starts_with(root.join("crates/sample-core-node"))
+        {
+            write(root, &file.path, &file.content);
+        }
+    }
+    for file in NapiBackend.generate_bindings(&api, &config).expect("complete bindings") {
+        write(root, &file.path, &file.content);
+    }
+    write_tasks(root);
+}
+
+#[test]
+#[ignore = "requires cached Cargo NAPI dependencies, Node and mise"]
+fn a_large_future_is_cancellable_on_the_default_node_stack() {
+    let directory = tempfile::tempdir().expect("native fixture");
+    prepare_large_future(directory.path());
+    let binding = directory.path().join("crates/sample-core-node");
+    build_addon(&binding, "index.node");
+    assert_eq!(run_probe(&binding, LARGE_PROBE), "large future: ok\n");
 }
 
 /// The generated service package as Node loads it: `index-wrapper.cjs`, `index.js`, `service.cjs`.
