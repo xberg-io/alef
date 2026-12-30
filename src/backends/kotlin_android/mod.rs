@@ -56,7 +56,7 @@ use crate::backends::kotlin_android::naming::package_path;
 /// Collect all type names excluded for the `kotlin_android` language from both
 /// the per-language `[crates.kotlin_android].exclude_types` list and the shared
 /// `[crates.ffi].exclude_types` list (mirroring the Java backend pattern).
-fn effective_exclude_types(config: &ResolvedCrateConfig) -> HashSet<String> {
+pub(crate) fn effective_exclude_types(config: &ResolvedCrateConfig) -> HashSet<String> {
     let mut exclude_types: HashSet<String> = config
         .ffi
         .as_ref()

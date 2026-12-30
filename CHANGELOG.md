@@ -53,7 +53,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Kotlin Android: no documentation snippet is generated for a call to a function the `features` compile out,
   which the E2E suite already disables. Both now expand aggregate features as the binding does (#1426).
 - JNI: no `nativeFree<Type>` export is generated for a type `exclude_types` removes, nor for one only a removed
-  function or method returns, matching the Kotlin Android bridge (#1424).
+  function or method returns, matching the Kotlin Android bridge. The desktop Kotlin JNI bridge and client classes
+  drop the same types and the methods that use them, instead of declaring externals with no export (#1424).
 - Node: a call given an `AbortSignal` no longer overflows the JavaScript thread's stack ("Maximum call stack size
   exceeded", or a V8 abort) when its arguments are large. The cancellable sibling now holds the export's future on the
   heap (#1402).
