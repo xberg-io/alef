@@ -112,14 +112,31 @@ pub fn run(command: &mut Command) -> String {
     String::from_utf8(output.stdout).expect("UTF-8 output")
 }
 
-/// Compile `source` against the generated header, link it to the built library and run it.
+/// Compile `source` as C11 against the generated header, link it to the built library and run it.
 #[allow(dead_code)] // Not every test binary including this module has a C consumer. ~keep
 pub fn run_c_consumer(fixture: &Fixture, library_dir: &Path, library: &str, source: &str) -> String {
-    let main = fixture.root.join("consumer/main.c");
+    run_consumer(fixture, library_dir, library, source, ["cc", "-std=c11", "main.c"])
+}
+
+/// Like [`run_c_consumer`], but as C++17: the link also proves the declarations have C linkage.
+#[allow(dead_code)] // Not every test binary including this module has a C++ consumer. ~keep
+pub fn run_cxx_consumer(fixture: &Fixture, library_dir: &Path, library: &str, source: &str) -> String {
+    run_consumer(fixture, library_dir, library, source, ["c++", "-std=c++17", "main.cc"])
+}
+
+#[allow(dead_code)]
+fn run_consumer(
+    fixture: &Fixture,
+    library_dir: &Path,
+    library: &str,
+    source: &str,
+    [compiler, standard, file_name]: [&str; 3],
+) -> String {
+    let main = fixture.root.join("consumer").join(file_name);
     write(&main, source);
-    let executable = fixture.root.join("consumer/probe");
-    run(Command::new("cc")
-        .args(["-std=c11", "-Wall", "-Werror"])
+    let executable = fixture.root.join("consumer").join(format!("probe-{compiler}"));
+    run(Command::new(compiler)
+        .args([standard, "-Wall", "-Werror"])
         .arg(&main)
         .arg("-I")
         .arg(fixture.ffi_crate_dir().join("include"))
