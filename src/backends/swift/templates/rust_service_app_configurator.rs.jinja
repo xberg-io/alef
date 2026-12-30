@@ -1,0 +1,38 @@
+
+/// Apply `{{ name }}` to the service. Returns an empty string on success or the error message.
+pub fn {{ name }}(client: &mut {{ service_name }}
+{%- for param in params %}, {{ param.name }}: {{ param.rust_type }}{% endfor %}) -> String {
+{%- if host_port %}
+    let json = serde_json::json!({ "host": host, "port": port }).to_string();
+{%- endif %}
+{%- if is_json %}
+    let config: {{ config_path }} = match serde_json::from_str(&json) {
+        Ok(config) => config,
+        Err(error) => return error.to_string(),
+    };
+{%- endif %}
+    let mut guard = client.inner.blocking_lock();
+{%- if owned %}
+    let Some(service) = guard.take() else {
+{%- else %}
+    let Some(service) = guard.as_mut() else {
+{%- endif %}
+        return "service already consumed".to_string();
+    };
+    let result = service.{{ name }}({% if is_json %}config{% else %}{{ params | map(attribute="name") | join(", ") }}{% endif %});
+{%- if fallible %}
+    match result {
+{%- if owned %}
+        Ok(service) => *guard = Some(service),
+{%- else %}
+        Ok(_) => {}
+{%- endif %}
+        Err(error) => return error.to_string(),
+    }
+{%- elif owned %}
+    *guard = Some(result);
+{%- else %}
+    let _ = result;
+{%- endif %}
+    String::new()
+}

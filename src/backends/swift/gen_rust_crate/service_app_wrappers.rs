@@ -3,7 +3,7 @@
 //! Each service with registrations gets a wrapper struct that exposes:
 //! - `App { inner: tokio::sync::Mutex<Option<source_crate::App>> }`
 //! - `pub fn new() -> Self`
-//! - `pub fn config(&mut self) -> ()`
+//! - one free function per service configurator Swift can call
 //! - `pub fn run(self) -> Result<(), String>`
 //!
 //! Also emits wrapper-constructor free functions (e.g. `route_builder_new`) for registration variants
@@ -22,6 +22,15 @@ pub fn emit_service_app_wrappers(api: &ApiSurface, source_crate: &str) -> String
     }
 
     for service in &api.services {
+        for name in crate::backends::swift::gen_bindings::service_api::metadata_handle_types(service) {
+            out.push_str(&crate::backends::swift::template_env::render(
+                "rust_wrapper_raw_ptr_fn.rs.jinja",
+                crate::alef_context! {
+                    wrapper_type => name,
+                    fn_snake => format!("{}_raw_ptr", name.to_snake_case()),
+                },
+            ));
+        }
         if service.registrations.is_empty() {
             continue;
         }
@@ -51,6 +60,18 @@ pub fn emit_service_app_wrappers(api: &ApiSurface, source_crate: &str) -> String
                 service_snake => service_snake_local,
             },
         ));
+
+        for configurator in &service.configurators {
+            let Some(context) =
+                crate::backends::swift::gen_bindings::service_api::configurator_context(configurator, api)
+            else {
+                continue;
+            };
+            out.push_str(&crate::backends::swift::template_env::render(
+                "rust_service_app_configurator.rs.jinja",
+                minijinja::context! { service_name => service_name, ..context },
+            ));
+        }
 
         let mut seen_wrapper_fns = std::collections::HashSet::new();
         for reg in &service.registrations {

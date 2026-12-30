@@ -51,12 +51,16 @@
         let {{ meta_param.name }}RawAddr = RustBridge.{{ meta_param.raw_ptr_swift_name }}({{ meta_param.name }})
         let {{ meta_param.name }}Ptr = OpaquePointer(bitPattern: {{ meta_param.name }}RawAddr)!
         {% endif %}{% endfor %}
-        let result = _{{ service_snake }}_{{ method_name }}_via_callback(
+        let failure = _{{ service_snake }}_{{ method_name }}_via_callback(
             innerPtr,
             {% for meta_param in metadata_params %}{% if meta_param.is_opaque_wrapper %}{{ meta_param.name }}Ptr,
             {% else %}{{ meta_param.name }},
             {% endif %}{% endfor %}contextPtr,
             trampolineFunc
         )
-        guard result == 0 else { throw ServiceError.registrationFailed }
+        if let failure = failure {
+            let message = String(cString: failure)
+            free(failure)
+            throw ServiceError.registrationFailed(message)
+        }
     }

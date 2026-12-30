@@ -21,7 +21,12 @@ use crate::core::backend::GeneratedFile;
 use crate::core::config::ResolvedCrateConfig;
 use crate::core::ir::{ApiSurface, HandlerContractDef, RegistrationDef, ServiceDef, TypeRef};
 use heck::{ToLowerCamelCase, ToSnakeCase};
+use std::collections::BTreeSet;
 use std::path::PathBuf;
+
+mod configurator;
+
+pub(crate) use configurator::configurator_context;
 
 fn find_contract<'a>(api: &'a ApiSurface, trait_name: &str) -> Option<&'a HandlerContractDef> {
     api.handler_contracts
@@ -215,6 +220,27 @@ fn collect_wrapper_constructor_externs(service: &ServiceDef) -> Vec<minijinja::V
     result
 }
 
+/// The types registrations take as metadata that Swift hands to the registration function by
+/// address, beyond those a wrapper constructor already exposes a raw pointer for.
+pub(crate) fn metadata_handle_types(service: &ServiceDef) -> BTreeSet<&str> {
+    let constructed: BTreeSet<&str> = service
+        .registrations
+        .iter()
+        .flat_map(|registration| &registration.variants)
+        .filter_map(|variant| variant.wrapper_call.as_ref())
+        .map(|constructor| constructor.wrapper_type_name.as_str())
+        .collect();
+    service
+        .registrations
+        .iter()
+        .flat_map(|registration| &registration.metadata_params)
+        .filter_map(|param| match &param.ty {
+            TypeRef::Named(name) if !constructed.contains(name.as_str()) => Some(name.as_str()),
+            _ => None,
+        })
+        .collect()
+}
+
 /// Generate Rust extern "Rust" declarations for a service (INSIDE the bridge module).
 /// These are appended to the `#[swift_bridge::bridge] mod ffi { ... }` block in lib.rs.
 /// Registration callbacks are excluded — they go outside the bridge via `generate_rust_callback_c_functions`.
@@ -226,14 +252,7 @@ fn gen_service_rust_extern_blocks(service: &ServiceDef, api: &ApiSurface) -> Str
     let configurators: Vec<minijinja::Value> = service
         .configurators
         .iter()
-        .map(|config| {
-            let config_snake = config.name.to_snake_case();
-            let config_camel = config_snake.to_lower_camel_case();
-            crate::alef_context! {
-                name => &config_snake,
-                camel => &config_camel,
-            }
-        })
+        .filter_map(|config| configurator_context(config, api))
         .collect();
 
     let entrypoints: Vec<minijinja::Value> = service
@@ -303,6 +322,14 @@ fn gen_service_rust_extern_blocks(service: &ServiceDef, api: &ApiSurface) -> Str
             configurators => configurators,
             entrypoints => entrypoints,
             wrapper_constructors => wrapper_constructors,
+            handle_types => metadata_handle_types(service)
+                .into_iter()
+                .map(|name| {
+                    let fn_snake = format!("{}_raw_ptr", name.to_snake_case());
+                    let swift_name = format!("{}RawPtr", name.to_snake_case().to_lower_camel_case());
+                    crate::alef_context! { name => name, fn_snake => fn_snake, swift_name => swift_name }
+                })
+                .collect::<Vec<_>>(),
         },
     ));
 
@@ -318,32 +345,7 @@ fn gen_rust_callback_c_functions_for_service(api: &ApiSurface, service: &Service
 
     for reg in &service.registrations {
         let reg_snake = reg.method.to_snake_case();
-        let contract = find_contract(api, &reg.callback_contract);
-        let trait_path = contract
-            .map(|c| {
-                if c.rust_path.is_empty() {
-                    format!("{source_crate}::{}", c.trait_name)
-                } else {
-                    c.rust_path.clone()
-                }
-            })
-            .unwrap_or_else(|| format!("{source_crate}::{}", reg.callback_contract));
-        let request_path = contract
-            .and_then(|c| c.wire_request_type.as_deref())
-            .map(|name| qualify_rust_type(name, &source_crate))
-            .unwrap_or_else(|| "serde_json::Value".to_string());
-        let response_path = contract
-            .and_then(|c| c.wire_response_type.as_deref())
-            .map(|name| qualify_rust_type(name, &source_crate))
-            .unwrap_or_else(|| "serde_json::Value".to_string());
-        let output_type = contract
-            .and_then(|c| c.dispatch_return_type.as_deref())
-            .map(str::to_owned)
-            .unwrap_or_else(|| format!("Result<{response_path}, Box<dyn std::error::Error + Send + Sync>>"));
-        let response_adapter = contract
-            .and_then(|c| c.response_adapter.as_deref())
-            .map(|adapter| format!("{adapter}(outcome)"))
-            .unwrap_or_else(|| "outcome".to_string());
+        let trait_path = contract_trait_path(api, &reg.callback_contract, &source_crate);
         let metadata_params: Vec<minijinja::Value> = reg
             .metadata_params
             .iter()
@@ -364,18 +366,67 @@ fn gen_rust_callback_c_functions_for_service(api: &ApiSurface, service: &Service
                 reg_snake => &reg_snake,
                 method_name => &reg.method,
                 service_name => &service.name,
-                source_crate => &source_crate,
+                handler_name => callback_handler_name(&reg.callback_contract),
                 trait_path => &trait_path,
-                request_path => &request_path,
-                response_path => &response_path,
-                output_type => &output_type,
-                response_adapter => &response_adapter,
+                fallible => reg.error_type.is_some(),
                 metadata_params => metadata_params,
             },
         ));
     }
 
     out
+}
+
+fn callback_handler_name(contract: &str) -> String {
+    format!("Swift{contract}Handler")
+}
+
+fn contract_trait_path(api: &ApiSurface, contract: &str, source_crate: &str) -> String {
+    match find_contract(api, contract) {
+        Some(c) if !c.rust_path.is_empty() => c.rust_path.clone(),
+        Some(c) => format!("{source_crate}::{}", c.trait_name),
+        None => format!("{source_crate}::{contract}"),
+    }
+}
+
+/// The handler that adapts a Swift C callback to one contract trait.
+fn gen_callback_handler(api: &ApiSurface, contract_name: &str) -> String {
+    let source_crate = api.crate_name.replace('-', "_");
+    let contract = find_contract(api, contract_name);
+    let request_path = contract
+        .and_then(|c| c.wire_request_type.as_deref())
+        .map(|name| qualify_rust_type(name, &source_crate))
+        .unwrap_or_else(|| "serde_json::Value".to_string());
+    let response_path = contract
+        .and_then(|c| c.wire_response_type.as_deref())
+        .map(|name| qualify_rust_type(name, &source_crate))
+        .unwrap_or_else(|| "serde_json::Value".to_string());
+    let output_type = contract
+        .and_then(|c| c.dispatch_return_type.as_deref())
+        .map(str::to_owned)
+        .unwrap_or_else(|| format!("Result<{response_path}, Box<dyn std::error::Error + Send + Sync>>"));
+    let response_adapter = contract
+        .and_then(|c| c.response_adapter.as_deref())
+        .map(|adapter| format!("{adapter}(outcome)"))
+        .unwrap_or_else(|| "outcome".to_string());
+    let extra_params: String = contract
+        .map(|c| c.dispatch_extra_params.iter().map(|p| format!(", {p}")).collect())
+        .unwrap_or_default();
+
+    crate::backends::swift::template_env::render(
+        "rust_extern_c_callback_handler.rs.jinja",
+        crate::alef_context! {
+            handler_name => callback_handler_name(contract_name),
+            trait_path => contract_trait_path(api, contract_name, &source_crate),
+            dispatch_name => contract.map(|c| c.dispatch.name.as_str()).unwrap_or("call"),
+            extra_params => extra_params,
+            wire_name => contract.and_then(|c| c.wire_param_name.as_deref()).unwrap_or("request"),
+            request_path => request_path,
+            response_path => response_path,
+            output_type => output_type,
+            response_adapter => response_adapter,
+        },
+    )
 }
 
 /// Generate the idiomatic Swift service class (`Service.swift`).
@@ -404,30 +455,13 @@ pub(super) fn gen_service_swift(api: &ApiSurface, service: &ServiceDef, config: 
     ));
     out.push_str("import RustBridge\n\n");
 
-    let ffi_prefix = config
-        .ffi
-        .as_ref()
-        .and_then(|f| f.prefix.as_deref())
-        .unwrap_or(&config.name)
-        .to_string();
-    let ffi_decls = format!(
-        "@_silgen_name(\"{}_server_config_from_json\")\n\
-         private func _{}_server_config_from_json(_ json: UnsafePointer<CChar>) -> UnsafeMutableRawPointer?\n\n\
-         @_silgen_name(\"{}_server_config_free\")\n\
-         private func _{}_server_config_free(_ ptr: UnsafeMutableRawPointer?)\n\n\
-         @_silgen_name(\"{}_app_config\")\n\
-         private func _{}_app_config(_ app: OpaquePointer, _ config: UnsafeMutableRawPointer?) -> UnsafeMutableRawPointer?\n\n",
-        ffi_prefix, ffi_prefix, ffi_prefix, ffi_prefix, ffi_prefix, ffi_prefix
-    );
-    out.push_str(&ffi_decls);
-
     out.push_str(
         "/// Errors thrown by service wrapper methods.\n\
          public enum ServiceError: Error {\n\
          \x20\x20\x20\x20/// The service handle was already consumed or never initialised.\n\
          \x20\x20\x20\x20case invalidHandle\n\
-         \x20\x20\x20\x20/// The C-side registration call returned a non-zero status code.\n\
-         \x20\x20\x20\x20case registrationFailed\n\
+         \x20\x20\x20\x20/// The service rejected a registration, with the given message.\n\
+         \x20\x20\x20\x20case registrationFailed(String)\n\
          \x20\x20\x20\x20/// The service runtime returned the given error envelope.\n\
          \x20\x20\x20\x20case runtime(String)\n\
          }\n\n",
@@ -496,38 +530,15 @@ pub(super) fn gen_service_swift(api: &ApiSurface, service: &ServiceDef, config: 
     ));
 
     for config in &service.configurators {
-        let config_name = &config.name;
-        let config_camel = config_name.to_lower_camel_case();
-        let doc = if !config.doc.is_empty() {
-            format_swift_comment(&config.doc, 4)
-        } else {
-            String::new()
+        let Some(context) = configurator_context(config, api) else {
+            continue;
         };
-
+        let doc = format_swift_comment(&config.doc, 4);
         out.push_str(&crate::backends::swift::template_env::render(
             "swift_configurator.swift.jinja",
-            crate::alef_context! {
-                service_snake => &service_snake,
-                config_name => config_name,
-                config_camel => &config_camel,
-                doc => &doc,
-            },
+            crate::alef_context! { doc => &doc, config => context },
         ));
     }
-
-    let ffi_prefix = config
-        .ffi
-        .as_ref()
-        .and_then(|f| f.prefix.as_deref())
-        .unwrap_or(&config.name)
-        .to_string();
-    out.push_str(&crate::backends::swift::template_env::render(
-        "swift_config_method.swift.jinja",
-        crate::alef_context! {
-            service_snake => &service_snake,
-            ffi_prefix => &ffi_prefix,
-        },
-    ));
 
     for reg in &service.registrations {
         gen_registration_method(&mut out, service, reg, api, &service_snake, &first_class_dto_names);
@@ -897,12 +908,19 @@ pub fn generate_rust_extern_blocks(api: &ApiSurface) -> anyhow::Result<Vec<Strin
 pub fn generate_rust_callback_c_functions(api: &ApiSurface) -> anyhow::Result<Vec<String>> {
     let mut funcs = Vec::new();
 
+    let mut contracts = std::collections::BTreeSet::new();
     for service in &api.services {
         if service.registrations.is_empty() {
             continue;
         }
         funcs.push(gen_rust_callback_c_functions_for_service(api, service));
+        contracts.extend(service.registrations.iter().map(|reg| reg.callback_contract.as_str()));
     }
+    funcs.extend(
+        contracts
+            .into_iter()
+            .map(|contract| gen_callback_handler(api, contract)),
+    );
 
     Ok(funcs)
 }

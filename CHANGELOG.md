@@ -33,6 +33,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **Breaking:** Swift services: `ServiceError.registrationFailed` carries the message, and only the configurators
+  listed in `[[crates.services]]` exist. Dart service registrations throw instead of returning a status (#1434).
 - Ruby, Elixir and R: without `[crates.output]` or `[workspace.output_template]`, the sources are written into the
   crate the scaffold creates and the Elixir modules under `lib/`, not into the package root (#1341). Delete the
   files an earlier run left in `packages/ruby`, `packages/elixir`, `packages/r` and `packages/rR`, and any
@@ -44,6 +46,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Dart services: a rejected registration is an error, the generated crate no longer imports types of one consumer,
+  and an async `run` no longer panics (#1434).
+- Swift services: `config(host:port:)` applies both and throws on failure, a rejected registration throws
+  `ServiceError.registrationFailed`, a `String` registration argument no longer crashes, an unreadable handler reply
+  is an error, and the handler bridge follows `dispatch_extra_params` (#1434).
 - Zig services: the service module imports every type it names and is reachable from the module root as
   `service_api` (#1438).
 - PHP services: `service.rs` compiles and is part of the extension, and the owner class no longer declares the
