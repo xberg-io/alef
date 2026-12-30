@@ -313,10 +313,20 @@ pub(super) fn widened_return_suffix(ty: &TypeRef, returns_ref: bool) -> Option<S
     })
 }
 
+/// Whether `ty` is, or holds, a type the bridge mirrors.
+pub(super) fn holds_named(ty: &TypeRef) -> bool {
+    match ty {
+        TypeRef::Named(_) => true,
+        TypeRef::Optional(inner) | TypeRef::Vec(inner) => holds_named(inner),
+        TypeRef::Map(key, value) => holds_named(key) || holds_named(value),
+        _ => false,
+    }
+}
+
 /// `value`, a core value of type `ty`, converted to the type FRB carries.
 pub(super) fn to_frb(ty: &TypeRef, value: &str, held: Held) -> String {
     let owned = matches!(held, Held::Owned);
-    if !needs_widening(ty) {
+    if !needs_widening(ty) && !holds_named(ty) {
         return if owned {
             value.to_string()
         } else {
@@ -326,6 +336,8 @@ pub(super) fn to_frb(ty: &TypeRef, value: &str, held: Held) -> String {
     let inner_held = if owned { Held::Owned } else { Held::Borrowed };
     let iterate = if owned { "into_iter" } else { "iter" };
     match ty {
+        TypeRef::Named(name) if owned => format!("{name}::from({value})"),
+        TypeRef::Named(name) => format!("{name}::from({value}.clone())"),
         TypeRef::Primitive(_) => {
             let deref = if owned { "" } else { "*" };
             format!("{deref}{value} as {}", frb_rust_type_inner(ty))

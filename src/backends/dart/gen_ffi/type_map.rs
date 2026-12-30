@@ -7,6 +7,13 @@ use crate::core::config::Language;
 
 /// The `dart:ffi` native C type for a function parameter (in the native typedef).
 pub(super) fn native_param_type(p: &ParamDef) -> String {
+    if let Some(prim) = optional_scalar(p) {
+        // The C ABI takes an optional `bool` as `int32_t`: -1, 0 or 1.
+        return match prim {
+            PrimitiveType::Bool => "Int32".to_string(),
+            prim => native_primitive(prim),
+        };
+    }
     match &p.ty {
         TypeRef::String | TypeRef::Path | TypeRef::Json | TypeRef::Vec(_) | TypeRef::Map(_, _) => {
             "Pointer<Utf8>".to_string()
@@ -20,6 +27,12 @@ pub(super) fn native_param_type(p: &ParamDef) -> String {
 
 /// The Dart callable type for a function parameter (in the Dart typedef).
 pub(super) fn dart_callable_type(p: &ParamDef) -> String {
+    if let Some(prim) = optional_scalar(p) {
+        return match prim {
+            PrimitiveType::Bool => "int".to_string(),
+            prim => dart_primitive_callable(prim),
+        };
+    }
     match &p.ty {
         TypeRef::String | TypeRef::Path | TypeRef::Json | TypeRef::Vec(_) | TypeRef::Map(_, _) => {
             "Pointer<Utf8>".to_string()
@@ -45,7 +58,7 @@ pub(super) fn call_arg_name(p: &ParamDef) -> String {
         TypeRef::String | TypeRef::Path | TypeRef::Json | TypeRef::Vec(_) | TypeRef::Map(_, _) => {
             format!("{name}Native.cast<Utf8>()")
         }
-        _ if unsigned_param(p).is_some() => format!("{name}Native"),
+        _ if unsigned_param(p).is_some() || optional_scalar(p).is_some() => format!("{name}Native"),
         _ => name,
     }
 }
@@ -70,6 +83,35 @@ pub(super) fn unsigned_param(p: &ParamDef) -> Option<(&'static str, bool)> {
         return None;
     };
     unsigned_bits(prim).map(|bits| (bits, optional))
+}
+
+/// The type of an optional number or `bool` parameter that is not typed `BigInt`.
+pub(super) fn optional_scalar(p: &ParamDef) -> Option<&PrimitiveType> {
+    let (ty, optional) = match &p.ty {
+        TypeRef::Optional(inner) => (inner.as_ref(), true),
+        ty => (ty, p.optional),
+    };
+    match ty {
+        TypeRef::Primitive(prim) if optional && unsigned_bits(prim).is_none() => Some(prim),
+        _ => None,
+    }
+}
+
+/// The value the C ABI reads as an absent `prim`, as a Dart expression.
+pub(super) fn absent_value(prim: &PrimitiveType) -> &'static str {
+    match prim {
+        PrimitiveType::Bool => "-1",
+        PrimitiveType::U8 => "0xFF",
+        PrimitiveType::U16 => "0xFFFF",
+        PrimitiveType::U32 => "0xFFFFFFFF",
+        PrimitiveType::I8 => "0x7F",
+        PrimitiveType::I16 => "0x7FFF",
+        PrimitiveType::I32 => "0x7FFFFFFF",
+        PrimitiveType::I64 | PrimitiveType::U64 => "0x7FFFFFFFFFFFFFFF",
+        // The shift wraps to the smallest `int` at 64 bits, and one less is the largest.
+        PrimitiveType::Isize | PrimitiveType::Usize => "(1 << (sizeOf<IntPtr>() * 8 - 1)) - 1",
+        PrimitiveType::F32 | PrimitiveType::F64 => "double.nan",
+    }
 }
 
 /// `raw`, the `int` C returned, read back as the unsigned value of its bits.

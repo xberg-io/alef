@@ -1,11 +1,11 @@
 use crate::codegen::naming::{PublicIdentifierKind, public_host_identifier};
 use crate::core::config::Language;
-use crate::core::ir::{FunctionDef, ParamDef, TypeRef};
+use crate::core::ir::{FunctionDef, ParamDef, PrimitiveType, TypeRef};
 
 use super::result_presence::{PrimarySignature, emit_presence_lookup, indent_fragment, presence_gate};
 use super::type_map::{
-    call_arg_name, dart_callable_return, dart_callable_type, dart_param_name, dart_public_return, dart_wrapper_param,
-    native_param_type, native_return_type, unsigned_param, unwrap_return_expr,
+    absent_value, call_arg_name, dart_callable_return, dart_callable_type, dart_param_name, dart_public_return,
+    dart_wrapper_param, native_param_type, native_return_type, optional_scalar, unsigned_param, unwrap_return_expr,
 };
 
 /// Emit a Dart function that resolves its C symbol via `_lib.lookupFunction`.
@@ -165,7 +165,7 @@ pub(super) fn emit_function(
     out.push_str("}\n");
 }
 
-/// Range-check the unsigned arguments, then allocate the native strings: a refused argument must
+/// Range-check the unsigned arguments and encode the optional numbers, then allocate the native strings: a refused argument must
 /// not leave an allocation behind.
 fn emit_params_setup(params: &[ParamDef], out: &mut String) {
     for p in params {
@@ -177,6 +177,15 @@ fn emit_params_setup(params: &[ParamDef], out: &mut String) {
                 "_alefUnsigned"
             };
             out.push_str(&format!("  final {name}Native = {check}({name}, '{name}', {bits});\n"));
+        } else if let Some(prim) = optional_scalar(p) {
+            let name = dart_param_name(&p.name);
+            let absent = absent_value(prim);
+            let value = match prim {
+                PrimitiveType::Bool => format!("{name} == null ? {absent} : ({name} ? 1 : 0)"),
+                PrimitiveType::F32 | PrimitiveType::F64 => format!("_alefOptional<double>({name}, '{name}', {absent})"),
+                _ => format!("_alefOptional<int>({name}, '{name}', {absent})"),
+            };
+            out.push_str(&format!("  final {name}Native = {value};\n"));
         }
     }
     for p in params {

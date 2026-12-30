@@ -149,8 +149,7 @@ fn emit_fallback_class(
             Some(FieldDefault::Const(value)) => format!("this.{name} = {value}"),
             Some(FieldDefault::Dart(value)) => {
                 initializers.push(format!("{name} = {name} ?? {value}"));
-                // An optional field's type is nullable already.
-                format!("{}? {name}", ty_str.trim_end_matches('?'))
+                format!("{ty_str}? {name}")
             }
             Some(FieldDefault::Rust) | None => format!("required this.{name}"),
         });

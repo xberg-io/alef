@@ -1,6 +1,8 @@
 use crate::core::ir::{CoreWrapper, MethodDef, ParamDef, TypeRef};
 
-use super::conversions::{Held, frb_narrows_integer, frb_rust_type_inner, needs_widening, primitive_name, to_frb};
+use super::conversions::{
+    Held, frb_narrows_integer, frb_rust_type_inner, holds_named, needs_widening, primitive_name, to_frb,
+};
 
 /// Build the owned (non-ref) Rust type using original widths (not FRB-widened).
 pub(super) fn owned_ty(ty: &TypeRef, src: &str, tp: &std::collections::HashMap<String, String>) -> String {
@@ -143,8 +145,8 @@ pub(super) fn trait_impl_param_conversion(
             format!("let {name} = {name}.{convert}();")
         };
     }
-    if needs_widening(&p.ty) {
-        return widened_param_conversion(p);
+    if needs_widening(&p.ty) || holds_wrapped_mirror(p, excluded_type_paths) {
+        return element_wise_param_conversion(p);
     }
     if p.is_ref {
         if p.optional {
@@ -184,8 +186,23 @@ pub(super) fn trait_impl_param_conversion(
     }
 }
 
-/// Widen the integers of a trait parameter, however it is held, to the types FRB carries.
-fn widened_param_conversion(p: &ParamDef) -> String {
+/// Whether a parameter holds a mirrored type inside an option or a container. An excluded type has
+/// no mirror, and crosses as its carrier.
+fn holds_wrapped_mirror(p: &ParamDef, excluded_type_paths: &std::collections::BTreeMap<String, String>) -> bool {
+    fn mirrored(ty: &TypeRef, excluded: &std::collections::BTreeMap<String, String>) -> bool {
+        match ty {
+            TypeRef::Named(name) => !excluded.contains_key(name),
+            TypeRef::Optional(inner) | TypeRef::Vec(inner) => mirrored(inner, excluded),
+            TypeRef::Map(key, value) => mirrored(key, excluded) || mirrored(value, excluded),
+            _ => false,
+        }
+    }
+    let bare = matches!(p.ty, TypeRef::Named(_)) && !p.optional;
+    !bare && mirrored(&p.ty, excluded_type_paths)
+}
+
+/// Convert a trait parameter, however it is held, element by element to the types FRB carries.
+fn element_wise_param_conversion(p: &ParamDef) -> String {
     let name = &p.name;
     let converted = match (p.optional, p.is_ref) {
         (false, false) => to_frb(&p.ty, name, Held::Owned),
@@ -216,6 +233,10 @@ pub(super) fn trait_impl_return_conversion(method: &MethodDef, error_constructor
     }
     if needs_nested_check(ty) {
         return nested_return_conversion(method, error_constructor);
+    }
+    if !matches!(ty, TypeRef::Named(_)) && holds_named(ty) {
+        // No number to check: only the mirrored values change.
+        return from_mirror(ty, "");
     }
     match ty {
         TypeRef::Primitive(prim) => {
@@ -280,6 +301,27 @@ pub(super) fn trait_impl_return_conversion(method: &MethodDef, error_constructor
     }
 }
 
+/// `value`, mirrored values in options or containers, as the trait's types.
+fn from_mirror(ty: &TypeRef, value: &str) -> String {
+    if !holds_named(ty) {
+        return value.to_string();
+    }
+    match ty {
+        TypeRef::Named(_) => format!("{value}.into()"),
+        TypeRef::Optional(inner) => format!("{value}.map(|x| {})", from_mirror(inner, "x")),
+        TypeRef::Vec(element) => format!(
+            "{value}.into_iter().map(|x| {}).collect::<Vec<_>>()",
+            from_mirror(element, "x")
+        ),
+        TypeRef::Map(key, item) => format!(
+            "{value}.into_iter().map(|(k, v)| ({}, {})).collect::<std::collections::HashMap<_, _>>()",
+            from_mirror(key, "k"),
+            from_mirror(item, "v")
+        ),
+        _ => value.to_string(),
+    }
+}
+
 /// The range-checked conversion of a return shape `needs_nested_check` accepts.
 fn nested_return_conversion(method: &MethodDef, error_constructor: &str) -> String {
     // With an empty value the check reads as a suffix, like every conversion here.
@@ -310,7 +352,7 @@ fn checked_from_frb(ty: &TypeRef, value: &str) -> String {
     if let TypeRef::Named(_) = ty {
         return format!("{OK}({value}.into())");
     }
-    if !needs_widening(ty) {
+    if !needs_widening(ty) && !holds_named(ty) {
         return format!("{OK}({value})");
     }
     match ty {

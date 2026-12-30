@@ -38,6 +38,10 @@ pub enum Index {
 pub fn echo_table(table: Table) -> Table { table }
 pub fn echo_index(index: Index) -> Index { index }
 
+#[derive(Clone, Debug, PartialEq)]
+pub struct Item { pub id: usize }
+pub fn echo_item(item: Item) -> Item { item }
+
 pub struct Store {}
 impl Store {
     pub fn new() -> Store { Store {} }
@@ -54,6 +58,12 @@ pub trait Sizer: 'static {
     fn shared(&self, keyed: &HashMap<usize, usize>) -> HashMap<usize, usize>;
     fn nested(&self, rows: Vec<Option<usize>>) -> Option<Vec<usize>>;
     fn pause(&self) -> Duration;
+    fn found(&self) -> Option<Item>;
+    fn items(&self) -> Vec<Item>;
+    fn grid(&self) -> Result<Vec<Vec<Item>>>;
+    fn by_name(&self) -> HashMap<String, Item>;
+    fn by_id(&self) -> HashMap<usize, Vec<Item>>;
+    fn count(&self, owned: Vec<Item>, lent: &[Item], rows: Vec<Vec<Item>>, maybe: Option<Item>) -> usize;
     fn wait(&self) -> Result<Duration>;
     fn pauses(&self) -> Vec<Vec<Duration>>;
     fn gaps(&self) -> Vec<Vec<Option<usize>>>;
@@ -100,7 +110,25 @@ fn main() {
 
     assert_eq!(store.forever(), i64::MAX);
 
+    let item = move || Item { id: wide };
     let bridge = SizerDartCallbacks {
+        found: std::sync::Arc::new(move || -> DartFnFuture<Option<Item>> { Box::pin(async move { Some(item()) }) }),
+        items: std::sync::Arc::new(move || -> DartFnFuture<Vec<Item>> { Box::pin(async move { vec![item()] }) }),
+        grid: std::sync::Arc::new(move || -> DartFnFuture<Vec<Vec<Item>>> {
+            Box::pin(async move { vec![vec![item()]] })
+        }),
+        by_name: std::sync::Arc::new(move || -> DartFnFuture<std::collections::HashMap<String, Item>> {
+            Box::pin(async move { [("a".to_string(), item())].into() })
+        }),
+        by_id: std::sync::Arc::new(move || -> DartFnFuture<std::collections::HashMap<u64, Vec<Item>>> {
+            Box::pin(async move { [(wide, vec![item()])].into() })
+        }),
+        count: std::sync::Arc::new(
+            |owned: Vec<Item>, lent: Vec<Item>, rows: Vec<Vec<Item>>, maybe: Option<Item>| -> DartFnFuture<u64> {
+                let count = owned.len() + lent.len() + rows.iter().map(Vec::len).sum::<usize>() + usize::from(maybe.is_some());
+                Box::pin(async move { count as u64 })
+            },
+        ),
         pause: std::sync::Arc::new(|| -> DartFnFuture<i64> { Box::pin(async { 5 }) }),
         wait: std::sync::Arc::new(|| -> DartFnFuture<i64> { Box::pin(async { -1 }) }),
         pauses: std::sync::Arc::new(|| -> DartFnFuture<Vec<Vec<i64>>> { Box::pin(async { vec![vec![5]] }) }),
@@ -137,6 +165,14 @@ fn main() {
     assert_eq!(bridge.lent(&[big], keyed.clone(), Some(1)), Some(big - 1));
     assert_eq!(bridge.shared(&keyed), keyed);
     assert_eq!(bridge.nested(vec![Some(big), None]), Some(vec![big]));
+    let core = size_sample::Item { id: big };
+    assert_eq!(bridge.found(), Some(core.clone()));
+    assert_eq!(bridge.items(), vec![core.clone()]);
+    assert_eq!(bridge.grid().unwrap(), vec![vec![core.clone()]]);
+    assert_eq!(bridge.by_name()["a"], core);
+    assert_eq!(bridge.by_id()[&big], vec![core.clone()]);
+    let one = || vec![core.clone()];
+    assert_eq!(bridge.count(one(), &one(), vec![one()], Some(core.clone())), 4);
     let five = std::time::Duration::from_millis(5);
     assert_eq!(bridge.pause(), five);
     let refused = bridge.wait().expect_err("a negative duration is refused");
@@ -197,7 +233,7 @@ fn strip_frb(attributes: &mut Vec<syn::Attribute>) {
 
 /// The generated items for the three shapes, without anything needing a third-party crate.
 fn probe_items(lib: &str) -> String {
-    const NAMES: [&str; 4] = ["Table", "Index", "Store", "SizerDartCallbacks"];
+    const NAMES: [&str; 5] = ["Table", "Index", "Item", "Store", "SizerDartCallbacks"];
     let parsed = syn::parse_file(lib).expect("generated lib.rs parses");
     let mut kept = Vec::new();
     for mut item in parsed.items {

@@ -267,6 +267,27 @@ pub struct Options { pub enabled: bool, pub limit: usize, pub extra: Option<usiz
 impl Default for Options { fn default() -> Self { Self { enabled: false, limit: 7, extra: Some(9) } } }
 "#;
 
+#[test]
+fn should_fall_back_only_for_a_required_big_int_extension_in_the_dart_ffi_style() {
+    let directory = tempfile::tempdir().unwrap();
+    let source = directory.path().join("lib.rs");
+    std::fs::write(&source, EXTENDED_OPTIONS).unwrap();
+    let api = alef::extract::extractor::extract(&[&source], "size-sample", "1.0.0", None).unwrap();
+    let config: NewAlefConfig = toml::from_str(
+        "[workspace]\nlanguages = [\"dart\"]\n[[crates]]\nname = \"size-sample\"\nsources = [\"src/lib.rs\"]\n\
+         [crates.dart]\nstyle = \"ffi\"\n",
+    )
+    .unwrap();
+    let dart = DartBackend
+        .generate_bindings(&api, &config.resolve().unwrap().remove(0))
+        .unwrap()
+        .into_iter()
+        .map(|file| file.content)
+        .collect::<String>();
+    assert!(dart.contains("limit = limit ?? BigInt.from(7)"), "{dart}");
+    assert!(!dart.contains("extra ??"), "an explicit null must stay null: {dart}");
+}
+
 /// Stands in for the C library: the symbols the generated `dart:ffi` calls look up.
 const FFI_STUB: &str = r#"
 #[no_mangle]
@@ -277,6 +298,16 @@ pub extern "C" fn size_sample_echo_wide(value: u64) -> u64 { value }
 pub extern "C" fn size_sample_or_largest(value: usize) -> usize { value }
 #[no_mangle]
 pub extern "C" fn size_sample_or_widest(value: u64) -> u64 { value }
+#[no_mangle]
+pub extern "C" fn size_sample_or_narrow(value: u32) -> u32 { value }
+#[no_mangle]
+pub extern "C" fn size_sample_or_signed(value: isize) -> isize { value }
+#[no_mangle]
+pub extern "C" fn size_sample_or_long(value: i64) -> i64 { value }
+#[no_mangle]
+pub extern "C" fn size_sample_or_ratio(value: f64) -> f64 { value }
+#[no_mangle]
+pub extern "C" fn size_sample_flag_code(value: i32) -> i32 { value }
 #[no_mangle]
 pub extern "C" fn size_sample_largest(_present: u32) -> usize { usize::MAX }
 #[no_mangle]
@@ -296,6 +327,11 @@ pub fn echo_wide(value: u64) -> u64 { value }
 pub fn largest(present: u32) -> Option<usize> { (present != 0).then_some(usize::MAX) }
 pub fn or_largest(value: Option<usize>) -> usize { value.unwrap_or(usize::MAX) }
 pub fn or_widest(value: Option<u64>) -> u64 { value.unwrap_or(u64::MAX) }
+pub fn or_narrow(value: Option<u32>) -> u32 { value.unwrap_or(u32::MAX) }
+pub fn or_signed(value: Option<isize>) -> isize { value.unwrap_or(isize::MAX) }
+pub fn or_long(value: Option<i64>) -> i64 { value.unwrap_or(i64::MAX) }
+pub fn or_ratio(value: Option<f64>) -> f64 { value.unwrap_or(f64::NAN) }
+pub fn flag_code(value: Option<bool>) -> i32 { value.map_or(-1, i32::from) }
 "#;
     let directory = tempfile::tempdir().unwrap();
     let root = directory.path();
@@ -362,5 +398,5 @@ pub fn or_widest(value: Option<u64>) -> u64 { value.unwrap_or(u64::MAX) }
     // The data classes are `@freezed`, so their parts have to be built.
     run("dart", &["run", "build_runner", "build"]);
     let stdout = run("dart", &["run", "check.dart"]);
-    assert_eq!(stdout.matches("usize_ffi_cases=17").count(), 1, "{stdout}");
+    assert_eq!(stdout.matches("usize_ffi_cases=32").count(), 1, "{stdout}");
 }
