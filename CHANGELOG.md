@@ -227,6 +227,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   override naming the export is left out of it (#1404).
 - Node: e2e tests and snippets pass a `Float32Array` for a `Vec<f32>` struct field or parameter instead of a plain
   array the binding rejects (#1405). Run `alef e2e generate` again.
+- Node: a `Vec` of DTOs with no configured `element_type` is typed from the signature, so its fields are written as
+  the binding declares them (#1405). A fixture key may be spelled as the binding spells it, and a type whose `cfg`
+  fields are not in the IR no longer has unknown keys refused.
+- C: a call named by its prefixed export is looked up in the core signature under its Rust name everywhere, so the
+  status of a fallible `returns_void` call is checked (#1404).
 
 ### Changed (BREAKING)
 

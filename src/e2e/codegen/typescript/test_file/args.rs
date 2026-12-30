@@ -438,7 +438,7 @@ pub(in crate::e2e::codegen::typescript::test_file) fn build_args_and_setup(
             Some(v) => {
                 if lang == "node"
                     && let Some(literal) = target
-                        .param_for(&arg.name, idx)
+                        .named_or_aligned_param(&arg.name, idx, args.len())
                         .and_then(|param| node_float32_literal(v, &param.ty))
                 {
                     parts.push(literal);
@@ -499,7 +499,7 @@ pub(in crate::e2e::codegen::typescript::test_file) fn build_args_and_setup(
                         // With no configured `element_type`, a node `Vec<Dto>` parameter is typed
                         // from the signature: its float vectors are typed arrays. ~keep
                         let declared_item = target
-                            .param_for(&arg.name, idx)
+                            .named_or_aligned_param(&arg.name, idx, args.len())
                             .filter(|_| lang == "node")
                             .and_then(|param| list_item_dto(&param.ty, type_defs));
                         let array_literal = if (lang == "node" || lang == "wasm")

@@ -480,13 +480,20 @@ fn wasm_typed_value_expression(val: &serde_json::Value, field_type: &TypeRef) ->
 /// spellings as declared.
 fn resolve_owner_field<'a>(owner_type: Option<&'a TypeDef>, key: &str) -> Option<&'a crate::core::ir::FieldDef> {
     let definition = owner_type?;
-    definition.fields.iter().find(|field| {
+    let declared = definition.fields.iter().find(|field| {
         field.name == key
             || crate::codegen::naming::wire_field_name(
                 &field.name,
                 field.serde_rename.as_deref(),
                 definition.serde_rename_all.as_deref(),
             ) == key
+    });
+    // A fixture may also spell the key as the binding does. ~keep
+    declared.or_else(|| {
+        definition
+            .fields
+            .iter()
+            .find(|field| crate::codegen::naming::to_node_name(&field.name) == key)
     })
 }
 
@@ -635,7 +642,11 @@ fn refuse_undeclared_json_keys(
     let Some(definition) = type_defs.iter().find(|definition| definition.name == type_name) else {
         return;
     };
-    if definition.fields.iter().any(|field| field.serde_flatten) {
+    // ~keep An opaque type, or one with `cfg`-stripped fields, has no complete field set in the IR.
+    if definition.is_opaque
+        || definition.has_stripped_cfg_fields
+        || definition.fields.iter().any(|field| field.serde_flatten)
+    {
         return;
     }
     // ~keep Both spellings count as declared. A fixture may key a field by its Rust name or by
@@ -646,6 +657,7 @@ fn refuse_undeclared_json_keys(
     let mut declared: std::collections::HashSet<String> = std::collections::HashSet::new();
     for field in &definition.fields {
         declared.insert(field.name.clone());
+        declared.insert(crate::codegen::naming::to_node_name(&field.name));
         declared.insert(crate::codegen::naming::wire_field_name(
             &field.name,
             field.serde_rename.as_deref(),

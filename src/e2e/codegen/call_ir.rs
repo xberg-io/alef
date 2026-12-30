@@ -428,6 +428,19 @@ impl<'a> TargetParams<'a> {
             .or_else(|| params.get(index))
     }
 
+    /// [`Self::param_for`] for a caller that types a value from the parameter: the positional
+    /// fallback applies only when the argument and parameter counts agree, since otherwise it can
+    /// name another parameter's type.
+    pub(crate) fn named_or_aligned_param(
+        self,
+        arg_name: &str,
+        index: usize,
+        arg_count: usize,
+    ) -> Option<&'a crate::core::ir::ParamDef> {
+        self.param_for(arg_name, index)
+            .filter(|param| param.name == arg_name || self.known().is_some_and(|params| params.len() == arg_count))
+    }
+
     /// Whether the binding generated for `language` declares the parameter an `args` entry fills
     /// as optional, i.e. whether a rendered call may end its argument list before this position.
     ///

@@ -424,6 +424,7 @@ pub(super) fn render_snippet_body(context: SnippetContext<'_>) -> anyhow::Result
     {
         return super::trait_bridge_snippet::render(fixture, header, prefix, config, type_defs);
     }
+    let ir_call = super::with_unprefixed_core_name(call, config, ir);
     // What the core IR says about `call`'s target parameters, if anything -- shared by
     // both the void-call fallback below and `render_test_function_impl`'s legacy-call
     // path, since both eventually ask `build_args_string_c` to render an `args` list
@@ -444,7 +445,7 @@ pub(super) fn render_snippet_body(context: SnippetContext<'_>) -> anyhow::Result
     let target_params = if crate::e2e::codegen::recipe::trait_bridge_derived_c_identity(config, fixture).is_some() {
         TargetParams::Known(&[])
     } else {
-        TargetParams::resolve(call, "c", ir)
+        TargetParams::resolve(&ir_call, "c", ir)
     };
     // Computed before the `returns_void` branch (not just the non-void path below it) so a
     // void-configured fixture's `error`/`not_error` declaration is not silently discarded --
@@ -508,7 +509,7 @@ pub(super) fn render_snippet_body(context: SnippetContext<'_>) -> anyhow::Result
         // export name above): a `Result<(), E>` free function/method is fallible at the C ABI
         // even though this fixture is configured `returns_void`, and discarding that status is
         // the defect `void_call_status` exists to close. ~keep
-        let is_fallible_void = super::void_call_status::is_fallible(call, ir);
+        let is_fallible_void = super::void_call_status::is_fallible(&ir_call, ir);
         let call_line = super::void_call_status::render_call_line(
             &info.function_name,
             &args,

@@ -449,7 +449,7 @@ fn render_c_snippet(
         e2e_config.effective_fields_array(call),
         e2e_config.effective_fields_method_calls(call),
     )
-    .with_list_result(call, "c", ir)
+    .with_list_result(&with_unprefixed_core_name(call, config, ir), "c", ir)
     .with_ir_fields(ir_reachable_fields, ir_known_excluded_fields, ir_optional_fields);
     test_function::render_snippet_body(test_function::SnippetContext {
         fixture,
@@ -472,14 +472,25 @@ fn effective_c_prefix(call: &CallConfig, config: &ResolvedCrateConfig) -> String
         .unwrap_or_else(|| config.ffi_prefix())
 }
 
-/// `call` with a blank base `function` filled in from an override that names the C export: the IR
-/// and the type names are keyed by the Rust name, without the FFI prefix.
-fn with_unprefixed_core_name<'a>(call: &'a CallConfig, config: &ResolvedCrateConfig) -> Cow<'a, CallConfig> {
+/// `call` as every IR lookup must see it: a blank base `function` filled in from an override that
+/// names the C export is keyed by the Rust name, without the FFI prefix. A core name may itself
+/// start with the prefix, so it is stripped only when the IR declares the stripped name and not
+/// the whole one.
+fn with_unprefixed_core_name<'a>(
+    call: &'a CallConfig,
+    config: &ResolvedCrateConfig,
+    ir: CallIr<'_>,
+) -> Cow<'a, CallConfig> {
     let prefix = format!("{}_", effective_c_prefix(call, config));
+    let declares = |name: &str| {
+        let mut methods = ir.type_defs.iter().flat_map(|definition| &definition.methods);
+        ir.functions.iter().any(|function| function.name == name) || methods.any(|method| method.name == name)
+    };
     let unprefixed = call
         .core_lookup_name("c")
-        .filter(|_| call.named_base().is_none())
-        .and_then(|name| name.strip_prefix(&prefix).map(str::to_string));
+        .filter(|name| call.named_base().is_none() && !declares(name))
+        .and_then(|name| name.strip_prefix(&prefix).map(str::to_string))
+        .filter(|name| declares(name));
     match unprefixed {
         Some(function) => Cow::Owned(CallConfig {
             function,
@@ -1023,7 +1034,7 @@ fn resolve_fixture_call_info(
         &fixture.tags,
         &fixture.input,
     );
-    let call = with_unprefixed_core_name(call, config);
+    let call = with_unprefixed_core_name(call, config, ir);
     let call = call.as_ref();
 
     // `trait_bridge_derived_c_identity` derives the C ABI symbol the FFI backend
@@ -1287,7 +1298,8 @@ fn call_renderer<'a>(
         // pass above declared (no config entry at all) is also recognized as enum-shaped here. ~keep
         effective_fields_enum.extend(enum_fields_from_ir(&effective_fields_c_types, enums));
 
-        let per_call_field_resolver = call_field_resolver::build(e2e_config, fixture_call, lang, ir, enums);
+        let ir_call = with_unprefixed_core_name(fixture_call, config, ir);
+        let per_call_field_resolver = call_field_resolver::build(e2e_config, &ir_call, lang, ir, enums);
         let field_resolver = &per_call_field_resolver;
 
         // Which `result_fields`/`fields` collections govern THIS fixture's call, by the
@@ -1309,7 +1321,7 @@ fn call_renderer<'a>(
         let target_params = if crate::e2e::codegen::recipe::trait_bridge_derived_c_identity(config, fixture).is_some() {
             TargetParams::Known(&[])
         } else {
-            TargetParams::resolve(fixture_call, lang, ir)
+            TargetParams::resolve(&ir_call, lang, ir)
         };
         render_test_function_impl(
             out,

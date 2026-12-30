@@ -132,3 +132,52 @@ fn a_node_float32_field_flattened_onto_a_tagged_enum_stays_a_plain_array() {
 
     assert!(expression.contains("data: [1]"), "{expression}");
 }
+
+/// A fixture may spell a key as the binding does. It names the same field, so it is accepted and
+/// typed like it.
+#[test]
+fn a_node_key_in_binding_spelling_is_accepted_and_typed() {
+    let type_defs = [TypeDef {
+        name: "Weights".into(),
+        fields: vec![field("token_weights", floats())],
+        ..Default::default()
+    }];
+    crate::e2e::codegen::fixture_refusal::take();
+
+    let expression = node_typed_value_expression(
+        &serde_json::json!({"tokenWeights": [1]}),
+        "Weights",
+        &Default::default(),
+        &Default::default(),
+        &type_defs,
+        &[],
+        &mut Default::default(),
+    );
+
+    assert_eq!(expression, "{ tokenWeights: Float32Array.from([1]) }");
+    assert!(crate::e2e::codegen::fixture_refusal::take().is_empty());
+}
+
+/// A DTO whose `cfg`-gated fields were stripped from the IR has no complete field set to refuse
+/// against.
+#[test]
+fn a_node_key_is_not_refused_on_a_type_with_stripped_fields() {
+    let type_defs = [TypeDef {
+        name: "Gated".into(),
+        has_stripped_cfg_fields: true,
+        ..Default::default()
+    }];
+    crate::e2e::codegen::fixture_refusal::take();
+
+    node_typed_value_expression(
+        &serde_json::json!({"gated": 1}),
+        "Gated",
+        &Default::default(),
+        &Default::default(),
+        &type_defs,
+        &[],
+        &mut Default::default(),
+    );
+
+    assert!(crate::e2e::codegen::fixture_refusal::take().is_empty());
+}
