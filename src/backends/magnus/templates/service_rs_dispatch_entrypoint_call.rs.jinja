@@ -2,10 +2,12 @@
 {% endif %}    let alef_done = alef_outbox.clone();
     let alef_server = std::thread::Builder::new()
         .name("alef-service".to_owned())
+        .stack_size(ALEF_SERVICE_STACK_SIZE_BYTES)
         .spawn(move || {
             let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(move || -> Result<(), String> {
 {% if is_async %}                let runtime = tokio::runtime::Builder::new_multi_thread()
                     .enable_all()
+                    .thread_stack_size(ALEF_SERVICE_STACK_SIZE_BYTES)
                     .build()
                     .map_err(|e| e.to_string())?;
                 runtime.block_on(alef_until_stopped(alef_stopped, async move {

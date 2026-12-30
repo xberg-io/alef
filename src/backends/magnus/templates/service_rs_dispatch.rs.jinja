@@ -11,8 +11,16 @@ enum AlefMessage {
     Interrupted,
 }
 
+/// Stack of the threads that poll the server: a deep future overflows the default one.
+#[allow(dead_code)]
+const ALEF_SERVICE_STACK_SIZE_BYTES: usize = 16 * 1024 * 1024;
+
 /// Handler calls that run at once; further requests wait for one of them to finish.
 const ALEF_MAX_HANDLER_THREADS: usize = 64;
+
+/// Requests that wait for a handler thread; the next one fails. Fewer than the threads, so handlers
+/// that all wait on requests to their own server cannot all be waiting on queued ones. ~keep
+const ALEF_MAX_WAITING_CALLS: usize = ALEF_MAX_HANDLER_THREADS - 1;
 
 /// A handler call that has not started.
 struct AlefCall {
@@ -21,30 +29,35 @@ struct AlefCall {
     reply: tokio::sync::oneshot::Sender<Result<String, String>>,
 }
 
-/// Frees the slot of a handler thread, however the thread ends.
-struct AlefSlot(std::sync::mpsc::Sender<AlefMessage>);
+/// Frees the slot of a handler thread, however the thread ends. Empty for a thread that never started.
+struct AlefSlot(Option<std::sync::mpsc::Sender<AlefMessage>>);
 
 impl Drop for AlefSlot {
     fn drop(&mut self) {
-        let _ = self.0.send(AlefMessage::Finished);
+        if let Some(outbox) = self.0.take() {
+            let _ = outbox.send(AlefMessage::Finished);
+        }
     }
 }
 
 /// Run `call` on a new Ruby thread. Returns whether the thread started.
 fn alef_start_call(ruby: &Ruby, call: AlefCall, outbox: &std::sync::mpsc::Sender<AlefMessage>) -> bool {
-    let call = Arc::new(std::sync::Mutex::new(Some(call)));
+    // Ruby keeps the closure of a thread it could not create until it collects it, so the closure
+    // must not own the slot. ~keep
+    let call = Arc::new(std::sync::Mutex::new(Some((AlefSlot(Some(outbox.clone())), call))));
     let pending = Arc::clone(&call);
-    let slot = AlefSlot(outbox.clone());
     // `thread_create_from_fn` panics when Ruby cannot create a thread.
     let started = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
         ruby.thread_create_from_fn(move |ruby| {
-            let _slot = slot;
             let call = pending.lock().unwrap_or_else(|e| e.into_inner()).take();
-            if let Some(AlefCall {
-                handler,
-                request,
-                reply,
-            }) = call
+            if let Some((
+                _slot,
+                AlefCall {
+                    handler,
+                    request,
+                    reply,
+                },
+            )) = call
             {
                 let _ = reply.send(alef_call_handler(ruby, handler, &request));
             }
@@ -52,7 +65,8 @@ fn alef_start_call(ruby: &Ruby, call: AlefCall, outbox: &std::sync::mpsc::Sender
         });
     }));
     if started.is_err() {
-        if let Some(call) = call.lock().unwrap_or_else(|e| e.into_inner()).take() {
+        if let Some((mut slot, call)) = call.lock().unwrap_or_else(|e| e.into_inner()).take() {
+            slot.0 = None;
             let _ = call.reply.send(Err("could not start a handler thread".to_owned()));
         }
     }
@@ -77,8 +91,8 @@ extern "C" fn alef_interrupt(data: *mut std::ffi::c_void) {
     let _ = outbox.send(AlefMessage::Interrupted);
 }
 
-/// Start a Ruby thread for each handler call, at most `ALEF_MAX_HANDLER_THREADS` at once,
-/// until the server stops. The GVL is released while waiting. Returns early when the calling
+/// Start a Ruby thread for each handler call, at most `ALEF_MAX_HANDLER_THREADS` at once, and fail
+/// calls beyond `ALEF_MAX_WAITING_CALLS` waiting ones, until the server stops. The GVL is released while waiting. Returns early when the calling
 /// thread is interrupted.
 fn alef_dispatch(
     ruby: &Ruby,
@@ -97,6 +111,16 @@ fn alef_dispatch(
             if !call.reply.is_closed() && alef_start_call(ruby, call, outbox) {
                 running += 1;
             }
+        }
+        if waiting.len() > ALEF_MAX_WAITING_CALLS {
+            // Nothing waits for the reply of a request that was given up.
+            waiting.retain(|call: &AlefCall| !call.reply.is_closed());
+        }
+        while waiting.len() > ALEF_MAX_WAITING_CALLS {
+            let Some(call) = waiting.pop_back() else {
+                break;
+            };
+            let _ = call.reply.send(Err("too many requests are waiting for a handler".to_owned()));
         }
         let mut wait = AlefWait { inbox, message: None };
         // SAFETY: both pointers outlive the call. The `2` variant leaves pending interrupts to

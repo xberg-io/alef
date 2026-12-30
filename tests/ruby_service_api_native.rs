@@ -67,7 +67,13 @@ impl App {
             .map_err(|e| CoreError(e.to_string()))?;
         runtime.block_on(self.serve())
     }
-    async fn serve(self) -> Result<(), CoreError> {
+    async fn serve(mut self) -> Result<(), CoreError> {
+        // A deep future needs far more than the default stack of a thread. ~keep
+        burn(128);
+        tokio::spawn(async { burn(128) }).await.map_err(|e| CoreError(e.to_string()))?;
+        if let Some(index) = self.handlers.iter().position(|(path, _)| path == "/nested") {
+            listen(self.handlers.remove(index).1)?;
+        }
         let forever = self.handlers.iter().any(|(path, _)| path == "/forever");
         let requests: Vec<_> = self
             .handlers
@@ -86,7 +92,11 @@ impl App {
                                 Err(_) => Ok(request),
                             };
                         }
-                        handler.call(request).await.map_err(|e| e.to_string())
+                        let response = handler.call(request.clone()).await;
+                        if path.starts_with("/tolerate") || path == "/forever" {
+                            return Ok(response.unwrap_or(request));
+                        }
+                        response.map_err(|e| e.to_string())
                     }
                 });
                 (path, task)
@@ -104,11 +114,42 @@ impl App {
         Ok(())
     }
 }
+
+#[inline(never)]
+fn burn(depth: u32) -> u8 {
+    let mut frame = [0u8; 64 * 1024];
+    std::hint::black_box(&mut frame);
+    if depth == 0 { frame[0] } else { burn(depth - 1).wrapping_add(frame[1]) }
+}
+
+/// Stands in for a handler that requests its own server: each connection dispatches `handler`
+/// and receives `ok` or the error.
+fn listen(handler: Arc<dyn Handler>) -> Result<(), CoreError> {
+    use std::io::Write;
+    let fail = |e: std::io::Error| CoreError(e.to_string());
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").map_err(fail)?;
+    let port = listener.local_addr().map_err(fail)?.port();
+    let port_file = std::env::var("ALEF_NESTED_PORT_FILE").map_err(|e| CoreError(e.to_string()))?;
+    std::fs::write(port_file, port.to_string()).map_err(fail)?;
+    let runtime = tokio::runtime::Handle::current();
+    std::thread::spawn(move || {
+        for mut socket in listener.incoming().flatten() {
+            let (handler, runtime) = (handler.clone(), runtime.clone());
+            std::thread::spawn(move || {
+                let response = runtime.block_on(handler.call(serde_json::json!({ "path": "/nested" })));
+                let reply = response.map_or_else(|e| e.to_string(), |_| "ok".to_string());
+                let _ = socket.write_all(reply.as_bytes());
+            });
+        }
+    });
+    Ok(())
+}
 "#;
 
 const CHECK: &str = r##"
 require "json"
 require "rbs"
+require "socket"
 require "sample_core/service"
 
 def check(label, condition)
@@ -163,7 +204,7 @@ check("run ignored the interrupt", server.join(10))
 lock = Mutex.new
 running = peak = served = 0
 app = SampleCore::App.new
-200.times do |i|
+127.times do |i|
   app.get("/busy#{i}") do |request|
     lock.synchronize { peak = [peak, running += 1].max }
     sleep 0.2
@@ -175,7 +216,7 @@ app = SampleCore::App.new
   end
 end
 app.run
-check("served #{served}", served == 200)
+check("served #{served}", served == 127)
 check("#{peak} handler threads at once", peak <= 64)
 
 # A request that was given up while it waited does not run its handler.
@@ -189,6 +230,67 @@ end
 app.run
 sleep 0.5
 check("ran the handler of a cancelled request", !late)
+
+# Handlers that all wait on a request to their own server do not deadlock it.
+port_file = File.join(__dir__, "port")
+ENV["ALEF_NESTED_PORT_FILE"] = port_file
+arrived = Queue.new
+gate = Queue.new
+replies = Queue.new
+app = SampleCore::App.new
+app.get("/nested", &echo)
+64.times do |i|
+  app.get("/outer#{i}") do |request|
+    arrived << true
+    gate.pop
+    socket = TCPSocket.new("127.0.0.1", File.read(port_file).to_i)
+    raise "nested request deadlocked" unless IO.select([socket], nil, nil, 20)
+
+    replies << socket.read
+    socket.close
+    request
+  end
+end
+server = Thread.new { app.run }
+64.times { check("outer handlers did not start", arrived.pop(timeout: 20)) }
+gate.close
+check("nested requests hung", server.join(30))
+replies = Array.new(replies.size) { replies.pop }
+refused = replies.reject { |reply| reply == "ok" }
+check("no nested request was refused", !refused.empty?)
+check("unexpected replies #{refused.uniq}", refused.all? { |reply| reply.include?("too many requests") })
+
+# A handler thread that cannot start fails its request.
+def without_threads
+  Thread.new do
+    group = ThreadGroup.new
+    group.add(Thread.current)
+    group.freeze
+    yield
+  end
+end
+app = SampleCore::App.new
+app.get("/nothread", &echo)
+server = without_threads do
+  app.run
+  "no error"
+rescue RuntimeError => e
+  e.message
+end
+check("thread failure hung", server.join(10))
+check("message #{server.value}", server.value.include?("could not start a handler thread"))
+
+# The server keeps running after it, also once Ruby collects what the thread would have run.
+app = SampleCore::App.new
+16.times { |i| app.get("/tolerate#{i}", &echo) }
+app.get("/forever", &echo)
+server = without_threads { app.run }
+sleep 0.5
+3.times { GC.start }
+sleep 0.5
+check("a failed thread start broke the server", server.alive?)
+server.kill
+check("server ignored the interrupt", server.join(10))
 
 # A synchronous entrypoint may build its own runtime.
 seen.clear
