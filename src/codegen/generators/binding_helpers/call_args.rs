@@ -52,7 +52,7 @@ fn core_bytes_argument(param: &ParamDef, promoted: bool) -> String {
     }
 }
 
-fn apply_param_newtype_argument(expr: &str, param: &ParamDef, promoted: bool) -> Option<String> {
+pub(crate) fn apply_param_newtype_argument(expr: &str, param: &ParamDef, promoted: bool) -> Option<String> {
     let mut effective = param.clone();
     if promoted {
         effective.optional = false;

@@ -222,6 +222,10 @@ fn php_core_bytes_argument(php_name: &str, p: &ParamDef) -> String {
     core_bytes_from_owned(&owned, p.optional, p.is_ref)
 }
 
+fn php_newtype_argument(php_name: &str, p: &ParamDef) -> Option<String> {
+    crate::codegen::generators::binding_helpers::apply_param_newtype_argument(php_name, p, false)
+}
+
 pub(crate) fn gen_php_call_args(
     params: &[crate::core::ir::ParamDef],
     opaque_types: &AHashSet<String>,
@@ -245,10 +249,8 @@ pub(crate) fn gen_php_call_args_vec(
             if let Some(argument) = crate::codegen::str_slices::str_slice_argument(p, &php_name) {
                 return argument;
             }
-            if let Some(wrapper) = &p.newtype_wrapper {
-                return crate::codegen::conversions::helpers::apply_field_newtype_to_core(
-                    &php_name, &p.ty, p.optional, wrapper,
-                );
+            if let Some(converted) = php_newtype_argument(&php_name, p) {
+                return converted;
             }
             match &p.ty {
                 TypeRef::Primitive(prim) if needs_i64_cast(prim) => {
@@ -532,6 +534,9 @@ pub(crate) fn gen_php_call_args_with_let_bindings_vec(
             let php_name = to_php_name(&p.name);
             if let Some(argument) = crate::codegen::str_slices::str_slice_argument(p, &php_name) {
                 return argument;
+            }
+            if let Some(converted) = php_newtype_argument(&php_name, p) {
+                return converted;
             }
             match &p.ty {
                 TypeRef::Primitive(prim) if needs_i64_cast(prim) => {

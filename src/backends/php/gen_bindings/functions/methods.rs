@@ -2,6 +2,7 @@ use crate::adapters::AdapterBodies;
 use crate::backends::php::type_map::PhpMapper;
 use crate::codegen::doc_emission;
 use crate::codegen::generators;
+use crate::codegen::generators::binding_helpers::apply_return_newtype_unwrap;
 use crate::codegen::shared;
 use crate::codegen::type_mapper::TypeMapper;
 use crate::core::config::TraitBridgeConfig;
@@ -750,7 +751,7 @@ fn gen_function_body(
                 )
             } else {
                 let wrap = php_wrap_return(
-                    "result",
+                    &apply_return_newtype_unwrap("result", &func.return_newtype_wrapper),
                     &func.return_type,
                     "",
                     type_sets.opaque,
@@ -782,7 +783,7 @@ fn gen_function_body(
             )
         } else {
             let wrapped_call = php_wrap_return(
-                &core_call,
+                &apply_return_newtype_unwrap(&core_call, &func.return_newtype_wrapper),
                 &func.return_type,
                 "",
                 type_sets.opaque,
@@ -879,7 +880,7 @@ fn gen_function_body(
             }
         } else if func.error_type.is_some() {
             let wrap = php_wrap_return(
-                "result",
+                &apply_return_newtype_unwrap("result", &func.return_newtype_wrapper),
                 &func.return_type,
                 "",
                 type_sets.opaque,
@@ -901,7 +902,7 @@ fn gen_function_body(
             )
         } else {
             let wrapped_call = php_wrap_return(
-                &core_call,
+                &apply_return_newtype_unwrap(&core_call, &func.return_newtype_wrapper),
                 &func.return_type,
                 "",
                 type_sets.opaque,
