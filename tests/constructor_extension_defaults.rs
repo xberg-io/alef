@@ -356,7 +356,7 @@ pub fn main() void {{
 fn dart_constructor_defaults_run_with_scalar_list_enum_and_null_values() {
     let types = [
         "String",
-        "int",
+        "BigInt",
         "double",
         "List<String>",
         "List<String>",
@@ -366,7 +366,7 @@ fn dart_constructor_defaults_run_with_scalar_list_enum_and_null_values() {
     ];
     let checks = [
         "old.addedValue == '-*+'",
-        "old.addedValue == 7",
+        "old.addedValue == BigInt.from(7)",
         "old.addedValue == 2.5",
         "old.addedValue.isEmpty",
         "old.addedValue.length == 2 && old.addedValue[1] == 'b'",

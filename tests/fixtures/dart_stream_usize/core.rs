@@ -28,7 +28,7 @@ impl Client {
     pub async fn usize_scalar(
         &self,
     ) -> Result<impl futures_util::Stream<Item = Result<usize, StreamError>>, StreamError> {
-        Ok(futures_util::stream::iter([Ok(42)]))
+        Ok(futures_util::stream::iter([Ok(usize::MAX)]))
     }
 
     pub async fn usize_optional(
@@ -40,7 +40,7 @@ impl Client {
     pub async fn usize_vector(
         &self,
     ) -> Result<impl futures_util::Stream<Item = Result<Vec<usize>, StreamError>>, StreamError> {
-        Ok(futures_util::stream::iter([Ok(vec![0, 42, 1 << 40])]))
+        Ok(futures_util::stream::iter([Ok(vec![0, 42, usize::MAX])]))
     }
 
     pub async fn usize_nested(

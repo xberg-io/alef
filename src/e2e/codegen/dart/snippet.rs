@@ -110,6 +110,11 @@ pub(super) fn render_in_session(
         || statements
             .iter()
             .any(|statement| crate::backends::dart::type_map::needs_dart_typed_data(statement));
+    // Not `dart:typed_data`'s class of the same name, which holds `int`.
+    let frb_import = statements
+        .iter()
+        .any(|statement| statement.contains("Uint64List."))
+        .then_some(crate::backends::dart::type_map::DART_FRB_GENERALIZED_IMPORT);
     // Own resolver rather than `presentation::resolve`'s, for the same reason php/snippet.rs
     // does it: `build_resolver` furnishes no per-language representation facts, so a path
     // stepping into a tagged-union variant rendered as `format?.html?` -- a getter a freezed
@@ -138,6 +143,7 @@ pub(super) fn render_in_session(
             statements => statements, needs_json => needs_json,
             needs_io => needs_io,
             needs_typed_data => needs_typed_data,
+            frb_import => frb_import,
             expects_error => expects_error,
             result_var => call.effective_result_var(),
             returns_void => call.returns_void,

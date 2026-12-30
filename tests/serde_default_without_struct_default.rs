@@ -158,7 +158,7 @@ fn dart_frb_arguments_default_to_the_serde_default_without_the_option() {
         &mirror,
         &[
             r#"alef-field-default: ["TranslationConfig","preserveMarkup","false"]"#,
-            r#"alef-field-fallback: ["TranslationConfig","maxSegmentChars","PlatformInt64Util.from(16000)"]"#,
+            r#"alef-field-fallback: ["TranslationConfig","maxSegmentChars","BigInt.from(16000)"]"#,
             r#"alef-field-default: ["TranslationConfig","mode","Mode.fast"]"#,
         ],
     );

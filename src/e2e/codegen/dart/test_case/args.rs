@@ -17,7 +17,7 @@ use crate::e2e::config::ArgMapping;
 use crate::e2e::fixture::Fixture;
 
 use super::super::stubs::emit_test_backend;
-use super::super::values::{escape_dart, mime_from_extension, type_name_to_create_from_json_dart};
+use super::super::values::{dart_scalar_list, escape_dart, mime_from_extension, type_name_to_create_from_json_dart};
 
 /// Read-only context threaded through per-argument Dart e2e call-arg rendering. Every field is
 /// exactly the free variable the extracted-from `render_test_case` loop closed over; grouping
@@ -502,19 +502,6 @@ fn render_json_object_with_element_type(
             }
             _ => render_json_object_typed_array(setup_lines, args, arg_def, elem_type, arg_value, ctx),
         }
-    }
-}
-
-/// A list of scalars as the bridge types the parameter: the `dart:typed_data` list the binding
-/// backend maps a numeric vector to, a plain list for `bool`.
-fn dart_scalar_list(element: ScalarElement, items: &[serde_json::Value]) -> String {
-    let typed = element
-        .primitive()
-        .and_then(|primitive| crate::backends::dart::type_map::dart_typed_list_for(&TypeRef::Primitive(primitive)));
-    let values = items.iter().map(ToString::to_string).collect::<Vec<_>>().join(", ");
-    match typed {
-        Some(list) => format!("{list}.fromList([{values}])"),
-        None => format!("[{values}]"),
     }
 }
 

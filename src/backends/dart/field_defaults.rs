@@ -33,6 +33,12 @@ pub(super) enum Surface {
 impl Surface {
     /// Whether a vector of `element` is a Dart `List`, not a typed list without a constant form.
     /// FRB carries integers, floats and durations (as milliseconds) in typed lists.
+    /// Whether this surface types `primitive` as `BigInt`. The `dart:ffi` style types `usize` as
+    /// `int`.
+    pub(super) fn is_bigint(self, primitive: &PrimitiveType) -> bool {
+        dart_primitive_is_bigint(primitive) && !(self == Self::Ffi && *primitive == PrimitiveType::Usize)
+    }
+
     pub(super) fn is_plain_list(self, element: &TypeRef) -> bool {
         match element {
             TypeRef::Primitive(primitive) => self == Self::Ffi || *primitive == PrimitiveType::Bool,
@@ -180,7 +186,7 @@ impl<'a> FieldDefaults<'a> {
                 super::constructor_defaults::string_literal(value).map(FieldDefault::Const)
             }
             (DefaultValue::IntLiteral(value), TypeRef::Primitive(primitive)) if *primitive != PrimitiveType::Bool => {
-                if dart_primitive_is_bigint(primitive) {
+                if self.surface.is_bigint(primitive) {
                     Some(FieldDefault::Dart(big_int(*value)))
                 } else {
                     self.integer(*value)
@@ -238,7 +244,7 @@ impl<'a> FieldDefaults<'a> {
         let literal = match ty {
             TypeRef::Primitive(PrimitiveType::Bool) => "false",
             TypeRef::Primitive(PrimitiveType::F32 | PrimitiveType::F64) => "0.0",
-            TypeRef::Primitive(primitive) if dart_primitive_is_bigint(primitive) => {
+            TypeRef::Primitive(primitive) if self.surface.is_bigint(primitive) => {
                 return Some(FieldDefault::Dart("BigInt.zero".into()));
             }
             TypeRef::Primitive(_) => return self.integer(0),
@@ -324,7 +330,7 @@ impl<'a> FieldDefaults<'a> {
 }
 
 /// `BigInt` has no constant form; a value past the web's exact integers is parsed from text.
-fn big_int(value: i64) -> String {
+pub(super) fn big_int(value: i64) -> String {
     if value.unsigned_abs() <= MAX_WEB_INTEGER {
         format!("BigInt.from({value})")
     } else {
@@ -350,7 +356,7 @@ pub(super) fn typed_list_item(item: &DefaultValue) -> Option<String> {
 pub(super) fn typed_list_name(element: &TypeRef) -> Option<&'static str> {
     match element {
         TypeRef::Primitive(PrimitiveType::F32 | PrimitiveType::F64) => Some("Float64List"),
-        TypeRef::Primitive(PrimitiveType::U64) => Some("Uint64List"),
+        TypeRef::Primitive(PrimitiveType::U64 | PrimitiveType::Usize) => Some("Uint64List"),
         TypeRef::Primitive(PrimitiveType::Bool) => None,
         TypeRef::Primitive(_) | TypeRef::Duration => Some("Int64List"),
         _ => None,

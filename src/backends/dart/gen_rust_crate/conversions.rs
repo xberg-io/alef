@@ -3,7 +3,7 @@ use crate::core::ir::CoreWrapper;
 use crate::core::ir::{ParamDef, PrimitiveType, TypeRef};
 
 /// Maps an IR `TypeRef` to the FRB-friendly Rust type string.
-/// FRB keeps `u64` lossless as Dart BigInt; other integers widen to `i64`.
+/// FRB carries `u64` and `usize` as `u64`, a Dart `BigInt`; other integers widen to `i64`.
 /// Floats widen to `f64` and strings use `String`.
 pub(crate) fn frb_rust_type(ty: &TypeRef, optional: bool) -> String {
     let effective_ty = unwrap_nested_optional(ty, optional);

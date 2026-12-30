@@ -36,8 +36,8 @@ pub(super) fn fixture(root: &Path) -> (ApiSurface, ResolvedCrateConfig, String) 
     write_sources(root, &core);
     let source = root.join("core/src/lib.rs");
     let api = crate::extract::extractor::extract(&[&source], "wide-codec", "1.0.0", None).unwrap();
-    assert_eq!(api.functions.len(), 6);
-    assert_eq!(api.types.len(), 3);
+    assert_eq!(api.functions.len(), 10);
+    assert_eq!(api.types.len(), 4);
     let echo = api.functions.iter().find(|f| f.name == "echo_u64").unwrap();
     assert_eq!(echo.params[0].ty, TypeRef::Primitive(PrimitiveType::U64));
     let endpoint = api.functions.iter().find(|f| f.name == "echo_envelope").unwrap();

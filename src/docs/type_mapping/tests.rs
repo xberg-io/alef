@@ -657,11 +657,9 @@ fn test_doc_type_all_dart_primitives() {
         (PrimitiveType::I16, "int"),
         (PrimitiveType::U32, "int"),
         (PrimitiveType::I32, "int"),
-        (PrimitiveType::U64, "int"),
+        (PrimitiveType::U64, "BigInt"),
         (PrimitiveType::I64, "int"),
-        // usize/isize get flutter_rust_bridge's portable `PlatformInt64`, not a bare
-        // `int` -- see the regression test below for why.
-        (PrimitiveType::Usize, "PlatformInt64"),
+        (PrimitiveType::Usize, "BigInt"),
         (PrimitiveType::Isize, "PlatformInt64"),
         (PrimitiveType::F32, "double"),
         (PrimitiveType::F64, "double"),
@@ -676,22 +674,17 @@ fn test_doc_type_all_dart_primitives() {
 }
 
 #[test]
-fn test_doc_type_dart_usize_is_platform_int64_not_int_regression() {
-    // ~keep Regression: 6 real fields were documented as `int` while flutter_rust_bridge
-    // actually widens usize/isize to its own `PlatformInt64` typedef -- a portability
-    // hazard identical in kind to C#'s `nuint` bug (Rust's usize/isize vary in width
-    // across compile targets; a bare Dart `int` erases that and silently narrows on some
-    // targets).
-    assert_eq!(
-        doc_type(&TypeRef::Primitive(PrimitiveType::Usize), Language::Dart, TEST_PREFIX),
-        "PlatformInt64"
-    );
-    // Positive control: u64 was already correct (plain `int`) and must not be swept up by
-    // the usize/isize fix -- only the platform-width variants change.
-    assert_eq!(
-        doc_type(&TypeRef::Primitive(PrimitiveType::U64), Language::Dart, TEST_PREFIX),
-        "int"
-    );
+fn should_document_dart_unsigned_wide_integers_as_bigint_and_isize_as_platform_int64() {
+    for (primitive, expected) in [
+        (PrimitiveType::Usize, "BigInt"),
+        (PrimitiveType::U64, "BigInt"),
+        (PrimitiveType::Isize, "PlatformInt64"),
+    ] {
+        assert_eq!(
+            doc_type(&TypeRef::Primitive(primitive), Language::Dart, TEST_PREFIX),
+            expected
+        );
+    }
 }
 
 #[test]

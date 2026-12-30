@@ -80,7 +80,8 @@ fn statements(
 }
 
 fn envelope(value: u64, absent: bool) -> serde_json::Value {
-    let leaf = serde_json::json!({"wide":value,"optional_wide":if absent {None} else {Some(value)},"signed":-1,"narrow":17,"word":23});
+    let optional = (!absent).then_some(value);
+    let leaf = serde_json::json!({"wide":value,"optional_wide":optional,"signed":-1,"narrow":17,"word":value,"optional_word":optional,"words":[value]});
     serde_json::json!({"leaf":leaf.clone(),"optional":if absent {serde_json::Value::Null} else {leaf.clone()},"leaves":[leaf]})
 }
 
@@ -103,8 +104,16 @@ pub(super) fn programs(api: &ApiSurface, config: &ResolvedCrateConfig, public_li
             &call,
             &format!("require(result is BigInt && result.toString() == '{value}', 'scalar {index} native value');"),
         ));
+        let call = statements(api, config, "echo_usize", (*value).into(), "scalar");
+        assert!(call.contains(&format!("BigInt.parse('{value}')")), "{call}");
+        cases.push(case(
+            &format!("usize_{index}"),
+            "usize",
+            &call,
+            &format!("require(result is BigInt && result.toString() == '{value}', 'usize {index} native value');"),
+        ));
         let call = statements(api, config, "echo_envelope", envelope(*value, false), "nested");
-        assert_eq!(call.matches(&format!("BigInt.parse('{value}')")).count(), 6, "{call}");
+        assert_eq!(call.matches(&format!("BigInt.parse('{value}')")).count(), 15, "{call}");
         cases.push(case(
             &format!("nested_{index}"),
             "nested",
@@ -122,7 +131,7 @@ pub(super) fn programs(api: &ApiSurface, config: &ResolvedCrateConfig, public_li
     for (function, kind, value) in [
         ("echo_i64", "signed", -1),
         ("echo_u32", "u32", 17),
-        ("echo_usize", "usize", 23),
+        ("echo_isize", "isize", i64::MIN),
     ] {
         let call = statements(api, config, function, value.into(), kind);
         assert!(!call.contains("BigInt."), "{call}");
@@ -144,7 +153,7 @@ pub(super) fn programs(api: &ApiSurface, config: &ResolvedCrateConfig, public_li
         &call,
         "require(result is BigInt && result.toString() == '18446744073709551615', 'Rust JSON numeric maximum');",
     ));
-    assert_eq!(cases.len(), 15);
+    assert_eq!(cases.len(), 20);
     let template = include_str!("program.dart.jinja");
     assert_eq!(template.matches("@@PUBLIC_LIBRARY@@").count(), 1);
     let template = template.replace("@@PUBLIC_LIBRARY@@", public_library);
@@ -157,6 +166,6 @@ pub(super) fn programs(api: &ApiSurface, config: &ResolvedCrateConfig, public_li
         "@@CASES@@",
         &format!("{poison}\nrequire(result == 17, 'unreachable poisoned caller');"),
     );
-    eprintln!("caller_emissions_positive=15 caller_emissions_negative=1 caller_nested_native=6 caller_full_e2e=9");
+    eprintln!("caller_emissions_positive=20 caller_emissions_negative=1 caller_nested_native=6 caller_full_e2e=14");
     (positive, poisoned)
 }

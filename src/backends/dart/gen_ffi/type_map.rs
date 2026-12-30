@@ -197,6 +197,8 @@ pub(super) fn dart_type(ty: &TypeRef, optional: bool) -> String {
         TypeRef::Optional(inner) => return dart_type(inner, true),
         TypeRef::Vec(inner) => format!("List<{}>", dart_type(inner, false)),
         TypeRef::Map(k, v) => format!("Map<{}, {}>", dart_type(k, false), dart_type(v, false)),
+        // `dart:ffi` hands `size_t` over as an `int` holding the same bits.
+        TypeRef::Primitive(PrimitiveType::Usize) => "int".to_string(),
         TypeRef::Primitive(prim) => DartMapper.primitive(prim).into_owned(),
         _ => DartMapper.map_type(ty),
     };

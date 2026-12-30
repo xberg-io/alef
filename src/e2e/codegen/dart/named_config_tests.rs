@@ -94,3 +94,15 @@ fn should_keep_typed_arguments_positional_when_the_wrapper_does() {
         assert!(line.contains(".process(document, config)"), "{line}");
     }
 }
+
+#[test]
+fn should_render_wide_unsigned_lists_as_generalized_bigint_lists() {
+    let items = [serde_json::json!(9_007_199_254_740_993_u64)];
+    for element in ["usize", "u64"] {
+        let element = crate::e2e::codegen::scalar_element::scalar_element(element).unwrap();
+        assert_eq!(
+            super::values::dart_scalar_list(element, &items),
+            "Uint64List.fromList([BigInt.parse('9007199254740993')])"
+        );
+    }
+}
