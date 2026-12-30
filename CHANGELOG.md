@@ -224,6 +224,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Ruby: the generated e2e and test app `.rubocop.yml` loads no plugin, since the `Gemfile` beside it lists none, so
   RuboCop no longer fails on it (#1397).
 - C: a call named only by `overrides.c.function` no longer gets an empty result type name (#1404).
+- Node: e2e tests and snippets pass a `Float32Array` for a `Vec<f32>` struct field or parameter instead of a plain
+  array the binding rejects (#1405). Run `alef e2e generate` again.
 
 ### Changed (BREAKING)
 

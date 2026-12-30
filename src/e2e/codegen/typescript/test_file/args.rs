@@ -418,7 +418,13 @@ pub(in crate::e2e::codegen::typescript::test_file) fn build_args_and_setup(
                 parts.push(default_val);
             }
             Some(v) => {
-                if arg.arg_type == "bytes" {
+                if lang == "node"
+                    && let Some(literal) = target
+                        .param_for(&arg.name, idx)
+                        .and_then(|param| node_float32_literal(v, &param.ty))
+                {
+                    parts.push(literal);
+                } else if arg.arg_type == "bytes" {
                     // For bytes type, if value is a string path, read the file
                     if let Some(path) = v.as_str() {
                         let var_name = format!("_{}_content", sanitize_ident(&arg.name));

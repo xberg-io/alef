@@ -1,10 +1,12 @@
 mod enum_members;
 mod flattened_map;
+mod float32;
 mod passthrough;
 
 use super::*;
 pub(in crate::e2e::codegen::typescript::test_file) use enum_members::node_enum_string_literal;
 use enum_members::{declared_enum_member_for_prefixed, is_tagged_data_enum, wasm_enum_bridged_as_raw_value};
+pub(in crate::e2e::codegen::typescript::test_file) use float32::node_float32_literal;
 
 use crate::e2e::codegen::fixture_refusal::RefusalSite;
 
@@ -130,6 +132,7 @@ fn build_node_tagged_enum_variant_literal(
     // See `FieldResolver::napi_flattened_newtype_variants`'s doc for the drift this class of gap
     // caused once already. ~keep
     if crate::backends::napi::tagged_enum_flattened_newtype(enum_def, variant, type_defs).is_some() {
+        let flat_type_defs = float32::without_float32_fields(type_defs, inner_type_name);
         let nested_with_cast = ts_builder_expression_inner(
             &payload,
             inner_type_name,
@@ -137,7 +140,7 @@ fn build_node_tagged_enum_variant_literal(
             "node",
             enum_fields,
             bigint_fields,
-            type_defs,
+            &flat_type_defs,
             enums,
             "",
             docs_files,
@@ -792,19 +795,23 @@ pub(in crate::e2e::codegen::typescript::test_file) fn ts_builder_expression_inne
                     }
                 } else {
                     let field_type = resolve_owner_field(owner_type, key).map(|field| &field.ty);
-                    node_value_expression(
-                        &preprocessed,
-                        key,
-                        enum_fields,
-                        bigint_fields,
-                        docs_files,
-                        &field_pointer,
-                        field_type,
-                        type_defs,
-                        enums,
-                        Some(type_name),
-                        referenced_enums,
-                    )
+                    field_type
+                        .and_then(|ty| float32::node_float32_field_literal(&preprocessed, ty))
+                        .unwrap_or_else(|| {
+                            node_value_expression(
+                                &preprocessed,
+                                key,
+                                enum_fields,
+                                bigint_fields,
+                                docs_files,
+                                &field_pointer,
+                                field_type,
+                                type_defs,
+                                enums,
+                                Some(type_name),
+                                referenced_enums,
+                            )
+                        })
                 }
             } else {
                 match val {
@@ -1152,23 +1159,25 @@ fn node_value_expression(
                     } else {
                         node_field_public_key(nested_type, name)
                     };
-                    format!(
-                        "{}: {}",
-                        js_key,
-                        node_value_expression(
-                            value,
-                            if map_value_type.is_some() { "" } else { name },
-                            enum_fields,
-                            bigint_fields,
-                            docs_files,
-                            &json_pointer_child(pointer, name),
-                            nested_field_type,
-                            type_defs,
-                            enums,
-                            nested_type.map(|definition| definition.name.as_str()),
-                            &mut *referenced_enums,
-                        )
-                    )
+                    let expression = nested_field_type
+                        .filter(|_| map_value_type.is_none())
+                        .and_then(|ty| float32::node_float32_field_literal(value, ty))
+                        .unwrap_or_else(|| {
+                            node_value_expression(
+                                value,
+                                if map_value_type.is_some() { "" } else { name },
+                                enum_fields,
+                                bigint_fields,
+                                docs_files,
+                                &json_pointer_child(pointer, name),
+                                nested_field_type,
+                                type_defs,
+                                enums,
+                                nested_type.map(|definition| definition.name.as_str()),
+                                &mut *referenced_enums,
+                            )
+                        });
+                    format!("{js_key}: {expression}")
                 })
                 .collect::<Vec<_>>();
             if let Some((field, values)) = flattened {
@@ -1300,6 +1309,8 @@ fn json_pointer_child(pointer: &str, field: &str) -> String {
 
 #[cfg(test)]
 mod bigint_tests;
+#[cfg(test)]
+mod float32_tests;
 #[cfg(test)]
 mod tests;
 #[cfg(test)]

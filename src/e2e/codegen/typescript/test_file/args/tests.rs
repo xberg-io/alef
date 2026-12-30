@@ -386,3 +386,55 @@ fn wasm_empty_preserved_url_list_declares_a_typed_empty_array() {
     );
     assert_eq!(call_args, "urls");
 }
+
+/// A direct `Vec<f32>` parameter is declared `Float32Array`; a `Vec<Vec<f32>>` one is not promoted.
+#[test]
+fn node_direct_float32_parameter_is_a_typed_array() {
+    let floats = TypeRef::Vec(Box::new(TypeRef::Primitive(crate::core::ir::PrimitiveType::F32)));
+    let params = [
+        crate::core::ir::ParamDef {
+            name: "query".into(),
+            ty: floats.clone(),
+            ..Default::default()
+        },
+        crate::core::ir::ParamDef {
+            name: "batch".into(),
+            ty: TypeRef::Vec(Box::new(floats)),
+            ..Default::default()
+        },
+    ];
+    let arg = |name: &str| ArgMapping {
+        name: name.into(),
+        field: format!("input.{name}"),
+        arg_type: "json_object".into(),
+        optional: false,
+        owned: true,
+        element_type: None,
+        go_type: None,
+        vec_inner_is_ref: false,
+        trait_name: None,
+    };
+    let fixture = fixture();
+
+    let (_setup_lines, call_args) = build_args_and_setup(
+        &serde_json::json!({"query": [1, 0], "batch": [[1]]}),
+        &[arg("query"), arg("batch")],
+        None,
+        &fixture,
+        &Default::default(),
+        "node",
+        &Default::default(),
+        &Default::default(),
+        None,
+        &[],
+        &[],
+        "",
+        &crate::core::config::ResolvedCrateConfig::default(),
+        true,
+        &mut Default::default(),
+        crate::e2e::codegen::call_ir::TargetParams::Known(&params),
+        crate::e2e::codegen::call_ir::CallIr::default(),
+    );
+
+    assert_eq!(call_args, "Float32Array.from([1, 0]), [[1]]");
+}
