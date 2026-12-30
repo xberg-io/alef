@@ -56,7 +56,11 @@ fn gen_service_class(out: &mut String, service: &ServiceDef) {
     out.push_str("final class ");
     out.push_str(&service.name);
     out.push_str("\n{\n");
-    out.push_str("    private array $registrations = [];\n\n");
+    out.push_str("    private array $registrations = [];\n");
+    if !service.configurators.is_empty() {
+        out.push_str("    private array $configurations = [];\n");
+    }
+    out.push('\n');
 
     gen_constructor(out, service);
     for method in &service.configurators {
@@ -94,9 +98,13 @@ fn gen_configurator(out: &mut String, method: &crate::core::ir::MethodDef) {
             return_type => "self",
         },
     ));
-    for param in &method.params {
-        out.push_str(&format!("        $this->_{} = ${};\n", param.name, param.name));
-    }
+    out.push_str(&render(
+        "php_service_configuration_store.jinja",
+        crate::alef_context! {
+            method_name => &method.name,
+            arguments => metadata_array(&method.params),
+        },
+    ));
     out.push_str("        return $this;\n");
     out.push_str("    }\n\n");
 }
@@ -236,10 +244,10 @@ fn gen_variant_factory(out: &mut String, registration: &RegistrationDef, variant
 
 fn gen_entrypoint(out: &mut String, service: &ServiceDef, entrypoint: &crate::core::ir::EntrypointDef) {
     let params = param_decl_list(&entrypoint.params);
-    let args = entrypoint
-        .params
-        .iter()
-        .map(|param| format!("${}", param.name))
+    let configurations = (!service.configurators.is_empty()).then(|| "$this->configurations".to_owned());
+    let args = configurations
+        .into_iter()
+        .chain(entrypoint.params.iter().map(|param| format!("${}", param.name)))
         .collect::<Vec<_>>()
         .join(", ");
     let native_fn = format!("{}_{}", service.name.to_snake_case(), entrypoint.method);

@@ -65,6 +65,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   instead of aborting the process (#1434).
 - PHP services: `service.rs` compiles and is part of the extension, and the owner class no longer declares the
   registration and entrypoint methods it cannot implement (#1438).
+- PHP services: configurator values reach the core before the handlers are registered, and a rejected configuration
+  throws from the entrypoint instead of being ignored (#1456).
 - Zig services: the service module imports every type it names and is reachable from the module root as
   `service_api` (#1438).
 - PHP: `config.m4` builds and installs a loadable extension with `phpize`, and passes `[crates.php] feature_gate` to

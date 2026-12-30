@@ -2,7 +2,8 @@ use super::helpers::{build_ctor_call, render};
 use super::type_mapping::{find_contract, typeref_to_rust_type};
 use crate::core::config::ResolvedCrateConfig;
 use crate::core::ir::{
-    ApiSurface, EntrypointDef, HandlerContractDef, ParamDef, PrimitiveType, RegistrationDef, ServiceDef, TypeRef,
+    ApiSurface, EntrypointDef, HandlerContractDef, MethodDef, ParamDef, PrimitiveType, ReceiverKind, RegistrationDef,
+    ServiceDef, TypeRef,
 };
 use heck::{ToSnakeCase, ToUpperCamelCase};
 
@@ -187,6 +188,40 @@ fn registration_context(reg: &RegistrationDef, api: &ApiSurface, core_import: &s
     })
 }
 
+/// The values one `match method_name` arm needs to apply a configurator to the owner.
+fn configurator_context(method: &MethodDef, api: &ApiSurface, core_import: &str) -> minijinja::Value {
+    let params: Vec<minijinja::Value> = method
+        .params
+        .iter()
+        .enumerate()
+        .map(|(index, param)| {
+            let ty = match &param.ty {
+                ty if param.optional && !matches!(ty, TypeRef::Optional(_)) => TypeRef::Optional(Box::new(ty.clone())),
+                ty => ty.clone(),
+            };
+            let value = zval_conversion(&ty, "value", &param.name, api, core_import);
+            crate::alef_context! { name => &param.name, index => index, value => value }
+        })
+        .collect();
+    let args = method
+        .params
+        .iter()
+        .map(|param| match (param.is_ref, param.optional) {
+            (false, _) => param.name.clone(),
+            (true, false) => format!("&{}", param.name),
+            (true, true) => format!("{}.as_deref()", param.name),
+        })
+        .collect::<Vec<_>>()
+        .join(", ");
+    crate::alef_context! {
+        method => &method.name,
+        params => params,
+        args => args,
+        owned => matches!(method.receiver, Some(ReceiverKind::Owned)),
+        fallible => method.error_type.is_some(),
+    }
+}
+
 /// Emit the `#[php_function]` entry point for one service × entrypoint.
 fn gen_run_php_function(
     out: &mut String,
@@ -214,6 +249,11 @@ fn gen_run_php_function(
         .iter()
         .filter_map(|reg| registration_context(reg, api, core_import))
         .collect();
+    let configurators: Vec<minijinja::Value> = service
+        .configurators
+        .iter()
+        .map(|method| configurator_context(method, api, core_import))
+        .collect();
     let args = ep.params.iter().map(|p| p.name.as_str()).collect::<Vec<_>>().join(", ");
 
     out.push_str(&render(
@@ -226,6 +266,7 @@ fn gen_run_php_function(
             conversions => conversions,
             ctor_call => build_ctor_call(service, &service.rust_path, core_import),
             registrations => registrations,
+            configurators => configurators,
             args => args,
             is_async => ep.is_async,
             fallible => ep.error_type.is_some(),

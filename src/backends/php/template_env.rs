@@ -674,6 +674,10 @@ static TEMPLATES: &[(&str, &str)] = &[
         include_str!("templates/php_service_registration_factory_body.jinja"),
     ),
     (
+        "php_service_configuration_store.jinja",
+        include_str!("templates/php_service_configuration_store.jinja"),
+    ),
+    (
         "php_service_registration_store.jinja",
         include_str!("templates/php_service_registration_store.jinja"),
     ),

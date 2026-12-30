@@ -17,6 +17,15 @@ $app->route('/ok', $echo);
 $app->mount(Sample\Core\RouteBuilder::new('/built'), $echo);
 $app->run();
 
+(new App())->config('localhost', 80)->run();
+try {
+    (new App())->config('', 80)->run();
+    echo "a rejected configuration did not throw\n";
+    exit(1);
+} catch (Exception $error) {
+    str_contains($error->getMessage(), 'host') || exit(1);
+}
+
 $rejected = new App();
 $rejected->route('no', $echo);
 try {
