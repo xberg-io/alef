@@ -30,7 +30,7 @@
 
 use alef::e2e::codegen::rust::render_mock_server_binary;
 use alef::e2e::fixture::Fixture;
-use alef::e2e::fixture::origin_tokens::ORIGIN_SUBSTITUTION_TOKENS;
+use alef::e2e::fixture::origin_tokens::{ORIGIN_SUBSTITUTION_TOKENS, TLS_ORIGIN_TOKEN};
 use std::collections::{HashMap, HashSet};
 use syn::visit::Visit;
 
@@ -157,12 +157,14 @@ fn literals_reachable_from_route_loading() -> HashSet<String> {
 }
 
 /// True once `route_loading.rs`'s `has_host_root` decision (inside `load_routes_recursive`)
-/// actually reads all four origin-substitution tokens -- i.e., once the sibling half of this
+/// actually reads all four plain origin-substitution tokens -- i.e., once the sibling half of this
 /// predicate has been extended to match [`Fixture::has_host_root_route`]'s new clause.
 fn real_predicate_covers_origin_tokens() -> bool {
     let reachable = literals_reachable_from_route_loading();
     ORIGIN_SUBSTITUTION_TOKENS
         .iter()
+        // Only the TLS variant of the binary knows this one (`mock_server/tls.rs`). ~keep
+        .filter(|token| **token != TLS_ORIGIN_TOKEN)
         .all(|token| reachable.contains(*token))
 }
 
