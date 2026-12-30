@@ -44,6 +44,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Zig services: the service module imports every type it names and is reachable from the module root as
+  `service_api` (#1438).
+- PHP services: `service.rs` compiles and is part of the extension, and the owner class no longer declares the
+  registration and entrypoint methods it cannot implement (#1438).
 - PHP: `config.m4` builds and installs a loadable extension with `phpize`, and passes `[crates.php] feature_gate` to
   cargo (#1441).
 - FFI services: a configurator that changes the service in place (`&mut self`), or that can fail, compiles and

@@ -31,6 +31,18 @@ use std::path::PathBuf;
 pub(super) use php::gen_service_php;
 pub(super) use rust::gen_service_rs;
 
+/// `Owner.method` keys of the registrations and entrypoints. `service.rs` serves these; the class
+/// method the binding pass would write cannot take a handler or consume the owner.
+pub(super) fn service_method_keys(api: &ApiSurface) -> impl Iterator<Item = String> + '_ {
+    api.services.iter().flat_map(|service| {
+        let registrations = service.registrations.iter().map(|registration| &registration.method);
+        let entrypoints = service.entrypoints.iter().map(|entrypoint| &entrypoint.method);
+        registrations
+            .chain(entrypoints)
+            .map(|method| format!("{}.{method}", service.name))
+    })
+}
+
 pub(super) fn reject_unsafe_handler_bridges(
     api: &ApiSurface,
     allow_service_handler_callbacks: bool,
@@ -63,8 +75,8 @@ pub fn generate(api: &ApiSurface, config: &ResolvedCrateConfig) -> anyhow::Resul
 
     let service_rs = gen_service_rs(api, config);
 
-    let extension_name = config.name.replace('-', "_");
-    let service_php = gen_service_php(api, &extension_name);
+    let namespace = crate::backends::php::naming::php_autoload_namespace(config);
+    let service_php = gen_service_php(api, &namespace);
 
     let output_base = config
         .php

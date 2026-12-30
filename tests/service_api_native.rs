@@ -2,5 +2,9 @@
 
 #[path = "service_api_native/ffi.rs"]
 mod ffi;
+#[path = "service_api_native/php.rs"]
+mod php;
 #[path = "service_api_native/support.rs"]
 mod support;
+#[path = "service_api_native/zig.rs"]
+mod zig;

@@ -253,6 +253,16 @@ pub(super) fn generate_bindings(api: &ApiSurface, config: &ResolvedCrateConfig) 
              }\n",
     );
 
+    let php_config = config.php.as_ref();
+    // `service.rs` is written by the service pass; without the module and its functions it is not
+    // part of the extension. ~keep
+    let service_module = !api.services.is_empty()
+        && (php_config.is_some_and(|php| php.allow_service_handler_callbacks)
+            || api.services.iter().all(|service| service.registrations.is_empty()));
+    if service_module {
+        builder.add_item("pub mod service;");
+    }
+
     let custom_mods = config.custom_modules.for_language(Language::Php);
     for module in custom_mods {
         builder.add_item(&format!("pub mod {module};"));
@@ -318,13 +328,14 @@ pub(super) fn generate_bindings(api: &ApiSurface, config: &ResolvedCrateConfig) 
     // per process, so the emitted `#[php_impl]` method order flipped between builds of an unchanged
     // tree. A `Vec` also matches the config-declared order used by every other PHP emitter.
     let mut seen_streaming_keys = AHashSet::new();
-    let streaming_method_keys: Vec<String> = config
+    let mut skipped_method_keys: Vec<String> = config
         .adapters
         .iter()
         .filter(|a| matches!(a.pattern, crate::core::config::AdapterPattern::Streaming))
         .filter_map(|a| a.owner_type.as_deref().map(|owner| format!("{owner}.{}", a.name)))
         .filter(|key| seen_streaming_keys.insert(key.clone()))
         .collect();
+    skipped_method_keys.extend(super::service_api::service_method_keys(api));
 
     for adapter in &config.adapters {
         match adapter.pattern {
@@ -372,7 +383,7 @@ pub(super) fn generate_bindings(api: &ApiSurface, config: &ResolvedCrateConfig) 
                 &core_import,
                 &adapter_bodies,
                 &mutex_types,
-                &streaming_method_keys,
+                &skipped_method_keys,
                 &config.trait_bridges_for_vec(Language::Php),
             ));
 
@@ -837,7 +848,6 @@ pub(super) fn generate_bindings(api: &ApiSurface, config: &ResolvedCrateConfig) 
     }
 
     // `#[php_function]`/`#[php_class]` expansions remain to emit `extern "vectorcall"`
-    let php_config = config.php.as_ref();
     builder.add_inner_attribute("cfg_attr(windows, feature(abi_vectorcall))");
     builder.add_inner_attribute("cfg_attr(windows, allow(unused_features))");
 
@@ -897,9 +907,15 @@ pub(super) fn generate_bindings(api: &ApiSurface, config: &ResolvedCrateConfig) 
     }
     // The #[php_module] macro defaults to env!("CARGO_PKG_NAME"), which may differ from
     let version = &api.version;
+    // `#[php_function]` keeps what `wrap_function!` needs private to `service.rs`. ~keep
+    let service_functions = if service_module {
+        "        let builder = service::register(builder);\n"
+    } else {
+        ""
+    };
     let module_code = format!(
-        "static __EXT_PHP_RS_MODULE_STARTUP: ::ext_php_rs::internal::ModuleStartupMutex =\n    ::ext_php_rs::internal::MODULE_STARTUP_INIT;\n\nextern \"C\" fn __ext_php_rs_module_startup(ty: i32, mod_num: i32) -> i32 {{\n    ::ext_php_rs::internal::startup_guard(|| {{\n        ::ext_php_rs::internal::ext_php_rs_startup();\n        match __EXT_PHP_RS_MODULE_STARTUP.lock().take() {{\n            Some(startup) => startup.startup(ty, mod_num),\n            None => Ok(()),\n        }}\n    }})\n}}\n\nstatic __EXT_PHP_RS_BUILD_ERROR: ::std::sync::OnceLock<::std::string::String> =\n    ::std::sync::OnceLock::new();\n\nextern \"C\" fn __ext_php_rs_failed_startup(_ty: i32, _mod_num: i32) -> i32 {{\n    ::ext_php_rs::internal::failed_module_startup(\n        __EXT_PHP_RS_BUILD_ERROR.get().map_or(\"unknown error\", ::std::string::String::as_str),\n    )\n}}\n\n#[doc(hidden)]\n#[unsafe(no_mangle)]\npub extern \"C\" fn get_module() -> *mut ::ext_php_rs::zend::ModuleEntry {{\n    static __EXT_PHP_RS_MODULE_ENTRY: ::ext_php_rs::zend::StaticModuleEntry = ::ext_php_rs::zend::StaticModuleEntry::new();\n    __EXT_PHP_RS_MODULE_ENTRY.get_or_init(|| {{\n        let builder = ::ext_php_rs::builders::ModuleBuilder::new(\"{}\", \"{}\")\n            .startup_function(__ext_php_rs_module_startup);\n        let builder = builder{};\n        match builder.try_into() {{\n            Ok((entry, startup, owned)) => {{\n                __EXT_PHP_RS_MODULE_STARTUP.lock().replace(startup);\n                (entry, owned)\n            }}\n            Err(error) => {{\n                let _ = __EXT_PHP_RS_BUILD_ERROR.set(error.to_string());\n                let (entry, _, owned) = ::ext_php_rs::builders::ModuleBuilder::new(\"{}\", \"{}\")\n                    .startup_function(__ext_php_rs_failed_startup)\n                    .try_into()\n                    .unwrap_or_else(|_| ::std::unreachable!(\"a module with literal name and version always builds\"));\n                (entry, owned)\n            }}\n        }}\n    }})\n}}\n",
-        extension_name, version, class_registrations, extension_name, version
+        "static __EXT_PHP_RS_MODULE_STARTUP: ::ext_php_rs::internal::ModuleStartupMutex =\n    ::ext_php_rs::internal::MODULE_STARTUP_INIT;\n\nextern \"C\" fn __ext_php_rs_module_startup(ty: i32, mod_num: i32) -> i32 {{\n    ::ext_php_rs::internal::startup_guard(|| {{\n        ::ext_php_rs::internal::ext_php_rs_startup();\n        match __EXT_PHP_RS_MODULE_STARTUP.lock().take() {{\n            Some(startup) => startup.startup(ty, mod_num),\n            None => Ok(()),\n        }}\n    }})\n}}\n\nstatic __EXT_PHP_RS_BUILD_ERROR: ::std::sync::OnceLock<::std::string::String> =\n    ::std::sync::OnceLock::new();\n\nextern \"C\" fn __ext_php_rs_failed_startup(_ty: i32, _mod_num: i32) -> i32 {{\n    ::ext_php_rs::internal::failed_module_startup(\n        __EXT_PHP_RS_BUILD_ERROR.get().map_or(\"unknown error\", ::std::string::String::as_str),\n    )\n}}\n\n#[doc(hidden)]\n#[unsafe(no_mangle)]\npub extern \"C\" fn get_module() -> *mut ::ext_php_rs::zend::ModuleEntry {{\n    static __EXT_PHP_RS_MODULE_ENTRY: ::ext_php_rs::zend::StaticModuleEntry = ::ext_php_rs::zend::StaticModuleEntry::new();\n    __EXT_PHP_RS_MODULE_ENTRY.get_or_init(|| {{\n        let builder = ::ext_php_rs::builders::ModuleBuilder::new(\"{}\", \"{}\")\n            .startup_function(__ext_php_rs_module_startup);\n        let builder = builder{};\n{}        match builder.try_into() {{\n            Ok((entry, startup, owned)) => {{\n                __EXT_PHP_RS_MODULE_STARTUP.lock().replace(startup);\n                (entry, owned)\n            }}\n            Err(error) => {{\n                let _ = __EXT_PHP_RS_BUILD_ERROR.set(error.to_string());\n                let (entry, _, owned) = ::ext_php_rs::builders::ModuleBuilder::new(\"{}\", \"{}\")\n                    .startup_function(__ext_php_rs_failed_startup)\n                    .try_into()\n                    .unwrap_or_else(|_| ::std::unreachable!(\"a module with literal name and version always builds\"));\n                (entry, owned)\n            }}\n        }}\n    }})\n}}\n",
+        extension_name, version, class_registrations, service_functions, extension_name, version
     );
     builder.add_item(&module_code);
 

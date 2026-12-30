@@ -7,16 +7,46 @@ use crate::core::ir::{
 use heck::{ToLowerCamelCase, ToSnakeCase};
 
 /// Generate the idiomatic PHP service class (`service.php`).
-pub(in crate::backends::php::gen_bindings) fn gen_service_php(api: &ApiSurface, _extension_name: &str) -> String {
+pub(in crate::backends::php::gen_bindings) fn gen_service_php(api: &ApiSurface, namespace: &str) -> String {
     let mut out = String::new();
     out.push_str("<?php\n\n");
     out.push_str("declare(strict_types=1);\n\n");
+    // The extension registers its classes under the package namespace; this file is global.
+    let mut imports = String::new();
+    for name in named_parameter_types(api) {
+        imports.push_str(&format!("use {namespace}\\{name};\n"));
+    }
+    if !imports.is_empty() {
+        out.push_str(&imports);
+        out.push('\n');
+    }
 
     for service in &api.services {
         gen_service_class(&mut out, service);
     }
 
     out
+}
+
+/// The API types the generated signatures name.
+fn named_parameter_types(api: &ApiSurface) -> std::collections::BTreeSet<&str> {
+    api.services
+        .iter()
+        .flat_map(|service| {
+            let registrations = service.registrations.iter().flat_map(|reg| {
+                reg.metadata_params
+                    .iter()
+                    .chain(reg.variants.iter().flat_map(|variant| variant.signature_params.iter()))
+            });
+            let methods = service.configurators.iter().flat_map(|method| method.params.iter());
+            let entrypoints = service.entrypoints.iter().flat_map(|ep| ep.params.iter());
+            registrations.chain(methods).chain(entrypoints)
+        })
+        .filter_map(|param| match &param.ty {
+            TypeRef::Named(name) => Some(name.as_str()),
+            _ => None,
+        })
+        .collect()
 }
 
 fn gen_service_class(out: &mut String, service: &ServiceDef) {

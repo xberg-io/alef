@@ -7,7 +7,7 @@
     ) c_int {
         const owner_handle = self.owner;
         if (owner_handle == 0) return 1;
-
+{{ prelude }}
         return c.{{ c_fn }}(
             owner_handle,
             @ptrCast(callback),

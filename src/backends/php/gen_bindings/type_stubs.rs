@@ -138,6 +138,8 @@ pub(super) fn generate_type_stubs(
         .map(|t| t.name.clone())
         .collect();
 
+    let service_methods: AHashSet<String> =
+        crate::backends::php::gen_bindings::service_api::service_method_keys(api).collect();
     for typ in api
         .types
         .iter()
@@ -391,6 +393,7 @@ pub(super) fn generate_type_stubs(
             .methods
             .iter()
             .filter(|m| !m.binding_excluded && !m.sanitized)
+            .filter(|m| !service_methods.contains(&format!("{}.{}", typ.name, m.name)))
             .filter(|m| {
                 m.receiver.is_some()
                     || (can_auto_delegate(m, &opaque_types)
