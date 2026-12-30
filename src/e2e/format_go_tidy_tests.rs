@@ -94,6 +94,27 @@ fn registry_tidy_fails_on_a_checksum_mismatch() {
     }
 }
 
+/// The checksum database is only asked about a module `go` has already downloaded, so its lookup
+/// failing says nothing about whether the version is published.
+#[cfg(unix)]
+#[test]
+fn registry_tidy_does_not_read_a_checksum_lookup_failure_as_unpublished() {
+    for status in ["404 Not Found", "410 Gone"] {
+        let stderr = format!(
+            "verifying module: example.com/sample@v1.0.0: reading \
+             https://sum.golang.org/lookup/example.com/sample@v1.0.0: {status}: unknown revision v1.0.0"
+        );
+
+        let (outcome, _) = tidy_with_fake_go(DEFAULT_PROXY, &stderr, false);
+        let deferred = outcome.expect("not fatal without --strict");
+        assert_eq!(deferred.len(), 1, "{deferred:?}");
+        assert!(deferred[0].reason.contains(&stderr), "{deferred:?}");
+
+        let (outcome, _) = tidy_with_fake_go(DEFAULT_PROXY, &stderr, true);
+        outcome.expect_err("--strict makes it fatal");
+    }
+}
+
 #[cfg(unix)]
 #[test]
 fn registry_tidy_reports_any_other_failure_as_itself() {
