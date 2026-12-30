@@ -405,8 +405,8 @@ fn rust_output_contains_nif_run() {
     let config = make_test_config();
     let output = gen_service_rs(&surface, &config);
     assert!(
-        output.contains("#[rustler::nif(schedule = \"DirtyCpu\")]"),
-        "expected `#[rustler::nif(schedule = \"DirtyCpu\")]` attribute:\n{output}"
+        output.contains("#[rustler::nif]\npub fn test_service_run(env: Env<'_>, "),
+        "the run NIF must not occupy a dirty scheduler:\n{output}"
     );
     assert!(
         output.contains("pub fn test_service_run("),
@@ -665,8 +665,8 @@ fn handler_bridge_sends_trait_call_message() {
     );
 
     assert!(
-        rust_output.contains("Atom::from_str(env, \"trait_call\")"),
-        "expected atom::from_str for 'trait_call' in generated message:\n{rust_output}"
+        rust_output.contains("atoms::trait_call()"),
+        "expected the 'trait_call' atom in the generated message:\n{rust_output}"
     );
 
     assert!(
@@ -675,7 +675,7 @@ fn handler_bridge_sends_trait_call_message() {
     );
 
     assert!(
-        rust_output.contains("request_json_clone"),
+        rust_output.contains("request_json.as_str()"),
         "expected request JSON to be sent in trait_call message"
     );
 
@@ -939,11 +939,13 @@ fn every_service_genserver_replies_outside_its_own_process() {
     let output = gen_service_ex(&make_route_fixture_surface(), "");
 
     assert!(
-        output.contains("Task.start(fn -> dispatch(handler_fn, args_json, reply_id) end)"),
+        output.contains(
+            "Task.start(fn ->\n        watch(fn -> dispatch(handler_fn, args_json, reply_id) end, reply_id)\n      end)"
+        ),
         "{output}"
     );
     assert!(
-        output.contains("Task.start(fn -> reply(method, args, registrations, reply_id) end)"),
+        output.contains("Task.start(fn ->\n        watch(fn -> reply(method, args, registrations, reply_id) end, reply_id)\n      end)"),
         "{output}"
     );
 }

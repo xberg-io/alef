@@ -2,7 +2,7 @@
 ///
 /// This NIF pre-builds the wrapper and delegates to the base registration.
 #[rustler::nif(schedule = "DirtyCpu")]
-pub fn {{ nif_name }}({{ param_sig }}) -> NifResult<Atom> {
+pub fn {{ nif_name }}(env: Env<'_>, {{ param_sig }}) -> NifResult<Atom> {
     let registration_list: Vec<rustler::Term<'_>> = registrations
         .decode::<Vec<rustler::Term<'_>>>()
         .unwrap_or_else(|_| vec![]);

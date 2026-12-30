@@ -243,6 +243,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Ruby: the generated `service.rb` takes positional parameters and no longer pastes Rust expressions, so it loads
   and its verb methods register routes; a registration variant without a wrapper constructor compiles; the module is
   named after the gem, as the extension's is; and the RBS declares the service class that exists (#1436).
+- Elixir: a request whose handler process exits, is killed or is already gone fails instead of waiting forever, a
+  cancelled request leaves no pending reply, and a service without configured wire types compiles (#1437).
 
 ### Changed (BREAKING)
 
@@ -296,6 +298,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Breaking** (Ruby): service handlers run concurrently, each call on a Ruby thread of its own, while the server runs
   on a separate thread (#1436). Migration: guard state that handlers share. Regenerate the scaffolded `Cargo.toml`
   dependencies: the glue needs `tokio` with the `sync` feature.
+- **Breaking** (Elixir): the service run NIF no longer holds a dirty scheduler (#1437). It takes a `run_id`, returns
+  once the handlers are registered, and sends `{:alef_service_stopped, run_id, result}` to the caller; `service.ex`
+  waits for it. Migration: code that calls `Native` directly receives that message. Scaffolded crates need `tokio`
+  with the `sync` feature.
 
 ## [1.5.0] - 2026-12-29
 

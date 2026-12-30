@@ -12,8 +12,24 @@
 
     def handle_info({:trait_call, _method, args_json, reply_id}, handler_fn) do
       # Run outside this process so a handler that re-enters the service does not wait on itself. ~keep
-      Task.start(fn -> dispatch(handler_fn, args_json, reply_id) end)
+      Task.start(fn ->
+        watch(fn -> dispatch(handler_fn, args_json, reply_id) end, reply_id)
+      end)
+
       {:noreply, handler_fn}
+    end
+
+    # A handler that is killed or exits never replies, so its process is watched.
+    defp watch(call, reply_id) do
+      {_pid, ref} = spawn_monitor(call)
+
+      receive do
+        {:DOWN, ^ref, :process, _, :normal} ->
+          :ok
+
+        {:DOWN, ^ref, :process, _, reason} ->
+          Native.fail_service_call(reply_id, Exception.format_exit(reason))
+      end
     end
 
     defp dispatch(handler_fn, args_json, reply_id) do
@@ -26,6 +42,7 @@
 {% endif %}            response_json = Jason.encode!(response)
             Native.complete_trait_call(reply_id, response_json)
           catch
+            :exit, reason -> Native.fail_service_call(reply_id, Exception.format_exit(reason))
             _kind, _reason -> Native.complete_trait_call(reply_id, "{\"error\": \"handler error\"}")
           end
 

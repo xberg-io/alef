@@ -6,7 +6,7 @@ use crate::backends::rustler::gen_bindings::service_api::helpers::{
 use crate::backends::rustler::gen_bindings::service_api::registration_nif::gen_registration_variant_nif;
 use crate::backends::rustler::template_env::render;
 use crate::core::config::ResolvedCrateConfig;
-use crate::core::ir::{ApiSurface, EntrypointKind, HandlerContractDef, ServiceDef, TypeRef};
+use crate::core::ir::{ApiSurface, HandlerContractDef, ServiceDef, TypeRef};
 use heck::{ToSnakeCase, ToUpperCamelCase};
 
 /// Generate the Rust rustler glue module (`service.rs`).
@@ -15,8 +15,8 @@ use heck::{ToSnakeCase, ToUpperCamelCase};
 /// - A message-passing handler bridge struct that wraps a `LocalPid` and sends
 ///   `{:trait_call, ...}` messages to the Elixir GenServer, awaiting responses
 ///   via a `complete_trait_call` NIF.
-/// - A `#[rustler::nif(schedule = "DirtyCpu")]` NIF function that accepts
-///   registrations (as Elixir terms), builds the service, and drives entrypoints.
+/// - A `#[rustler::nif]` function that accepts registrations (as Elixir terms), builds
+///   the service, and runs the entrypoint on a thread of its own.
 pub(super) fn gen_service_rs(api: &ApiSurface, config: &ResolvedCrateConfig) -> String {
     let core_import = config.core_import_name();
     let mut out = String::new();
@@ -81,6 +81,10 @@ fn gen_handler_bridge(out: &mut String, contract: &HandlerContractDef, core_impo
 
     let req_type = contract.wire_request_type.as_deref().unwrap_or("serde_json::Value");
     let resp_type = contract.wire_response_type.as_deref().unwrap_or("serde_json::Value");
+
+    // The IR may carry a path; an unconfigured wire type is already `serde_json::Value`. ~keep
+    let req_type = req_type.rsplit("::").next().unwrap_or(req_type);
+    let resp_type = resp_type.rsplit("::").next().unwrap_or(resp_type);
 
     let extra_param: String = contract
         .dispatch_extra_params
@@ -226,7 +230,7 @@ fn gen_run_nif(
     let owner_path = &service.rust_path;
     let ep_method = &ep.method;
 
-    let mut params = vec!["registrations: rustler::Term<'_>".to_owned()];
+    let mut params = vec!["registrations: rustler::Term<'_>".to_owned(), "run_id: u64".to_owned()];
     for p in &ep.params {
         let rust_ty = typeref_to_rust_type(&p.ty, core_import);
         params.push(format!("{}: {}", p.name, rust_ty));
@@ -256,7 +260,8 @@ fn gen_run_nif(
     let entrypoint_call = render(
         "service_api_entrypoint_call.rs.jinja",
         crate::alef_context! {
-            is_run => matches!(ep.kind, EntrypointKind::Run),
+            is_async => ep.is_async,
+            fallible => ep.error_type.is_some(),
             ep_method => ep_method,
             ep_params => ep_params,
         },
