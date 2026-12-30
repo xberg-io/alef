@@ -313,7 +313,7 @@ impl Backend for ConfiguredPyo3Backend {
             }
         }
 
-        let type_ref_is_map = |ty: &crate::core::ir::TypeRef| matches!(ty, crate::core::ir::TypeRef::Map(_, _));
+        let type_ref_is_map = functions::holds_map;
         let has_maps = api.types.iter().any(|t| {
             t.fields.iter().any(|f| type_ref_is_map(&f.ty))
                 || t.methods

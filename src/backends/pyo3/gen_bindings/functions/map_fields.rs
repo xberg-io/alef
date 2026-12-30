@@ -5,7 +5,7 @@ use ahash::{AHashMap, AHashSet};
 use heck::ToSnakeCase;
 
 /// Whether `ty` is a map or a container of one.
-pub(super) fn holds_map(ty: &TypeRef) -> bool {
+pub(in crate::backends::pyo3::gen_bindings) fn holds_map(ty: &TypeRef) -> bool {
     match ty {
         TypeRef::Map(..) => true,
         TypeRef::Optional(inner) | TypeRef::Vec(inner) => holds_map(inner),

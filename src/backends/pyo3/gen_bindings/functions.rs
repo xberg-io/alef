@@ -21,6 +21,7 @@ mod tests;
 
 #[allow(unused_imports)]
 pub(super) use helper_type_mapping::classify_param_type;
+pub(in crate::backends::pyo3::gen_bindings) use map_fields::holds_map;
 pub(super) use orchestration::gen_api_py;
 #[allow(unused_imports)]
 pub(super) use signature_params::emit_param_conversion;
