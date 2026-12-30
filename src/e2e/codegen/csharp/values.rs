@@ -8,8 +8,7 @@ mod byte_wire;
 mod field_types;
 pub(crate) use byte_wire::{ByteWire, byte_array};
 pub(crate) use field_types::{
-    csharp_scalar_type, json_array_to_csharp_list, resolve_csharp_field_element_type_from_struct,
-    resolve_csharp_field_type_from_struct,
+    csharp_scalar_type, json_array_to_csharp_list, render_typed_collection, resolve_csharp_field_type_from_struct,
 };
 
 /// The call's declared Rust result type, resolved from the IR itself (not a hand-configured

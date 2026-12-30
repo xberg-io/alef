@@ -2,6 +2,8 @@
 {% endif %}
 {% if needs_collections %}using System.Collections.Generic;
 {% endif %}
+{% if needs_linq %}using System.Linq;
+{% endif %}
 {% if needs_json %}using System.Text.Json;
 {% endif %}
 using {{ namespace }};
