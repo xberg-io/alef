@@ -344,6 +344,12 @@ impl CallConfig {
             .or_else(|| (!self.function.trim().is_empty()).then_some(self.function.as_str()))
     }
 
+    /// The base `function`, when it names anything.
+    pub(crate) fn named_base(&self) -> Option<&str> {
+        let base = self.function.trim();
+        (!base.is_empty()).then_some(base)
+    }
+
     /// The name to match this call against tables keyed by the Rust core's own function
     /// names: `[[crates.adapters]]` (`AdapterConfig::name`) and the IR `FunctionDef` list.
     ///
@@ -359,8 +365,7 @@ impl CallConfig {
     /// as "no match" rather than looking up `""`, which silently matches nothing and lets
     /// downstream naming derive types from the empty string.
     pub fn core_lookup_name(&self, language: &str) -> Option<Cow<'_, str>> {
-        let base = self.function.trim();
-        if !base.is_empty() {
+        if let Some(base) = self.named_base() {
             return Some(Cow::Borrowed(base));
         }
         self.effective_function(language)

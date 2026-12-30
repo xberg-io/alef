@@ -14,6 +14,7 @@ use crate::e2e::field_access::FieldResolver;
 use crate::e2e::fixture::{Fixture, FixtureGroup};
 use anyhow::Result;
 use heck::{ToPascalCase, ToSnakeCase};
+use std::borrow::Cow;
 use std::collections::{HashMap, HashSet};
 use std::fmt::Write as FmtWrite;
 use std::path::PathBuf;
@@ -469,6 +470,23 @@ fn effective_c_prefix(call: &CallConfig, config: &ResolvedCrateConfig) -> String
         .get("c")
         .and_then(|value| value.prefix.clone())
         .unwrap_or_else(|| config.ffi_prefix())
+}
+
+/// `call` with a blank base `function` filled in from an override that names the C export: the IR
+/// and the type names are keyed by the Rust name, without the FFI prefix.
+fn with_unprefixed_core_name<'a>(call: &'a CallConfig, config: &ResolvedCrateConfig) -> Cow<'a, CallConfig> {
+    let prefix = format!("{}_", effective_c_prefix(call, config));
+    let unprefixed = call
+        .core_lookup_name("c")
+        .filter(|_| call.named_base().is_none())
+        .and_then(|name| name.strip_prefix(&prefix).map(str::to_string));
+    match unprefixed {
+        Some(function) => Cow::Owned(CallConfig {
+            function,
+            ..call.clone()
+        }),
+        None => Cow::Borrowed(call),
+    }
 }
 
 fn effective_c_header(call: &CallConfig, config: &ResolvedCrateConfig) -> String {
@@ -1005,6 +1023,8 @@ fn resolve_fixture_call_info(
         &fixture.tags,
         &fixture.input,
     );
+    let call = with_unprefixed_core_name(call, config);
+    let call = call.as_ref();
 
     // `trait_bridge_derived_c_identity` derives the C ABI symbol the FFI backend
     // actually generates for a trait-bridge registry operation, rather than trusting

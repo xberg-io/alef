@@ -80,7 +80,8 @@ pub(super) fn render_visitor_test_file(
         // the register_fn/unregister_fn/clear_fn registry-operation shape
         // `trait_bridge_derived_c_identity` classifies, so there is nothing for it to match
         // here. ~keep
-        let call_info = resolve_call_info(call_config, "c", ir, None);
+        let named_call = super::with_unprefixed_core_name(call_config, config);
+        let call_info = resolve_call_info(&named_call, "c", ir, None);
         let prefix = super::effective_c_prefix(call_config, config);
         let handle_ty = crate::codegen::c_consumer::handle_type(&prefix);
         let visitor_type_stem = prefix.to_pascal_case();

@@ -438,3 +438,59 @@ fn node_direct_float32_parameter_is_a_typed_array() {
 
     assert_eq!(call_args, "Float32Array.from([1, 0]), [[1]]");
 }
+
+/// A `Vec<Dto>` parameter with no configured `element_type` is typed from the signature, so the
+/// elements' float vectors are typed arrays.
+#[test]
+fn node_list_of_dtos_without_an_element_type_is_typed_from_the_signature() {
+    let type_defs = [TypeDef {
+        name: "Embedding".into(),
+        fields: vec![crate::core::ir::FieldDef {
+            name: "data".into(),
+            ty: TypeRef::Vec(Box::new(TypeRef::Primitive(crate::core::ir::PrimitiveType::F32))),
+            ..Default::default()
+        }],
+        ..Default::default()
+    }];
+    let params = [crate::core::ir::ParamDef {
+        name: "documents".into(),
+        ty: TypeRef::Vec(Box::new(TypeRef::Named("Embedding".into()))),
+        ..Default::default()
+    }];
+    let args = [ArgMapping {
+        name: "documents".into(),
+        field: "input.documents".into(),
+        arg_type: "json_object".into(),
+        optional: false,
+        owned: true,
+        element_type: None,
+        go_type: None,
+        vec_inner_is_ref: false,
+        trait_name: None,
+    }];
+
+    let (_setup_lines, call_args) = build_args_and_setup(
+        &serde_json::json!({"documents": [{"data": [1]}, {"data": [0.5]}]}),
+        &args,
+        None,
+        &fixture(),
+        &Default::default(),
+        "node",
+        &Default::default(),
+        &Default::default(),
+        None,
+        &type_defs,
+        &[],
+        "",
+        &crate::core::config::ResolvedCrateConfig::default(),
+        true,
+        &mut Default::default(),
+        crate::e2e::codegen::call_ir::TargetParams::Known(&params),
+        crate::e2e::codegen::call_ir::CallIr::default(),
+    );
+
+    assert_eq!(
+        call_args,
+        "[{ data: Float32Array.from([1]) }, { data: Float32Array.from([0.5]) }]"
+    );
+}

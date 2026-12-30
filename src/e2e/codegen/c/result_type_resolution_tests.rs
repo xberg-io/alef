@@ -672,6 +672,47 @@ fn should_derive_the_unverified_name_from_a_per_language_override_when_the_base_
     }
 }
 
+/// An override naming the prefixed C export must not put the prefix into the type name twice, and
+/// must still be found in the IR under its Rust name.
+#[test]
+fn should_strip_the_ffi_prefix_from_an_override_that_names_the_export() {
+    use crate::e2e::config::CallOverride;
+
+    let mut call = call_named("");
+    call.overrides.insert(
+        "c".to_string(),
+        CallOverride {
+            function: Some("htm_convert".to_string()),
+            prefix: Some("htm".to_string()),
+            ..CallOverride::default()
+        },
+    );
+    let e2e_config = crate::e2e::config::E2eConfig {
+        call,
+        ..Default::default()
+    };
+    let functions = vec![function_returning(
+        "convert",
+        TypeRef::Named("ConversionResult".to_string()),
+        None,
+    )];
+
+    for (ir, expected) in [
+        (CallIr::default(), "Convert"),
+        (ir_functions(&functions), "ConversionResult"),
+    ] {
+        let info = resolve_fixture_call_info(
+            &crate::e2e::fixture::Fixture::default(),
+            &e2e_config,
+            &crate::core::config::ResolvedCrateConfig::default(),
+            "c",
+            ir,
+        );
+        assert_eq!(info.function_name, "htm_convert");
+        assert_eq!(info.result_type_name.require().expect("renders"), expected);
+    }
+}
+
 /// Task 4: an operator-set `result_type` override short-circuits BOTH the IR lookup and
 /// `unresolved_result_type_name` — so a primitive/pointer spelling there (a call override
 /// typo, or copy-pasting `raw_c_result_type`'s valid values into the wrong field) reached

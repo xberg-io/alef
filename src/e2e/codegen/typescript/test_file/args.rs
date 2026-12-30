@@ -71,6 +71,24 @@ fn object_has_enum_valued_field(
     })
 }
 
+/// The DTO `ty` lists, directly or through `Option`.
+fn list_item_dto<'a>(ty: &'a TypeRef, type_defs: &[TypeDef]) -> Option<&'a str> {
+    let ty = match ty {
+        TypeRef::Optional(inner) => inner,
+        other => other,
+    };
+    let TypeRef::Vec(item) = ty else {
+        return None;
+    };
+    match item.as_ref() {
+        TypeRef::Named(name) => type_defs
+            .iter()
+            .any(|definition| definition.name == *name)
+            .then_some(name.as_str()),
+        _ => None,
+    }
+}
+
 #[allow(clippy::too_many_arguments)]
 pub(in crate::e2e::codegen::typescript::test_file) fn build_args_and_setup(
     input: &serde_json::Value,
@@ -478,6 +496,12 @@ pub(in crate::e2e::codegen::typescript::test_file) fn build_args_and_setup(
                         let is_known_element_type = element_type.as_deref().is_some_and(|name| {
                             type_defs.iter().any(|t| t.name == name) || enums.iter().any(|e| e.name == name)
                         });
+                        // With no configured `element_type`, a node `Vec<Dto>` parameter is typed
+                        // from the signature: its float vectors are typed arrays. ~keep
+                        let declared_item = target
+                            .param_for(&arg.name, idx)
+                            .filter(|_| lang == "node")
+                            .and_then(|param| list_item_dto(&param.ty, type_defs));
                         let array_literal = if (lang == "node" || lang == "wasm")
                             && let Some(element_type) = element_type.filter(|_| is_known_element_type)
                         {
@@ -517,6 +541,24 @@ pub(in crate::e2e::codegen::typescript::test_file) fn build_args_and_setup(
                                         },
                                     ),
                                     None => json_to_js(item),
+                                })
+                                .collect();
+                            format!("[{}]", items.join(", "))
+                        } else if let Some(item_type) = declared_item {
+                            let items: Vec<String> = v
+                                .as_array()
+                                .expect("checked is_array above")
+                                .iter()
+                                .map(|item| {
+                                    node_typed_value_expression(
+                                        item,
+                                        item_type,
+                                        enum_fields,
+                                        bigint_fields,
+                                        type_defs,
+                                        enums,
+                                        &mut *referenced_enums,
+                                    )
                                 })
                                 .collect();
                             format!("[{}]", items.join(", "))
