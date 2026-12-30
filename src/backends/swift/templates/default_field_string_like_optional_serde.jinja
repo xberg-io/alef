@@ -1,9 +1,13 @@
         if let Some(s) = {{ param }} {
-            // Try JSON parse first (handles enum/object values); on parse failure
-            // treat the raw input as a JSON string scalar so plain `String` /
-            // string-like enum fields don't end up empty for inputs that aren't
-            // valid JSON tokens (e.g. `tts-1`).
-            let __v = ::serde_json::from_str::<::serde_json::Value>(&s)
-                .unwrap_or(::serde_json::Value::String(s));
-            if let Ok(t) = ::serde_json::from_value(__v) { __target.{{ name }} = Some(t); }
+{% if text %}
+            // The argument is the text itself, even where it also reads as JSON. A target that is
+            // not text is decoded from it.
+            if let Ok(t) = ::serde_json::from_value(::serde_json::Value::String(s.clone()))
+                .or_else(|_| ::serde_json::from_str(&s)) { __target.{{ name }} = Some(t); }
+{% else %}
+            // The argument is JSON for a JSON field, a sanitized field and a locked string, whose getters
+            // return JSON. An argument that does not decode as JSON is treated as a JSON string scalar.
+            if let Ok(t) = ::serde_json::from_str(&s)
+                .or_else(|_| ::serde_json::from_value(::serde_json::Value::String(s.clone()))) { __target.{{ name }} = Some(t); }
+{% endif %}
         }

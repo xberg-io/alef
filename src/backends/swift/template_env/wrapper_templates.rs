@@ -27,6 +27,10 @@ pub(super) static TEMPLATES: &[(&str, &str)] = &[
     ),
     ("getter_bytes.jinja", include_str!("../templates/getter_bytes.jinja")),
     (
+        "getter_expression.jinja",
+        include_str!("../templates/getter_expression.jinja"),
+    ),
+    (
         "getter_primitive.jinja",
         include_str!("../templates/getter_primitive.jinja"),
     ),

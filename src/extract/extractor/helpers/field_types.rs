@@ -203,6 +203,133 @@ pub(crate) fn holds_static_borrow(ty: &syn::Type) -> bool {
     }
 }
 
+/// Whether the declared type (before resolution) is one an argument of the resolved type can be
+/// converted into: a plain type, a list or set of plain types, or one `Box`, `Arc` or `Cow`
+/// around those, each optionally inside an `Option`. `Arc` elements are accepted only in a bare
+/// `Vec`, the one place [`detect_vec_inner_core_wrapper`] records them.
+///
+/// Resolution erases every other wrapper, so this is the only place to tell them apart. ~keep
+pub(crate) fn is_assignable_shape(ty: &syn::Type) -> bool {
+    let ty = single_type_argument(ty, &["Option"]).unwrap_or(ty);
+    if let Some(pointee) = single_type_argument(ty, &["Box", "Arc"]) {
+        return is_unsized_text_or_bytes(pointee) || is_plain_type(pointee) || is_list_of_owned(pointee);
+    }
+    if let Some(borrowed) = single_type_argument(ty, &["Cow"]) {
+        return is_unsized_text_or_bytes(borrowed);
+    }
+    is_plain_type(ty) || is_list_of_owned(ty) || is_vec_of_shared(ty)
+}
+
+fn is_list_of_owned(ty: &syn::Type) -> bool {
+    const LISTS: [&str; 6] = ["Vec", "HashSet", "BTreeSet", "AHashSet", "IndexSet", "FxHashSet"];
+    single_type_argument(ty, &LISTS).is_some_and(|element| {
+        // These cross the bridge as JSON, which decodes into any owned shape.
+        is_plain_type(element) || single_type_argument(element, &["Option", "Vec"]).is_some()
+    })
+}
+
+fn is_vec_of_shared(ty: &syn::Type) -> bool {
+    single_type_argument(ty, &["Vec"])
+        .and_then(|element| single_type_argument(element, &["Arc"]))
+        .is_some_and(|shared| is_unsized_text_or_bytes(shared) || is_plain_type(shared))
+}
+
+const MAPS: [&str; 5] = ["HashMap", "BTreeMap", "AHashMap", "IndexMap", "FxHashMap"];
+
+/// A path without type arguments, or a map, which crosses the bridge as JSON.
+fn is_plain_type(ty: &syn::Type) -> bool {
+    match ty {
+        syn::Type::Group(group) => is_plain_type(&group.elem),
+        syn::Type::Paren(paren) => is_plain_type(&paren.elem),
+        syn::Type::Path(path) if path.qself.is_none() => path.path.segments.last().is_some_and(|segment| {
+            MAPS.iter().any(|map| segment.ident == map)
+                || match &segment.arguments {
+                    syn::PathArguments::None => true,
+                    syn::PathArguments::AngleBracketed(arguments) => arguments
+                        .args
+                        .iter()
+                        .all(|argument| matches!(argument, syn::GenericArgument::Lifetime(_))),
+                    syn::PathArguments::Parenthesized(_) => false,
+                }
+        }),
+        _ => false,
+    }
+}
+
+fn is_unsized_text_or_bytes(ty: &syn::Type) -> bool {
+    match ty {
+        syn::Type::Path(path) => path.path.is_ident("str"),
+        syn::Type::Slice(slice) => matches!(&*slice.elem, syn::Type::Path(element) if element.path.is_ident("u8")),
+        _ => false,
+    }
+}
+
+/// `T` of `Name<T>`, for a `Name` in `names` with exactly one type argument.
+fn single_type_argument<'a>(ty: &'a syn::Type, names: &[&str]) -> Option<&'a syn::Type> {
+    let path = match ty {
+        syn::Type::Group(group) => return single_type_argument(&group.elem, names),
+        syn::Type::Paren(paren) => return single_type_argument(&paren.elem, names),
+        syn::Type::Path(path) => path,
+        _ => return None,
+    };
+    let segment = path.path.segments.last()?;
+    let syn::PathArguments::AngleBracketed(arguments) = &segment.arguments else {
+        return None;
+    };
+    let mut types = arguments.args.iter().filter_map(|argument| match argument {
+        syn::GenericArgument::Type(inner) => Some(inner),
+        _ => None,
+    });
+    let first = types.next()?;
+    (types.next().is_none() && names.iter().any(|name| segment.ident == name)).then_some(first)
+}
+
+/// Whether a value inside `ty` sits behind anything: the type is more than `Option`, lists, sets
+/// and maps around plain types (before resolution).
+pub(crate) fn holds_wrapped_value(ty: &syn::Type) -> bool {
+    const CONTAINERS: [&str; 7] = [
+        "Option",
+        "Vec",
+        "HashSet",
+        "BTreeSet",
+        "AHashSet",
+        "IndexSet",
+        "FxHashSet",
+    ];
+    if let Some(inner) = single_type_argument(ty, &CONTAINERS) {
+        return holds_wrapped_value(inner);
+    }
+    if let syn::Type::Path(path) = ty
+        && let Some(segment) = path.path.segments.last()
+        && MAPS.iter().any(|map| segment.ident == map)
+        && let syn::PathArguments::AngleBracketed(arguments) = &segment.arguments
+    {
+        return arguments.args.iter().any(|argument| match argument {
+            syn::GenericArgument::Type(inner) => holds_wrapped_value(inner),
+            _ => false,
+        });
+    }
+    !is_plain_type(ty)
+}
+
+/// Whether `ty` holds a `Mutex`, `RwLock` or `Result` anywhere (before resolution).
+pub(crate) fn holds_opaque_wrapper(ty: &syn::Type) -> bool {
+    match ty {
+        syn::Type::Reference(reference) => holds_opaque_wrapper(&reference.elem),
+        syn::Type::Group(group) => holds_opaque_wrapper(&group.elem),
+        syn::Type::Paren(paren) => holds_opaque_wrapper(&paren.elem),
+        syn::Type::Path(path) => path.path.segments.iter().any(|segment| {
+            ["Mutex", "RwLock", "Result"]
+                .iter()
+                .any(|opaque| segment.ident == opaque)
+                || matches!(&segment.arguments, syn::PathArguments::AngleBracketed(arguments)
+                    if arguments.args.iter().any(|argument| matches!(argument,
+                        syn::GenericArgument::Type(inner) if holds_opaque_wrapper(inner))))
+        }),
+        _ => false,
+    }
+}
+
 /// Detect a `&'static str` field, or an `Option` of one (before resolution).
 ///
 /// The resolved type is a plain `String` either way, so this is the only place the IR learns that

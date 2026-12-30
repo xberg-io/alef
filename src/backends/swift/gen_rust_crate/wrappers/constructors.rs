@@ -511,7 +511,8 @@ mod tests {
             "a bare scalar newtype getter must unwrap the core field:\n{output}"
         );
         assert!(
-            output.contains("pub fn parent(&self) -> Option<u32> {\n        self.0.parent.map(|v| v.0)\n    }"),
+            output
+                .contains("pub fn parent(&self) -> Option<u32> {\n        self.0.parent.as_ref().map(|v| v.0)\n    }"),
             "an optional scalar newtype getter must unwrap inside the Option:\n{output}"
         );
         assert!(

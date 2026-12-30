@@ -52,6 +52,8 @@ pub(crate) mod type_bridge;
 #[cfg(test)]
 mod unserialized_constructor_tests;
 mod untyped_fields;
+#[cfg(test)]
+mod wrapped_value_tests;
 pub(crate) mod wrappers;
 
 use crate::backends::swift::gen_bindings::swift_package_root;

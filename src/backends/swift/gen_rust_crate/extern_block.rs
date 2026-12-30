@@ -3,7 +3,7 @@
 //! Covers type declarations, enum declarations, and top-level function declarations.
 //! Trait bridge extern blocks live in `trait_bridge.rs`.
 
-use crate::backends::swift::gen_rust_crate::argument_assignment::argument_reaches_field;
+use crate::backends::swift::gen_rust_crate::argument_assignment::{Assignment, assignment};
 use crate::backends::swift::gen_rust_crate::bridge_error::result_type;
 use crate::backends::swift::gen_rust_crate::default_construction::EnumKinds;
 use crate::backends::swift::gen_rust_crate::owned_vec;
@@ -68,7 +68,7 @@ pub(crate) fn has_constructor_extern(
     if fields.iter().any(|field| {
         ty.serde_deserialization.static_borrow_fields.contains(&field.name)
             || !json_param_decodes(field)
-            || !argument_reaches_field(ty, field)
+            || matches!(assignment(ty, field, &field.name, enum_kinds), Assignment::Impossible)
             || ty.has_lifetime_params && field_needs_json_bridge(&field.ty, field.optional)
     }) {
         return false;

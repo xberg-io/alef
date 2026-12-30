@@ -5,7 +5,7 @@
 //! delegates here. The emitted code creates a `Default` instance and assigns each
 //! field individually via serde JSON round-trips and native unwrapping.
 
-use crate::backends::swift::gen_rust_crate::argument_assignment::unserialized_value;
+use crate::backends::swift::gen_rust_crate::argument_assignment::{Assignment, assignment};
 use crate::backends::swift::gen_rust_crate::feature_gate;
 use crate::backends::swift::gen_rust_crate::type_bridge::{
     enum_from_string_fn_name, field_needs_json_bridge, needs_json_bridge, swift_bridge_rust_type,
@@ -49,7 +49,7 @@ impl<'sets, 'names> EnumKinds<'sets, 'names> {
         self.all
     }
 
-    fn contains(self, name: &str) -> bool {
+    pub(super) fn contains(self, name: &str) -> bool {
         self.all.contains(name)
     }
 
@@ -93,12 +93,21 @@ fn is_explicitly_excluded(ty: &TypeDef, field: &FieldDef, exclude_fields: &HashS
     exclude_fields.contains(&field_key)
 }
 
-fn is_native_string(field: &FieldDef) -> bool {
+pub(super) fn is_native_string(field: &FieldDef) -> bool {
     matches!(field.ty, TypeRef::String)
         && !field.sanitized
         && !field.is_boxed
         && matches!(field.core_wrapper, CoreWrapper::None)
         && field.newtype_wrapper.is_none()
+}
+
+/// Whether the argument for a string-like field is the value itself rather than JSON.
+///
+/// A sanitized field and a locked string have getters that return JSON. A locked path has no getter.
+fn argument_is_text(ty: &TypeDef, field: &FieldDef) -> bool {
+    let locked_string =
+        matches!(field.ty, TypeRef::String) && ty.serde_deserialization.opaque_fields.contains(&field.name);
+    !field.sanitized && !matches!(field.ty, TypeRef::Json) && !locked_string
 }
 
 /// Emit the body of a `new()` constructor that routes through `Default` + field assignment.
@@ -135,6 +144,10 @@ pub(crate) fn emit_default_construction_body(
                     name => &name,
                 },
             ));
+            continue;
+        }
+        if let Assignment::Direct(value) = assignment(ty, f, &param, enum_kinds) {
+            out.push_str(&value_assignment(&name, &value));
             continue;
         }
         if let Some(wrapper) = f
@@ -332,15 +345,9 @@ pub(crate) fn emit_default_construction_body(
                         },
                     ));
                 }
-            } else if let Some(value) = unserialized_value(f, &param) {
-                out.push_str(&value_assignment(&name, &value));
             }
         } else if matches!(f.ty, TypeRef::Char) {
-            if !ty.has_serde {
-                if let Some(value) = unserialized_value(f, &param) {
-                    out.push_str(&value_assignment(&name, &value));
-                }
-            } else if f.optional {
+            if f.optional {
                 out.push_str(&crate::backends::swift::template_env::render(
                     "default_field_optional_char_assign.jinja",
                     crate::alef_context! {
@@ -358,11 +365,7 @@ pub(crate) fn emit_default_construction_body(
                 ));
             }
         } else if matches!(f.ty, TypeRef::String | TypeRef::Path | TypeRef::Json) {
-            if !ty.has_serde {
-                if let Some(value) = unserialized_value(f, &param) {
-                    out.push_str(&value_assignment(&name, &value));
-                }
-            } else if is_native_string(f) {
+            if is_native_string(f) {
                 out.push_str(&crate::backends::swift::template_env::render(
                     "default_field_native_string_assign.jinja",
                     crate::alef_context! { param => &param, name => &name, optional => f.optional },
@@ -370,12 +373,12 @@ pub(crate) fn emit_default_construction_body(
             } else if f.optional {
                 out.push_str(&crate::backends::swift::template_env::render(
                     "default_field_string_like_optional_serde.jinja",
-                    crate::alef_context! { param => &param, name => &name },
+                    crate::alef_context! { param => &param, name => &name, text => argument_is_text(ty, f) },
                 ));
             } else {
                 out.push_str(&crate::backends::swift::template_env::render(
                     "default_field_string_like_serde.jinja",
-                    crate::alef_context! { param => &param, name => &name },
+                    crate::alef_context! { param => &param, name => &name, text => argument_is_text(ty, f) },
                 ));
             }
         } else if matches!(f.ty, TypeRef::Bytes) {
@@ -463,6 +466,8 @@ pub(crate) fn emit_direct_field_inits(
             };
             if is_excluded_inner {
                 format!("            {name}: ::std::default::Default::default()")
+            } else if let Assignment::Direct(value) = assignment(ty, f, &name, enum_kinds) {
+                format!("            {name}: {value}")
             } else if let Some(converted) = apply_explicit_field_newtype_to_core(
                 &if needs_json_bridge(&f.ty) {
                     let native_ty = swift_bridge_rust_type(&f.ty);
@@ -569,17 +574,13 @@ pub(crate) fn emit_direct_field_inits(
                     format!("            {name}")
                 }
             } else if matches!(f.ty, TypeRef::Char) {
-                if !ty.has_serde {
-                    format!("            {name}: ::std::default::Default::default()")
-                } else if f.optional {
+                if f.optional {
                     format!("            {name}: {name}.as_ref().and_then(|s| s.chars().next())")
                 } else {
                     format!("            {name}: {name}.chars().next().unwrap_or('\\0')")
                 }
             } else if matches!(f.ty, TypeRef::String | TypeRef::Path | TypeRef::Json) {
-                if !ty.has_serde {
-                    format!("            {name}: ::std::default::Default::default()")
-                } else if is_native_string(f) {
+                if is_native_string(f) {
                     crate::backends::swift::template_env::render(
                         "direct_field_native_string.jinja",
                         crate::alef_context! { name => &name },

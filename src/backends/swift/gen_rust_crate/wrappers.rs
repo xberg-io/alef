@@ -6,6 +6,7 @@
 mod constructors;
 mod getters;
 mod methods;
+mod shaped_getters;
 mod streaming_shims;
 
 pub(crate) use constructors::{emit_type_constructor_shim, emit_type_wrapper};

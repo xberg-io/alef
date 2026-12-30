@@ -219,7 +219,7 @@ impl Config {
         self.0.value
     }
     pub fn label(&self) -> String {
-        format!("{:?}", self.0.label)
+        self.0.label.to_string()
     }
     pub fn tag(&self) -> String {
         serde_json::to_string(&self.0.tag).expect("serializable tag")
