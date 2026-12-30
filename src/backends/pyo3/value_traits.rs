@@ -32,7 +32,11 @@ fn declared<'a>(api: &'a ApiSurface, rust_path: &str, original: &str) -> Option<
 
 /// Warn when a struct's comparison traits, or a fieldless enum's ordering, do not reach Python.
 pub(super) fn warn_unbound(rust_path: &str, original: &str, api: &ApiSurface) {
-    if let Some(traits) = declared(api, rust_path, original) {
+    let comparisons = declared(api, rust_path, original).map(|traits| {
+        let compares = |item: &&ValueTrait| **item != ValueTrait::Serialize;
+        traits.iter().filter(compares).collect::<Vec<_>>()
+    });
+    if let Some(traits) = comparisons.filter(|traits| !traits.is_empty()) {
         tracing::warn!("comparisons {traits:?} of `{rust_path}` are not bound");
     }
 }

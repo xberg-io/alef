@@ -1,6 +1,6 @@
-//! Records which source types implement the comparison traits.
+//! Records which source types implement the comparison traits and `serde::Serialize`.
 
-use super::helpers::{build_rust_path, extract_binding_exclusion_reason, is_pub, is_test_gated};
+use super::helpers::{build_rust_path, extract_binding_exclusion_reason, has_derive, is_pub, is_test_gated};
 use crate::core::ir::{ApiSurface, ValueTrait};
 
 fn value_trait(name: &str) -> Option<ValueTrait> {
@@ -8,14 +8,16 @@ fn value_trait(name: &str) -> Option<ValueTrait> {
         "PartialEq" => Some(ValueTrait::PartialEq),
         "PartialOrd" => Some(ValueTrait::PartialOrd),
         "Hash" => Some(ValueTrait::Hash),
+        "Serialize" => Some(ValueTrait::Serialize),
         _ => None,
     }
 }
 
 /// The traits of the unconditional `#[derive(..)]` attributes. A `cfg_attr` derive is left out: the
-/// binding cannot call a comparison the build may not have. ~keep
+/// binding cannot call a comparison the build may not have. `Serialize` counts either way, as
+/// `has_serde` does. ~keep
 pub(super) fn derived(attrs: &[syn::Attribute]) -> Vec<ValueTrait> {
-    attrs
+    let mut traits: Vec<ValueTrait> = attrs
         .iter()
         .filter(|attr| attr.path().is_ident("derive"))
         .filter_map(|attr| {
@@ -24,7 +26,11 @@ pub(super) fn derived(attrs: &[syn::Attribute]) -> Vec<ValueTrait> {
         })
         .flat_map(IntoIterator::into_iter)
         .filter_map(|path| value_trait(&path.segments.last()?.ident.to_string()))
-        .collect()
+        .collect();
+    if has_derive(attrs, "Serialize") && !traits.contains(&ValueTrait::Serialize) {
+        traits.push(ValueTrait::Serialize);
+    }
+    traits
 }
 
 /// The type and trait of an ungated `impl Trait for Type` comparing a type with itself.
@@ -116,6 +122,16 @@ mod tests {
                 ),
             ]
         );
+    }
+
+    #[test]
+    fn records_serialize_however_it_is_implemented() {
+        let source = "#[cfg_attr(feature = \"serde\", derive(serde::Serialize))] pub struct A; \
+                      #[derive(Serialize)] pub struct B; pub struct C; impl serde::Serialize for C {} \
+                      #[derive(serde::Deserialize)] pub struct D;";
+
+        let serialize = |name: &str| (format!("lib::{name}"), vec![ValueTrait::Serialize]);
+        assert_eq!(recorded(source), [serialize("A"), serialize("B"), serialize("C")]);
     }
 
     #[test]

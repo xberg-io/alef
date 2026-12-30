@@ -12,7 +12,12 @@ pub(super) const VARIANT_NAME_TRAIT: &str = "#[allow(dead_code)]\ntrait AlefVari
      \x20   fn alef_wire_name(&self) -> String;\n}";
 
 /// `AlefVariantName` for the core enum `enum_def`. An enum with data needs `Debug` for its variant name.
-pub(super) fn variant_name_impl(enum_def: &EnumDef, is_host_enum: bool, features: &HashSet<&str>) -> String {
+pub(super) fn variant_name_impl(
+    enum_def: &EnumDef,
+    is_host_enum: bool,
+    is_serialize: bool,
+    features: &HashSet<&str>,
+) -> String {
     let core_path = enum_def.rust_path.replace('-', "_");
     let variants = || enum_def.variants.iter().chain(&enum_def.excluded_variants);
     let is_unit = variants().all(|variant| variant.fields.is_empty() && !variant.originally_had_data_fields);
@@ -35,13 +40,7 @@ pub(super) fn variant_name_impl(enum_def: &EnumDef, is_host_enum: bool, features
     } else {
         "format!(\"{self:?}\")".to_string()
     };
-    // `has_serde` means both derives. A `serde` attribute shows that one of them is there, and a
-    // rename then changes what serde writes. ~keep
-    let renamed = enum_def.serde_rename_all.is_some()
-        || enum_def.serde_tag.is_some()
-        || enum_def.serde_untagged
-        || variants().any(|variant| variant.serde_rename.is_some() || variant.serde_untagged);
-    let wire = if enum_def.has_serde || renamed {
+    let wire = if is_serialize {
         "serde_json::to_value(self)\n            .ok()\n            .and_then(|v| v.as_str().map(str::to_string))\n            .unwrap_or_default()"
     } else {
         "self.alef_variant_name()"

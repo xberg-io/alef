@@ -24,7 +24,7 @@ use crate::codegen::generators::{self, RustBindingConfig};
 use crate::codegen::shared::binding_fields;
 use crate::core::backend::GeneratedFile;
 use crate::core::config::{Language, ResolvedCrateConfig};
-use crate::core::ir::{ApiSurface, TypeRef};
+use crate::core::ir::{ApiSurface, TypeRef, ValueTrait};
 use ahash::{AHashMap, AHashSet};
 use std::collections::HashMap;
 use std::path::PathBuf;
@@ -40,6 +40,15 @@ fn serializes_as_variant_string(enum_def: &crate::core::ir::EnumDef) -> bool {
             .iter()
             .chain(&enum_def.excluded_variants)
             .all(|variant| variant.fields.is_empty() && !variant.originally_had_data_fields && !variant.serde_untagged)
+}
+
+/// Whether the source records `serde::Serialize` for `enum_def`.
+fn derives_serialize(api: &ApiSurface, enum_def: &crate::core::ir::EnumDef) -> bool {
+    let traits = &api.docs_only.value_traits;
+    traits
+        .get(&enum_def.original_rust_path)
+        .or_else(|| traits.get(&enum_def.rust_path))
+        .is_some_and(|traits| traits.contains(&ValueTrait::Serialize))
 }
 
 /// Whether a function or method returns the enum `name`, by itself or, with `wrapped`, in an
@@ -450,7 +459,13 @@ pub(super) fn generate_bindings(api: &ApiSurface, config: &ResolvedCrateConfig) 
         // returned by itself: an `Option` or `Vec` of one is written as JSON. ~keep
         let unit = !mapper.json_string_enum_names.contains(&enum_def.name);
         if mapper.enum_names.contains(&enum_def.name) && returns_enum(api, &enum_def.name, unit) {
-            builder.add_item(&variant_name_impl(enum_def, is_host_enum, &configured_features_set));
+            let serialize = enum_def.has_serde || derives_serialize(api, enum_def);
+            builder.add_item(&variant_name_impl(
+                enum_def,
+                is_host_enum,
+                serialize,
+                &configured_features_set,
+            ));
         }
         if is_tagged_data_enum(enum_def) {
             builder.add_item(&gen_flat_data_enum(enum_def, &mapper, Some(&php_namespace)));

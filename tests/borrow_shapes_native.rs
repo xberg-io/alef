@@ -24,6 +24,11 @@ fn write(path: &Path, content: &str) {
 }
 
 fn generate(root: &Path, language: Language, backend: &dyn Backend, core: &str) -> PathBuf {
+    generate_with(root, language, backend, core, "")
+}
+
+/// [`generate`] with `crate_config` appended to the crate's configuration.
+fn generate_with(root: &Path, language: Language, backend: &dyn Backend, core: &str, crate_config: &str) -> PathBuf {
     let source = root.join("crates/sample-core/src/lib.rs");
     write(&source, core);
     write(
@@ -32,11 +37,11 @@ fn generate(root: &Path, language: Language, backend: &dyn Backend, core: &str) 
          [dependencies]\nserde = { version = \"1\", features = [\"derive\"] }\n",
     );
     let api = alef::extract::extractor::extract(&[source.as_path()], "sample_core", "0.1.0", None).expect("extracts");
-    let raw: NewAlefConfig = toml::from_str(
+    let raw: NewAlefConfig = toml::from_str(&format!(
         "[workspace]\nlanguages = [\"python\", \"node\", \"ruby\", \"php\", \"wasm\", \"r\", \"elixir\"]\n\
          [[crates]]\nname = \"sample-core\"\nsources = [\"crates/sample-core/src/lib.rs\"]\n\
-         [crates.package_metadata]\nauthors = [\"Sample Author\"]\nlicense = \"MIT\"\n",
-    )
+         [crates.package_metadata]\nauthors = [\"Sample Author\"]\nlicense = \"MIT\"\n{crate_config}",
+    ))
     .expect("configuration");
     let mut config = raw.resolve().expect("resolves").remove(0);
     config.workspace_root = Some(root.to_path_buf());
@@ -105,9 +110,13 @@ fn backends() -> [(Language, &'static dyn Backend); 7] {
 }
 
 fn compile(language: Language, backend: &dyn Backend, core: &str, target: Option<&str>) {
+    compile_with(language, backend, core, "", target);
+}
+
+fn compile_with(language: Language, backend: &dyn Backend, core: &str, crate_config: &str, target: Option<&str>) {
     let temporary = tempfile::tempdir().expect("tempdir");
     let root = temporary.path();
-    let manifest = generate(root, language, backend, core);
+    let manifest = generate_with(root, language, backend, core, crate_config);
     let content = std::fs::read_to_string(&manifest).expect("manifest");
     if !content.contains("\n[workspace]") {
         write(&manifest, &format!("{content}\n[workspace]\n"));
@@ -228,6 +237,76 @@ fn every_rust_binding_keeps_the_string_and_vector_borrows_it_can_lend() {
             );
         }
     }
+}
+
+const BRIDGED: &str = "
+pub trait Counter: Send + Sync {
+    fn count(&self, values: &'static [char]) -> u32;
+}
+";
+
+const BRIDGE: &str = "[[crates.trait_bridges]]\ntrait_name = \"Counter\"\n";
+
+#[test]
+fn a_trait_bridge_implements_a_method_whose_parameter_no_binding_could_lend() {
+    let root = tempfile::tempdir().expect("tempdir");
+    generate_with(root.path(), Language::Python, &Pyo3Backend, BRIDGED, BRIDGE);
+    let binding = binding_sources(root.path());
+    assert!(binding.contains("impl sample_core::Counter for"), "{binding}");
+    assert!(binding.contains("fn count("), "{binding}");
+}
+
+#[test]
+#[ignore = "requires Python with development headers"]
+fn python_trait_bridge_with_an_unlendable_method_parameter() {
+    compile_with(Language::Python, &Pyo3Backend, BRIDGED, BRIDGE, None);
+}
+
+/// Returns of unit enums that derive one `serde` trait each.
+const ONE_SIDED: &str = "
+#[derive(Clone, serde::Deserialize)]
+#[serde(rename_all = \"snake_case\")]
+pub enum Read { FirstChoice, Second }
+
+#[derive(Clone, serde::Serialize)]
+#[serde(rename_all = \"snake_case\")]
+pub enum Written { FirstChoice, Second }
+
+#[derive(Clone)]
+pub struct Source {
+    size: u32,
+}
+
+impl Source {
+    pub fn open() -> Source { Source { size: 0 } }
+    pub fn read(&self) -> Read { Read::Second }
+    pub fn written(&self) -> Written { Written::Second }
+}
+
+pub fn read() -> Read { Read::Second }
+
+pub fn written() -> Written { Written::Second }
+";
+
+#[test]
+fn php_writes_an_enum_with_serde_only_where_it_derives_serialize() {
+    let root = tempfile::tempdir().expect("tempdir");
+    generate(root.path(), Language::Php, &PhpBackend, ONE_SIDED);
+    let binding = binding_sources(root.path());
+    let body = |name: &str| {
+        let start = binding
+            .find(&format!("impl AlefVariantName for sample_core::{name} "))
+            .unwrap_or_else(|| panic!("no impl for {name}: {binding}"));
+        binding[start..].split("\nimpl ").next().expect("impl").to_string()
+    };
+    assert!(!body("Read").contains("serde_json"), "{}", body("Read"));
+    assert!(body("Written").contains("serde_json::to_value"), "{}", body("Written"));
+}
+
+#[test]
+#[ignore = "requires PHP with development headers"]
+fn php_unit_enum_returns_with_one_serde_derive() {
+    compile(Language::Php, &PhpBackend, ONE_SIDED, None);
 }
 
 #[test]

@@ -5,7 +5,7 @@
 //! the plain argument and [`rewrap`] converts that into what the core signature spells.
 
 use crate::core::config::{Language, ResolvedCrateConfig};
-use crate::core::ir::{ApiSurface, MethodDef, ParamDef, TypeRef};
+use crate::core::ir::{ApiSurface, ParamDef, TypeRef};
 use ahash::{AHashMap, AHashSet};
 
 /// The owning pointer a core parameter spells around a value.
@@ -166,7 +166,7 @@ fn covers(language: Language) -> bool {
 }
 
 /// The names of the structs and enums a binding mirrors, with whether each is `Clone`.
-pub(crate) fn mirrored_types(api: &ApiSurface) -> AHashMap<&str, bool> {
+fn mirrored_types(api: &ApiSurface) -> AHashMap<&str, bool> {
     api.types
         .iter()
         .filter(|typ| !typ.is_opaque && !typ.is_trait)
@@ -196,15 +196,47 @@ pub(crate) fn is_unlendable(param: &ParamDef, mirrored: &AHashMap<&str, bool>) -
     }
 }
 
-pub(crate) fn has_adapter(config: &ResolvedCrateConfig, owner: Option<&str>, name: &str) -> bool {
-    config
-        .adapters
-        .iter()
-        .any(|adapter| adapter.name == name && adapter.owner_type.as_deref() == owner)
+/// A function or method a binding leaves out, with the parameters that make it uncallable.
+pub(crate) struct Omission<'a> {
+    pub(crate) owner: Option<&'a str>,
+    pub(crate) name: &'a str,
+    pub(crate) params: Vec<&'a ParamDef>,
 }
 
-/// `api` without the functions and methods the binding of `language` cannot call, or `None` when it
-/// can call them all. An item with an adapter keeps the adapter's body.
+/// Every function and method a covered binding cannot call. An item with an adapter keeps the
+/// adapter's body, a trait keeps every method because a bridge implements them rather than calling
+/// them, and an item marked `binding_excluded` is in no binding to begin with.
+pub(crate) fn omissions<'a>(api: &'a ApiSurface, config: &ResolvedCrateConfig) -> Vec<Omission<'a>> {
+    let mirrored = mirrored_types(api);
+    let functions = api
+        .functions
+        .iter()
+        .map(|f| (None, f.name.as_str(), f.binding_excluded, &f.params));
+    let types = api.types.iter().filter(|t| !t.is_trait).map(|t| (&t.name, &t.methods));
+    let enums = api.enums.iter().map(|e| (&e.name, &e.methods));
+    let methods = types.chain(enums).flat_map(|(owner, methods)| {
+        let owner = Some(owner.as_str());
+        methods
+            .iter()
+            .map(move |m| (owner, m.name.as_str(), m.binding_excluded, &m.params))
+    });
+    functions
+        .chain(methods)
+        .filter(|(owner, name, excluded, _)| {
+            let has_adapter = config
+                .adapters
+                .iter()
+                .any(|adapter| adapter.name == *name && adapter.owner_type.as_deref() == *owner);
+            !excluded && !has_adapter
+        })
+        .filter_map(|(owner, name, _, params)| {
+            let params: Vec<_> = params.iter().filter(|p| is_unlendable(p, &mirrored)).collect();
+            (!params.is_empty()).then_some(Omission { owner, name, params })
+        })
+        .collect()
+}
+
+/// `api` without the [`omissions`], or `None` when the binding of `language` can call everything.
 pub(crate) fn omit_unlendable(
     api: &ApiSurface,
     config: &ResolvedCrateConfig,
@@ -213,30 +245,19 @@ pub(crate) fn omit_unlendable(
     if !covers(language) {
         return None;
     }
-    let mirrored = mirrored_types(api);
-    let callable = |owner: Option<&str>, name: &str, params: &[ParamDef]| {
-        has_adapter(config, owner, name) || !params.iter().any(|param| is_unlendable(param, &mirrored))
-    };
-    let method_callable = |owner: &str, method: &MethodDef| callable(Some(owner), &method.name, &method.params);
-    let complete = api.functions.iter().all(|f| callable(None, &f.name, &f.params))
-        && api
-            .types
-            .iter()
-            .all(|t| t.methods.iter().all(|m| method_callable(&t.name, m)))
-        && api
-            .enums
-            .iter()
-            .all(|e| e.methods.iter().all(|m| method_callable(&e.name, m)));
-    if complete {
+    let omitted: AHashSet<(Option<&str>, &str)> = omissions(api, config).iter().map(|o| (o.owner, o.name)).collect();
+    if omitted.is_empty() {
         return None;
     }
     let mut kept = api.clone();
-    kept.functions.retain(|f| callable(None, &f.name, &f.params));
-    for typ in &mut kept.types {
-        typ.methods.retain(|m| method_callable(&typ.name, m));
+    kept.functions.retain(|f| !omitted.contains(&(None, f.name.as_str())));
+    for typ in kept.types.iter_mut().filter(|typ| !typ.is_trait) {
+        let owner = Some(typ.name.as_str());
+        typ.methods.retain(|m| !omitted.contains(&(owner, m.name.as_str())));
     }
     for item in &mut kept.enums {
-        item.methods.retain(|m| method_callable(&item.name, m));
+        let owner = Some(item.name.as_str());
+        item.methods.retain(|m| !omitted.contains(&(owner, m.name.as_str())));
     }
     Some(kept)
 }
@@ -247,9 +268,16 @@ fn pointed(ty: &syn::Type) -> Option<(Pointer, &syn::Type)> {
         .or_else(|| generic_argument(ty, "Arc").map(|inner| (Pointer::Arc, inner)))
 }
 
-/// A path without generic arguments, such as `Doc`, `str` or `crate::Doc`.
+/// A path whose only generic arguments are lifetimes a binding's value satisfies, such as `Doc`, `str`,
+/// `crate::Doc` or `Doc<'_>`.
 fn is_plain(ty: &syn::Type) -> bool {
-    matches!(ty, syn::Type::Path(path) if path.path.segments.iter().all(|segment| segment.arguments.is_empty()))
+    let local = |argument: &syn::GenericArgument| matches!(argument, syn::GenericArgument::Lifetime(lifetime) if lifetime.ident != "static");
+    let lifetimes_only = |arguments: &syn::PathArguments| match arguments {
+        syn::PathArguments::None => true,
+        syn::PathArguments::AngleBracketed(generics) => generics.args.iter().all(local),
+        syn::PathArguments::Parenthesized(_) => false,
+    };
+    matches!(ty, syn::Type::Path(path) if path.path.segments.iter().all(|s| lifetimes_only(&s.arguments)))
 }
 
 fn is_static(reference: &syn::TypeReference) -> bool {

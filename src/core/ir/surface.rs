@@ -190,18 +190,20 @@ pub struct DocsOnly {
     /// Modules a `pub use module::*` outside a hidden module publishes. ~keep
     #[serde(skip)]
     pub published_modules: std::collections::BTreeSet<String>,
-    /// Comparison traits each type or enum implements unconditionally, by Rust path. The one entry
-    /// bindings do read: the PyO3 backend exposes them as Python comparisons. ~keep
+    /// Traits of each type or enum, by Rust path. The one entry bindings do read: the PyO3 backend
+    /// exposes the unconditional comparisons, and the PHP backend asks which enums are `Serialize`. ~keep
     #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
     pub value_traits: std::collections::BTreeMap<String, std::collections::BTreeSet<ValueTrait>>,
 }
 
-/// A comparison trait a source type implements.
+/// A trait a source type implements that changes what a binding emits.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 pub enum ValueTrait {
     PartialEq,
     PartialOrd,
     Hash,
+    /// `serde::Serialize`, derived under any `cfg_attr` or implemented by hand.
+    Serialize,
 }
 
 impl DocsOnly {

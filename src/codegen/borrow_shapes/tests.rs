@@ -1,4 +1,5 @@
 use super::*;
+use crate::core::ir::MethodDef;
 
 fn param(ty: TypeRef, original: &str, optional: bool) -> ParamDef {
     ParamDef {
@@ -120,4 +121,44 @@ fn should_omit_only_the_uncallable_items_of_a_covered_language() {
     let names: Vec<&str> = omitted.functions.iter().map(|f| f.name.as_str()).collect();
     assert_eq!(names, ["kept"]);
     assert!(omit_unlendable(&api, &config, Language::Go).is_none());
+}
+
+#[test]
+fn should_lend_a_type_whose_only_generic_arguments_are_lifetimes() {
+    for (ty, original) in [
+        (single(), "&Input<'_>"),
+        (single(), "&'a Input<'a>"),
+        (many(), "&[Input<'a>]"),
+        (many(), "&Vec<Input<'_>>"),
+    ] {
+        assert_eq!(classify(&param(ty, original, false)), Borrow::Plain, "{original}");
+    }
+    let boxed = param(single(), "&Box<Input<'_>>", false);
+    assert_eq!(classify(&boxed), Borrow::Pointed(Pointer::Box));
+    for original in ["&Input<'static>", "&Input<String>"] {
+        assert_eq!(
+            classify(&param(single(), original, false)),
+            Borrow::Unsupported,
+            "{original}"
+        );
+    }
+}
+
+#[test]
+fn should_keep_every_method_of_a_trait() {
+    let method = MethodDef {
+        name: "count".to_string(),
+        params: vec![param(TypeRef::Vec(Box::new(TypeRef::Char)), "&'static [char]", false)],
+        ..Default::default()
+    };
+    let api = ApiSurface {
+        types: vec![crate::core::ir::TypeDef {
+            name: "Counter".to_string(),
+            is_trait: true,
+            methods: vec![method],
+            ..Default::default()
+        }],
+        ..ApiSurface::default()
+    };
+    assert!(omit_unlendable(&api, &ResolvedCrateConfig::default(), Language::Python).is_none());
 }
