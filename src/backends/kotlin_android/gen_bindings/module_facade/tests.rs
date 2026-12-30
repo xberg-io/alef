@@ -247,17 +247,22 @@ fn every_android_dto_mapper_encodes_kotlin_duration_as_milliseconds() {
         crate::alef_context! {
             mapper_object => "SampleBridgeJson",
             duration_millis_module => module.clone(),
+            byte_array_module => crate::backends::kotlin::byte_array_jackson_module(12),
         },
     );
     let streaming = crate::backends::kotlin_android::template_env::render(
         "android_streaming_mapper.jinja",
-        crate::alef_context! { duration_millis_module => module.clone() },
+        crate::alef_context! {
+            duration_millis_module => module.clone(),
+            byte_array_module => crate::backends::kotlin::byte_array_jackson_module(8),
+        },
     );
     let value_method = crate::backends::kotlin::template_env::render(
         "value_method_mapper.jinja",
         crate::alef_context! {
             name => "VALUE_METHOD_MAPPER",
             duration_millis_module => crate::backends::kotlin::duration_millis_jackson_module(4),
+            byte_array_module => crate::backends::kotlin::byte_array_jackson_module(4),
         },
     );
     for (name, rendered) in [
@@ -272,6 +277,10 @@ fn every_android_dto_mapper_encodes_kotlin_duration_as_milliseconds() {
         assert!(
             rendered.contains("with(kotlin.time.Duration) { p.longValue.milliseconds }"),
             "{name} mapper must deserialize a millisecond integer into kotlin.time.Duration, got:\n{rendered}"
+        );
+        assert!(
+            rendered.contains("for (b in value) gen.writeNumber(b.toInt() and 0xff)"),
+            "{name} mapper must serialize ByteArray as an integer array, got:\n{rendered}"
         );
         let codec_at = rendered
             .find("kotlin.time.Duration::class.java")

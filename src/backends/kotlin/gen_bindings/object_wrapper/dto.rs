@@ -324,6 +324,7 @@ fn emit_value_method_mapper(out: &mut String) {
         crate::alef_context! {
             name => VALUE_METHOD_MAPPER,
             duration_millis_module => super::super::shared::duration_millis_jackson_module(4),
+            byte_array_module => super::super::shared::byte_array_jackson_module(4),
         },
     );
     if !out.contains(&declaration) {

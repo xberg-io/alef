@@ -344,6 +344,7 @@ fn emit_jni_streaming_client_method(
         "jni_streaming_client_method.jinja",
         crate::alef_context! {
             method_name => method_name,
+            byte_array_module => crate::backends::kotlin::byte_array_jackson_module(12),
             params => params.join(", "),
             read => crate::backends::kotlin::gen_bindings::redacted_decode(
                 &format!("mapper.readValue(chunkJson, {item_type}::class.java)"),
