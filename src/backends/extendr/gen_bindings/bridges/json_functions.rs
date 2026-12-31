@@ -1,5 +1,5 @@
+use crate::backends::extendr::gen_bindings::json_bridge::is_json_map;
 use crate::backends::extendr::template_env;
-use crate::codegen::conversions::helpers::map_holds_named;
 use crate::codegen::generators::RustBindingConfig;
 use crate::codegen::generators::binding_helpers::decoded_map_argument;
 use crate::codegen::type_mapper::TypeMapper;
@@ -35,10 +35,6 @@ pub fn return_type_needs_json(
         },
         _ => false,
     }
-}
-
-fn is_json_map(param: &ParamDef) -> bool {
-    map_holds_named(&param.ty) && !param.sanitized && param.newtype_wrapper.is_none()
 }
 
 fn json_map_signature(param: &ParamDef) -> String {

@@ -74,12 +74,7 @@ pub(crate) fn apply_param_newtype_argument(expr: &str, param: &ParamDef, promote
 /// core function takes as their core types. Each value is converted on the way, and the map is
 /// collected into the type the core function declares. It is left to inference: naming it would
 /// make the binding crate depend on the map's crate, such as `ahash`.
-pub(crate) fn named_map_argument(
-    p: &ParamDef,
-    opaque_types: &AHashSet<String>,
-    promoted: bool,
-    borrowed_values: bool,
-) -> Option<String> {
+pub(crate) fn named_map_argument(p: &ParamDef, opaque_types: &AHashSet<String>, promoted: bool) -> Option<String> {
     let TypeRef::Map(_, value) = &p.ty else {
         return None;
     };
@@ -92,12 +87,16 @@ pub(crate) fn named_map_argument(
     if !converts || p.sanitized || p.newtype_wrapper.is_some() {
         return None;
     }
-    let value = match (in_list, borrowed_values) {
-        (true, true) => "v.into_iter().map(|item| item.clone().into()).collect()",
-        (true, false) => "v.into_iter().map(Into::into).collect()",
-        (false, true) => "v.clone().into()",
-        (false, false) => "v.into()",
+    let value = if in_list {
+        "v.into_iter().map(Into::into).collect()"
+    } else {
+        "v.into()"
     };
+    Some(map_values_argument(p, value, promoted))
+}
+
+/// The map argument for `p` whose values are each converted by `value`, an expression over `v`.
+pub(crate) fn map_values_argument(p: &ParamDef, value: &str, promoted: bool) -> String {
     let collect = |map: &str| {
         let key = if p.map_key_is_cow { "k.into()" } else { "k" };
         format!("{map}.into_iter().map(|(k, v)| ({key}, {value})).collect()")
@@ -107,7 +106,7 @@ pub(crate) fn named_map_argument(
         (true, false) => "&",
         _ => "",
     };
-    Some(if p.optional && !promoted {
+    if p.optional && !promoted {
         let mapped = format!("{}.map(|m| {})", p.name, collect("m"));
         match (p.is_ref, p.is_mut) {
             (true, true) => format!("{mapped}.as_mut()"),
@@ -121,7 +120,7 @@ pub(crate) fn named_map_argument(
         )
     } else {
         format!("{borrow}{}", collect(&p.name))
-    })
+    }
 }
 
 /// The argument a map parameter bound as `name` passes to the core, where the binding parameter holds
@@ -131,7 +130,7 @@ pub(crate) fn map_argument(p: &ParamDef, name: &str, json_as_text: bool) -> Opti
     if map_holds_named(&p.ty) {
         let mut named = p.clone();
         named.name = name.to_string();
-        return named_map_argument(&named, &AHashSet::new(), false, false);
+        return named_map_argument(&named, &AHashSet::new(), false);
     }
     decoded_map_argument(p, name, json_as_text)
 }
@@ -240,7 +239,7 @@ fn gen_call_args_vec_inner(params: &[ParamDef], opaque_types: &AHashSet<String>,
                 {
                     return argument;
                 }
-                if let Some(argument) = named_map_argument(p, opaque_types, promoted, false) {
+                if let Some(argument) = named_map_argument(p, opaque_types, promoted) {
                     return argument;
                 }
                 if p.newtype_wrapper.is_some() {
@@ -542,7 +541,7 @@ fn gen_call_args_with_let_bindings_inner(
                 {
                     return argument;
                 }
-                if let Some(argument) = named_map_argument(p, opaque_types, promoted, false) {
+                if let Some(argument) = named_map_argument(p, opaque_types, promoted) {
                     return argument;
                 }
                 if let TypeRef::Primitive(prim) = &p.ty {

@@ -5,7 +5,12 @@ use crate::codegen::conversions::helpers::map_holds_named;
 use ahash::AHashSet;
 
 use crate::core::config::TraitBridgeConfig;
-use crate::core::ir::{EnumDef, FunctionDef, TypeDef, TypeRef};
+use crate::core::ir::{EnumDef, FunctionDef, ParamDef, TypeDef, TypeRef};
+
+/// Whether `param` is a map of named values, which a bridged function takes as JSON text.
+pub(super) fn is_json_map(param: &ParamDef) -> bool {
+    map_holds_named(&param.ty) && !param.sanitized && param.newtype_wrapper.is_none()
+}
 
 /// Opaque types a trait bridge hands around as a handle, which extendr cannot hold in a `Vec`.
 pub(super) fn arc_incompatible_opaque_types(types: &[TypeDef], bridges: &[TraitBridgeConfig]) -> AHashSet<String> {

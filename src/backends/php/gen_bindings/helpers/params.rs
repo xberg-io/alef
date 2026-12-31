@@ -1,4 +1,5 @@
 use crate::backends::php::type_map::PhpMapper;
+use crate::codegen::conversions::helpers::map_holds_named;
 use crate::codegen::generators::binding_helpers::map_argument;
 use crate::codegen::generators::binding_helpers::opaque_optional_arg;
 use crate::codegen::generators::core_bytes_from_owned;
@@ -53,7 +54,7 @@ pub(crate) fn param_conversion_is_fallible(
     {
         return !opaque_types.contains(name.as_str()) && !enum_names.contains(name.as_str());
     }
-    matches!(p.ty, TypeRef::Json) || crate::codegen::conversions::helpers::map_holds_named(&p.ty)
+    matches!(p.ty, TypeRef::Json) || map_holds_named(&p.ty)
 }
 
 /// The class name of a map value that is a plain struct or a list of them, and whether it is a list.
@@ -72,31 +73,58 @@ fn struct_map_value<'a>(
     }
 }
 
-/// The argument for a map of `#[php_class]` values: the PHP array is decoded into a map of borrowed
-/// objects, and each one is cloned into the core's type.
-fn struct_map_argument(
+/// The argument for a map of named values. An array of `#[php_class]` objects is decoded into a map of
+/// borrowed objects, each cloned into the core's type; enum values arrive as strings and are decoded
+/// like an enum parameter.
+fn named_value_map_argument(
     p: &crate::core::ir::ParamDef,
     php_name: &str,
     opaque_types: &AHashSet<String>,
+    enum_names: &AHashSet<String>,
 ) -> Option<String> {
     let TypeRef::Map(_, value) = &p.ty else {
         return None;
     };
-    let (class, in_list) = struct_map_value(value, opaque_types, &AHashSet::new())?;
-    let element = format!("ext_php_rs::types::ClassRef<{class}>");
-    let value = if in_list { format!("Vec<{element}>") } else { element };
-    let decode = format!("std::collections::HashMap::<String, {value}>::try_from");
-    let refuse = format!(
-        "map_err(|e| PhpException::from_message(format!(\"invalid `{}`: {{e}}\")))?",
-        p.name
-    );
-    let mut decoded = p.clone();
-    decoded.name = if p.optional {
-        format!("{php_name}.map({decode}).transpose().{refuse}")
-    } else {
-        format!("{decode}({php_name}).{refuse}")
+    let (element, in_list) = match value.as_ref() {
+        TypeRef::Vec(element) => (element.as_ref(), true),
+        other => (other, false),
     };
-    crate::codegen::generators::named_map_argument(&decoded, opaque_types, false, true)
+    let TypeRef::Named(name) = element else {
+        return None;
+    };
+    if p.sanitized || p.newtype_wrapper.is_some() || opaque_types.contains(name) {
+        return None;
+    }
+    let mut decoded = p.clone();
+    decoded.name = php_name.to_string();
+    let element_expr = if enum_names.contains(name) {
+        super::required_enum_expr(name, php_name)
+    } else {
+        let class = format!("ext_php_rs::types::ClassRef<{name}>");
+        let class = if in_list { format!("Vec<{class}>") } else { class };
+        let decode = format!("std::collections::HashMap::<String, {class}>::try_from");
+        let refuse = format!(
+            "map_err(|e| PhpException::from_message(format!(\"invalid `{}`: {{e}}\")))?",
+            p.name
+        );
+        decoded.name = if p.optional {
+            format!("{php_name}.map({decode}).transpose().{refuse}")
+        } else {
+            format!("{decode}({php_name}).{refuse}")
+        };
+        format!("{php_name}.clone().into()")
+    };
+    // The element binding takes the parameter's name, so an enum's decode error names it.
+    let value_expr = if in_list {
+        format!("v.into_iter().map(|{php_name}| {element_expr}).collect()")
+    } else {
+        format!("{{ let {php_name} = v; {element_expr} }}")
+    };
+    Some(crate::codegen::generators::map_values_argument(
+        &decoded,
+        &value_expr,
+        false,
+    ))
 }
 
 /// The struct name of a `Vec<Vec<Struct>>` type whose element is a plain `#[php_class]` struct
@@ -136,7 +164,7 @@ pub(crate) fn php_json_decode_expr(php_name: &str, param: &str, optional: bool) 
 pub(crate) fn has_json_param(params: &[crate::core::ir::ParamDef]) -> bool {
     params
         .iter()
-        .any(|p| matches!(p.ty, TypeRef::Json) || crate::codegen::conversions::helpers::map_holds_named(&p.ty))
+        .any(|p| matches!(p.ty, TypeRef::Json) || map_holds_named(&p.ty))
 }
 
 /// Wrap a body that cannot fail so far in `Ok`, for a wrapper whose JSON decoding can fail.
@@ -239,7 +267,7 @@ pub(crate) fn gen_php_function_params(
                 }
                 // ext-php-rs decodes no `serde_json::Value`, so JSON map values arrive as strings. ~keep
                 TypeRef::Map(key, value)
-                    if (p.map_is_ahash && p.map_key_is_cow)
+                    if (p.map_is_ahash && p.map_key_is_cow && !map_holds_named(&p.ty))
                         || matches!((key.as_ref(), value.as_ref()), (TypeRef::String, TypeRef::Json)) =>
                 {
                     if p.optional {
@@ -312,7 +340,7 @@ pub(crate) fn gen_php_call_args_vec(
                 if let Some(converted) = php_newtype_argument(&php_name, p) {
                     return converted;
                 }
-                if let Some(argument) = struct_map_argument(p, &php_name, opaque_types) {
+                if let Some(argument) = named_value_map_argument(p, &php_name, opaque_types, enum_names) {
                     return argument;
                 }
                 if let Some(argument) = map_argument(p, &php_name, true) {
@@ -557,9 +585,10 @@ pub(crate) fn gen_php_named_let_bindings(
 pub(crate) fn gen_php_call_args_with_let_bindings(
     params: &[crate::core::ir::ParamDef],
     opaque_types: &AHashSet<String>,
+    enum_names: &AHashSet<String>,
     mutex_types: &AHashSet<String>,
 ) -> String {
-    gen_php_call_args_with_let_bindings_vec(params, opaque_types, mutex_types).join(", ")
+    gen_php_call_args_with_let_bindings_vec(params, opaque_types, enum_names, mutex_types).join(", ")
 }
 
 /// Per-parameter form of [`gen_php_call_args_with_let_bindings`]. Use this when each expression must
@@ -569,6 +598,7 @@ pub(crate) fn gen_php_call_args_with_let_bindings(
 pub(crate) fn gen_php_call_args_with_let_bindings_vec(
     params: &[crate::core::ir::ParamDef],
     opaque_types: &AHashSet<String>,
+    enum_names: &AHashSet<String>,
     mutex_types: &AHashSet<String>,
 ) -> Vec<String> {
     params
@@ -582,7 +612,7 @@ pub(crate) fn gen_php_call_args_with_let_bindings_vec(
                 if let Some(converted) = php_newtype_argument(&php_name, p) {
                     return converted;
                 }
-                if let Some(argument) = struct_map_argument(p, &php_name, opaque_types) {
+                if let Some(argument) = named_value_map_argument(p, &php_name, opaque_types, enum_names) {
                     return argument;
                 }
                 if let Some(argument) = map_argument(p, &php_name, true) {
@@ -761,7 +791,7 @@ mod tests {
         let opaque = AHashSet::from_iter(["Foo".to_string()]);
         [
             gen_php_call_args(params, &opaque, &empty),
-            gen_php_call_args_with_let_bindings(params, &opaque, &empty),
+            gen_php_call_args_with_let_bindings(params, &opaque, &empty, &empty),
         ]
     }
 

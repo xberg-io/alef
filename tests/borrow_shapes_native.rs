@@ -630,3 +630,16 @@ fn every_rust_binding_calls_each_free_function_taking_a_map() {
         }
     }
 }
+
+const ENUM_MAPS: &str = include_str!("fixtures/borrow_shapes/enum_maps.rs");
+
+compiles_lifetimes! { ENUM_MAPS:
+    python_enum_maps, Python, Pyo3Backend, None;
+    node_enum_maps, Node, NapiBackend, None;
+    ruby_enum_maps, Ruby, MagnusBackend, None;
+    php_enum_maps, Php, PhpBackend, None;
+    wasm_enum_maps, Wasm, WasmBackend, Some("wasm32-unknown-unknown");
+    r_enum_maps, R, ExtendrBackend, None;
+    elixir_enum_maps, Elixir, RustlerBackend, None;
+    dart_enum_maps, Dart, DartBackend, None;
+}

@@ -159,7 +159,8 @@ fn gen_async_function_body(
                 type_sets.type_paths,
             )
         };
-        let raw_call_args = gen_php_call_args_with_let_bindings(&promoted_params, type_sets.opaque, mutex_types);
+        let raw_call_args =
+            gen_php_call_args_with_let_bindings(&promoted_params, type_sets.opaque, type_sets.enums, mutex_types);
         let raw_call_args = apply_default_param_substitutions(&raw_call_args, &promoted_params, &promoted_names);
         let call_args = apply_bridge_none_substitutions(&raw_call_args, func, &bridge_names);
         let core_fn_path = {
@@ -298,7 +299,7 @@ pub(crate) fn gen_async_instance_method(
     } else if is_opaque {
         let named_let_bindings =
             gen_php_named_let_bindings(&method.params, opaque_types, enum_names, core_import, None);
-        let call_args = gen_php_call_args_with_let_bindings(&method.params, opaque_types, mutex_types);
+        let call_args = gen_php_call_args_with_let_bindings(&method.params, opaque_types, enum_names, mutex_types);
         let needs_lock = mutex_types.contains(type_name);
         let (let_bindings, core_call) = if needs_lock {
             let core_call = format!("self.inner.lock().unwrap().{}({})", method.name, call_args);
