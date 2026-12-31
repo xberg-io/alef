@@ -347,7 +347,7 @@ fn needs_nested_check(ty: &TypeRef) -> bool {
 }
 
 /// `value`, a callback result as FRB carries it, as a `Result` of the trait's type.
-fn checked_from_frb(ty: &TypeRef, value: &str) -> String {
+pub(super) fn checked_from_frb(ty: &TypeRef, value: &str) -> String {
     const OK: &str = "Ok::<_, std::num::TryFromIntError>";
     if let TypeRef::Named(_) = ty {
         return format!("{OK}({value}.into())");
