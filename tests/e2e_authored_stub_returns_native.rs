@@ -8,7 +8,9 @@ mod authored_stub_support;
 use std::path::Path;
 use std::process::Output;
 
-use authored_stub_support::{RECEIPT, available, generate, generate_files, generate_for, receipt_methods, run, write};
+#[cfg(unix)]
+use authored_stub_support::generate_files;
+use authored_stub_support::{RECEIPT, available, generate, generate_for, receipt_methods, run, write};
 
 const RECEIPT_TEXT: &str = "receipt from the stub";
 
@@ -372,6 +374,7 @@ pub fn extract(path: []const u8) error{{Declined}}![]const u8 {{
     });
 }
 
+#[cfg(unix)]
 const C_HEADER: &str = r#"#include <stddef.h>
 #include <stdint.h>
 
