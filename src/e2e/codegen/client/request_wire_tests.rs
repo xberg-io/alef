@@ -317,3 +317,46 @@ fn csharp_line_terminators_are_escaped() {
 fn go_literals_keep_non_ascii_text() {
     assert_eq!(escape_go("é\u{1b}\u{feff}"), "é\\x1b\\uFEFF");
 }
+
+/// One `Cookie` header holding both pairs, whichever case the fixture declares it in.
+#[test]
+fn elixir_and_every_snippet_send_a_declared_cookie_header_and_the_cookies_as_one_header() {
+    for declared in ["Cookie", "cookie"] {
+        let request = serde_json::json!({
+            "method": "GET",
+            "path": "/me",
+            "headers": {declared: "a=1"},
+            "cookies": {"session": "abc"}
+        });
+        let fixture: Fixture = serde_json::from_value(serde_json::json!({
+            "id": "read_session",
+            "description": "Read the session",
+            "input": null,
+            "http": {
+                "handler": {"route": "/me", "method": "GET"},
+                "request": request,
+                "expected_response": {"status_code": 200}
+            }
+        }))
+        .expect("HTTP fixture");
+        let mut outputs = vec![render(&elixir::ElixirCodegen, CONFIG, request.clone())];
+        let snippets: [&dyn E2eCodegen; 4] = [
+            &ruby::RubyCodegen,
+            &elixir::ElixirCodegen,
+            &dart::DartE2eCodegen,
+            &php::PhpCodegen,
+        ];
+        for codegen in snippets {
+            outputs.push(
+                codegen
+                    .render_snippet_body(&fixture, &Default::default(), &Default::default(), &[], &[])
+                    .expect("snippet renders"),
+            );
+        }
+        for out in outputs {
+            assert_eq!(out.matches("a=1; session=abc").count(), 1, "{declared}: {out}");
+            assert_eq!(out.matches("session=abc").count(), 1, "{declared}: {out}");
+            assert_eq!(out.matches("a=1").count(), 1, "{declared}: {out}");
+        }
+    }
+}

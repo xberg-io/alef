@@ -32,24 +32,13 @@ fn request_header_pairs(ctx: &client::CallCtx<'_>, is_raw_body: bool) -> Vec<Str
     // and cookies — Elixir keyword lists silently let a later duplicate
     // key win, so a second `headers:` entry (e.g. from cookies) would
     // drop whichever set was emitted first.
-    let mut header_pairs: Vec<String> = ctx
-        .headers
+    let mut header_pairs: Vec<String> = client::headers_with_cookies(ctx.headers, ctx.cookies)
         .iter()
         .map(|(k, v)| format!("{{\"{}\", \"{}\"}}", escape_elixir(k), escape_elixir(v)))
         .collect();
 
     if is_raw_body && let Some(content_type) = client::missing_content_type(ctx.headers, ctx.content_type) {
         header_pairs.push(format!("{{\"content-type\", \"{}\"}}", escape_elixir(content_type)));
-    }
-
-    if !ctx.cookies.is_empty() {
-        let cookie_str = ctx
-            .cookies
-            .iter()
-            .map(|(k, v)| format!("{k}={v}"))
-            .collect::<Vec<_>>()
-            .join("; ");
-        header_pairs.push(format!("{{\"cookie\", \"{}\"}}", escape_elixir(&cookie_str)));
     }
     header_pairs
 }
@@ -432,6 +421,6 @@ mod tests {
             out.contains("X-Custom"),
             "expected request header preserved, got: {out}"
         );
-        assert!(out.contains("cookie"), "expected cookie header preserved, got: {out}");
+        assert!(out.contains("Cookie"), "expected cookie header preserved, got: {out}");
     }
 }

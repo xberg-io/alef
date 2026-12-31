@@ -57,6 +57,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - e2e: Dart, Java, Kotlin and Gleam HTTP tests keep a fixture-declared `Cookie` header beside `request.cookies`
   (#1484).
+- e2e: the Ruby, PHP, Dart and Elixir HTTP snippets and Elixir's HTTP tests send a fixture-declared `Cookie` header and
+  `request.cookies` as one header (#1484).
 - e2e: generated literals escape control characters in Zig and line terminators in C#, keep non-ASCII text intact in
   Go, and escape a quoted Content-Type parameter or boundary in Java, Kotlin, Go and C# (#1485).
 - e2e: every generated HTTP test, and the Ruby, Elixir, Dart and PHP HTTP snippets, send a string `request.body` as

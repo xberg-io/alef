@@ -155,17 +155,7 @@ fn render_http_snippet(fixture: &Fixture) -> Result<String> {
     {
         headers.insert("Content-Type".into(), content_type.clone());
     }
-    if !http.request.cookies.is_empty() {
-        headers.insert(
-            "Cookie".into(),
-            http.request
-                .cookies
-                .iter()
-                .map(|(key, value)| format!("{key}={value}"))
-                .collect::<Vec<_>>()
-                .join("; "),
-        );
-    }
+    headers = crate::e2e::codegen::client::headers_with_cookies(&headers, &http.request.cookies);
     Ok(crate::e2e::template_env::render(
         "ruby/http_snippet.jinja",
         crate::alef_context! {
