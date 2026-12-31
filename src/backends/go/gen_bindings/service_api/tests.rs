@@ -568,10 +568,16 @@ fn marshalled_dto_handle_uses_scalar_zero_sentinel() {
         }],
         ..ApiSurface::default()
     };
-    let (setup, argument) = service_c_arg_expr_with_marshal("config", &TypeRef::Named("Config".into()), &api, "sample");
-    assert_eq!(argument, "c_config");
-    assert!(setup.contains("if c_config == 0"), "{setup}");
-    assert!(!setup.contains("if c_config == nil"), "{setup}");
+    let param = ParamDef {
+        name: "config".to_owned(),
+        ty: TypeRef::Named("Config".into()),
+        ..ParamDef::default()
+    };
+    let setup = named_param_setup(std::iter::once(&param), &api, "sample", Some(""));
+    let argument = service_c_arg_expr(&param.name, &param.ty, &api);
+    assert_eq!(argument, "cConfig");
+    assert!(setup.contains("if cConfig == 0"), "{setup}");
+    assert!(!setup.contains("if cConfig == nil"), "{setup}");
 
     let Some(go) = required_go() else {
         return;
@@ -590,8 +596,11 @@ import "C"
 import (
     "encoding/json"
     "errors"
+    "fmt"
+    "unsafe"
 )
 type Config struct{{}}
+func wrapLastError(what string) error {{ return errors.New(what) }}
 func use(config Config) error {{
 {setup}
     _ = {argument}

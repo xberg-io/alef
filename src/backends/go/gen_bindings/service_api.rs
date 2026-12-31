@@ -20,7 +20,7 @@ use crate::core::config::ResolvedCrateConfig;
 use crate::core::ir::{ApiSurface, HandlerContractDef, RegistrationDef, ServiceDef, TypeRef, WrapperConstructorArg};
 use heck::ToUpperCamelCase;
 pub(super) use params::needs_last_error_wrapper;
-use params::{cgo_cast, enum_param_setup, is_enum};
+use params::{cgo_cast, is_surface_type, named_param_setup};
 use start_background::{gen_start_background_method, start_background_config};
 use std::path::PathBuf;
 
@@ -213,72 +213,16 @@ fn typeref_to_c_type(ty: &TypeRef) -> String {
     }
 }
 
-/// Generate a C argument expression for a parameter.
-/// For opaque types and primitives, returns just the expression.
-/// For DTOs in configurators, use service_c_arg_expr_with_marshal instead.
+/// The C argument for one parameter; `named_param_setup` declares the variable of a named one.
 fn service_c_arg_expr(param_name: &str, ty: &TypeRef, api: &ApiSurface) -> String {
-    if is_enum(ty, api) {
+    if is_surface_type(ty, api) {
         return go_param_name(&format!("c_{param_name}"));
     }
     let param_name = &go_param_name(param_name);
     match ty {
         TypeRef::String => format!("C.CString({param_name})"),
-        TypeRef::Named(type_name) if api.types.iter().any(|t| t.name == *type_name) => {
-            format!("{param_name}.ptr")
-        }
+        TypeRef::Named(_) => format!("{param_name}.ptr"),
         _ => cgo_cast(param_name, ty),
-    }
-}
-
-/// Generate a C argument expression for a parameter with preprocessing support for DTOs.
-///
-/// Returns a tuple of (preprocessing_code, argument_expr) where preprocessing_code
-/// is any setup needed before the call (e.g., JSON marshaling), and argument_expr
-/// is the expression to pass to the C function.
-fn service_c_arg_expr_with_marshal(
-    param_name: &str,
-    ty: &TypeRef,
-    api: &ApiSurface,
-    ffi_prefix: &str,
-) -> (String, String) {
-    if is_enum(ty, api) {
-        return (String::new(), service_c_arg_expr(param_name, ty, api));
-    }
-    let param_name = &go_param_name(param_name);
-    match ty {
-        TypeRef::String => (String::new(), format!("C.CString({param_name})")),
-        TypeRef::Named(type_name) => {
-            if let Some(typedef) = api.types.iter().find(|t| t.name == *type_name) {
-                if typedef.is_opaque {
-                    (String::new(), format!("{param_name}.ptr"))
-                } else {
-                    let var_name = format!("c_{param_name}");
-                    let type_name_snake = crate::backends::go::c_symbols::type_component(type_name);
-                    let mut preprocessing = format!(
-                        "\t{var_name}JSON, err := json.Marshal({param_name})\n\
-                        \tif err != nil {{\n\
-                        \t\treturn err\n\
-                        \t}}\n\
-                        \t{var_name} := C.{ffi_prefix}_{type_name_snake}_from_json(C.CString(string({var_name}JSON)))\n\
-                        \tif {var_name} == 0 {{\n\
-                        \t\treturn errors.New(\"{type_name} config failed\")\n\
-                        \t}}\n\
-                        \tdefer C.{ffi_prefix}_{type_name_snake}_free({var_name})\n"
-                    );
-                    preprocessing = preprocessing
-                        .replace("{var_name}", &var_name)
-                        .replace("{param_name}", param_name)
-                        .replace("{ffi_prefix}", ffi_prefix)
-                        .replace("{type_name_snake}", &type_name_snake)
-                        .replace("{type_name}", type_name);
-                    let arg_expr = var_name.to_string();
-                    (preprocessing, arg_expr)
-                }
-            } else {
-                (String::new(), format!("{param_name}.ptr"))
-            }
-        }
-        _ => (String::new(), cgo_cast(param_name, ty)),
     }
 }
 
@@ -443,7 +387,7 @@ fn gen_registration_method(
         },
     ));
 
-    out.push_str(&enum_param_setup(
+    out.push_str(&named_param_setup(
         reg.metadata_params.iter(),
         api,
         ffi_prefix,
@@ -538,7 +482,7 @@ fn gen_registration_variant(
             WrapperConstructorArg::Free { param } => Some(param),
             _ => None,
         });
-    out.push_str(&enum_param_setup(
+    out.push_str(&named_param_setup(
         free_params,
         api,
         ffi_prefix,
@@ -633,23 +577,16 @@ fn gen_configurator_method(
         },
     ));
 
-    let mut cfg_args = Vec::new();
-    let mut preprocessing = String::new();
-
-    cfg_args.push(crate::alef_context! {
+    let mut cfg_args = vec![crate::alef_context! {
         expr => "s.owner",
-    });
+    }];
+    cfg_args.extend(cfg.params.iter().map(|cfg_param| {
+        crate::alef_context! {
+            expr => service_c_arg_expr(&cfg_param.name, &cfg_param.ty, api),
+        }
+    }));
 
-    for cfg_param in &cfg.params {
-        let (pre, expr) = service_c_arg_expr_with_marshal(&cfg_param.name, &cfg_param.ty, api, ffi_prefix);
-        preprocessing.push_str(&pre);
-        cfg_args.push(crate::alef_context! {
-            expr => expr,
-        });
-    }
-
-    out.push_str(&enum_param_setup(cfg.params.iter(), api, ffi_prefix, Some("")));
-    out.push_str(&preprocessing);
+    out.push_str(&named_param_setup(cfg.params.iter(), api, ffi_prefix, Some("")));
 
     out.push_str(&crate::backends::go::template_env::render(
         "service_configurator_call.jinja",
@@ -729,7 +666,7 @@ fn gen_entrypoint_method(
     ));
 
     let fail = has_err.then_some(if opaque_return.is_some() { "nil, " } else { "" });
-    out.push_str(&enum_param_setup(ep.params.iter(), api, ffi_prefix, fail));
+    out.push_str(&named_param_setup(ep.params.iter(), api, ffi_prefix, fail));
 
     let capture = if opaque_return.is_some() || has_err {
         "ret := "

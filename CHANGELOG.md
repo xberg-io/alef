@@ -57,6 +57,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - C FFI: a service method with an enum parameter compiles. A fieldless enum is read from its discriminant, a data enum
   crosses as a handle, and its `_from_json` and `_free` are exported (#1507).
+- Go: opaque and DTO returns, write-back results and visitor conversions name a type as it is declared, so a package
+  with a type such as `HttpClient` compiles. Service registration and entrypoint parameters that are records are built
+  from JSON instead of read from a `.ptr` field the record does not have (#1508).
 - Go: `service.go` compiles. Named types are spelled as the binding declares them (`HTTPConfig`), service API
   parameters that are enums are marshalled like method parameters, numeric configurator parameters are converted with
   `C.` types, only the imports the file uses are written, and
