@@ -1180,7 +1180,6 @@ impl Backend for ConfiguredPyo3Backend {
 
         let mut content = builder.build();
         postprocess::clear_bridge_builder_opaque_params(&mut content, config);
-        postprocess::wrap_optional_default_args(&mut content, api, config);
         if content.contains("alef_hold_across_await(") {
             content.push_str(&crate::codegen::handle_locks::hold_across_await_helper());
         }

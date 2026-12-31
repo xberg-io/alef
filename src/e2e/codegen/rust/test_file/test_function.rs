@@ -114,7 +114,8 @@ pub fn render_test_function(
 
     // Each follow-up call runs in a block of its own, before the main call's handle is torn
     // down. ~keep
-    let mut body = main.body;
+    let mut body = super::super::trait_stub::unregister_guards(fixture, e2e_config, config, dep_name);
+    body.push_str(&main.body);
     for step in steps {
         let _ = writeln!(body, "    {{");
         body.push_str(&step.body);

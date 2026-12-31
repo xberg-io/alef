@@ -17,7 +17,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `Extension::transform_service_api_files` (#1432).
 - `alef test --e2e --coverage` instruments the project's own `e2e` commands for Python (pytest-cov), Ruby (`Coverage`),
   C# (coverlet) and Java (JaCoCo), so these need no `e2e_coverage` command. The report names repository paths. The
-  generated e2e projects depend on `pytest-cov` and `coverlet.collector`: run `alef e2e generate` once (#1297).
+  generated e2e projects depend on `pytest-cov` and `coverlet.collector`: run `alef e2e generate` once. The README
+  section "Binding coverage" shows the `alef.toml` setup (#1297).
 - Python: a unit variant of an enum that also has data variants is a class attribute, such as `Backend.CPU`, and is
   declared in the `.pyi` (#1357). Without `PartialEq` on the Rust enum, `==` is identity comparison, so a variant a
   method or function returns does not equal `Backend.CPU`.
@@ -39,6 +40,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Cancelling a call from Python (asyncio), Node (`AbortSignal`) or a C FFI host such as C# or Java can signal the
   core's own per-call cancellation token, named with its options type and per-call entry points in the new
   `[crates.core_cancellation]` table (#1389, #1390, #1391).
+- Python: `[crates.python] editable_profile` sets maturin's `editable-profile` in the generated `pyproject.toml`, so
+  editable installs can build with a faster profile while wheels stay on `release`.
 
 ### Changed
 
@@ -53,6 +56,32 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- `alef setup` no longer reports a failed install command or before hook as a timeout; a real timeout is still reported
+  by the underlying error, and the per-language log lines now include that cause (#1481).
+- `dart:ffi` style: list, map, struct, fieldless enum and byte parameters are marshalled as the C FFI reads them.
+  Before, the generated package did not compile. A shape that cannot be passed faithfully, such as an enum with data,
+  now fails generation and names the function to add to `[crates.dart] exclude_functions` (#1410).
+- `dart:ffi` style: list, map, struct, fieldless enum and byte return values are read as the C FFI hands them back.
+  Before, the generated package did not compile. An argument that fails to encode no longer leaks the buffers
+  allocated before it, and a result that cannot be read, such as an opaque type, fails generation (#1410).
+- Dart trait callbacks convert an excluded type inside a list, map or option to and from its JSON carrier, so the bridge
+  crate compiles (#1410).
+- Dart trait bridges spell a slice of optional or nested values, such as `&[Option<T>]`, with the trait's own types,
+  so the bridge crate compiles.
+- Dart trait bridges no longer wrap the converted result of an infallible `async` method in `Ok`, which did not
+  compile.
+- End-to-end tests and snippets skip, for each language, a call to an item its binding leaves out because it cannot lend
+  a borrowed parameter. Whether a call is a client method follows the factory the renderers use (#1412).
+- PHP: a data enum that derives `Serialize` without `Deserialize` is returned as JSON and no longer needs `Debug`
+  (#1412).
+- Python: a free function taking an optional DTO that implements `Default` compiles; the generated binding wrapped the
+  value in `Some` twice (#1476).
+- E2e: a `[crates.e2e.call]` without a `module` imports the name each binding is published under, not an empty one,
+  and writes a valid Python `pyproject.toml`. The brew suite runs the binary named after the crate (#1477).
+- Go: the e2e tests type a `json_object` argument without `options_type` from the Rust signature, instead of passing a
+  string (#1478).
+- Go: a module path ending in a keyword, such as `.../go`, takes the package name from the crate name instead of
+  generating `package go` (#1479).
 - Node: generation fails, naming the item, for a method of an opaque type that takes a DTO or a list of DTOs by `&mut`.
   Node and Python: the same for a free function, and Python for an opaque method, that takes a list of DTOs or an
   optional DTO by `&mut`. The generated binding did not compile.
@@ -127,6 +156,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   Fields serde or the NAPI DTO never needs are left out, a fieldless enum variant is a default, and NAPI
   duration, char and optional returns type-check. An authored char or duration (milliseconds or
   `{secs, nanos}`) is returned instead of the default.
+- Elixir, R, Dart, Rust and Zig E2E trait-bridge stubs, and new C stubs, return the value a fixture authors in
+  `input.backend.<method>`, register under `input.backend.name`, and unregister the backend after the test, also
+  when an assertion fails. Authored Rust-defaulted methods are bridged. Without an authored value a stub returns a
+  trivial default or, where the type has none, fails naming the value to author (#1403).
+  - C suites keep a fixture that registers a backend and makes follow-up calls instead of leaving it out, and no
+    longer panic while rendering it.
+  - Elixir stubs no longer reply `{:ok, value}`, which the bridge cannot encode.
+  - Zig compares an expected string with `expectEqualStrings` when the result is a plain value.
+  - Ruby passes authored JSON-typed values as JSON text and runs teardown in `ensure`.
+  - Python, Node and WASM suites unregister their backends in `finally`, also after a failed assertion. Node and
+    WASM call the configured `unregister_fn` for any trait and any follow-up call; WASM suites never unregistered.
+  - A follow-up call that registers a backend gets its own C callbacks and vtable and its own Elixir modules.
+    Elixir unregisters the name it registered. Rust stubs return authored text for a bytes method.
 - Go, Java, C#, Zig, Swift and Kotlin E2E tests and snippets leave out, with a warning, a call the configured
   features compile out. The Kotlin JVM JNI bridge no longer declares externs for excluded types. Protocol fixtures, and a name an enabled method also has, are kept (#1450).
 - Extraction resolves a `Default` constant imported from another module or a sibling crate, integer arithmetic

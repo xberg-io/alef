@@ -71,7 +71,13 @@ impl E2eCodegen for PhpExtCodegen {
                     .as_deref()
                     .and_then(crate::core::config::derive_repo_org)
                     .unwrap_or_else(|| config.name.clone());
-                let mut pkg_module = e2e_config.call.module.replace('_', "-");
+                let call_module = &e2e_config.call.module;
+                let module = if call_module.is_empty() {
+                    &config.name
+                } else {
+                    call_module
+                };
+                let mut pkg_module = module.replace('_', "-");
                 // Strip Rust FFI crate suffix for Packagist package naming convention.
                 if pkg_module.ends_with("-rs") {
                     pkg_module = pkg_module[..pkg_module.len() - 3].to_string();

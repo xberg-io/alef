@@ -220,7 +220,7 @@ pub(super) fn render_test_case(
         errors,
         functions,
     );
-    for step in fixture.follow_up_fixtures() {
+    for (index, step) in fixture.follow_up_fixtures().enumerate() {
         let mut body = String::new();
         render_call(
             &mut body,
@@ -254,7 +254,7 @@ pub(super) fn render_test_case(
         );
         // ~keep An anonymous function gives the step its own variables, inside the same test.
         let _ = writeln!(out, "      (fn ->");
-        for line in body.lines() {
+        for line in super::stubs::name_step_stubs(&body, fixture, index + 1).lines() {
             let indent = if line.is_empty() { "" } else { "  " };
             let _ = writeln!(out, "{indent}{line}");
         }

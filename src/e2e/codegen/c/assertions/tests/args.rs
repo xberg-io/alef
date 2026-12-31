@@ -14,16 +14,9 @@ fn test_backend_arg(trait_name: &str) -> crate::e2e::config::ArgMapping {
     }
 }
 
-/// Pin: a `test_backend` arg whose trait IS registered still panics today,
-/// because `c::emit_test_backend` (`trait_bridge_snippet.rs`) is unimplemented —
-/// see its doc comment for why. `emit_test_backend` panics before ever handing
-/// `build_args_string_c` a value, so there is no sentinel left to accidentally
-/// splice into the call's argument list. This is the regression guard: it fails
-/// if that panic is ever replaced with a placeholder return and the call site
-/// stops checking it.
+/// A registered trait's arg is the backend name, the file-scope vtable and no user data.
 #[test]
-#[should_panic(expected = "test-backend emitter is unimplemented")]
-fn registered_test_backend_trait_panics_because_c_backend_is_unimplemented() {
+fn registered_test_backend_trait_passes_its_vtable() {
     use crate::core::config::TraitBridgeConfig;
 
     let bridge = TraitBridgeConfig {
@@ -40,7 +33,7 @@ fn registered_test_backend_trait_panics_because_c_backend_is_unimplemented() {
     };
     let args = vec![test_backend_arg("SampleBackend")];
 
-    let _ = build_args_string_c(
+    let rendered = build_args_string_c(
         &fixture.input,
         &args,
         &HashMap::new(),
@@ -50,7 +43,10 @@ fn registered_test_backend_trait_panics_because_c_backend_is_unimplemented() {
         &fixture,
         "register_sample_backend",
         TargetParams::IrAbsent,
-    );
+    )
+    .expect("arguments render");
+
+    assert_eq!(rendered, "\"test-backend\", &alef_register_sample_backend_vtable, NULL");
 }
 
 /// An unregistered trait (no matching `[[crates.trait_bridges]]` entry) has no

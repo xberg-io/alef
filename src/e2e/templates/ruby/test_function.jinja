@@ -24,7 +24,8 @@
    - call_receiver: module or class name for the call
    - is_clear_op: bool - whether this is a clear operation
    - post_clear_list_call: expression to call the corresponding list function (empty if not a clear op)
-   - teardown_lines: list of teardown statements emitted after assertions (e.g. trait-bridge unregister calls)
+   - follow_up_calls: calls of the fixture's `follow_up` steps, made after the main call's checks
+   - teardown_lines: list of teardown statements emitted after assertions run in `ensure` (e.g. trait-bridge unregister calls)
 #}
   it {{ description }} do
 {% if client_options_setup %}
@@ -84,6 +85,12 @@
 {% endif %}
 {% if coverage_warning %}
 {{ coverage_warning }}
+{% endif %}
+{% for line in follow_up_calls %}
+    {{ line }}
+{% endfor %}
+{% if teardown_lines %}
+  ensure
 {% endif %}
 {% for line in teardown_lines %}
     {{ line }}

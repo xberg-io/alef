@@ -1,0 +1,8 @@
+/// Encode `value` as JSON, writing a `BigInt` as its exact decimal.
+String _alefJson(Object? value) => switch (value) {
+      BigInt() => value.toString(),
+      List() => '[${value.map(_alefJson).join(',')}]',
+      Map() => '{${value.entries.map((e) => '${jsonEncode(e.key)}:${_alefJson(e.value)}').join(',')}}',
+      _ => jsonEncode(value),
+    };
+

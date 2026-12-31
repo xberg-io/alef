@@ -1,0 +1,5 @@
+
+Duration _alefReadDuration(Object? value) {
+  final json = value as Map<String, Object?>;
+  return Duration(seconds: json['secs'] as int, microseconds: (json['nanos'] as int) ~/ 1000);
+}

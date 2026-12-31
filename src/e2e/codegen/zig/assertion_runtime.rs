@@ -20,3 +20,18 @@ pub(super) fn append_assertions(out: &mut String, body: &str, fixture: &Fixture)
         &fixture.id,
     ));
 }
+
+/// The `equals` check of `actual`. `expectEqual` compares slices by address, so a result that is
+/// plain text needs `expectEqualStrings`. ~keep
+pub(super) fn render_equals(out: &mut String, expected: Option<&serde_json::Value>, actual: &str, is_plain: bool) {
+    let Some(expected) = expected else {
+        return;
+    };
+    let check = if expected.is_string() && is_plain {
+        "expectEqualStrings"
+    } else {
+        "expectEqual"
+    };
+    let expected = super::assertions::json_to_zig(expected);
+    out.push_str(&format!("    try testing.{check}({expected}, {actual});\n"));
+}

@@ -70,7 +70,17 @@ fn dart_fn_future_params_and_ret(
     source_crate_name: &str,
     excluded_type_paths: &std::collections::BTreeMap<String, String>,
 ) -> (String, String) {
-    let params: Vec<String> = method
+    let (params, ret) = dart_fn_future_param_and_return_types(method, source_crate_name, excluded_type_paths);
+    (params.join(", "), format!("DartFnFuture<{ret}>"))
+}
+
+/// The types one callback takes and resolves to, excluded types replaced by their carriers.
+pub(super) fn dart_fn_future_param_and_return_types(
+    method: &MethodDef,
+    source_crate_name: &str,
+    excluded_type_paths: &std::collections::BTreeMap<String, String>,
+) -> (Vec<String>, String) {
+    let params = method
         .params
         .iter()
         .map(|p| {
@@ -80,8 +90,8 @@ fn dart_fn_future_params_and_ret(
         .collect();
 
     let ret = frb_rust_type_excluded_aware(&method.return_type, false, excluded_type_paths);
-    let ret_substituted = substitute_excluded_carriers_in_rust_type(&ret, source_crate_name, excluded_type_paths);
-    let dart_fn_ret = format!("DartFnFuture<{ret_substituted}>");
-
-    (params.join(", "), dart_fn_ret)
+    (
+        params,
+        substitute_excluded_carriers_in_rust_type(&ret, source_crate_name, excluded_type_paths),
+    )
 }

@@ -411,6 +411,33 @@ The full extension walkthrough covers trait references and per-language emission
 
 Run `alef --help` or `alef <command> --help` for the full option set.
 
+### Binding coverage
+
+`alef test --e2e --coverage` runs the e2e suites instrumented against the binding packages, and `alef coverage`
+prints line coverage per language. `alef coverage --min 80` also fails when a language is below the percentage or has
+no data. Neither changes generated output.
+
+Alef runs a suite only when `alef.toml` names its command, together with a precondition:
+
+```toml
+[crates.test.python]
+e2e = "cd e2e/python && uv run pytest"
+e2e_precondition = "command -v uv >/dev/null 2>&1"
+
+[crates.test.ruby]
+before = "cd packages/ruby && bundle install && bundle exec rake compile"
+e2e = "cd e2e/ruby && bundle exec rspec"
+e2e_precondition = "command -v bundle >/dev/null 2>&1"
+```
+
+Go, Python, Ruby, C# and Java are instrumented by Alef. Go uses a built-in `go test` command in place of the
+configured `e2e` one; the other four run the configured command. Other languages need
+`[crates.test.<lang>] e2e_coverage`. Build the bindings first (`alef build`, or `before` as above): a suite that cannot
+load its library reports partial coverage or none.
+
+For Go, `[crates.go] wrapper_tests = true` adds tests of the generated wrappers to the measurement. An `error` fixture
+reaches the error types, which success fixtures never touch.
+
 ### Vendoring the `alef.toml` JSON Schema
 
 `schemas/alef.schema.json` is Alef's own config schema — the JSON Schema for `alef.toml` — which

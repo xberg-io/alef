@@ -256,7 +256,7 @@ fn sequence_exclusion(fixture: &Fixture, language: &str, e2e_config: &E2eConfig)
     if fixture.repeated_calls() == 0 && fixture.follow_up.is_empty() {
         return None;
     }
-    if !matches!(language, "brew" | "c" | "gleam" | "kotlin") {
+    if !matches!(language, "brew" | "gleam" | "kotlin") {
         return None;
     }
     let registers_backend = with_follow_up_steps(fixture).any(|call| {

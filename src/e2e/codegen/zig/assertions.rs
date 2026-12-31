@@ -764,12 +764,12 @@ pub(super) fn render_assertion(
     };
 
     match assertion.assertion_type.as_str() {
-        "equals" => {
-            if let Some(expected) = &assertion.value {
-                let zig_val = json_to_zig(expected);
-                let _ = writeln!(out, "    try testing.expectEqual({zig_val}, {field_expr});");
-            }
-        }
+        "equals" => super::assertion_runtime::render_equals(
+            out,
+            assertion.value.as_ref(),
+            &field_expr,
+            result_is_simple && !result_is_option,
+        ),
         "contains" => {
             if let Some(expected) = &assertion.value {
                 let zig_val = json_to_zig(expected);
