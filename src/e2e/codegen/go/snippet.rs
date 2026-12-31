@@ -69,6 +69,8 @@ pub(super) fn render_in_session(
     let base_function = override_config
         .and_then(|value| value.function.as_deref())
         .unwrap_or(&call.function);
+    let bridge_function_name = super::test_function::go_bridge_function_name(config, base_function);
+    let base_function = bridge_function_name.as_deref().unwrap_or(base_function);
     let function_name = go_free_function_name(base_function, &reserved_type_names);
     let data_enum_names: std::collections::HashSet<&str> = enums
         .iter()

@@ -532,7 +532,10 @@ pub fn emit_trait_bridge(
     out.push('\n');
 
     if matches!(bridge_cfg.bind_via, BridgeBinding::FunctionParam) {
-        let c_register = format!("c.{prefix}_register_{snake}");
+        let c_register = match bridge_cfg.register_fn.as_deref() {
+            Some(register_fn) => format!("c.{prefix}_{register_fn}"),
+            None => format!("c.{prefix}_register_{snake}"),
+        };
         let c_unregister = format!("c.{prefix}_unregister_{snake}");
         out.push_str(&crate::backends::zig::template_env::render(
             "register_fn_doc1.jinja",

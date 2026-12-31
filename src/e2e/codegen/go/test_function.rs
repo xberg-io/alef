@@ -1,6 +1,7 @@
 //! Go per-fixture test rendering.
 
 use crate::codegen::naming::{go_free_function_name, go_param_name, to_go_name};
+use crate::core::config::{Language, ResolvedCrateConfig};
 use crate::e2e::escape::go_string_literal;
 use crate::e2e::fixture::Fixture;
 use heck::{ToSnakeCase, ToUpperCamelCase};
@@ -28,6 +29,20 @@ fn clear_function_for_trait(trait_name: &str) -> Option<String> {
 
 /// Determine the trait type being registered from the function name.
 /// E.g., "RegisterDocumentExtractor" or "register_document_extractor" -> "DocumentExtractor"
+/// The Go name of a trait bridge's configured registry function, which Go derives from the trait.
+pub(super) fn go_bridge_function_name(config: &ResolvedCrateConfig, function: &str) -> Option<String> {
+    use crate::backends::go::trait_bridge::registration_surface as surface;
+    config.trait_bridges_for(Language::Go).find_map(|bridge| {
+        if bridge.register_fn.as_deref() == Some(function) {
+            Some(surface::register_fn_name(&bridge.trait_name))
+        } else if bridge.unregister_fn.as_deref() == Some(function) {
+            Some(surface::unregister_fn_name(&bridge.trait_name))
+        } else {
+            None
+        }
+    })
+}
+
 fn trait_from_register_function(fn_name: &str) -> Option<String> {
     let lower = fn_name.to_lowercase();
     match lower.as_str() {
@@ -144,6 +159,8 @@ pub(super) fn render_test_function_with_facts(
     let base_function_name = overrides
         .and_then(|o| o.function.as_deref())
         .unwrap_or(&call_config.function);
+    let bridge_function_name = go_bridge_function_name(config, base_function_name);
+    let base_function_name = bridge_function_name.as_deref().unwrap_or(base_function_name);
     let function_name = go_free_function_name(base_function_name, crate_facts.reserved_type_names());
     let result_var = fixture.result_local(call_config, "go");
     let recipe = crate::e2e::codegen::recipe::ResolvedE2eCallRecipe::resolve(lang, fixture, call_config, type_defs);
