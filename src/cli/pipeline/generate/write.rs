@@ -886,9 +886,7 @@ pub fn finalize_hashes(
 /// `finalize_hashes` is itself idempotent (it always recomputes from current
 /// content and only writes when the result differs), sweeping the same file
 /// twice -- once via explicit tracking, once via the directory scan -- is
-/// harmless; `paths` is a `HashSet`; duplicates collapse before any file is
-/// touched.
-///
+/// harmless. `edited` comes from [`super::orphans::edited_since_stamped`].
 /// The same "regardless of whether this run's generation touched it" breadth
 /// that makes the cache-hit self-heal work has a cost the self-heal framing
 /// doesn't mention: `collect_alef_headered_paths` cannot tell a still-valid
@@ -908,12 +906,14 @@ pub fn finalize_hashes(
 pub fn finalize_hashes_sweeping(
     paths: &std::collections::HashSet<std::path::PathBuf>,
     roots: &[std::path::PathBuf],
+    edited: &std::collections::HashSet<std::path::PathBuf>,
     sources_hash: &str,
     alef_toml_bytes: &[u8],
 ) -> anyhow::Result<usize> {
     let mut swept = paths.clone();
     for root in roots {
-        swept.extend(super::orphans::collect_alef_headered_paths(root));
+        let found = super::orphans::collect_alef_headered_paths(root);
+        swept.extend(found.into_iter().filter(|path| !edited.contains(path)));
     }
     log_disk_scan_only_restamps(paths, &swept);
     finalize_hashes(&swept, sources_hash, alef_toml_bytes)

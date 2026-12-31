@@ -817,6 +817,7 @@ pub(crate) fn handle(command: Commands, context: &DispatchContext) -> Result<Opt
                 pipeline::finalize_hashes_sweeping(
                     &current_gen_paths,
                     &cleanup_roots,
+                    fresh_orphans.edited(),
                     &sources_hash,
                     &alef_toml_bytes,
                 )?;
@@ -861,9 +862,13 @@ pub(crate) fn handle(command: Commands, context: &DispatchContext) -> Result<Opt
                 && e2e_stage_error.is_none()
                 && readme_stage_error.is_none()
                 && docs_stage_error.is_none();
-            if stages_succeeded {
-                fresh_orphans.remove(&crates_to_process, config_path, &base_dir)?;
-            }
+            fresh_orphans.finish(
+                &crates_to_process,
+                config_path,
+                &base_dir,
+                &refusals.refused_paths,
+                stages_succeeded,
+            )?;
 
             pipeline::install_poly_hooks(&base_dir);
 

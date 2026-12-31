@@ -36,5 +36,6 @@ pub fn finalize_hashes_after_tree_format(
     sources_hash: &str,
     alef_toml_bytes: &[u8],
 ) -> anyhow::Result<usize> {
-    finalize_hashes_sweeping(paths, &[tree_root.to_path_buf()], sources_hash, alef_toml_bytes)
+    let roots = [tree_root.to_path_buf()];
+    finalize_hashes_sweeping(paths, &roots, &Default::default(), sources_hash, alef_toml_bytes)
 }

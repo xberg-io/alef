@@ -411,6 +411,18 @@ The full extension walkthrough covers trait references and per-language emission
 
 Run `alef --help` or `alef <command> --help` for the full option set.
 
+### Orphaned outputs and hand-maintained files
+
+`alef all` records the files it writes under the language output directories in `.alef-outputs.toml`. Commit it. When
+nothing generates a listed file any more, `alef all` deletes it, unless it was edited or has uncommitted changes.
+
+To maintain a generated file by hand, declare it, and alef never overwrites or deletes it:
+
+```toml
+[workspace.ownership]
+user_owned = ["packages/python/sample/extra.py", "packages/*/src/test/**"]
+```
+
 ### Vendoring the `alef.toml` JSON Schema
 
 `schemas/alef.schema.json` is Alef's own config schema — the JSON Schema for `alef.toml` — which

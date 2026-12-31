@@ -117,6 +117,13 @@ pub(crate) fn handle_generate(
         // rustfmt-config lookup finds a real `rustfmt.toml` on this project's first `alef
         // generate` run instead of falling back to rustfmt's own defaults for that one run --
         // alef #465. ~keep
+        // Before the first write: the terminal stamp leaves files that are already edited alone. ~keep
+        let edited = pipeline::edited_since_stamped(&pipeline::generate_sweep_roots(
+            &languages,
+            lang.is_some(),
+            resolved_cfg,
+            &base_dir,
+        ));
         pipeline::write_format_config_prepass(resolved_cfg, &languages, &base_dir)?;
         let files = pipeline::generate(&api, resolved_cfg, &languages, clean, config_path, true)?;
         let regenerated_languages: std::collections::HashSet<_> = files.iter().map(|(language, _)| *language).collect();
@@ -612,7 +619,13 @@ pub(crate) fn handle_generate(
         // every such file's hash straight from its own on-disk content, so neither gap can leave a
         // file permanently unstamped. ~keep
         let cleanup_roots = pipeline::generate_sweep_roots(&languages, lang.is_some(), resolved_cfg, &base_dir);
-        pipeline::finalize_hashes_sweeping(&current_gen_paths, &cleanup_roots, &sources_hash, &alef_toml_bytes)?;
+        pipeline::finalize_hashes_sweeping(
+            &current_gen_paths,
+            &cleanup_roots,
+            &edited,
+            &sources_hash,
+            &alef_toml_bytes,
+        )?;
         // Same check, same shared function and same deferral rationale as `all_commands.rs`'s
         // call site: `alef generate` writes the nested native-extension manifests too, so it can
         // leave exactly the same committed lock unresolvable and must stop exiting 0 over it.
