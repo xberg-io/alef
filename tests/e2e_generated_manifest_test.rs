@@ -22,6 +22,11 @@ fn relative(path: &Path) -> std::path::PathBuf {
         .unwrap_or_else(|_| path.to_path_buf())
 }
 
+/// The configuration takes POSIX paths, on Windows too.
+fn posix(path: &Path) -> String {
+    path.to_string_lossy().replace('\\', "/")
+}
+
 fn generate(root: &Path, language: &str, assertion: &str) -> Vec<GeneratedFile> {
     let fixtures = root.join("fixtures/contract");
     std::fs::create_dir_all(&fixtures).expect("fixtures directory");
@@ -53,8 +58,8 @@ name = "path"
 field = "input.path"
 type = "string"
 "#,
-        fixtures = root.join("fixtures").display(),
-        output = relative(root).join("e2e").display()
+        fixtures = posix(&root.join("fixtures")),
+        output = posix(&relative(root).join("e2e"))
     ))
     .expect("config parses");
     let resolved = config.clone().resolve().expect("config resolves").remove(0);
