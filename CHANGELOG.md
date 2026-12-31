@@ -212,8 +212,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   moves to a variant the build has.
 - Every Rust binding: `&[&String]` and `&[&char]` parameters, their `Option` and `&Vec` forms, compile (#1368).
 - PHP: a `&Vec<Struct>` parameter compiles (#1368).
-- PHP: a function returning a unit enum that derives serde no longer requires `Debug` (#1381). Data enums and enums
-  without serde are unchanged.
+- PHP: a function returning a unit enum that derives serde no longer requires `Debug` (#1381).
 - Node, WebAssembly, Elixir, R, Ruby and Python: functions and methods taking `&Struct`, `&[Struct]` or an `Option`
   of either delegate and compile (#1359).
 - FFI: the generated C header can be included from C++: cbindgen runs with `cpp_compat`, so the error enum is no
@@ -258,7 +257,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `serde_variant_field_aliases` (#1455).
 - **Breaking** (Dart, `ffi` style): an optional integer argument outside the range of its C type, or equal to the value
   that means absent, throws `RangeError` instead of being truncated (#1410).
-- **Breaking** (PHP): a function or method returning a data enum with serde returns its serde JSON, as `Option` and
+- **Breaking** (PHP): a function or method returning an externally tagged data enum with serde returns its serde JSON, as `Option` and
   `Vec` returns already did, and needs no `Debug` (#1412).
 - **Breaking** (Rust API): `SerdeDeserializationPolicy` gains the public fields `static_borrow_fields` (#1323),
   `unassignable_fields` (#1325), `opaque_fields` (#1367), and `wrapped_value_fields` (#1325). Migration: end a struct literal with `..Default::default()`.
