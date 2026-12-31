@@ -42,9 +42,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
-- **Breaking** (all bindings with an enum): a variant behind a feature the binding is built without is no
-  longer declared, so the host cannot name it (`Mode.Turbo` does not exist) and passing its value raises the
-  host's invalid-value error. It used to be declared and panic when converted (#1444).
+- **Breaking** (Node, Python, Ruby, Elixir, PHP, R and WASM): a variant behind a feature the binding is built
+  without is no longer declared, so the host cannot name it (`Mode.Turbo` does not exist) and passing its value
+  raises the host's invalid-value error. It used to be declared and panic when converted (#1444). Dart and Swift
+  still declare the variant and fail at run time when given it: Dart panics, which flutter_rust_bridge raises as
+  a Dart exception, and Swift can still panic while decoding a JSON argument that names it.
 - **Breaking** (Ruby): a method or free function raises `ArgumentError` for `nil` in a required parameter that follows
   an optional one, instead of aborting the call with a panic (#1444).
 - **Breaking** (generated Rust): the async runtime helpers of the Node, PHP, Ruby and Elixir bindings return a
@@ -66,6 +68,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Node: an untagged data enum whose core value fails to serialize reports the error when the wrapper is
   serialized or converted back, not only when it is returned to JavaScript (#1444).
 - Node: a defaultable DTO parameter that follows an optional one compiles.
+- Dart: the wrapper crate compiles without the feature of a feature-gated enum variant; such an enum is now
+  converted field by field instead of transmuted (#1444).
 - Node: a crate with both a plugin bridge and a visitor bridge no longer imports the same names twice (#1501).
 - Elixir: a unit enum can be a map key, a visitor bridge compiles on a function that cannot fail, and an options
   type without serde is read through its generated mirror.

@@ -291,10 +291,14 @@ fn emit_lib_rs(
                 .iter()
                 .filter(|e| !exclude_types.contains(&e.name))
                 .filter(|e| {
+                    // A build without the feature of a host-owned variant has a smaller core enum
+                    // than its mirror, so the two cannot be transmuted.
+                    let is_host_enum = crate::codegen::cfg::is_host_owned_rust_path(source_crate_name, &e.rust_path);
                     e.variants.iter().any(|v| {
-                        v.fields
-                            .iter()
-                            .any(|f| f.sanitized || f.optional || opaque::mirror_layout_differs(f))
+                        (is_host_enum && v.cfg.is_some())
+                            || v.fields
+                                .iter()
+                                .any(|f| f.sanitized || f.optional || opaque::mirror_layout_differs(f))
                     })
                 })
                 .map(|e| e.name.clone()),
