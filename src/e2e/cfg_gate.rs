@@ -49,9 +49,6 @@ impl CompiledOut {
             );
         let mut kept = HashSet::new();
         let mut calls = std::collections::HashMap::new();
-        // A free function answers for its name; methods only speak for names no function has. ~keep
-        let function_names: HashSet<&String> = api.functions.iter().map(|f| &f.name).collect();
-        let methods = methods.filter(|(name, ..)| !function_names.contains(name));
         for (name, cfg, enabled) in functions.chain(methods) {
             match (enabled, cfg) {
                 (false, Some(cfg)) => {
@@ -68,6 +65,10 @@ impl CompiledOut {
 
     /// The gate that removes the fixture's call, or one of its `follow_up` calls.
     pub(crate) fn gate(&self, fixture: &Fixture, language: &str, e2e_config: &E2eConfig) -> Option<&str> {
+        // A protocol fixture drives a server and makes no call. ~keep
+        if fixture.http.is_some() || fixture.websocket.is_some() || fixture.asyncapi.is_some() {
+            return None;
+        }
         let gated = |call: &Fixture| {
             let resolved = e2e_config.resolve_call_for_fixture(
                 call.call.as_deref(),
@@ -137,4 +138,55 @@ fn enabled_features(language: &str, config: &ResolvedCrateConfig, api: FixtureAp
         _ => return None,
     };
     Some(crate::codegen::cfg::enabled_features_for_language(config, binding))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::core::ir::{FunctionDef, MethodDef, TypeDef};
+
+    fn gated(name: &str) -> FunctionDef {
+        FunctionDef {
+            name: name.to_string(),
+            cfg: Some("feature = \"extra\"".to_string()),
+            ..FunctionDef::default()
+        }
+    }
+
+    fn compiled_out(functions: &[FunctionDef], type_defs: &[TypeDef]) -> CompiledOut {
+        let api = FixtureApi::new(type_defs, &[], functions, &[]);
+        CompiledOut::from_features(api, &HashSet::new())
+    }
+
+    #[test]
+    fn a_fixture_that_makes_no_call_is_never_gated() {
+        let config: E2eConfig = toml::from_str("[call]\nfunction = \"extract\"").expect("e2e config");
+        let out = compiled_out(&[gated("extract")], &[]);
+        let fixture = |extra: &str| -> Fixture {
+            serde_json::from_str(&format!(r#"{{"id":"one","description":"one"{extra}}}"#)).expect("fixture")
+        };
+        assert!(out.gate(&fixture(""), "go", &config).is_some());
+        for protocol in [
+            r#","http":{"handler":{"route":"/","method":"GET"},"request":{"method":"GET","path":"/"},
+                "expected_response":{"status_code":200}}"#,
+            r#","websocket":{"handler":{"route":"/ws","behavior":"echo"},"session":{}}"#,
+            r#","asyncapi":{"spec":{}}"#,
+        ] {
+            assert_eq!(out.gate(&fixture(protocol), "go", &config), None, "{protocol}");
+        }
+    }
+
+    #[test]
+    fn an_enabled_method_keeps_a_name_a_gated_function_shares() {
+        let method = MethodDef {
+            name: "extract".to_string(),
+            ..MethodDef::default()
+        };
+        let owner = TypeDef {
+            methods: vec![method],
+            ..TypeDef::default()
+        };
+        assert!(compiled_out(&[gated("extract")], &[owner]).is_empty());
+        assert!(!compiled_out(&[gated("extract")], &[]).is_empty());
+    }
 }

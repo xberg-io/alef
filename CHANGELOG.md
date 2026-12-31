@@ -48,7 +48,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `input.backend.<method>`, including for struct returns, so an assertion can show the backend was called
   (#1403).
 - Go, Java, C#, Zig, Swift and Kotlin E2E tests and snippets leave out, with a warning, a call the configured
-  features compile out. The Kotlin JVM JNI bridge no longer declares externs for excluded types (#1450).
+  features compile out. The Kotlin JVM JNI bridge no longer declares externs for excluded types. Protocol fixtures, and a name an enabled method also has, are kept (#1450).
 - Extraction resolves a `Default` constant imported from another module or a sibling crate, integer arithmetic
   in a constant, and a constant array turned into a `Vec`. A constant whose `cfg` variants differ stays
   unresolved, as do another type's associated constant and a shift that loses bits. Modules that glob re-export
