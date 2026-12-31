@@ -6,7 +6,7 @@ use crate::e2e::fixture::Fixture;
 use std::collections::HashMap;
 use std::fmt::Write as FmtWrite;
 
-use super::stubs::emit_test_backend;
+use super::stubs::{emit_typed_test_backend, name_step_stubs};
 use super::values::elixir_module_name;
 use super::{http, test_case};
 
@@ -38,13 +38,17 @@ pub(super) fn render_test_file(
     // What the file declares must also cover the calls each fixture makes after its main one.
     let follow_ups: Vec<Fixture> = fixtures.iter().flat_map(|f| f.follow_up_fixtures()).collect();
     let calls: Vec<&Fixture> = fixtures.iter().copied().chain(&follow_ups).collect();
+    // The position of each call in its fixture, in the order of `calls`: 0 is the main call.
+    let steps: Vec<usize> = std::iter::repeat_n(0, fixtures.len())
+        .chain(fixtures.iter().flat_map(|f| 1..=f.follow_up.len()))
+        .collect();
 
     // First pass: collect all trait-bridge module definitions from fixtures.
     // These must be emitted at the file level (before the test module defmodule),
     // not nested inside it, so modules can be defined at the correct scope.
     let mut trait_bridge_module_defs = Vec::new();
     let mut seen_module_defs = std::collections::HashSet::new();
-    for fixture in &calls {
+    for (fixture, &step) in calls.iter().zip(&steps) {
         let call_config = e2e_config.resolve_call_for_fixture(
             fixture.call.as_deref(),
             &fixture.id,
@@ -79,12 +83,22 @@ pub(super) fn render_test_file(
                 // file-level emission; teardown_block is consumed separately in
                 // args.rs/test_case.rs where the per-test setup is rendered, so the
                 // facade_module argument here is inert (pass "" to skip building it twice).
-                let emission = emit_test_backend(trait_bridge, &methods, fixture, &elixir_nif_module, "");
+                let emission = emit_typed_test_backend(
+                    trait_bridge,
+                    &methods,
+                    fixture,
+                    (&elixir_nif_module, ""),
+                    type_defs,
+                    enums,
+                );
 
                 // Extract module defs from the combined setup_block
                 if let Some(pos) = emission.setup_block.find("__TRAIT_BRIDGE_MODULE_DEFS_END__") {
                     let marker_start = emission.setup_block[..pos].rfind('\n').unwrap_or(0);
-                    let module_defs_str = emission.setup_block[..marker_start].trim_end().to_string();
+                    let mut module_defs_str = emission.setup_block[..marker_start].trim_end().to_string();
+                    if step > 0 {
+                        module_defs_str = name_step_stubs(&module_defs_str, fixture, step);
+                    }
                     if seen_module_defs.insert(module_defs_str.clone()) {
                         for line in module_defs_str.lines() {
                             if !line.is_empty() {

@@ -285,6 +285,27 @@ pub(super) fn render_spec_file(
     super::values::use_identity_matchers(&spec)
 }
 
+/// The follow-up calls to make after the main call's checks, leaving `teardown` with the
+/// statements that undo what every call registered.
+pub(super) fn settle_follow_ups(teardown: &mut Vec<String>, fixture: &Fixture) -> Vec<String> {
+    crate::e2e::codegen::follow_up::settle_teardown(teardown, fixture, |position| follow_up_name(fixture, position));
+    teardown.drain(..fixture.follow_up.len().min(teardown.len())).collect()
+}
+
+/// Close an example written by hand with its follow-up calls, then its teardown under `ensure`
+/// so that it also runs when an expectation or a call fails.
+pub(super) fn push_teardown(out: &mut String, mut teardown: Vec<String>, fixture: &Fixture) {
+    for line in settle_follow_ups(&mut teardown, fixture) {
+        out.push_str(&format!("    {line}\n"));
+    }
+    if !teardown.is_empty() {
+        out.push_str("  ensure\n");
+    }
+    for line in &teardown {
+        out.push_str(&format!("    {line}\n"));
+    }
+}
+
 pub(super) fn follow_up_name(fixture: &Fixture, position: usize) -> String {
     format!(
         "follow_up_{}_{position}",

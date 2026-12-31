@@ -1,18 +1,3 @@
-pub(super) fn elixir_stub_default(
-    return_type: &crate::core::ir::TypeRef,
-    defaults: &dyn crate::codegen::defaults::LanguageDefaults,
-) -> String {
-    use crate::core::ir::{PrimitiveType, TypeRef};
-
-    match return_type {
-        TypeRef::Primitive(PrimitiveType::Bool | PrimitiveType::F32 | PrimitiveType::F64) => {
-            defaults.emit_default(return_type)
-        }
-        TypeRef::Primitive(_) => "1".to_string(),
-        _ => defaults.emit_default(return_type),
-    }
-}
-
 /// Emit an Elixir test backend stub module for a trait bridge.
 ///
 /// Generates a `defmodule TestStub{PascalId}` that implements the trait's required
@@ -37,10 +22,23 @@ pub fn emit_test_backend(
     nif_module: &str,
     facade_module: &str,
 ) -> crate::e2e::codegen::TestBackendEmission {
-    use crate::codegen::defaults::language_defaults;
+    emit_typed_test_backend(trait_bridge, methods, fixture, (nif_module, facade_module), &[], &[])
+}
+
+/// [`emit_test_backend`] with the IR types a named return is shaped by; `modules` is
+/// `(nif_module, facade_module)`.
+pub(super) fn emit_typed_test_backend(
+    trait_bridge: &crate::core::config::TraitBridgeConfig,
+    methods: &[&crate::core::ir::MethodDef],
+    fixture: &crate::e2e::fixture::Fixture,
+    modules: (&str, &str),
+    types: &[crate::core::ir::TypeDef],
+    enums: &[crate::core::ir::EnumDef],
+) -> crate::e2e::codegen::TestBackendEmission {
     use heck::ToUpperCamelCase;
     use std::fmt::Write as _;
 
+    let (nif_module, facade_module) = modules;
     let pascal_id = fixture.id.to_upper_camel_case();
     let module_name = format!("TestStub{pascal_id}");
 
@@ -49,20 +47,8 @@ pub fn emit_test_backend(
     // correct for standalone e2e fixtures not tied to a specific crate namespace.
     let effective_nif_module = if nif_module.is_empty() { "Native" } else { nif_module };
 
-    // Derive the plugin name from the first argument's input field structure.
-    // For "register_document_extractor_trait_bridge" with input { extractor: { name: "test-extractor" } },
-    // we need to extract input.extractor.name.
-    // Pattern: fixture.input has a single key (the argument name), which is an object containing "name".
-    let plugin_name = fixture
-        .input
-        .as_object()
-        .and_then(|obj| obj.values().next()) // Get the first value (should be the argument object)
-        .and_then(|arg_obj| arg_obj.get("name"))
-        .and_then(|v| v.as_str())
-        .unwrap_or(&fixture.id)
-        .to_string();
-
-    let defaults = language_defaults("elixir");
+    // The registration and the teardown name the backend the same way. ~keep
+    let plugin_name = extract_backend_name_from_input(&fixture.input, &fixture.id);
 
     // Use a fully-qualified E2e.TestStubs namespace so the module name is unique
     // and well-scoped. Guard the definition with Code.ensure_loaded?/1 so that
@@ -94,13 +80,11 @@ pub fn emit_test_backend(
         let params: Vec<&str> = method.params.iter().map(|p| p.name.as_str()).collect();
         let params_str = params.join(", ");
 
-        let default_val = elixir_stub_default(&method.return_type, &*defaults);
-
-        // Elixir NIFs that may error wrap the result in `{:ok, value}`.
-        let return_expr = if method.error_type.is_some() {
-            format!("{{:ok, {default_val}}}")
-        } else {
-            default_val
+        // The GenServer JSON-encodes what the function returns, so a fallible method
+        // returns the bare value: an `{:ok, value}` tuple has no JSON form. ~keep
+        let return_expr = match crate::e2e::codegen::stub_returns::wire::value(fixture, method, types, enums) {
+            Ok(value) => super::values::json_to_elixir(&value),
+            Err(reason) => format!("raise(\"{}\")", crate::e2e::escape::escape_elixir(&reason)),
         };
 
         if params_str.is_empty() {
@@ -225,6 +209,40 @@ pub fn emit_test_backend(
         type_imports: Vec::new(),
         teardown_block,
     }
+}
+
+/// Stub modules take their names from the fixture id, which every call of a fixture shares, so a
+/// `follow_up` call that registers gets names of its own.
+pub(super) fn name_step_stubs(source: &str, fixture: &crate::e2e::fixture::Fixture, step: usize) -> String {
+    use heck::ToUpperCamelCase;
+
+    let stub = format!("TestStub{}", fixture.id.to_upper_camel_case());
+    source.replace(&stub, &format!("{stub}Then{step}"))
+}
+
+/// Extract the backend name from fixture input for register_fn traits.
+///
+/// Looks for a "name" field at the root or nested one level deep,
+/// then falls back to the first string value encountered, then to the fallback.
+pub(super) fn extract_backend_name_from_input(input: &serde_json::Value, fallback: &str) -> String {
+    if let Some(obj) = input.as_object() {
+        if let Some(s) = obj.get("name").and_then(|v| v.as_str()) {
+            return s.to_string();
+        }
+        for v in obj.values() {
+            if let Some(inner) = v.as_object()
+                && let Some(s) = inner.get("name").and_then(|v| v.as_str())
+            {
+                return s.to_string();
+            }
+        }
+        for v in obj.values() {
+            if let Some(s) = v.as_str() {
+                return s.to_string();
+            }
+        }
+    }
+    fallback.to_string()
 }
 
 #[cfg(test)]
@@ -498,6 +516,21 @@ mod test_backend_tests {
                 .contains(&format!("{{:ok, {}}}", emission.arg_expr)),
             "setup_block must start GenServer and assign its PID to the arg_expr variable, got:\n{}",
             emission.setup_block
+        );
+    }
+
+    #[test]
+    fn elixir_stub_unregisters_the_name_it_registers_under() {
+        let mut bridge = make_trait_bridge("TestTrait");
+        bridge.unregister_fn = Some("unregister_test".to_string());
+        let mut fixture = make_fixture("my_test_fixture");
+        fixture.input = serde_json::json!({ "name": "top-backend", "backend": { "process": 1 } });
+
+        let emission = emit_test_backend(&bridge, &[], &fixture, "", "Sample");
+
+        assert_eq!(
+            emission.teardown_block,
+            "on_exit(fn -> Sample.unregister_test(\"top-backend\") end)\n"
         );
     }
 }

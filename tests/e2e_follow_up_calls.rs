@@ -193,11 +193,16 @@ function = "extract"
 "#,
     )
     .expect("config");
-    for language in ["brew", "c", "gleam", "kotlin"] {
+    for language in ["brew", "gleam", "kotlin"] {
         let decision = alef::e2e::codegen::fixture_inclusion(&fixture, language, &config);
         assert!(!decision.is_included(), "{language}");
     }
-    assert!(alef::e2e::codegen::fixture_inclusion(&fixture, "java", &config).is_included());
+    for language in ["c", "java"] {
+        assert!(
+            alef::e2e::codegen::fixture_inclusion(&fixture, language, &config).is_included(),
+            "{language}"
+        );
+    }
 }
 
 #[test]

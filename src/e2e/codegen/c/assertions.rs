@@ -1554,7 +1554,7 @@ pub(super) fn build_args_string_c(
     for (index, arg) in args.iter().enumerate() {
         // Handle test_backend args: emit the stub and use it.
         if arg.arg_type == "test_backend" {
-            parts.push(build_test_backend_arg_expr(config, type_defs, fixture, arg));
+            parts.push(build_test_backend_arg_expr(config, fixture, arg));
             continue;
         }
 
@@ -1579,58 +1579,35 @@ pub(super) fn build_args_string_c(
 
 /// Build the C argument expression for a `test_backend` arg, which fills a C trait-bridge
 /// vtable-pointer parameter. Extracted verbatim from [`build_args_string_c`]'s per-arg loop --
-/// same panics, same trait/method resolution, same emitted stub.
+/// with the same panics for a bridge that is not configured.
 fn build_test_backend_arg_expr(
     config: &ResolvedCrateConfig,
-    type_defs: &[crate::core::ir::TypeDef],
     fixture: &Fixture,
     arg: &crate::e2e::config::ArgMapping,
 ) -> String {
-    // A `test_backend` arg fills a C trait-bridge vtable-pointer parameter.
-    // There is no fixture-supplied value to fall back to: an unregistered
-    // trait has no vtable to point at, and `emit_test_backend` panics rather
-    // than hand back a placeholder for `parts` to splice in as an
-    // expression — splicing either would emit C that cannot compile. Unlike a non-null-typed
-    // target language, C's type system would happily accept a `NULL` fallback
-    // here too (any pointer type admits it), so the compiler can't be relied on
-    // to catch a bad default the way it can elsewhere — fail loud here instead,
-    // matching every other "cannot render this" case in this file (see
-    // `resolve_intermediate_type`'s `None` arm above, and the assertion-type
-    // panics below). ~keep
+    // There is no fixture-supplied value to fall back to for a vtable pointer, and C accepts
+    // `NULL` in its place, so an unconfigured bridge fails here rather than at run time. ~keep
     let Some(trait_name) = &arg.trait_name else {
         panic!(
             "C e2e generator: fixture `{}` declares a `test_backend` arg `{}` with no `trait_name` configured; cannot generate a C stub without knowing which trait to implement",
             fixture.id, arg.name
         );
     };
-    let Some(trait_bridge) = config
+    if !config
         .trait_bridges_for(crate::core::config::Language::Ffi)
-        .find(|tb| tb.trait_name == *trait_name)
-    else {
+        .any(|tb| tb.trait_name == *trait_name)
+    {
         panic!(
             "C e2e generator: fixture `{}` requires trait `{trait_name}` for its `test_backend` arg `{}`, but no `[[crates.trait_bridges]]` entry named `{trait_name}` is configured",
             fixture.id, arg.name
         );
     };
-    let mut methods: Vec<&crate::core::ir::MethodDef> = type_defs
-        .iter()
-        .find(|t| t.name == *trait_name)
-        .map(|t| t.methods.iter().collect())
-        .unwrap_or_default();
-    if let Some(super_trait) = &trait_bridge.super_trait
-        && let Some(super_type) = type_defs.iter().find(|t| &t.rust_path == super_trait)
-    {
-        for method in &super_type.methods {
-            if !methods.iter().any(|m| m.name == method.name) {
-                methods.push(method);
-            }
-        }
-    }
-    // `emit_test_backend` panics rather than return a placeholder when the C
-    // test-backend emitter is unimplemented — see `TestBackendEmission`'s and
-    // `trait_bridge_snippet::emit_test_backend`'s doc comments. ~keep
-    let emission = crate::e2e::codegen::emit_test_backend("c", trait_bridge, &methods, fixture, &[], "");
-    emission.arg_expr
+    // The stub itself is file scope: see `test_backend`. ~keep
+    format!(
+        "\"{}\", &{}, NULL",
+        crate::e2e::escape::escape_c(&super::test_backend::backend_name(fixture)),
+        super::test_backend::vtable_name(&fixture.id)
+    )
 }
 
 /// Inputs for [`push_regular_arg_expr`]. A struct, not nine positional arguments, for the same

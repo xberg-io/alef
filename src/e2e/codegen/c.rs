@@ -1182,6 +1182,7 @@ mod snippet_regressions;
 #[cfg(test)]
 mod std_arg_tests;
 mod streaming;
+mod test_backend;
 mod test_function;
 mod trait_bridge_registry_identity;
 #[cfg(test)]
@@ -1420,13 +1421,12 @@ fn render_test_file(
 
     let render_call = call_renderer(result_var, e2e_config, lang, config, type_defs, enums, errors, ir);
 
-    for (i, fixture) in fixtures.iter().enumerate() {
-        render_call(&mut out, fixture)?;
-        follow_up::append(&mut out, fixture, &render_call)?;
-        if i + 1 < fixtures.len() {
-            let _ = writeln!(out);
-        }
-    }
+    test_backend::Stubs::new(e2e_config, config, type_defs, enums).render_tests(
+        &mut out,
+        includes_offset,
+        fixtures,
+        &render_call,
+    )?;
 
     append_file_helpers(&mut out, includes_offset);
 

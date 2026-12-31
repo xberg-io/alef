@@ -92,7 +92,8 @@ pub(super) fn build_args_and_setup(
                     type_defs,
                     &methods,
                 );
-                let emission = emit_test_backend_with_excluded(trait_bridge, &methods, fixture, &excluded_named);
+                let emission =
+                    emit_test_backend_with_excluded(trait_bridge, &methods, fixture, &excluded_named, type_defs, enums);
                 // emit_test_backend uses "lib." as a placeholder; substitute the real module.
                 let setup_block = emission.setup_block.replace("lib.", &format!("{_module_name}."));
                 let arg_expr = emission.arg_expr.replace("lib.", &format!("{_module_name}."));

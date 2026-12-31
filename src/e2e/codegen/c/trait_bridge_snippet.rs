@@ -6,13 +6,13 @@ use anyhow::Result;
 use serde::Serialize;
 
 #[derive(Serialize)]
-struct Callback {
-    field: String,
-    name: String,
-    params: String,
-    return_type: String,
-    initializers: Vec<String>,
-    return_value: String,
+pub(super) struct Callback {
+    pub(super) field: String,
+    pub(super) name: String,
+    pub(super) params: String,
+    pub(super) return_type: String,
+    pub(super) initializers: Vec<String>,
+    pub(super) return_value: String,
 }
 
 pub(super) fn render(
@@ -71,7 +71,7 @@ fn callbacks(
 ) -> Vec<Callback> {
     let mut values = Vec::new();
     if bridge.super_trait.is_some() {
-        values.extend(super_callbacks());
+        values.extend(super_callbacks("test-backend"));
     }
     let mut methods: Vec<&MethodDef> = trait_def.methods.iter().collect();
     if let Some(super_trait) = bridge.super_trait.as_deref()
@@ -96,9 +96,9 @@ fn callbacks(
     values
 }
 
-fn super_callbacks() -> Vec<Callback> {
+pub(super) fn super_callbacks(name: &str) -> Vec<Callback> {
     vec![
-        string_callback("name_fn", "name", "test-backend"),
+        string_callback("name_fn", "name", &crate::e2e::escape::escape_c(name)),
         string_callback("version_fn", "version", "1.0.0"),
         status_callback("initialize_fn", "initialize"),
         status_callback("shutdown_fn", "shutdown"),
@@ -129,7 +129,7 @@ fn status_callback(field: &str, name: &str) -> Callback {
     }
 }
 
-fn method_callback(method: &MethodDef) -> Callback {
+pub(super) fn method_callback(method: &MethodDef) -> Callback {
     let mut params = vec!["const void *user_data".to_string()];
     let mut initializers = vec!["(void)user_data;".to_string()];
     // A `&mut` post-processor document gets a reply slot in the FFI vtable; the C stub must
@@ -225,39 +225,12 @@ fn default_return(ty: &TypeRef, return_type: &str, fallible: bool) -> String {
     }
 }
 
-/// `test_backend` args cannot be rendered as a single expression for C — unlike
-/// every other backend.
+/// The language-neutral dispatcher cannot produce a C stub: C's is a vtable and callbacks at
+/// file scope, named with the call's FFI prefix, which [`super::test_backend`] renders for a
+/// test file and [`render`] for a documentation snippet.
 ///
-/// `TestBackendEmission` assumes `setup_block` (statements inserted inline before
-/// the call) plus `arg_expr` (one value usable positionally) is enough to describe
-/// a stub — e.g. Kotlin emits a local class body plus `TestStubFoo()`. C has no
-/// equivalent: a trait-bridge stub needs a vtable struct whose fields are pointers
-/// to C functions, and C function definitions cannot be nested inside another
-/// function (there is no local-function/closure form). The vtable and its callbacks
-/// must live at file scope, which `TestBackendEmission`'s inline `setup_block` can't
-/// express without also threading a file-scope declarations channel through
-/// `render_test_file`/`render_test_function` in `c.rs`/`c/test_function.rs`.
-///
-/// [`render`] above already builds the real thing (vtable + callbacks + registration
-/// call, as one self-contained translation unit via `c/trait_bridge_snippet.jinja`)
-/// for the documentation-snippet path, where a whole new file is in scope. There is
-/// no equivalent wiring for the compiled e2e test-file path yet — `render_test_file`
-/// calls `render_test_function` for every fixture with no `test_backend` routing
-/// analogous to `render_snippet_body`'s early return to [`render`], so a
-/// `test_backend` arg on that path always reaches here.
-///
-/// [`render`]'s output is also not a drop-in substitute even where a file-scope
-/// channel existed: its vtable type and callback function names are derived only
-/// from `prefix`/`trait_name`/method name, not the fixture id, which is safe for
-/// the doc-snippet's one-fixture-per-translation-unit model but would collide if
-/// spliced verbatim alongside sibling fixtures aggregated into one shared
-/// `test_<category>.c` file. Wiring this up is a real architecture change, not a
-/// routing fix — see task history for the analysis.
-///
-/// Panic instead of returning a placeholder, so `build_args_string_c`
-/// (`assertions.rs`) can never receive a comment to splice where the argument
-/// belongs — the sentinel-checking indirection is gone; failure happens here,
-/// before any value is returned. ~keep
+/// Panic instead of returning a placeholder, so no caller can splice a comment where the
+/// argument belongs. ~keep
 pub(super) fn emit_test_backend(
     bridge: &TraitBridgeConfig,
     _methods: &[&MethodDef],
@@ -275,13 +248,7 @@ mod tests {
     use crate::core::ir::{ParamDef, ReceiverKind, TypeDef};
     use std::process::Command;
 
-    /// Pin: `emit_test_backend` still panics rather than emit a real stub — see
-    /// its doc comment for why a real single-expression C stub isn't buildable
-    /// within this file's scope today. This test exists to be broken: the day
-    /// someone wires a file-scope declarations channel through
-    /// `render_test_file`/`render_test_function` and gives this a real vtable-pointer
-    /// `arg_expr`, replace this with a positive pin (mirroring
-    /// `kotlin_android::stubs::emit_test_backend`'s tests) instead of deleting it.
+    /// The dispatcher has no C form of a stub.
     #[test]
     #[should_panic(expected = "test-backend emitter is unimplemented")]
     fn emit_test_backend_is_still_unimplemented() {
