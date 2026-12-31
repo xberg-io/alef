@@ -128,7 +128,22 @@ fn is_std_is_empty(value: &syn::Expr) -> bool {
 }
 
 fn extract_field_aliases(item: &syn::ItemStruct) -> BTreeMap<String, Vec<String>> {
-    item.fields
+    field_aliases(&item.fields)
+}
+
+/// The `alias` names of each struct variant's fields, keyed by variant name.
+pub(crate) fn extract_variant_field_aliases(item: &syn::ItemEnum) -> BTreeMap<String, BTreeMap<String, Vec<String>>> {
+    item.variants
+        .iter()
+        .filter_map(|variant| {
+            let aliases = field_aliases(&variant.fields);
+            (!aliases.is_empty()).then(|| (variant.ident.to_string(), aliases))
+        })
+        .collect()
+}
+
+fn field_aliases(fields: &syn::Fields) -> BTreeMap<String, Vec<String>> {
+    fields
         .iter()
         .filter_map(|field| {
             let name = field.ident.as_ref()?.to_string();

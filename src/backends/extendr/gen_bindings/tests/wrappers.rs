@@ -816,6 +816,7 @@ fn extendr_wrappers_emits_roxygen_block_for_flat_data_enum_with_variant_fields()
         functions: vec![],
         enums: vec![EnumDef {
             serde_deny_unknown_fields: false,
+            serde_variant_field_aliases: Default::default(),
             is_non_exhaustive: false,
             name: "Payload".to_string(),
             rust_path: "test_lib::Payload".to_string(),

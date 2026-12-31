@@ -48,6 +48,7 @@ fn test_elixir_field_name_with_type_named_field() {
 fn should_key_a_flat_data_enum_variants_typespec_by_its_snake_cased_variant_name() {
     let format_enum = EnumDef {
         serde_deny_unknown_fields: false,
+        serde_variant_field_aliases: Default::default(),
         is_non_exhaustive: false,
         name: "FormatMetadata".to_string(),
         rust_path: "my_crate::FormatMetadata".to_string(),
@@ -197,6 +198,7 @@ fn test_elixir_safe_atom_with_special_chars() {
 fn test_gen_elixir_enum_module_with_serde_rename_special_chars() {
     let image_source_enum = EnumDef {
         serde_deny_unknown_fields: false,
+        serde_variant_field_aliases: Default::default(),
         is_non_exhaustive: false,
         name: "ImageSource".to_string(),
         rust_path: "my_crate::ImageSource".to_string(),
@@ -325,6 +327,7 @@ fn test_gen_elixir_enum_module_with_serde_rename_special_chars() {
 fn test_gen_elixir_enum_module_resolves_known_payload_types() {
     let format_enum = EnumDef {
         serde_deny_unknown_fields: false,
+        serde_variant_field_aliases: Default::default(),
         is_non_exhaustive: false,
         name: "FormatMetadata".to_string(),
         rust_path: "my_crate::FormatMetadata".to_string(),

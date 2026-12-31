@@ -208,6 +208,7 @@ fn output_path_defaults_to_packages_ruby() {
 fn make_status_enum_def() -> EnumDef {
     EnumDef {
         serde_deny_unknown_fields: false,
+        serde_variant_field_aliases: Default::default(),
         is_non_exhaustive: false,
         name: "Status".to_string(),
         rust_path: "sample_markdown::Status".to_string(),

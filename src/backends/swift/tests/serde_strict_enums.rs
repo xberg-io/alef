@@ -9,7 +9,7 @@ const ENUMS: [&str; 4] = ["Scheme", "Adjacent", "External", "Open"];
 /// Each probe is a generated enum, a wire document and whether the Rust enum accepts it. The
 /// expectations are what `serde_json` does with the fixture types: an internally tagged unit
 /// variant ignores unknown keys even under `deny_unknown_fields`. ~keep
-const PROBES: [(&str, &str, bool); 14] = [
+const PROBES: [(&str, &str, bool); 24] = [
     (
         "Scheme",
         r#"{"type":"http","scheme":"bearer","bearerFormat":"JWT"}"#,
@@ -32,6 +32,27 @@ const PROBES: [(&str, &str, bool); 14] = [
     ("External", r#"{"named":"a"}"#, true),
     ("External", r#""empty""#, true),
     ("Open", r#"{"type":"sized","size":1,"extra":2}"#, true),
+    ("External", r#"{"sized":{"size":1,"maxSize":2}}"#, true),
+    ("External", r#"{"sized":{"size":1,"max_size":2}}"#, false),
+    ("External", r#"{"loud":{"LEVEL":1}}"#, true),
+    ("External", r#"{"sized":{"length":1}}"#, true),
+    ("External", r#"{"sized":{"size":1,"length":1}}"#, false),
+    ("Adjacent", r#"{"kind":"sized","body":{"length":1}}"#, true),
+    ("Adjacent", r#"{"kind":"sized","body":{"size":1,"length":1}}"#, false),
+    ("Scheme", r#"{"type":"http","scheme":"bearer","token_url":"u"}"#, true),
+    ("Scheme", r#"{"type":"http","scheme":"bearer","tokenUrl":"u"}"#, true),
+    (
+        "Scheme",
+        r#"{"type":"http","scheme":"bearer","token":"u","tokenUrl":"u"}"#,
+        false,
+    ),
+];
+
+/// Documents in the form Rust writes them, which Swift must write back unchanged.
+const ROUND_TRIPS: [(&str, &str); 3] = [
+    ("External", r#"{"sized":{"size":1,"maxSize":2}}"#),
+    ("External", r#"{"loud":{"LEVEL":1}}"#),
+    ("Scheme", r#"{"type":"http","scheme":"bearer","token":"u"}"#),
 ];
 
 fn fixture_api() -> ApiSurface {
@@ -75,11 +96,21 @@ fn decode(swift: &std::path::Path, declarations: &str) -> Vec<bool> {
     let calls = PROBES
         .iter()
         .map(|(name, wire, _)| format!("probe({name}.self, #\"{wire}\"#)\n"))
+        .chain(
+            ROUND_TRIPS
+                .iter()
+                .map(|(name, wire)| format!("roundTrip({name}.self, #\"{wire}\"#)\n")),
+        )
         .collect::<String>();
     let program = format!(
         "import Foundation\n{declarations}\n\
          func probe<T: Decodable>(_ type: T.Type, _ wire: String) {{\n    \
-         print((try? JSONDecoder().decode(type, from: Data(wire.utf8))) != nil)\n}}\n{calls}"
+         print((try? JSONDecoder().decode(type, from: Data(wire.utf8))) != nil)\n}}\n\
+         func roundTrip<T: Codable>(_ type: T.Type, _ wire: String) {{\n    \
+         func object(_ data: Data) -> NSDictionary? {{ try? JSONSerialization.jsonObject(with: data) as? NSDictionary }}\n    \
+         let value = try? JSONDecoder().decode(type, from: Data(wire.utf8))\n    \
+         let written = value.flatMap {{ try? JSONEncoder().encode($0) }}\n    \
+         print(written.flatMap(object) != nil && written.flatMap(object) == object(Data(wire.utf8)))\n}}\n{calls}"
     );
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("probe.swift");
@@ -98,7 +129,7 @@ fn decode(swift: &std::path::Path, declarations: &str) -> Vec<bool> {
         .lines()
         .map(|line| line.parse().expect("one boolean per probe"))
         .collect();
-    assert_eq!(accepted.len(), PROBES.len(), "every probe reports");
+    assert_eq!(accepted.len(), PROBES.len() + ROUND_TRIPS.len(), "every probe reports");
     accepted
 }
 
@@ -106,9 +137,25 @@ fn decode(swift: &std::path::Path, declarations: &str) -> Vec<bool> {
 fn should_reject_the_unknown_keys_the_rust_enum_rejects() {
     let Some(swift) = toolchain::SWIFT.open() else { return };
     let accepted = decode(&swift, &declarations(&configuration("")));
-    for ((name, wire, expected), accepted) in PROBES.iter().zip(accepted) {
-        assert_eq!(accepted, *expected, "{name} {wire}");
-    }
+    let expected = PROBES
+        .iter()
+        .copied()
+        .chain(ROUND_TRIPS.iter().map(|(name, wire)| (*name, *wire, true)));
+    let wrong: Vec<String> = expected
+        .zip(accepted)
+        .filter(|((_, _, expected), accepted)| expected != accepted)
+        .map(|((name, wire, _), accepted)| format!("{name} {wire} gave {accepted}"))
+        .collect();
+    assert!(wrong.is_empty(), "{wrong:#?}");
+}
+
+#[test]
+fn should_read_variant_level_rename_all_as_the_case_of_its_fields() {
+    let api = fixture_api();
+    let external = api.enums.iter().find(|en| en.name == "External").unwrap();
+    let loud = external.variants.iter().find(|variant| variant.name == "Loud").unwrap();
+    assert_eq!(loud.serde_rename, None);
+    assert_eq!(loud.fields[0].serde_rename.as_deref(), Some("LEVEL"));
 }
 
 #[test]

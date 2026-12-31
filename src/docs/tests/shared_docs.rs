@@ -118,6 +118,7 @@ fn table_model_enum() -> EnumDef {
     use crate::core::ir::EnumVariant;
     EnumDef {
         serde_deny_unknown_fields: false,
+        serde_variant_field_aliases: Default::default(),
         is_non_exhaustive: false,
         name: "TableModel".into(),
         rust_path: "test::TableModel".into(),
@@ -217,6 +218,7 @@ fn html_theme_enum_with_rename_all() -> EnumDef {
     use crate::core::ir::EnumVariant;
     EnumDef {
         serde_deny_unknown_fields: false,
+        serde_variant_field_aliases: Default::default(),
         is_non_exhaustive: false,
         name: "HtmlTheme".into(),
         rust_path: "test::HtmlTheme".into(),
@@ -288,6 +290,7 @@ fn test_render_enum_for_shared_doc_demotes_internal_headings() {
     use crate::core::ir::EnumVariant;
     let en = EnumDef {
         serde_deny_unknown_fields: false,
+        serde_variant_field_aliases: Default::default(),
         is_non_exhaustive: false,
         name: "OutputFormat".into(),
         rust_path: "test::OutputFormat".into(),
@@ -413,6 +416,7 @@ fn image_format_enum() -> EnumDef {
     use crate::core::ir::EnumVariant;
     EnumDef {
         serde_deny_unknown_fields: false,
+        serde_variant_field_aliases: Default::default(),
         is_non_exhaustive: false,
         name: "ImageFormat".into(),
         rust_path: "mylib::ImageFormat".into(),
@@ -459,6 +463,7 @@ fn unrelated_enum() -> EnumDef {
     use crate::core::ir::EnumVariant;
     EnumDef {
         serde_deny_unknown_fields: false,
+        serde_variant_field_aliases: Default::default(),
         is_non_exhaustive: false,
         name: "Unrelated".into(),
         rust_path: "mylib::Unrelated".into(),

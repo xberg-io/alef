@@ -5,6 +5,8 @@ pub enum Scheme {
         scheme: String,
         #[serde(rename = "bearerFormat")]
         bearer_format: Option<String>,
+        #[serde(alias = "token_url", alias = "tokenUrl")]
+        token: Option<String>,
     },
     Anonymous,
 }
@@ -12,15 +14,26 @@ pub enum Scheme {
 #[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
 #[serde(tag = "kind", content = "body", rename_all = "lowercase", deny_unknown_fields)]
 pub enum Adjacent {
-    Sized { size: i32 },
+    Sized {
+        #[serde(alias = "length")]
+        size: i32,
+    },
     Named(String),
     Empty,
 }
 
 #[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
-#[serde(rename_all = "lowercase", deny_unknown_fields)]
+#[serde(rename_all = "lowercase", rename_all_fields = "camelCase", deny_unknown_fields)]
 pub enum External {
-    Sized { size: i32 },
+    Sized {
+        #[serde(alias = "length")]
+        size: i32,
+        max_size: Option<i32>,
+    },
+    #[serde(rename_all = "UPPERCASE")]
+    Loud {
+        level: i32,
+    },
     Named(String),
     Empty,
 }

@@ -614,6 +614,7 @@ mod tests {
         let api = ApiSurface {
             enums: vec![EnumDef {
                 serde_deny_unknown_fields: false,
+                serde_variant_field_aliases: Default::default(),
                 is_non_exhaustive: false,
                 name: "Event".to_string(),
                 rust_path: "sample::Event".to_string(),
@@ -696,6 +697,7 @@ mod tests {
         let api = ApiSurface {
             enums: vec![EnumDef {
                 serde_deny_unknown_fields: false,
+                serde_variant_field_aliases: Default::default(),
                 is_non_exhaustive: false,
                 name: "FormatMetadata".to_string(),
                 rust_path: "sample::FormatMetadata".to_string(),

@@ -196,7 +196,7 @@ pub(super) fn emit_serde_external_codable(en: &EnumDef, out: &mut String, mapper
             let field_wire = esc(&crate::codegen::naming::wire_field_name(
                 &field.name,
                 field.serde_rename.as_deref(),
-                None,
+                en.rename_all_fields.as_deref(),
             ));
             binds.push(format!("let {label}"));
             // serde omits a `None` field entirely (`skip_serializing_if`), so a non-present key is
@@ -211,9 +211,14 @@ pub(super) fn emit_serde_external_codable(en: &EnumDef, out: &mut String, mapper
                 _ => ("decode", "encode", field_ty.clone()),
             };
             let (decoded_ty, read, value) = bytes_wire::payload_parts(mapper, field, decoded_ty, &label);
-            reads.push_str(&format!(
-                "                {label}: try nested.{decode_fn}({decoded_ty}.self, forKey: __AlefExternalTagKey(\"{field_wire}\")){read},\n"
-            ));
+            let expression =
+                strict_enum::decode_aliased(en, variant, field, "container.superDecoder(forKey: key)", &decoded_ty)
+                    .unwrap_or_else(|| {
+                        format!(
+                            "try nested.{decode_fn}({decoded_ty}.self, forKey: __AlefExternalTagKey(\"{field_wire}\"))"
+                        )
+                    });
+            reads.push_str(&format!("                {label}: {expression}{read},\n"));
             writes.push_str(&format!(
                 "            try nested.{encode_fn}({value}, forKey: __AlefExternalTagKey(\"{field_wire}\"))\n"
             ));
@@ -223,11 +228,7 @@ pub(super) fn emit_serde_external_codable(en: &EnumDef, out: &mut String, mapper
             en,
             "            ",
             "container.superDecoder(forKey: key)",
-            &variant
-                .fields
-                .iter()
-                .map(|field| crate::codegen::naming::wire_field_name(&field.name, field.serde_rename.as_deref(), None))
-                .collect::<Vec<_>>(),
+            &strict_enum::accepted_names(en, variant),
         );
         keyed_decode.push_str(&format!(
             "        case \"{tag}\":\n{strict_check}            let nested = try container.nestedContainer(keyedBy: __AlefExternalTagKey.self, forKey: key)\n            self = .{case_name}(\n{reads}\n            )\n"
@@ -362,9 +363,9 @@ pub(super) fn emit_serde_tagged_codable(en: &EnumDef, out: &mut String, mapper: 
 
                 let decode_method = if is_optional { "decodeIfPresent" } else { "decode" };
                 let (ty, read, _) = bytes_wire::payload_parts(mapper, field, ty, &label);
-                field_decoders.push(format!(
-                    "{label}: try container.{decode_method}({ty}.self, forKey: .{label}){read}"
-                ));
+                let expression = strict_enum::decode_aliased(en, variant, field, "decoder", &ty)
+                    .unwrap_or_else(|| format!("try container.{decode_method}({ty}.self, forKey: .{label})"));
+                field_decoders.push(format!("{label}: {expression}{read}"));
             }
             decode_cases.push_str(&crate::backends::swift::template_env::render(
                 "swift_tagged_decode_payload_case.swift.jinja",
@@ -376,7 +377,7 @@ pub(super) fn emit_serde_tagged_codable(en: &EnumDef, out: &mut String, mapper: 
                         en,
                         "            ",
                         "decoder",
-                        &[vec![tag_wire.to_string()], strict_enum::wire_names(en, &variant.fields)].concat(),
+                        &[vec![tag_wire.to_string()], strict_enum::accepted_names(en, variant)].concat(),
                     ),
                 },
             ));

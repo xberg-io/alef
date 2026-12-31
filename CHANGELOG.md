@@ -44,6 +44,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Every binding: a variant's own `serde(rename_all)` cases its field names instead of being read as the variant's
+  name (#1455).
+- Swift: the `Codable` conformance of a data enum reads and writes the fields of an externally tagged struct variant
+  under `rename_all_fields`, and accepts `serde(alias)` names of variant fields (#1455).
 - Dart (`ffi` style): optional `bool`, numeric, `Duration`, `char` and string arguments, and `bool` arguments, match the
   C signatures, as do `bool`, `u64`, `Duration` and `char` returns (#1410).
 - Dart (`ffi` style): a package without data classes no longer needs `build_runner` (#1410).
@@ -250,7 +254,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Breaking** (Swift): the `Codable` decoder of a data enum with `serde(deny_unknown_fields)` throws for a key the
   Rust enum rejects instead of dropping it. List the enum in `[crates.swift] lenient_serde_types` to keep ignoring
   unknown keys (#1455).
-- **Breaking** (Rust API): `EnumDef` gains the public field `serde_deny_unknown_fields` (#1455).
+- **Breaking** (Rust API): `EnumDef` gains the public fields `serde_deny_unknown_fields` and
+  `serde_variant_field_aliases` (#1455).
 - **Breaking** (Dart, `ffi` style): an optional integer argument outside the range of its C type, or equal to the value
   that means absent, throws `RangeError` instead of being truncated (#1410).
 - **Breaking** (PHP): a function or method returning a data enum with serde returns its serde JSON, as `Option` and

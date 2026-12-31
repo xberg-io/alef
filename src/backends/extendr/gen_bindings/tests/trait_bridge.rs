@@ -157,6 +157,7 @@ fn regression_namespace_exports_functions_types_enums() {
     });
     api.enums.push(EnumDef {
         serde_deny_unknown_fields: false,
+        serde_variant_field_aliases: Default::default(),
         is_non_exhaustive: false,
         name: "ConversionResult".to_string(),
         rust_path: "test_lib::ConversionResult".to_string(),

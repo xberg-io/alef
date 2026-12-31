@@ -519,6 +519,11 @@ pub struct EnumDef {
     /// field declares, except beside an internally tagged unit or newtype variant. ~keep
     #[serde(default)]
     pub serde_deny_unknown_fields: bool,
+    /// `#[serde(alias = "...")]` names of struct variant fields, keyed by Rust variant name and
+    /// then Rust field name. Input only: encoding keeps the field's wire name.
+    #[serde(default)]
+    pub serde_variant_field_aliases:
+        std::collections::BTreeMap<String, std::collections::BTreeMap<String, Vec<String>>>,
     /// True when source metadata explicitly excludes this enum from generated
     /// polyglot binding surfaces (via `#[cfg_attr(alef, alef(skip))]` or `#[doc(hidden)]`).
     #[serde(default)]

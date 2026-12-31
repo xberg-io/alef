@@ -331,6 +331,7 @@ mod tests {
     fn heterogeneous_enum(payload: TypeRef) -> EnumDef {
         EnumDef {
             serde_deny_unknown_fields: false,
+            serde_variant_field_aliases: Default::default(),
             is_non_exhaustive: false,
             name: "Shape".to_string(),
             rust_path: "crate::Shape".to_string(),

@@ -84,6 +84,7 @@ fn doxygen_sample_api() -> ApiSurface {
         }],
         enums: vec![EnumDef {
             serde_deny_unknown_fields: false,
+            serde_variant_field_aliases: Default::default(),
             is_non_exhaustive: false,
             name: "Severity".to_string(),
             rust_path: "my_lib::Severity".to_string(),

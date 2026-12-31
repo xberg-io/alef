@@ -66,6 +66,7 @@ fn gen_tagged_enum_struct_variant_preserves_optional_fields() {
     };
     let e = EnumDef {
         serde_deny_unknown_fields: false,
+        serde_variant_field_aliases: Default::default(),
         is_non_exhaustive: false,
         name: "SecuritySchemeInfo".to_string(),
         rust_path: "test_lib::SecuritySchemeInfo".to_string(),

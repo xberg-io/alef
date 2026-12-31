@@ -178,7 +178,10 @@ fn emit_decode_case(
                 "decode"
             };
             let (ty, read, _) = bytes_wire::payload_parts(mapper, field, mapper.map_type(&field.ty), &label);
-            format!("{label}: try payload.{method}({ty}.self, forKey: .{label}){read}")
+            let decoder = format!("container.superDecoder(forKey: .{content_ident})");
+            let expression = strict_enum::decode_aliased(en, variant, field, &decoder, &ty)
+                .unwrap_or_else(|| format!("try payload.{method}({ty}.self, forKey: .{label})"));
+            format!("{label}: {expression}{read}")
         })
         .collect();
     out.push_str(&crate::backends::swift::template_env::render(
@@ -192,7 +195,7 @@ fn emit_decode_case(
                 en,
                 "            ",
                 &format!("container.superDecoder(forKey: .{content_ident})"),
-                &strict_enum::wire_names(en, &variant.fields),
+                &strict_enum::accepted_names(en, variant),
             ),
         },
     ));

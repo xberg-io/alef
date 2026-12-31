@@ -1,8 +1,8 @@
 use crate::core::ir::EnumVariant;
 
 use super::attributes::{
-    extract_binding_exclusion_reason, extract_cfg_condition, extract_version_annotation, has_alef_sensitive,
-    has_serde_untagged,
+    extract_binding_exclusion_reason, extract_cfg_condition, extract_serde_rename_all, extract_version_annotation,
+    for_each_serde_meta_list, has_alef_sensitive, has_serde_untagged,
 };
 use super::fields::extract_field;
 use super::rustdoc::extract_doc_comments;
@@ -13,8 +13,22 @@ pub(crate) fn extract_enum_variant(v: &syn::Variant) -> EnumVariant {
     // The serde-default half of `extract_field`'s return is discarded here: a variant's fields
     // never go through `#[derive(Default)]`/manual `impl Default` folding, so there is nothing
     // for `postprocess::warn_on_default_disagreement` to compare it against. ~keep
+    // A variant's own `rename_all` cases its field names and overrides the enum's
+    // `rename_all_fields`, so it is recorded as each field's rename. ~keep
+    let field_rule = extract_serde_rename_all(&v.attrs);
     let variant_fields = match &v.fields {
-        syn::Fields::Named(named) => named.named.iter().map(|f| extract_field(f, None).0).collect(),
+        syn::Fields::Named(named) => named
+            .named
+            .iter()
+            .map(|f| {
+                let (mut field, _) = extract_field(f, None);
+                if field.serde_rename.is_none() && field_rule.is_some() {
+                    let wire = crate::codegen::naming::wire_field_name(&field.name, None, field_rule.as_deref());
+                    field.serde_rename = Some(wire);
+                }
+                field
+            })
+            .collect(),
         syn::Fields::Unnamed(unnamed) => unnamed
             .unnamed
             .iter()
@@ -27,21 +41,7 @@ pub(crate) fn extract_enum_variant(v: &syn::Variant) -> EnumVariant {
             .collect(),
         syn::Fields::Unit => vec![],
     };
-    // Extract #[serde(rename = "...")] or #[cfg_attr(..., serde(rename = "..."))]
-    let serde_rename = v.attrs.iter().find_map(|attr| {
-        let attr_str = quote::quote!(#attr).to_string();
-        if !attr_str.contains("rename") {
-            return None;
-        }
-        let pos = attr_str.find("rename")?;
-        let rest = &attr_str[pos..];
-        let eq_pos = rest.find('=')?;
-        let after_eq = rest[eq_pos + 1..].trim_start();
-        let start = after_eq.find('"')?;
-        let value_start = &after_eq[start + 1..];
-        let end = value_start.find('"')?;
-        Some(value_start[..end].to_string())
-    });
+    let serde_rename = extract_variant_rename(&v.attrs);
 
     let binding_exclusion_reason = extract_binding_exclusion_reason(&v.attrs);
     let binding_excluded = binding_exclusion_reason.is_some();
@@ -63,5 +63,46 @@ pub(crate) fn extract_enum_variant(v: &syn::Variant) -> EnumVariant {
         cfg,
         serde_untagged,
         version: extract_version_annotation(&v.attrs),
+    }
+}
+
+/// The `rename` of a variant: `rename = "x"`, or the serialized name of
+/// `rename(serialize = "x", ...)`. `rename_all` is a different attribute.
+fn extract_variant_rename(attrs: &[syn::Attribute]) -> Option<String> {
+    let mut found = None;
+    for_each_serde_meta_list(attrs, |list| {
+        let Ok(entries) = list.parse_args_with(MetaList::parse_terminated) else {
+            return;
+        };
+        for entry in entries.iter().filter(|entry| entry.path().is_ident("rename")) {
+            let name =
+                match entry {
+                    syn::Meta::NameValue(pair) => literal(pair),
+                    syn::Meta::List(directions) => directions
+                        .parse_args_with(MetaList::parse_terminated)
+                        .ok()
+                        .and_then(|directions| {
+                            directions.iter().find_map(|direction| match direction {
+                                syn::Meta::NameValue(pair) => literal(pair),
+                                _ => None,
+                            })
+                        }),
+                    syn::Meta::Path(_) => None,
+                };
+            found = found.take().or(name);
+        }
+    });
+    found
+}
+
+type MetaList = syn::punctuated::Punctuated<syn::Meta, syn::Token![,]>;
+
+fn literal(pair: &syn::MetaNameValue) -> Option<String> {
+    match &pair.value {
+        syn::Expr::Lit(syn::ExprLit {
+            lit: syn::Lit::Str(value),
+            ..
+        }) => Some(value.value()),
+        _ => None,
     }
 }
