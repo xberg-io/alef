@@ -154,6 +154,7 @@ pub fn local() -> Local {
 }
 
 /// A `&mut self` method makes its handle mutex-held.
+#[derive(Clone)]
 pub struct Counter {
     total: u32,
 }

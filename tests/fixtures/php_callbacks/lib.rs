@@ -52,3 +52,30 @@ pub mod backend {
         removed.iter().try_for_each(|backend| backend.shutdown())
     }
 }
+
+pub mod service {
+    use super::{Counter, Error};
+
+    /// Bound as a service: both methods read a `Counter` handle, which takes its lock.
+    pub struct Runner(u32);
+
+    impl Runner {
+        pub fn new() -> Runner {
+            Runner(0)
+        }
+
+        pub fn limit(&mut self, counter: &Counter) {
+            self.0 = counter.total();
+        }
+
+        pub fn run(&self, counter: Counter) -> Result<(), Error> {
+            match counter.total().checked_sub(self.0) {
+                Some(_) => Ok(()),
+                None => Err(Error::Plugin {
+                    message: "the counter is under its limit".into(),
+                    source: None,
+                }),
+            }
+        }
+    }
+}

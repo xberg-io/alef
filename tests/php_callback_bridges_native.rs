@@ -4,6 +4,7 @@
 use alef::backends::php::PhpBackend;
 use alef::core::backend::Backend;
 use alef::core::config::NewAlefConfig;
+use alef::core::ir::{EntrypointDef, EntrypointKind, MethodDef, ParamDef, ReceiverKind, ServiceDef, TypeRef};
 use std::io::{Read, Write};
 use std::net::{TcpListener, TcpStream};
 use std::path::{Path, PathBuf};
@@ -60,7 +61,7 @@ fn should_run_php_callbacks_only_on_their_request_thread() {
     assert!(probe.status.success(), "{}", describe(&probe));
     assert_eq!(
         stdout.lines().filter(|line| line.starts_with("ok ")).count(),
-        24,
+        25,
         "{}",
         describe(&probe)
     );
@@ -168,6 +169,43 @@ fn describe(output: &Output) -> String {
     )
 }
 
+/// `fixture::service::Runner`, whose configurator and entrypoint both take a locked handle.
+fn service() -> ServiceDef {
+    let method = |name: &str| MethodDef {
+        name: name.into(),
+        return_type: TypeRef::Unit,
+        ..MethodDef::default()
+    };
+    let counter = |is_ref| ParamDef {
+        name: "counter".into(),
+        ty: TypeRef::Named("Counter".into()),
+        is_ref,
+        ..ParamDef::default()
+    };
+    ServiceDef {
+        name: "Runner".into(),
+        rust_path: "fixture::service::Runner".into(),
+        constructor: method("new"),
+        configurators: vec![MethodDef {
+            params: vec![counter(true)],
+            receiver: Some(ReceiverKind::RefMut),
+            ..method("limit")
+        }],
+        registrations: Vec::new(),
+        entrypoints: vec![EntrypointDef {
+            method: "run".into(),
+            kind: EntrypointKind::Run,
+            is_async: false,
+            params: vec![counter(false)],
+            return_type: TypeRef::Unit,
+            error_type: Some("Error".into()),
+            doc: String::new(),
+        }],
+        doc: String::new(),
+        cfg: None,
+    }
+}
+
 /// Lay out the fixture core and its generated binding as two crates, and build the extension.
 fn build_extension(directory: &Path) -> PathBuf {
     let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/php_callbacks");
@@ -198,7 +236,9 @@ fn build_extension(directory: &Path) -> PathBuf {
     let raw: NewAlefConfig = toml::from_str(CONFIG).unwrap();
     let mut config = raw.resolve().unwrap().remove(0);
     config.output_paths.insert("php".into(), extension.join("src"));
-    let files = PhpBackend.generate_bindings(&api, &config).unwrap();
+    api.services.push(service());
+    let mut files = PhpBackend.generate_bindings(&api, &config).unwrap();
+    files.extend(PhpBackend.generate_service_api(&api, &config).unwrap());
     let mut written = 0;
     for file in files
         .iter()
@@ -211,7 +251,7 @@ fn build_extension(directory: &Path) -> PathBuf {
         .unwrap();
         written += 1;
     }
-    assert_eq!(written, 2, "lib.rs and callbacks.rs");
+    assert_eq!(written, 3, "lib.rs, callbacks.rs and service.rs");
 
     std::fs::write(
         extension.join("Cargo.toml"),

@@ -131,6 +131,21 @@ check($counter->add('sample') === 2, 'another handle stays usable');
 $backend->onLabel = null;
 passed('re-entering a locked handle throws');
 
+$held = Api::counter();
+runner_run([], [['limit', [$held]]], $held);
+foreach ([
+    'entrypoint' => fn () => runner_run([], [], $held),
+    'configurator' => fn () => runner_run([], [['limit', [$held]]], $other),
+] as $case => $reentry) {
+    $backend->onLabel = fn (string $input) => (string) $reentry();
+    $error = thrown(fn () => $held->add('sample'));
+    check(str_contains($error->getMessage(), 'in use by the call'), "service $case: " . $error->getMessage());
+}
+$backend->onLabel = fn (string $input) => (string) runner_run([], [['limit', [$other]]], $other);
+check($held->add('sample') > 0, 'a service takes another handle inside a callback');
+$backend->onLabel = null;
+passed('a service refuses a locked handle');
+
 $backend->failure = new CallbackFailure('before a panic');
 thrown(fn() => Api::runLabelThenPanic('sample'));
 $backend->failure = null;

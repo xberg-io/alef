@@ -18,7 +18,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `exclude_languages` to enable it. `php:callbacks` still emits lifecycle functions only. Visitor bridges attached
   through a function parameter are now a configuration error for PHP. A plugin interface declares `name()` and
   `version()`, and registration requires both. A call that would wait for a lock held by the call running the
-  callback throws instead. The visitor interface takes `array $context` and
+  callback throws instead, a service entrypoint or configurator included. The visitor interface takes `array $context` and
   returns `string|array`.
 - The generated mock server can serve TLS: a fixture that uses `{{mock_tls_origin}}` gets an `https://127.0.0.1:<port>`
   sibling of its listener, with a self-signed certificate generated at run time, so a certificate-error fixture needs no
