@@ -23,6 +23,21 @@ pub(crate) fn report_deferred_formatting(crate_name: &str, deferred: &[crate::e2
     crate::e2e::format::warn_deferred_for_crate(crate_name, deferred);
 }
 
+/// Honour `--skip-frb` by adding the codegen to `ALEF_SKIP_COMMANDS`.
+pub(crate) fn skip_frb_codegen(skip_frb: bool) {
+    if !skip_frb {
+        return;
+    }
+    let existing = std::env::var("ALEF_SKIP_COMMANDS").unwrap_or_default();
+    let updated = if existing.is_empty() {
+        "flutter_rust_bridge_codegen".to_string()
+    } else {
+        format!("{existing},flutter_rust_bridge_codegen")
+    };
+    // SAFETY: single-threaded CLI dispatch; no concurrent env access here.
+    unsafe { std::env::set_var("ALEF_SKIP_COMMANDS", updated) };
+}
+
 /// Paths this run's ownership guard refused to write that fall inside the crate's
 /// configured `docs.snippets` roots (`dirs`, `inline_dirs`, minus `exclude`).
 ///

@@ -10,6 +10,8 @@ use super::helpers::*;
 mod all_commands_run_setup;
 mod docs_stage;
 mod e2e_stage;
+mod fresh_orphans;
+mod lock_freshness_stage;
 mod preflight;
 // `pub(crate)`, not private: `bin_cli::core_commands::generate` reuses `StageFailures` for the
 // identical hazard `alef generate` had -- a per-crate post-build failure must not skip the
@@ -20,6 +22,7 @@ use all_commands_run_setup::{
     create_once_overwrite, previous_binding_ownership, refused_snippet_dir_paths, report_deferred_formatting,
     sync_registry_versions_before_all,
 };
+use fresh_orphans::FreshOrphans;
 use stage_failures::StageFailures;
 
 pub(crate) fn handle(command: Commands, context: &DispatchContext) -> Result<Option<Commands>> {
@@ -38,17 +41,7 @@ pub(crate) fn handle(command: Commands, context: &DispatchContext) -> Result<Opt
             } else {
                 crate::core::backend::CompilePolicy::Allowed
             };
-            if skip_frb {
-                let existing = std::env::var("ALEF_SKIP_COMMANDS").unwrap_or_default();
-                let updated = if existing.is_empty() {
-                    "flutter_rust_bridge_codegen".to_string()
-                } else {
-                    format!("{existing},flutter_rust_bridge_codegen")
-                };
-                // SAFETY: single-threaded CLI dispatch; no concurrent env access here.
-                unsafe { std::env::set_var("ALEF_SKIP_COMMANDS", updated) };
-            }
-            let _ = skip_frb;
+            all_commands_run_setup::skip_frb_codegen(skip_frb);
             let overwrite_create_once = create_once_overwrite(clean, clobber_create_once_seeds);
             let (mut workspace, mut resolved) = load_config(config_path)?;
             all_commands_run_setup::clear_cache_on_clean(clean)?;
@@ -131,6 +124,9 @@ pub(crate) fn handle(command: Commands, context: &DispatchContext) -> Result<Opt
             // `alef verify`, and indistinguishable from hand-authored content. README failures are
             // deferred the same way `docs_stage_error` already defers docs failures, just above. ~keep
             let mut readme_stage_error: Option<anyhow::Error> = None;
+
+            let all_crates_selected = crates_to_process.len() == resolved.len();
+            let mut fresh_orphans = FreshOrphans::snapshot(&crates_to_process, all_crates_selected, &base_dir)?;
 
             for resolved_cfg in &crates_to_process {
                 let languages = resolve_languages(resolved_cfg, None)?;
@@ -829,115 +825,7 @@ pub(crate) fn handle(command: Commands, context: &DispatchContext) -> Result<Opt
                 // unreachable: these steps resolve the very version the run produces. ~keep
                 report_deferred_formatting(&resolved_cfg.name, &deferred_formatting);
 
-                // Generation for this crate is complete and every manifest it owns is on disk in
-                // its final form, so this is the first point at which "does the committed lock
-                // beside a manifest alef vouches for still resolve" is a well-formed question.
-                // Recorded rather than returned: the answer is about a file alef does not author,
-                // so it must not deny the remaining crates their regeneration -- the run simply
-                // must not keep exiting 0 over a lock cargo would reject. See
-                // `cli::pipeline::lock_freshness` for why the pre-existing relock hook cannot
-                // observe this. Tolerating-variant, not the plain check: a `test_apps`/e2e
-                // manifest requiring this crate's own not-yet-published version cannot resolve
-                // until release and must warn, not fail -- see that function's doc. ~keep
-                if let Some(error) = pipeline::check_generated_lock_freshness_tolerating_pending_publish(
-                    &current_gen_paths,
-                    &base_dir,
-                    resolved_cfg.resolved_version().as_deref(),
-                ) {
-                    stage_failures.record(
-                        &format!("[{}] generated Cargo.lock freshness", resolved_cfg.name),
-                        error,
-                    );
-                }
-                // Same reasoning as the Cargo.lock check immediately above, for the Node
-                // ecosystem's equivalent: e2e/test-app generation can leave a `package.json`
-                // whose specifiers a committed `pnpm-lock.yaml` no longer matches, which fails
-                // `pnpm install` under the default frozen lockfile in CI. See
-                // `cli::pipeline::lock_freshness::check_generated_node_lock_freshness`'s doc
-                // comment for why this is a sibling check rather than a shared one.
-                // Tolerating-variant, same rationale as the Cargo.lock check above. ~keep
-                if let Some(error) = pipeline::check_generated_node_lock_freshness_tolerating_pending_publish(
-                    &current_gen_paths,
-                    &base_dir,
-                    Some(resolved_cfg),
-                ) {
-                    stage_failures.record(
-                        &format!("[{}] generated pnpm-lock.yaml freshness", resolved_cfg.name),
-                        error,
-                    );
-                }
-                // Same reasoning as the two lock checks immediately above, for the Python/uv
-                // ecosystem's equivalent: e2e/test-app generation can leave a `pyproject.toml`
-                // whose dependency specifiers a committed `uv.lock` no longer records, which fails
-                // `uv sync --locked` under CI's default frozen lockfile. See
-                // `cli::pipeline::lock_freshness::check_generated_uv_lock_freshness`'s doc comment
-                // for why this is a sibling check rather than a shared one. Tolerating-variant,
-                // same rationale as the Cargo.lock check above. ~keep
-                if let Some(error) = pipeline::check_generated_uv_lock_freshness_tolerating_pending_publish(
-                    &current_gen_paths,
-                    Some(resolved_cfg),
-                ) {
-                    stage_failures.record(&format!("[{}] generated uv.lock freshness", resolved_cfg.name), error);
-                }
-                // Same reasoning as the checks immediately above, for the Composer/PHP
-                // ecosystem's equivalent: e2e/test-app generation can leave a `composer.json`
-                // whose constraints a committed `composer.lock` no longer resolves, which fails
-                // `composer install` in CI. Tolerating-variant, same rationale as the Cargo.lock
-                // check above. ~keep
-                if let Some(error) = pipeline::check_generated_composer_lock_freshness_tolerating_pending_publish(
-                    &current_gen_paths,
-                    &base_dir,
-                    Some(resolved_cfg),
-                ) {
-                    stage_failures.record(
-                        &format!("[{}] generated composer.lock freshness", resolved_cfg.name),
-                        error,
-                    );
-                }
-                // Same reasoning as the checks immediately above, for the RubyGems ecosystem's
-                // equivalent: e2e/test-app generation can leave a `Gemfile` whose constraint a
-                // committed `Gemfile.lock` no longer resolves, which fails `bundle install
-                // --deployment` in CI. Tolerating-variant, same rationale as the Cargo.lock
-                // check above. ~keep
-                if let Some(error) = pipeline::check_generated_gemfile_lock_freshness_tolerating_pending_publish(
-                    &current_gen_paths,
-                    &base_dir,
-                    Some(resolved_cfg),
-                ) {
-                    stage_failures.record(
-                        &format!("[{}] generated Gemfile.lock freshness", resolved_cfg.name),
-                        error,
-                    );
-                }
-                // Same reasoning as the checks immediately above, for the Go ecosystem's
-                // equivalent: e2e/test-app generation can leave a `go.mod` requiring an exact
-                // version the committed `go.sum` checksum ledger has no entry for, which fails
-                // `go build -mod=readonly`/`go test -mod=readonly` (the CI default).
-                // Tolerating-variant, same rationale as the Cargo.lock check above. ~keep
-                if let Some(error) = pipeline::check_generated_go_sum_freshness_tolerating_pending_publish(
-                    &current_gen_paths,
-                    &base_dir,
-                    Some(resolved_cfg),
-                ) {
-                    stage_failures.record(&format!("[{}] generated go.sum freshness", resolved_cfg.name), error);
-                }
-                // Same reasoning as the checks immediately above, for the Dart ecosystem's
-                // equivalent: e2e/test-app generation can leave a `pubspec.yaml` whose constraint
-                // a committed `pubspec.lock` no longer resolves, which fails `dart pub get
-                // --enforce-lockfile` in CI. Unlike the internal `stale_dart_pins` helper in
-                // `version_lockfiles` (used only to decide whether to re-run `dart pub get`),
-                // this surfaces the same class of drift as an actual stage failure.
-                // Tolerating-variant, same rationale as the Cargo.lock check above. ~keep
-                if let Some(error) = pipeline::check_generated_dart_lock_freshness_tolerating_pending_publish(
-                    &current_gen_paths,
-                    &base_dir,
-                    Some(resolved_cfg),
-                ) {
-                    stage_failures.record(
-                        &format!("[{}] generated pubspec.lock freshness", resolved_cfg.name),
-                        error,
-                    );
-                }
+                lock_freshness_stage::record(&current_gen_paths, &base_dir, resolved_cfg, &mut stage_failures);
 
                 // Records this crate's generation-inputs fingerprint centrally, once, now that
                 // generation for it has completed successfully -- the replacement for folding
@@ -955,6 +843,11 @@ pub(crate) fn handle(command: Commands, context: &DispatchContext) -> Result<Opt
                     cache::generation_record::clear_generation_in_progress(&base_dir, &resolved_cfg.name)?;
                 }
 
+                fresh_orphans.emitted(&current_gen_paths);
+                // A cache-skipped language writes nothing; its recorded outputs are not candidates either. ~keep
+                language_output_paths
+                    .values()
+                    .for_each(|paths| fresh_orphans.emitted(paths));
                 grand_binding_count += binding_count;
                 grand_stub_count += stub_count;
                 grand_api_count += api_count;
@@ -962,6 +855,14 @@ pub(crate) fn handle(command: Commands, context: &DispatchContext) -> Result<Opt
                 grand_readme_count += readme_count;
                 grand_e2e_count += e2e_count;
                 grand_doc_count += doc_count;
+            }
+
+            let stages_succeeded = stage_failures.count() == 0
+                && e2e_stage_error.is_none()
+                && readme_stage_error.is_none()
+                && docs_stage_error.is_none();
+            if stages_succeeded {
+                fresh_orphans.remove(&crates_to_process, config_path, &base_dir)?;
             }
 
             pipeline::install_poly_hooks(&base_dir);

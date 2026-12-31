@@ -55,6 +55,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- `alef all` removes orphaned binding files on a fresh checkout, where no previous-run manifest under `.alef/` exists
+  (#1487). A file is deleted only if, before the run, it was git-tracked under a language output directory with an
+  `alef:hash:` matching its content, and no generation stage produces it any more. Nothing is deleted under `--crate` or
+  when a stage fails; edited, untracked and hand-written files are kept and `alef verify` still reports orphans.
+  `--clean` is not required.
 - Markdown whitespace normalization keeps blank lines inside fenced code blocks, so a README or docs snippet matches its
   source program (#1488).
 - `alef setup` no longer reports a failed install command or before hook as a timeout; a real timeout is still reported
