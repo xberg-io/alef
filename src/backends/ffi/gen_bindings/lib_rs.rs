@@ -15,6 +15,7 @@ use crate::backends::ffi::gen_bindings::lib_setup::{
     build_lib_setup_context, crosses_borrowed_handle_boundary, function_param_bridge_for_visitor_callbacks,
     has_trait_bridge_param, options_field_bridge_for_function, visitor_wrapped_function,
 };
+use crate::backends::ffi::gen_bindings::method_checks::{ensure_accessor_stands_in, reject_moved_params};
 use crate::backends::ffi::gen_bindings::types::{
     gen_enum_free, gen_enum_from_i32, gen_enum_from_i32_rs_helper, gen_enum_from_json, gen_enum_to_i32,
     gen_enum_to_json, gen_enum_to_string, gen_field_accessor, gen_field_presence_accessor,
@@ -442,6 +443,11 @@ pub(super) fn gen_lib_rs(api: &ApiSurface, prefix: &str, config: &ResolvedCrateC
                 continue;
             }
 
+            if emitted_field_names.contains(method.name.as_str())
+                && let Some(field) = typ.fields.iter().find(|field| field.name == method.name)
+            {
+                ensure_accessor_stands_in(typ, field, method, prefix)?;
+            }
             if should_skip_method_wrapper(method, typ, path_map, &emitted_field_names) {
                 continue;
             }
@@ -1031,41 +1037,4 @@ pub(super) fn gen_lib_rs(api: &ApiSurface, prefix: &str, config: &ResolvedCrateC
         crate::core::hash::HANDLE_ABI_STAMP_KEY,
         crate::core::template_versions::abi::HANDLE_ABI_VERSION,
     ))
-}
-
-/// A handle parameter taken by value is cloned out of the registry, which a type without `Clone`
-/// cannot do: fail here instead of emitting a wrapper that does not compile.
-fn reject_moved_params(
-    api: &ApiSurface,
-    config: &ResolvedCrateConfig,
-    discriminant_enums: &ahash::AHashSet<String>,
-    item: &str,
-    params: &[crate::core::ir::ParamDef],
-) -> anyhow::Result<()> {
-    for param in params.iter().filter(|param| !param.is_ref && !param.is_mut) {
-        let name = match &param.ty {
-            TypeRef::Optional(inner) => inner.as_ref(),
-            ty => ty,
-        };
-        let TypeRef::Named(name) = name else { continue };
-        if discriminant_enums.contains(name) {
-            continue;
-        }
-        let moved_enum = api.enums.iter().any(|e| &e.name == name && !e.is_clone && !e.is_copy);
-        // Whether a configured opaque type or a bridge alias is `Clone` is not in the IR. ~keep
-        let moved_struct = !config.opaque_types.contains_key(name)
-            && !config
-                .trait_bridges_for(Language::Ffi)
-                .any(|bridge| bridge.type_alias.as_ref() == Some(name))
-            && api
-                .types
-                .iter()
-                .any(|t| &t.name == name && !t.is_clone && !t.is_copy && !t.is_trait && !t.binding_excluded);
-        anyhow::ensure!(
-            !(moved_enum || moved_struct),
-            "the C ABI cannot pass `{name}` by value to `{item}`: derive `Clone` for `{name}`, \
-             take `&{name}`, or add `{item}` to `[crates.ffi] exclude_functions`"
-        );
-    }
-    Ok(())
 }

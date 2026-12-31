@@ -451,6 +451,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed (BREAKING)
 
+- **Breaking** (Rust API): `backends::ffi::type_map::is_scalar_c_abi_named_type` is removed, and
+  `scalar_c_abi_param_named_types` returns only fieldless enums (#1490). Migration: use the latter for parameters.
+- **Breaking** (C FFI, and the C#, Go, Java, Zig and Kotlin/Native bindings on it): generation fails for a method that
+  shares its name with a field unless it is a plain `&self` getter returning the field's type, or the bare `Vec` or map
+  of an optional field. Getters of byte fields fail too. The FFI crate exported only the field accessor, so Go and C# called it with the method's signature (#1486). Migration: rename the method, or add
+  `"Type.method"` to `[crates.exclude] methods`, which removes it from every binding, Python's `from_<name>` included.
 - **Breaking** (every binding): a method with a `&mut` list-of-newtype parameter, such as `&mut Vec<Label>` or
   `Option<&mut Vec<Label>>`, or one that returns a borrowed list of newtypes, such as `&[Label]`, is now a generation
   error. A per-language exclude does not lift it: exclude the method for the whole crate with
