@@ -36,8 +36,9 @@ of what alef wrote where separates an orphan from a copy or an edit.
 
 `alef all` lists the marked files it wrote under the configured languages' output roots in `.alef-outputs.toml`, each
 with the hash of its bytes. It deletes a listed file only if, before the run, it was committed without pending changes
-and matched that hash, and no generation stage produces it now. A file a run keeps without writing does not get a new
-hash unless it still matched. It deletes nothing under `--crate`, after a failed stage, or
+and matched that hash, and no generation stage produces it now. A file a run keeps without writing gets a new hash only
+if it still matched, or holds what the run renders for it, which for a cache-skipped language takes a second in-memory
+generation pass. It deletes nothing under `--crate`, after a failed stage, or
 when the record names an extension the binary has not registered. A run no longer re-stamps a file it did not emit
 whose hash did not match before the run. A path declared under `[workspace.ownership] user_owned` is never deleted.
 

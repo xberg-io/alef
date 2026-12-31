@@ -312,6 +312,8 @@ pub(crate) fn handle(command: Commands, context: &DispatchContext) -> Result<Opt
 
                     if cache_match && !clean && generated_files_match_disk(lang_files, &base_dir) {
                         tracing::info!("  [{lang_str}] up to date (skipping)");
+                        let on_disk = lang_files.iter().map(|file| base_dir.join(&file.path));
+                        refusals.unchanged_owned_paths.extend(on_disk);
                         continue;
                     }
 

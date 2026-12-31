@@ -91,6 +91,23 @@ fn a_fresh_clone_removes_only_unmodified_generated_orphans() {
         assert!(record.contains(orphan), "{orphan} must be recorded:\n{record}");
     }
 
+    // `alef generate` or a failed run leaves entries behind the files; an output that is still this
+    // run's render gets its hash back, whether the language is cache-skipped or regenerated.
+    let stale: String = record
+        .split_inclusive('\n')
+        .map(|line| match line.split_once(" = \"") {
+            Some((path, _)) if path.starts_with('"') => format!("{path} = \"stale\"\n"),
+            _ => line.to_string(),
+        })
+        .collect();
+    for args in [&["all"][..], &["all", "--clean"]] {
+        write(root, ".alef-outputs.toml", &stale);
+        let log = run(env!("CARGO_BIN_EXE_alef"), root, args);
+        let healed = fs::read_to_string(root.join(".alef-outputs.toml")).expect("output record");
+        let left: Vec<&str> = healed.lines().filter(|line| line.ends_with("\"stale\"")).collect();
+        assert_eq!(left, Vec::<&str>::new(), "{args:?}:\n{log}");
+    }
+
     // Files that look like orphans but that alef must not delete.
     let hand_written = "packages/csharp/FreshOrphans/HandWritten.cs";
     write(

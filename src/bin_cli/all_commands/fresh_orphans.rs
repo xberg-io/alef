@@ -21,6 +21,7 @@ use anyhow::{Context as _, Result};
 use crate::bin_cli::{helpers, verify_orphans};
 use crate::cli::cache::outputs_record::{self, OutputRecord};
 use crate::cli::pipeline;
+use crate::core::backend::GeneratedFile;
 use crate::core::config::{Language, ResolvedCrateConfig};
 
 /// The record and the removable files as they stood when the run started.
@@ -118,73 +119,64 @@ impl FreshOrphans {
                 .map(|extension| extension.name().to_string())
                 .collect()
         });
-        if stages_succeeded && self.all_crates_selected {
-            let missing: Vec<&str> = self
-                .record
-                .extensions
-                .difference(&registered)
-                .map(String::as_str)
-                .collect();
-            if missing.is_empty() {
-                self.remove(crates, config_path, base_dir)?;
-            } else {
-                tracing::warn!(
-                    "orphaned files left in place: {} lists extension(s) this binary has not registered: {}",
-                    outputs_record::OUTPUT_RECORD,
-                    missing.join(", ")
-                );
-            }
+        // Which files this run holds the render of, and which recorded ones nothing renders any
+        // more, both take complete inputs. ~keep
+        let complete = stages_succeeded && self.all_crates_selected;
+        let missing: Vec<&str> = self
+            .record
+            .extensions
+            .difference(&registered)
+            .map(String::as_str)
+            .collect();
+        if complete && !missing.is_empty() {
+            tracing::warn!(
+                "orphaned files left in place: {} lists extension(s) this binary has not registered: {}",
+                outputs_record::OUTPUT_RECORD,
+                missing.join(", ")
+            );
         }
-        self.update_record(base_dir, registered, report)
+        let mut written: HashSet<PathBuf> = report
+            .changed_paths
+            .iter()
+            .chain(&report.unchanged_owned_paths)
+            .cloned()
+            .collect();
+        let stale = self.stale(base_dir, &written);
+        let candidates: Vec<&PathBuf> = if complete && missing.is_empty() {
+            let unemitted = self.pristine.difference(&self.emitted);
+            unemitted.filter(|path| path.is_file()).collect()
+        } else {
+            Vec::new()
+        };
+        // The fresh render costs a second generation pass, so only pay it when needed. ~keep
+        if complete
+            && !(stale.is_empty() && candidates.is_empty())
+            && let Some((surface, post_build)) = render_surface(crates, config_path, base_dir)?
+        {
+            // A cache-skipped language reaches no writer, so compare its files here. ~keep
+            written.extend(
+                surface
+                    .iter()
+                    .filter(|file| stale.contains(&base_dir.join(&file.path)))
+                    .filter(|file| holds_render(file, base_dir))
+                    .map(|file| base_dir.join(&file.path)),
+            );
+            let managed = surface.iter().map(|file| base_dir.join(&file.path)).chain(post_build);
+            remove(candidates, managed, base_dir)?;
+        }
+        self.update_record(base_dir, registered, &report.refused_paths, &written)
     }
 
-    fn remove(&self, crates: &[&ResolvedCrateConfig], config_path: &Path, base_dir: &Path) -> Result<()> {
-        let candidates: Vec<&PathBuf> = self
-            .pristine
-            .difference(&self.emitted)
-            .filter(|path| path.is_file())
-            .collect();
-        // The fresh render below costs a second generation pass, so only pay it for candidates. ~keep
-        if candidates.is_empty() {
-            return Ok(());
-        }
-        let mut managed = HashSet::new();
-        for config in crates {
-            let languages = helpers::resolve_languages(config, None)?;
-            let api = pipeline::extract(config, config_path, false)?;
-            let (surface, failures, _) =
-                helpers::collect_managed_surface(&languages, &api, config, config_path, base_dir)?;
-            if !failures.is_empty() {
-                tracing::warn!(
-                    "[{}] orphaned files left in place: a generation stage failed, so what is still produced is unknown",
-                    config.name
-                );
-                return Ok(());
-            }
-            managed.extend(surface.iter().map(|file| base_dir.join(&file.path)));
-            managed.extend(verify_orphans::post_build_owned_paths(&languages, config, base_dir));
-        }
-        // Compared by canonical path: a configured output may reach a live file through `..`. ~keep
-        let managed: HashSet<PathBuf> = managed.into_iter().map(canonical).collect();
-        let declared = pipeline::declared_user_owned(base_dir)?;
-        let orphaned: HashSet<String> = verify_orphans::find_orphaned_generated_files(base_dir, &managed, &declared)
-            .into_iter()
-            .collect();
-        let mut removable: Vec<&PathBuf> = candidates
-            .into_iter()
-            .filter(|path| orphaned.contains(&path.display().to_string()))
-            .filter(|path| !managed.contains(&canonical((*path).clone())))
-            .collect();
-        removable.sort();
-        for path in removable {
-            std::fs::remove_file(path).with_context(|| format!("failed to remove orphan {}", path.display()))?;
-            tracing::info!("Removed orphaned generated file: {}", path.display());
-            if let Some(parent) = path.parent() {
-                // Fails on a non-empty directory, which is the intent. ~keep
-                let _ = std::fs::remove_dir(parent);
-            }
-        }
-        Ok(())
+    /// The emitted files whose entry no longer describes them and that no writer vouched for.
+    fn stale(&self, base_dir: &Path, written: &HashSet<PathBuf>) -> HashSet<PathBuf> {
+        let unwritten = self.emitted.iter().filter(|path| !written.contains(*path));
+        unwritten
+            .filter(|path| {
+                relative_key(base_dir, path)
+                    .is_some_and(|key| self.record.outputs.contains_key(&key) && !self.was_alef_content(path, &key))
+            })
+            .cloned()
+            .collect()
     }
 
     /// Hash this run's marked outputs, and forget the ones that are gone. A path an ownership guard
@@ -194,10 +186,10 @@ impl FreshOrphans {
         mut self,
         base_dir: &Path,
         registered: BTreeSet<String>,
-        report: &pipeline::WriteReport,
+        refused: &BTreeSet<PathBuf>,
+        written: &HashSet<PathBuf>,
     ) -> Result<()> {
-        let refused: HashSet<PathBuf> = report.refused_paths.iter().map(|path| base_dir.join(path)).collect();
-        let written: HashSet<PathBuf> = report.changed_paths.iter().cloned().collect();
+        let refused: HashSet<PathBuf> = refused.iter().map(|path| base_dir.join(path)).collect();
         let visible = crate::cli::git::IgnoreFilter::for_root(base_dir);
         for path in &self.emitted {
             if !self.roots.iter().any(|root| path.starts_with(root)) || refused.contains(path) || !visible.allows(path)
@@ -242,6 +234,69 @@ impl Before {
             stamp_valid: crate::core::hash::extract_hash(&text).is_some_and(|hash| hash == body),
         })
     }
+}
+
+/// The files a fresh render of every stage produces and the paths post-build steps own, or `None`
+/// when a stage failed and what is still produced is unknown.
+fn render_surface(
+    crates: &[&ResolvedCrateConfig],
+    config_path: &Path,
+    base_dir: &Path,
+) -> Result<Option<(Vec<GeneratedFile>, Vec<PathBuf>)>> {
+    let mut surface = Vec::new();
+    let mut post_build = Vec::new();
+    for config in crates {
+        let languages = helpers::resolve_languages(config, None)?;
+        let api = pipeline::extract(config, config_path, false)?;
+        let (files, failures, _) = helpers::collect_managed_surface(&languages, &api, config, config_path, base_dir)?;
+        if !failures.is_empty() {
+            tracing::warn!(
+                "[{}] orphaned files left in place: a generation stage failed, so what is still produced is unknown",
+                config.name
+            );
+            return Ok(None);
+        }
+        surface.extend(files);
+        post_build.extend(verify_orphans::post_build_owned_paths(&languages, config, base_dir));
+    }
+    Ok(Some((surface, post_build)))
+}
+
+/// Whether the disk holds what a writer would put there for `file`, the header it adds included.
+fn holds_render(file: &GeneratedFile, base_dir: &Path) -> bool {
+    let path = base_dir.join(&file.path);
+    let normalized = pipeline::normalize_content(base_dir, &path, &file.content);
+    let rendered = pipeline::ensure_generated_header(&path, &normalized);
+    std::fs::read_to_string(&path)
+        .is_ok_and(|disk| crate::core::hash::strip_hash_line(&disk) == crate::core::hash::strip_hash_line(&rendered))
+}
+
+/// Delete the candidates `alef verify` would call orphaned against `managed`.
+fn remove(candidates: Vec<&PathBuf>, managed: impl Iterator<Item = PathBuf>, base_dir: &Path) -> Result<()> {
+    if candidates.is_empty() {
+        return Ok(());
+    }
+    // Compared by canonical path: a configured output may reach a live file through `..`. ~keep
+    let managed: HashSet<PathBuf> = managed.map(canonical).collect();
+    let declared = pipeline::declared_user_owned(base_dir)?;
+    let orphaned: HashSet<String> = verify_orphans::find_orphaned_generated_files(base_dir, &managed, &declared)
+        .into_iter()
+        .collect();
+    let mut removable: Vec<&PathBuf> = candidates
+        .into_iter()
+        .filter(|path| orphaned.contains(&path.display().to_string()))
+        .filter(|path| !managed.contains(&canonical((*path).clone())))
+        .collect();
+    removable.sort();
+    for path in removable {
+        std::fs::remove_file(path).with_context(|| format!("failed to remove orphan {}", path.display()))?;
+        tracing::info!("Removed orphaned generated file: {}", path.display());
+        if let Some(parent) = path.parent() {
+            // Fails on a non-empty directory, which is the intent. ~keep
+            let _ = std::fs::remove_dir(parent);
+        }
+    }
+    Ok(())
 }
 
 /// The output roots of the crate's configured languages only. `generate_sweep_roots` adds the
@@ -296,11 +351,8 @@ mod tests {
             edited: [path.clone()].into(),
             all_crates_selected: true,
         };
-        let mut report = pipeline::WriteReport::default();
-        if written_by_this_run {
-            report.changed_paths.insert(path);
-        }
-        run.update_record(base_dir, BTreeSet::new(), &report)
+        let written = written_by_this_run.then_some(path).into_iter().collect();
+        run.update_record(base_dir, BTreeSet::new(), &BTreeSet::new(), &written)
             .expect("update the record");
         let mut record = outputs_record::read(base_dir).expect("read the record");
         record.outputs.remove(KEY).expect("entry")
