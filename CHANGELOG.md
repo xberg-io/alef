@@ -66,6 +66,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Node: an untagged data enum whose core value fails to serialize reports the error when the wrapper is
   serialized or converted back, not only when it is returned to JavaScript (#1444).
 - Node: a defaultable DTO parameter that follows an optional one compiles.
+- Node: a crate with both a plugin bridge and a visitor bridge no longer imports the same names twice (#1501).
 - Elixir: a unit enum can be a map key, a visitor bridge compiles on a function that cannot fail, and an options
   type without serde is read through its generated mirror.
 - PHP: a service handler is looked up by a token of its own on the thread that registered it, so a handler bridge on

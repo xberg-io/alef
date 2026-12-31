@@ -87,7 +87,10 @@ pub(crate) fn gen_trait_bridge_with_accessor(
             api,
             accessor,
         })?;
-        Ok(BridgeOutput { imports: vec![], code })
+        Ok(BridgeOutput {
+            imports: super::bridge_generator::napi_value_imports(),
+            code,
+        })
     } else {
         // `#[napi(object)]` DTO, built via the same `From<core::T>` conversion used for return
         let struct_param_types =

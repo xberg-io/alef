@@ -1,8 +1,3 @@
-#[allow(unused_imports)]
-use napi::bindgen_prelude::{JsObjectValue, ToNapiValue, Unknown, Object};
-#[allow(unused_imports)]
-use napi::JsValue;
-
 fn nodecontext_to_js_object<'e>(
     env: &'e napi::Env,
     ctx: &{{ context_type_path }},

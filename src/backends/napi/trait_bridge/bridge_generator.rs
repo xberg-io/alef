@@ -11,6 +11,20 @@ use heck::ToUpperCamelCase;
 use std::cell::RefCell;
 use std::collections::HashMap;
 
+/// The napi names every bridge's generated code refers to. One import per name, so the module
+/// builder can drop the repeats that several bridges bring in.
+pub(super) fn napi_value_imports() -> Vec<String> {
+    [
+        "napi::bindgen_prelude::JsObjectValue",
+        "napi::bindgen_prelude::Object",
+        "napi::bindgen_prelude::ToNapiValue",
+        "napi::bindgen_prelude::Unknown",
+        "napi::JsValue",
+    ]
+    .map(str::to_string)
+    .to_vec()
+}
+
 pub struct NapiBridgeGenerator {
     /// Core crate import path (e.g., `"sample_core"`).
     pub core_import: String,
@@ -618,11 +632,9 @@ impl TraitBridgeGenerator for NapiBridgeGenerator {
     }
 
     fn bridge_imports(&self) -> Vec<String> {
-        vec![
-            "napi::bindgen_prelude::{JsObjectValue, ToNapiValue, Unknown, Object}".to_string(),
-            "napi::JsValue".to_string(),
-            "std::sync::Arc".to_string(),
-        ]
+        let mut imports = napi_value_imports();
+        imports.push("std::sync::Arc".to_string());
+        imports
     }
 
     /// Synchronous trait methods use a fast/slow split rather than always paying a
