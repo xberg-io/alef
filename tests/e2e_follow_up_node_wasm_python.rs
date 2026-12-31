@@ -357,11 +357,6 @@ fn type_check(source: &str) {
 
 fn assert_runs(fixture: &str, python_test: &str, expected: &str) {
     for language in TARGETS {
-        // The WASM binding has no trait-bridge teardown.
-        let expected = match language {
-            "wasm" => expected.trim_end_matches(" teardown"),
-            _ => expected,
-        };
         let files = generate(language, fixture, "");
         let source = test_source(&files, language);
         if language == "python" {
