@@ -55,6 +55,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Markdown whitespace normalization keeps blank lines inside fenced code blocks, so a README or docs snippet matches its
+  source program (#1488).
 - `alef setup` no longer reports a failed install command or before hook as a timeout; a real timeout is still reported
   by the underlying error, and the per-language log lines now include that cause (#1481).
 - Node: generation fails, naming the item, for a method of an opaque type that takes a DTO or a list of DTOs by `&mut`.

@@ -42,6 +42,9 @@ pub fn normalize_content(project_root: &Path, path: &Path, content: &str) -> Str
 /// inside alef itself produces rumdl-clean output natively, so cold and
 /// hot paths converge and CI is stable.
 ///
+/// The markdown cap stops at fenced code blocks, as MD012 does: their blank lines are part of the
+/// program they quote.
+///
 /// Empty input stays empty — the canonical pre-commit `end-of-file-fixer`
 /// hook truncates whitespace-only files (including a lone `"\n"`) to zero
 /// bytes, so re-inflating empty content to `"\n"` here would create an
@@ -67,9 +70,16 @@ fn normalize_whitespace_with_policy(content: &str, is_markdown: bool) -> String 
     let max_blanks: usize = if is_markdown { 1 } else { 2 };
     let mut result = String::with_capacity(content.len());
     let mut blank_count = 0usize;
+    let mut fence: Option<Fence> = None;
     for line in content.lines() {
         let trimmed = line.trim_end();
-        if trimmed.is_empty() {
+        let in_fence = fence.is_some();
+        if is_markdown {
+            fence = Fence::after(fence, trimmed);
+        }
+        if trimmed.is_empty() && in_fence {
+            result.push('\n');
+        } else if trimmed.is_empty() {
             blank_count += 1;
             if blank_count <= max_blanks {
                 result.push('\n');
@@ -87,6 +97,38 @@ fn normalize_whitespace_with_policy(content: &str, is_markdown: bool) -> String 
         result.push('\n');
     }
     result
+}
+
+/// An open markdown code fence.
+#[derive(Clone, Copy)]
+struct Fence {
+    marker: char,
+    length: usize,
+    indent: usize,
+}
+
+impl Fence {
+    /// The fence state after `line`: opened, closed, or unchanged.
+    fn after(open: Option<Self>, line: &str) -> Option<Self> {
+        let text = line.trim_start();
+        let indent = line.len() - text.len();
+        let marker = text.chars().next().filter(|marker| matches!(marker, '`' | '~'));
+        let length = marker.map_or(0, |marker| text.len() - text.trim_start_matches(marker).len());
+        // Both markers are one byte, so `length` is also a byte offset. ~keep
+        let info = &text[length..];
+        match open {
+            Some(fence) => {
+                let closes = marker == Some(fence.marker)
+                    && length >= fence.length
+                    && info.is_empty()
+                    && indent <= fence.indent + 3;
+                (!closes).then_some(fence)
+            }
+            None => marker
+                .filter(|&marker| length >= 3 && !(marker == '`' && info.contains('`')))
+                .map(|marker| Self { marker, length, indent }),
+        }
+    }
 }
 
 /// Resolve `path` to an absolute location under `project_root`.
@@ -338,9 +380,31 @@ pub fn format_rust_content(project_root: &Path, path: &Path, content: &str) -> S
 
 #[cfg(test)]
 mod tests {
-    use super::format_rust_content;
+    use super::{format_rust_content, normalize_content};
     use std::path::Path;
     use tracing_test::traced_test;
+
+    #[test]
+    fn blank_runs_inside_markdown_fences_are_kept() {
+        for (open, close) in [("```python", "```"), ("~~~~", "~~~~"), ("   ```", "```")] {
+            let fenced = format!("{open}\na = 1\n\n\n\nb = 2\n{close}\n");
+            let readme = format!("# Title\n\n\n{fenced}\n\nAfter\n");
+
+            let normalized = normalize_content(Path::new("."), Path::new("README.md"), &readme);
+
+            assert_eq!(normalized, format!("# Title\n\n{fenced}\nAfter\n"), "{open}");
+        }
+    }
+
+    #[test]
+    fn a_shorter_or_annotated_fence_line_does_not_close_the_block() {
+        let fenced = "````md\n```\n\n\nx\n```` not a closer\n\n\ny\n````\n";
+        let readme = format!("{fenced}\n\nAfter ``` inline\n\n\nEnd\n");
+
+        let normalized = normalize_content(Path::new("."), Path::new("README.md"), &readme);
+
+        assert_eq!(normalized, format!("{fenced}\nAfter ``` inline\n\nEnd\n"));
+    }
 
     /// The Ruby crate keeps its manifest in `native/`, beside the `src/` it compiles, under a root
     /// package of an older edition (#1275).
