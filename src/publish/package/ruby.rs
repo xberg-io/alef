@@ -11,7 +11,7 @@
 //! 5. Move to `output_dir`.
 
 use super::PackageArtifact;
-use crate::core::config::ResolvedCrateConfig;
+use crate::core::config::{ResolvedCrateConfig, extras::Language};
 use crate::publish::package::BuildProfile;
 use crate::publish::platform::{Os, RustTarget};
 use anyhow::{Context, Result};
@@ -42,7 +42,7 @@ pub fn package_ruby(
         .unwrap_or_else(|| format!("{}-rb", config.name));
     let ext_name = rb_crate.replace('-', "_");
     let cargo_lib_filename = target.shared_lib_name(&ext_name);
-    let native_lib = find_ruby_native_lib(workspace_root, target, &rb_crate, &cargo_lib_filename)?;
+    let native_lib = find_ruby_native_lib(config, workspace_root, target, &cargo_lib_filename)?;
     let packaged_lib_filename = ruby_extension_filename(target, &ext_name);
 
     let ruby_abi = ruby_abi_for_packaging()?;
@@ -128,25 +128,20 @@ fn run_gem_build(pkg_dir: &Path, gemspec_name: &str, gem_path: &Path) -> Result<
     Ok(())
 }
 
-/// Locate the compiled Ruby native extension. Delegates to
-/// [`crate::publish::package::find_built_artifact_with_extra_dirs`] for the two canonical
-/// `target/{triple}/release/` / `target/release/` locations, plus one Ruby-specific extra: a
-/// `rb_sys`/rake-driven build sometimes runs `cargo build` from inside the extension crate's own
-/// directory rather than the workspace root, leaving its output under
-/// `crates/{rb_crate}/target/release/` instead of being uplifted to the workspace `target/`.
+/// Locate the compiled Ruby native extension in the target directory of the native crate, which
+/// the consumer workspace normally excludes. A `rb_sys`/rake build may also leave it in the
+/// crate's own `target/release/` while the crate is a workspace member.
 fn find_ruby_native_lib(
+    config: &ResolvedCrateConfig,
     workspace_root: &Path,
     target: &RustTarget,
-    rb_crate: &str,
     lib_filename: &str,
 ) -> Result<PathBuf> {
-    let in_crate_dir = workspace_root
-        .join("crates")
-        .join(rb_crate)
-        .join("target")
-        .join("release");
-    crate::publish::package::find_built_artifact_with_extra_dirs(
-        workspace_root,
+    let manifest = workspace_root.join(crate::scaffold::ruby_native_manifest_path(config));
+    let in_crate_dir = manifest.with_file_name("target").join("release");
+    let target_dir = crate::publish::binding_crate::target_dir(config, Language::Ruby, workspace_root);
+    crate::publish::package::find_built_artifact_in(
+        &target_dir,
         target,
         lib_filename,
         BuildProfile::Release,
@@ -455,6 +450,14 @@ abort "native" unless spec.files.include?("lib/mylib/3.2.0/libmylib_rb.so")
         );
     }
 
+    fn mylib_config() -> ResolvedCrateConfig {
+        let config: crate::core::config::NewAlefConfig = toml::from_str(
+            "[workspace]\nlanguages = [\"ruby\"]\n\n[[crates]]\nname = \"mylib\"\nsources = [\"src/lib.rs\"]\n",
+        )
+        .unwrap();
+        config.resolve().unwrap().remove(0)
+    }
+
     /// `find_ruby_native_lib` now delegates to
     /// `crate::publish::package::find_built_artifact_with_extra_dirs` for the two canonical
     /// locations -- this proves that delegation actually finds a normal workspace-uplifted
@@ -467,23 +470,23 @@ abort "native" unless spec.files.include?("lib/mylib/3.2.0/libmylib_rb.so")
         std::fs::create_dir_all(&release_dir).unwrap();
         std::fs::write(release_dir.join("libmylib_rb.so"), b"canonical").unwrap();
 
-        let found = find_ruby_native_lib(tmp.path(), &target, "mylib-rb", "libmylib_rb.so").unwrap();
+        let found = find_ruby_native_lib(&mylib_config(), tmp.path(), &target, "libmylib_rb.so").unwrap();
         assert_eq!(found, release_dir.join("libmylib_rb.so"));
     }
 
     /// The Ruby-specific extra fallback this rewrite preserves: `rb_sys`/rake-driven builds can
     /// run `cargo build` from inside the extension crate's own directory, leaving output under
-    /// `crates/{rb_crate}/target/release/` rather than uplifted to the workspace `target/`. This
+    /// the native crate's `target/release/` rather than uplifted to the workspace `target/`. This
     /// is the exact case `find_built_artifact` alone (no `extra_dirs`) would miss.
     #[test]
     fn find_ruby_native_lib_falls_back_to_in_crate_build_dir() {
         let tmp = tempfile::TempDir::new().unwrap();
         let target = RustTarget::parse("x86_64-unknown-linux-gnu").unwrap();
-        let in_crate_dir = tmp.path().join("crates/mylib-rb/target/release");
+        let in_crate_dir = tmp.path().join("packages/ruby/ext/mylib_rb/native/target/release");
         std::fs::create_dir_all(&in_crate_dir).unwrap();
         std::fs::write(in_crate_dir.join("libmylib_rb.so"), b"in-crate").unwrap();
 
-        let found = find_ruby_native_lib(tmp.path(), &target, "mylib-rb", "libmylib_rb.so").unwrap();
+        let found = find_ruby_native_lib(&mylib_config(), tmp.path(), &target, "libmylib_rb.so").unwrap();
         assert_eq!(
             found,
             in_crate_dir.join("libmylib_rb.so"),
@@ -505,11 +508,11 @@ abort "native" unless spec.files.include?("lib/mylib/3.2.0/libmylib_rb.so")
         std::fs::create_dir_all(&release_dir).unwrap();
         std::fs::write(release_dir.join("libmylib_rb.so"), b"canonical").unwrap();
 
-        let in_crate_dir = tmp.path().join("crates/mylib-rb/target/release");
+        let in_crate_dir = tmp.path().join("packages/ruby/ext/mylib_rb/native/target/release");
         std::fs::create_dir_all(&in_crate_dir).unwrap();
         std::fs::write(in_crate_dir.join("libmylib_rb.so"), b"in-crate").unwrap();
 
-        let found = find_ruby_native_lib(tmp.path(), &target, "mylib-rb", "libmylib_rb.so").unwrap();
+        let found = find_ruby_native_lib(&mylib_config(), tmp.path(), &target, "libmylib_rb.so").unwrap();
         assert_eq!(found, release_dir.join("libmylib_rb.so"));
     }
 }

@@ -130,16 +130,28 @@ pub fn package_php(
 
     if target.os == Os::Windows {
         let cargo_dll_name = format!("{cargo_lib_stem}.dll");
-        let dll_src =
-            super::find_built_artifact(workspace_root, target, &cargo_dll_name, super::BuildProfile::Release)?;
+        let dll_src = crate::publish::package::find_binding_artifact(
+            config,
+            crate::core::config::extras::Language::Php,
+            workspace_root,
+            target,
+            &cargo_dll_name,
+            crate::publish::package::BuildProfile::Release,
+        )?;
         let staged_name = format!("{ext_name}.dll");
         fs::copy(&dll_src, staging.join(&staged_name))?;
         crate::scaffold::license::stage(config, workspace_root, &staging)?;
         create_zip(&staging, &archive_path)?;
     } else {
         let cargo_lib_file = target.shared_lib_name(&cargo_lib_stem);
-        let lib_src =
-            super::find_built_artifact(workspace_root, target, &cargo_lib_file, super::BuildProfile::Release)?;
+        let lib_src = crate::publish::package::find_binding_artifact(
+            config,
+            crate::core::config::extras::Language::Php,
+            workspace_root,
+            target,
+            &cargo_lib_file,
+            crate::publish::package::BuildProfile::Release,
+        )?;
         let staged_name = format!("{ext_name}.so");
         fs::copy(&lib_src, staging.join(&staged_name))?;
         crate::scaffold::license::stage(config, workspace_root, &staging)?;

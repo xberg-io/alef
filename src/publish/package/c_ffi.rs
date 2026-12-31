@@ -41,14 +41,21 @@ pub fn package_c_ffi(
 
     // Packaging always ships a `--release` build -- nothing here is publishable in `debug`. ~keep
     let shared_lib = target.shared_lib_name(&lib_name);
-    let shared_src = super::find_built_artifact(workspace_root, target, &shared_lib, super::BuildProfile::Release)?;
+    let shared_src = crate::publish::package::find_binding_artifact(
+        config,
+        crate::core::config::extras::Language::Ffi,
+        workspace_root,
+        target,
+        &shared_lib,
+        crate::publish::package::BuildProfile::Release,
+    )?;
     let shared_dst = lib_dir.join(&shared_lib);
     fs::copy(&shared_src, &shared_dst)?;
 
     super::util::fix_macos_dylib_id(target, &shared_dst, &shared_lib)?;
     super::util::add_soname_alias(target, config.ffi_abi_version(), &shared_dst, true)?;
 
-    super::copy_static_ffi_artifacts(workspace_root, target, &lib_name, &lib_dir, false)?;
+    super::copy_static_ffi_artifacts(config, workspace_root, target, &lib_name, &lib_dir, false)?;
 
     let ffi_crate_dir = crate::publish::ffi_stage::find_ffi_crate_dir_pub(config, workspace_root);
     copy_required_headers(config, &ffi_crate_dir, &include_dir)?;

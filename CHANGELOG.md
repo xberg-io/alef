@@ -58,6 +58,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   PHP, Node and WASM also missed follow-up calls (#1499).
 - Java: a `mock_url_list` argument no longer falls back to `http://localhost:8000` when `MOCK_SERVER_URL` is not set
   (#1471).
+- `alef publish build` builds the FFI, PHP, Ruby and R binding crates by their manifest path, and `alef publish` and
+  the FFI staging of `alef build` and `alef test` look for their libraries in the crate's own target directory, so a
+  crate excluded from the workspace builds and packages (#1498).
 - The remaining Elixir and Ruby lookups of `MOCK_SERVER_URL` fail when it is not set instead of building a relative
   URL (#1499).
 - `alef build` builds the PHP, JNI, Ruby and R binding crates by their manifest path when no output path is

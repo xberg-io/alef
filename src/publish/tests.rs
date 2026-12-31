@@ -345,9 +345,11 @@ sources = ["src/lib.rs"]
     let target = platform::RustTarget::parse("aarch64-apple-darwin").unwrap();
     assert_eq!(
         ffi_static_libs_command(&config, Some(&target), false),
-        "cargo rustc --release --lib -p 'sample-lib-ffi' --target aarch64-apple-darwin -- --print native-static-libs"
+        "cargo rustc --release --lib --manifest-path 'crates/sample-lib-ffi/Cargo.toml' \
+         --target aarch64-apple-darwin -- --print native-static-libs"
     );
     assert!(
-        ffi_static_libs_command(&config, None, true).starts_with("cross rustc --release --lib -p 'sample-lib-ffi' -- ")
+        ffi_static_libs_command(&config, None, true)
+            .starts_with("cross rustc --release --lib --manifest-path 'crates/sample-lib-ffi/Cargo.toml' -- ")
     );
 }

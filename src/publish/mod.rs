@@ -5,6 +5,7 @@
 //! `alef publish build`, and `alef publish package`. It does NOT handle
 //! registry authentication or publishing — those remain in CI actions.
 
+pub(crate) mod binding_crate;
 pub mod dart_native;
 pub mod ffi_stage;
 pub(crate) mod native_libs;
@@ -13,6 +14,8 @@ pub mod platform;
 pub mod vendor;
 pub mod workspace;
 
+#[cfg(test)]
+mod excluded_crate_tests;
 #[cfg(test)]
 mod release_asset_guard_tests;
 #[cfg(test)]
@@ -225,9 +228,19 @@ pub fn build(
 fn ffi_static_libs_command(config: &ResolvedCrateConfig, target: Option<&RustTarget>, use_cross: bool) -> String {
     let cargo = if use_cross { "cross" } else { "cargo" };
     let target_flag = target.map(|t| format!(" --target {}", t.triple)).unwrap_or_default();
-    let pkg = crate_name_from_output(config, Language::Ffi).unwrap_or_else(|| format!("{}-ffi", config.name));
-    let pkg = crate::core::config::shell::quote_word(&pkg);
-    format!("{cargo} rustc --release --lib -p {pkg}{target_flag} -- --print native-static-libs")
+    let manifest = manifest_flag(config, Language::Ffi);
+    format!("{cargo} rustc --release --lib{manifest}{target_flag} -- --print native-static-libs")
+}
+
+/// ` --manifest-path <binding manifest>`. A `-p` spec only resolves for a workspace member, and a
+/// binding crate may be excluded from the consumer workspace. ~keep
+fn manifest_flag(config: &ResolvedCrateConfig, lang: Language) -> String {
+    binding_crate::manifest_path(config, lang)
+        .map(|manifest| {
+            let manifest = crate::core::config::shell::quote_word(&manifest.display().to_string());
+            format!(" --manifest-path {manifest}")
+        })
+        .unwrap_or_default()
 }
 
 /// Run a build of the FFI crate: pin the macOS deployment target unless the caller has, and when
@@ -239,8 +252,11 @@ fn run_ffi_build(
     record_native_libs: bool,
 ) -> Result<()> {
     let env: Vec<_> = native_libs::deployment_target_env(target).into_iter().collect();
-    let record =
-        record_native_libs.then(|| native_libs::record_path(Path::new(&resolve_workspace_root(config)), target));
+    let record = record_native_libs.then(|| {
+        let workspace_root = resolve_workspace_root(config);
+        let target_dir = binding_crate::target_dir(config, Language::Ffi, Path::new(&workspace_root));
+        native_libs::record_path(&target_dir, target)
+    });
     native_libs::run_build(cmd, &env, record.as_deref())
 }
 
@@ -339,33 +355,15 @@ fn build_command_for_lang(
             let crate_dir = crate::core::config::shell::quote_word(&format!("crates/{pkg}"));
             format!("wasm-pack build {crate_dir} --release")
         }
-        Language::Ruby => {
-            let pkg = crate_name_from_output(config, Language::Ruby).unwrap_or_else(|| format!("{crate_name}-rb"));
-            let pkg = crate::core::config::shell::quote_word(&pkg);
-            format!("{cargo} build --release -p {pkg}{target_flag}")
-        }
-        Language::Php => {
-            let pkg = crate_name_from_output(config, Language::Php).unwrap_or_else(|| format!("{crate_name}-php"));
-            let pkg = crate::core::config::shell::quote_word(&pkg);
-            format!("{cargo} build --release -p {pkg}{target_flag}")
-        }
-        Language::Ffi => {
-            let pkg = crate_name_from_output(config, Language::Ffi).unwrap_or_else(|| format!("{crate_name}-ffi"));
-            let pkg = crate::core::config::shell::quote_word(&pkg);
-            format!("{cargo} build --release -p {pkg}{target_flag}")
-        }
-        Language::Go | Language::Java | Language::Csharp => {
-            let pkg = crate_name_from_output(config, Language::Ffi).unwrap_or_else(|| format!("{crate_name}-ffi"));
-            let pkg = crate::core::config::shell::quote_word(&pkg);
-            format!("{cargo} build --release -p {pkg}{target_flag}")
-        }
+        Language::Ruby
+        | Language::Php
+        | Language::Ffi
+        | Language::Go
+        | Language::Java
+        | Language::Csharp
+        | Language::R => format!("{cargo} build --release{}{target_flag}", manifest_flag(config, lang)),
         Language::Elixir => {
             format!("{cargo} build --release{target_flag}")
-        }
-        Language::R => {
-            let pkg = crate_name_from_output(config, Language::R).unwrap_or_else(|| format!("{crate_name}-r"));
-            let pkg = crate::core::config::shell::quote_word(&pkg);
-            format!("{cargo} build --release -p {pkg}{target_flag}")
         }
         Language::Rust => {
             format!("{cargo} build --release --workspace{target_flag}")

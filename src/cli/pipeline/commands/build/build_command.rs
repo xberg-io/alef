@@ -174,25 +174,20 @@ pub(super) fn build_command_for(
             // `-p <name>-ffi` is a workspace package spec: it resolves only if the emitted crate
             // is a member of the workspace cargo is invoked from. Binding crates are often listed
             // under `[workspace] exclude`, their package names do not all follow `crate_suffix`, and
-            // the generated FFI crate is standalone whenever the consumer does not list it under `[workspace] members`, and
-            // cargo then rejects the spec outright rather than falling back to the path — which
-            // is what broke the generated-output gate's own fixture. `default_binding_crate_root`
-            // is the same formula `OutputTemplate::resolve` uses for the default output path, so
-            // this and the tree `generate` writes cannot name two different crate roots. Building
-            // by manifest path is correct for a workspace member too, so no consumer loses the
+            // the generated FFI crate is standalone whenever the consumer does not list it under
+            // `[workspace] members`, and cargo then rejects the spec outright rather than falling back
+            // to the path — which is what broke the generated-output gate's own fixture.
+            // `binding_crate::manifest_path` is shared with `alef publish build` and the artifact
+            // search. Building by manifest path is correct for a workspace member too, so no consumer
+            // loses the
             // workspace-aware behaviour. ~keep
             let standalone_root = match lang {
-                _ if !crate_dir.is_empty() => None,
-                Language::Ffi => crate::core::config::resolve_helpers::default_binding_crate_root(&config.name, "ffi"),
-                Language::Dart => crate::backends::dart::gen_rust_crate::dart_native_manifest_path(config)
-                    .parent()
-                    .map(|root| root.display().to_string()),
-                Language::Php => Some(format!("crates/{}-php", config.core_crate_dir())),
-                Language::Jni => Some(format!("crates/{}-jni", config.jni_crate_base())),
-                Language::Ruby => crate::scaffold::ruby_native_manifest_path(config)
-                    .parent()
-                    .map(|root| root.display().to_string()),
-                Language::R => Some("packages/r/src/rust".to_string()),
+                Language::Ffi | Language::Dart | Language::Php | Language::Jni | Language::Ruby | Language::R
+                    if crate_dir.is_empty() =>
+                {
+                    crate::publish::binding_crate::manifest_path(config, lang)
+                        .and_then(|manifest| manifest.parent().map(|root| root.display().to_string()))
+                }
                 _ => None,
             };
             if let Some(root) = standalone_root {

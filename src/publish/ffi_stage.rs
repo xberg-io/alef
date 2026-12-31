@@ -38,7 +38,7 @@ pub fn stage_ffi(
     let lib_name = config.ffi_lib_name();
     let shared_lib = target.shared_lib_name(&lib_name);
 
-    let lib_path = find_built_library(workspace_root, target, &shared_lib, profile)?;
+    let lib_path = find_built_library(config, workspace_root, target, &shared_lib, profile)?;
 
     let dest_dir = staging_dir(config, lang, target, workspace_root)?;
     fs::create_dir_all(&dest_dir).with_context(|| format!("creating {}", dest_dir.display()))?;
@@ -114,12 +114,13 @@ pub fn stage_header(
 
 /// Find the built shared library in the target directory for a specific build profile.
 fn find_built_library(
+    config: &ResolvedCrateConfig,
     workspace_root: &Path,
     target: &RustTarget,
     shared_lib: &str,
     profile: BuildProfile,
 ) -> Result<PathBuf> {
-    crate::publish::package::find_built_artifact(workspace_root, target, shared_lib, profile)
+    crate::publish::package::find_binding_artifact(config, Language::Ffi, workspace_root, target, shared_lib, profile)
 }
 
 /// Whether a built FFI shared library for `target` and `profile` exists on disk, without staging
@@ -137,7 +138,7 @@ pub fn ffi_artifact_built(
 ) -> bool {
     let lib_name = config.ffi_lib_name();
     let shared_lib = target.shared_lib_name(&lib_name);
-    find_built_library(workspace_root, target, &shared_lib, profile).is_ok()
+    find_built_library(config, workspace_root, target, &shared_lib, profile).is_ok()
 }
 
 /// [`ffi_artifact_built`] but for callers that cannot name a single profile -- true when any
