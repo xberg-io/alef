@@ -1,0 +1,52 @@
+# frozen_string_literal: true
+
+require 'json'
+require 'rbconfig'
+require 'tmpdir'
+require 'fileutils'
+require 'sorbet-runtime'
+
+build, classes = ARGV
+library = Dir[File.join(build, '*.{dylib,so}')].fetch(0)
+name = File.basename(library, '.*').delete_prefix('lib')
+extension = File.join(Dir.mktmpdir, "#{name}.#{RbConfig::CONFIG.fetch('DLEXT')}")
+FileUtils.cp(library, extension)
+require extension
+# The generated file also locates the extension of an installed gem; only its classes are needed. ~keep
+source = File.read(classes)
+variants = File.join(File.dirname(extension), 'variants.rb')
+File.write(variants, source[source.index(/^module /)..])
+load variants
+
+def check(label, expected)
+  actual = JSON.parse(yield)
+  abort("FAIL #{label}: expected #{expected.inspect}, got #{actual.inspect}") unless actual == expected
+rescue StandardError => e
+  abort("FAIL #{label}: #{e.class}: #{e.message}")
+end
+
+check('unit', { 'type' => 'missing' }) { Sample.describe_key(Sample::KeyMissing.new) }
+check('struct', { 'type' => 'secret', 'secret' => 'x' }) do
+  Sample.describe_key(Sample::KeySecret.new(secret: 'x'))
+end
+check('renamed field', { 'type' => 'public_key_pem', 'PEM' => 'p', 'keyId' => nil }) do
+  Sample.describe_key(Sample::KeyPublicKeyPem.new(pem_text: 'p', key_id: nil))
+end
+bundle = Sample::KeyBundle.new(
+  key_labels: { 'a' => 'b' }, der_bytes: "\x01\xFF".b, power_level: :"high-power", extra_tags: ['t']
+)
+expected_bundle = {
+  'type' => 'bundle', 'keyLabels' => { 'a' => 'b' }, 'derBytes' => [1, 255],
+  'powerLevel' => 'high-power', 'extraTags' => ['t']
+}
+check('map, bytes and unit enum', expected_bundle) { Sample.describe_key(bundle) }
+check('adjacent newtype', { 'kind' => 'Text', 'data' => 'hi' }) do
+  Sample.describe_body(Sample::BodyText.new(value: 'hi'))
+end
+check('adjacent struct', { 'kind' => 'Sized', 'data' => { 'size' => 3 } }) do
+  Sample.describe_body(Sample::BodySized.new(size: 3))
+end
+check('nested in a hash', { 'keys' => [{ 'type' => 'secret', 'secret' => 'n' }] }) do
+  Sample.describe_ring({ keys: [Sample::KeySecret.new(secret: 'n')] })
+end
+puts 'PASS'

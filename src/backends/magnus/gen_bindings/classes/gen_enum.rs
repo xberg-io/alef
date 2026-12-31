@@ -238,6 +238,28 @@ fn emits_tuple_variant(enum_def: &EnumDef, variant: &crate::core::ir::EnumVarian
     crate::codegen::conversions::helpers::variant_emits_tuple_form(enum_def, variant)
 }
 
+/// The wire name serde attributes give a struct-form field, `None` when they give it none.
+fn explicit_field_wire_name(field: &FieldDef, variant: &EnumVariant, definition: &EnumDef) -> Option<String> {
+    let inherited = (!variant.is_tuple)
+        .then_some(definition.rename_all_fields.as_deref())
+        .flatten();
+    (field.serde_rename.is_some() || inherited.is_some())
+        .then(|| crate::codegen::naming::wire_field_name(&field.name, field.serde_rename.as_deref(), inherited))
+}
+
+/// The key the generated enum's serde reader expects for a struct-form variant field. The Ruby
+/// variant classes serialize with it, so both sides spell it from one place.
+pub(crate) fn variant_field_wire_name(
+    field: &FieldDef,
+    index: usize,
+    variant: &EnumVariant,
+    definition: &EnumDef,
+) -> String {
+    explicit_field_wire_name(field, variant, definition)
+        .or_else(|| positional_field_serde_rename(field, index, &variant.name, variant.fields.len()))
+        .unwrap_or_else(|| field.name.clone())
+}
+
 fn enum_field_context(
     field: &FieldDef,
     index: usize,
@@ -246,11 +268,7 @@ fn enum_field_context(
     flatten: bool,
 ) -> minijinja::Value {
     let old_rename = positional_field_serde_rename(field, index, &variant.name, variant.fields.len());
-    let inherited = (!variant.is_tuple)
-        .then_some(definition.rename_all_fields.as_deref())
-        .flatten();
-    let explicit = (field.serde_rename.is_some() || inherited.is_some())
-        .then(|| crate::codegen::naming::wire_field_name(&field.name, field.serde_rename.as_deref(), inherited));
+    let explicit = explicit_field_wire_name(field, variant, definition);
     let old_wire = old_rename.as_deref().unwrap_or(&field.name);
     let alias = explicit
         .as_deref()

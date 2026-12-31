@@ -1,0 +1,6 @@
+    # @return [String] the serde representation the native extension reads
+    sig { params(args: T.untyped).returns(String) }
+    def to_json(*args)
+{% if has_fields %}      fields = Data.instance_method(:to_h).bind_call(self)
+{% endif %}      {{ wire_value }}.to_json(*args)
+    end

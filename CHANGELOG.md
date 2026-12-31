@@ -55,6 +55,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Ruby: the `Data` variant objects of a tagged enum can be passed back to native code. Each class now defines `to_json`
+  with the serde tag and wire field names; before, a parameter given one raised `TypeError` (#1482). A variant holding a
+  struct object, other than a sole newtype payload, still takes a Hash for it.
 - Python: enum defaults in `options.py` are the strings serde reads, honouring `rename` and `rename_all`, and so are the
   values of its `str` enums. A default such as `"atx"` for a variant with neither is now `"Atx"`; both are accepted as
   input. A converter also accepts any wire name, such as `"text/plain"` (#1489).
