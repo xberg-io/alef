@@ -1,5 +1,5 @@
 use crate::codegen::conversions::is_tuple_variant;
-use crate::core::ir::ErrorVariant;
+use crate::core::ir::{ErrorDef, ErrorVariant};
 
 /// Generate a wildcard match pattern for an error variant.
 /// Struct variants use `{ .. }`, tuple variants use `(..)`, unit variants have no suffix.
@@ -103,6 +103,36 @@ fn unclaimed_exception_name(name: String, prefix: &str) -> String {
 /// it `graph_ql_error` — two spellings for one type in one header.
 pub(super) fn to_snake_case(s: &str) -> String {
     crate::codegen::naming::pascal_to_snake(s)
+}
+
+/// The literal prefix of `variant`'s `#[error("...")]` template, or `None` when there is no literal
+/// text before its first `{` placeholder (or no template at all): such a variant cannot be told
+/// apart by its message.
+///
+/// The C# and Java bindings dispatch on it, and `e2e::codegen::declared_error_variant` asks it
+/// whether a test can expect the variant's class, so the two cannot disagree. ~keep
+pub(crate) fn variant_dispatch_prefix(variant: &ErrorVariant) -> Option<String> {
+    let template = variant.message_template.as_deref()?;
+    let prefix_end = template.find('{').unwrap_or(template.len());
+    let prefix = template[..prefix_end].trim_end().to_string();
+    if prefix.is_empty() { None } else { Some(prefix) }
+}
+
+/// Every variant without a stable `error_code` that its message prefix identifies, as
+/// `(declaring error, variant, prefix)`. The C ABI reports these all as "unknown", so the message
+/// is what is left. Longer prefixes come first, so a prefix never shadows a more specific one;
+/// variants sharing a class name and prefix appear once. ~keep
+pub(crate) fn uncoded_variant_prefixes(errors: &[ErrorDef]) -> Vec<(&ErrorDef, &ErrorVariant, String)> {
+    let mut seen = std::collections::HashSet::new();
+    let mut matches: Vec<(&ErrorDef, &ErrorVariant, String)> = errors
+        .iter()
+        .flat_map(|error| error.variants.iter().map(move |variant| (error, variant)))
+        .filter(|(_, variant)| variant.error_code.is_none())
+        .filter_map(|(error, variant)| variant_dispatch_prefix(variant).map(|prefix| (error, variant, prefix)))
+        .filter(|(_, variant, prefix)| seen.insert((variant.name.clone(), prefix.clone())))
+        .collect();
+    matches.sort_by_key(|(_, _, prefix)| std::cmp::Reverse(prefix.len()));
+    matches
 }
 
 /// SCREAMING_SNAKE_CASE an error or variant name for generated constants.

@@ -1,25 +1,8 @@
 //! C# exception class generation.
 
-use crate::core::ir::{ErrorDef, ErrorVariant, TypeRef};
+use crate::codegen::error_gen::uncoded_variant_prefixes;
+use crate::core::ir::{ErrorDef, TypeRef};
 use std::collections::HashSet;
-
-/// The literal prefix of `variant`'s `#[error("...")]` template that `FromLastError`'s generated
-/// `message.StartsWith(...)` dispatch matches against, or `None` when the template has no
-/// literal text before its first `{` placeholder (or no template at all) — such a variant cannot
-/// be told apart from any other by message prefix, so it gets no dispatch line and stays on the
-/// generic fallback exception.
-///
-/// The single source of truth for "can C# dispatch this variant to its own exception class
-/// today": both [`compute_variant_dispatch`] (which builds the dispatch lines this predicate
-/// describes) and `e2e::codegen::declared_error_variant::substantiates_variant_identity` call
-/// this exact function, so the e2e assertion generator can never claim a variant is
-/// substantiable that the binding generator did not actually wire a dispatch line for. ~keep
-pub(crate) fn variant_dispatch_prefix(variant: &ErrorVariant) -> Option<String> {
-    let template = variant.message_template.as_deref()?;
-    let prefix_end = template.find('{').unwrap_or(template.len());
-    let prefix = template[..prefix_end].trim_end().to_string();
-    if prefix.is_empty() { None } else { Some(prefix) }
-}
 
 /// Compute `FromLastError`'s per-variant message-prefix dispatch lines across every declared
 /// error type (not just the crate's first `ErrorDef` — a prior version of this logic lived
@@ -45,30 +28,17 @@ pub(super) fn compute_variant_dispatch(errors: &[ErrorDef]) -> (bool, String, Ve
         _ => String::new(),
     };
 
-    let mut seen: HashSet<(String, String)> = HashSet::new();
-    let mut coded: Vec<(u32, String)> = Vec::new();
-    let mut variants_with_prefix: Vec<(String, String)> = Vec::new();
-    for error in errors {
-        for variant in &error.variants {
-            let class_name = format!("{}Exception", variant.name);
-            if let Some(code) = variant.error_code {
-                coded.push((code, class_name));
-                continue;
-            }
-            let Some(prefix) = variant_dispatch_prefix(variant) else {
-                continue;
-            };
-            if seen.insert((class_name.clone(), prefix.clone())) {
-                variants_with_prefix.push((class_name, prefix));
-            }
-        }
-    }
-    variants_with_prefix.sort_by_key(|item| std::cmp::Reverse(item.1.len()));
+    let coded: Vec<(u32, String)> = errors
+        .iter()
+        .flat_map(|error| &error.variants)
+        .filter_map(|variant| Some((variant.error_code?, format!("{}Exception", variant.name))))
+        .collect();
 
     let coded_lines = coded
         .into_iter()
         .map(|(code, class)| format!("        if (code == {code}) return WithNativeCode(new {class}(message), code);"));
-    let prefix_lines = variants_with_prefix.into_iter().map(|(class, prefix)| {
+    let prefix_lines = uncoded_variant_prefixes(errors).into_iter().map(|(_, variant, prefix)| {
+        let class = format!("{}Exception", variant.name);
         let escaped_prefix = prefix.replace('\\', "\\\\").replace('"', "\\\"");
         format!(
             "        if (message.StartsWith(\"{escaped_prefix}\")) return WithNativeCode(new {class}(message), code);"
@@ -344,6 +314,8 @@ pub(super) fn emit_return_statement_indented(out: &mut String, return_type: &Typ
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::codegen::error_gen::variant_dispatch_prefix;
+    use crate::core::ir::ErrorVariant;
 
     fn variant(name: &str, message_template: Option<&str>) -> ErrorVariant {
         ErrorVariant {

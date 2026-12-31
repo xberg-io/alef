@@ -37,16 +37,12 @@ mod abi_version;
 mod cancellation;
 mod components;
 pub(super) mod enums;
-// Re-exported at crate visibility for the same reason `variant_dispatch_prefix` below is: the
+// Re-exported at crate visibility: the
 // e2e field resolver renders `.As<Variant>` into doc snippets and must read the accessor set
 // from the generator that emits it, not re-derive it. See the function's own `~keep` doc.
 pub(crate) use enums::emits_tagged_union;
 pub(crate) use enums::{variant_accessor_properties, variant_field_name};
 pub(super) mod errors;
-// Re-exported at crate visibility (narrower than the module itself) so
-// `e2e::codegen::declared_error_variant::substantiates_variant_identity` can ask the exact same
-// question the generator's own dispatch-line builder asks — see that function's `~keep` doc.
-pub(crate) use errors::variant_dispatch_prefix;
 mod files;
 pub(super) mod functions;
 pub(super) mod marshalling;

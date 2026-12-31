@@ -24,6 +24,8 @@ pub use php::{
 pub use ruby::{gen_magnus_error_class_registrations, gen_magnus_error_converter, gen_magnus_error_dispatch};
 mod shared;
 
+pub(crate) use shared::{uncoded_variant_prefixes, variant_dispatch_prefix};
+
 pub(crate) use host_langs::{
     DurationShape, csharp_error_bases_with_last_error_fields, csharp_last_error_getter_name, duration_shape,
     gen_csharp_error_types_with_interfaces, gen_csharp_family_interface_with_names,

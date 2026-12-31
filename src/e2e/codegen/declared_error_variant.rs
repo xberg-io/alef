@@ -108,7 +108,9 @@ pub(crate) fn declared_variant<'a>(
 ///   (`backends/ffi/gen_bindings/helpers.rs::gen_last_error`) and dispatch to a variant-named
 ///   error/exception/error-set-member only for variants that declared a code; an uncoded variant
 ///   collapses to a generic wrapper (Go: `*errors.errorString`; Java: the flat infra exception;
-///   Zig: `error.UnknownFfiError`). Conditional on `variant.error_code`.
+///   Zig: `error.UnknownFfiError`). Conditional on `variant.error_code`, except that Java also
+///   recognises an uncoded variant by a literal message prefix
+///   (`codegen::error_gen::uncoded_variant_prefixes`).
 /// - `c`: the C ABI records the variant name of the last typed error beside its message and
 ///   reads it back through `{prefix}_last_error_variant()`, so the generated test compares the
 ///   name itself (`e2e/codegen/c/test_function.rs`, `emit_c_error_epilogue`). Always
@@ -155,8 +157,9 @@ pub(crate) fn declared_variant<'a>(
 pub(crate) fn substantiates_variant_identity(lang: &str, variant: &ErrorVariant) -> bool {
     match lang {
         "python" | "dart" | "ruby" | "c" => true,
-        "go" | "java" | "zig" => variant.error_code.is_some(),
-        "csharp" => crate::backends::csharp::gen_bindings::variant_dispatch_prefix(variant).is_some(),
+        "go" | "zig" => variant.error_code.is_some(),
+        "java" => variant.error_code.is_some() || crate::codegen::error_gen::variant_dispatch_prefix(variant).is_some(),
+        "csharp" => crate::codegen::error_gen::variant_dispatch_prefix(variant).is_some(),
         // The shared TypeScript renderer passes `node` or `wasm` through its `lang` parameter.
         // `"typescript"` here was dead: it never matched what the backend actually threads
         // through, so the wiring silently fell through to the `true` default below. ~keep
@@ -444,6 +447,27 @@ mod tests {
             DeclaredErrorAssertion::Unsubstantiable("Authentication"),
             "a template with no literal prefix before its first placeholder must be skipped"
         );
+    }
+
+    /// Java also recognises an uncoded variant by its message prefix; Go and Zig do not. ~keep
+    #[test]
+    fn java_asserts_an_uncoded_variant_with_a_message_prefix() {
+        let fixture = fixture_with("Authentication");
+        let errors = vec![error_def(vec![variant_with_template(
+            "Authentication",
+            Some("Authentication failed: {reason}"),
+        )])];
+        assert_eq!(
+            classify("java", &fixture, &errors),
+            DeclaredErrorAssertion::Assert("Authentication")
+        );
+        for lang in ["go", "zig"] {
+            assert_eq!(
+                classify(lang, &fixture, &errors),
+                DeclaredErrorAssertion::Unsubstantiable("Authentication"),
+                "{lang}"
+            );
+        }
     }
 
     #[test]
