@@ -257,6 +257,7 @@ fn test_generate_docs_with_enum_renders_python_screaming_case_variants() {
         types: vec![],
         functions: vec![],
         enums: vec![EnumDef {
+            serde_deny_unknown_fields: false,
             is_non_exhaustive: false,
             name: "OutputFormat".to_string(),
             rust_path: "mylib::OutputFormat".to_string(),
@@ -622,6 +623,7 @@ fn test_enum_variant_with_since_renders_inline_in_table() {
         functions: vec![],
         types: vec![],
         enums: vec![EnumDef {
+            serde_deny_unknown_fields: false,
             is_non_exhaustive: false,
             name: "Status".to_string(),
             rust_path: "mylib::Status".to_string(),

@@ -8,8 +8,8 @@
 {{ payload_key_cases }}    }
 {% endif %}
 
-    public init(from decoder: Decoder) throws {
-        let container = try decoder.container(keyedBy: CodingKeys.self)
+{{ strict_members }}    public init(from decoder: Decoder) throws {
+{{ strict_check }}        let container = try decoder.container(keyedBy: CodingKeys.self)
         let tag = try container.decode(String.self, forKey: .{{ tag_ident }})
         switch tag {
 {{ decode_cases }}        default:

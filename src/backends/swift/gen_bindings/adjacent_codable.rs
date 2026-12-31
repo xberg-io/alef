@@ -9,6 +9,7 @@
 
 use crate::backends::swift::gen_bindings::bytes_wire;
 use crate::backends::swift::gen_bindings::enums::{swift_associated_label, swift_variant_case};
+use crate::backends::swift::gen_bindings::strict_enum;
 use crate::backends::swift::naming::swift_source_ident as swift_case_ident;
 use crate::backends::swift::type_map::SwiftMapper;
 use crate::codegen::type_mapper::TypeMapper;
@@ -37,6 +38,7 @@ pub(super) fn emit_serde_adjacent_codable(
         );
         let case_name = swift_variant_case(&variant.name);
         emit_decode_case(
+            en,
             variant,
             &variant_wire,
             &case_name,
@@ -64,6 +66,13 @@ pub(super) fn emit_serde_adjacent_codable(
             content_ident => &content_ident,
             content_wire => content,
             payload_key_cases => payload_key_cases(en),
+            strict_members => strict_enum::members(en),
+            strict_check => strict_enum::reject_unknown_keys(
+                en,
+                "        ",
+                "decoder",
+                &[tag.to_string(), content.to_string()],
+            ),
             decode_cases => decode_cases,
             encode_cases => encode_cases,
         },
@@ -118,6 +127,7 @@ fn is_optional_field(field: &crate::core::ir::FieldDef) -> bool {
 }
 
 fn emit_decode_case(
+    en: &EnumDef,
     variant: &EnumVariant,
     variant_wire: &str,
     case_name: &str,
@@ -178,6 +188,12 @@ fn emit_decode_case(
             case_name => case_name,
             content_ident => content_ident,
             field_decoders => field_decoders.join(", "),
+            strict_check => strict_enum::reject_unknown_keys(
+                en,
+                "            ",
+                &format!("container.superDecoder(forKey: .{content_ident})"),
+                &strict_enum::wire_names(en, &variant.fields),
+            ),
         },
     ));
 }

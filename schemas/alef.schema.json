@@ -7682,7 +7682,7 @@
         },
         "lenient_serde_types": {
           "default": [],
-          "description": "Types whose Swift DTO is generated without `serde(deny_unknown_fields)`: it ignores unknown\nkeys instead of rejecting them. For strict types whose fields use custom input codecs\n(`deserialize_with`, `with`) that the strict Swift decoder cannot mirror. Each entry must name\na type with `deny_unknown_fields`.",
+          "description": "Types and enums whose Swift decoder is generated without `serde(deny_unknown_fields)`: it ignores unknown\nkeys instead of rejecting them. For strict types whose fields use custom input codecs\n(`deserialize_with`, `with`) that the strict Swift decoder cannot mirror. Each entry must name\na type or enum with `deny_unknown_fields`.",
           "items": {
             "type": "string"
           },

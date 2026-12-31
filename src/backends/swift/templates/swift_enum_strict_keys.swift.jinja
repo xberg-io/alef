@@ -1,0 +1,14 @@
+
+    private struct __AlefStrictKey: CodingKey {
+        let stringValue: String
+        var intValue: Int? { nil }
+        init?(stringValue: String) { self.stringValue = stringValue }
+        init?(intValue: Int) { return nil }
+    }
+
+    private static func __alefRejectUnknownKeys(in decoder: Decoder, allowing allowed: [String]) throws {
+        let fields = try decoder.container(keyedBy: __AlefStrictKey.self)
+        if let key = fields.allKeys.first(where: { !allowed.contains($0.stringValue) }) {
+            throw DecodingError.dataCorruptedError(forKey: key, in: fields, debugDescription: "Unknown field")
+        }
+    }

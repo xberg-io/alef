@@ -12,6 +12,14 @@ pub(super) static TEMPLATES: &[(&str, &str)] = &[
         include_str!("../templates/swift_alias_decoding.swift.jinja"),
     ),
     (
+        "swift_enum_strict_keys.swift.jinja",
+        include_str!("../templates/swift_enum_strict_keys.swift.jinja"),
+    ),
+    (
+        "swift_enum_reject_unknown_keys.swift.jinja",
+        include_str!("../templates/swift_enum_reject_unknown_keys.swift.jinja"),
+    ),
+    (
         "swift_strict_wire_key.swift.jinja",
         include_str!("../templates/swift_strict_wire_key.swift.jinja"),
     ),

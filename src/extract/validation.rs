@@ -613,6 +613,7 @@ mod tests {
     fn reports_sanitized_enum_and_error_variant_fields() {
         let api = ApiSurface {
             enums: vec![EnumDef {
+                serde_deny_unknown_fields: false,
                 is_non_exhaustive: false,
                 name: "Event".to_string(),
                 rust_path: "sample::Event".to_string(),
@@ -694,6 +695,7 @@ mod tests {
 
         let api = ApiSurface {
             enums: vec![EnumDef {
+                serde_deny_unknown_fields: false,
                 is_non_exhaustive: false,
                 name: "FormatMetadata".to_string(),
                 rust_path: "sample::FormatMetadata".to_string(),

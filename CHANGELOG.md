@@ -241,6 +241,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed (BREAKING)
 
+- **Breaking** (Swift): the `Codable` decoder of a data enum with `serde(deny_unknown_fields)` throws for a key the
+  Rust enum rejects instead of dropping it. List the enum in `[crates.swift] lenient_serde_types` to keep ignoring
+  unknown keys (#1455).
+- **Breaking** (Rust API): `EnumDef` gains the public field `serde_deny_unknown_fields` (#1455).
 - **Breaking** (Rust API): `SerdeDeserializationPolicy` gains the public fields `static_borrow_fields` (#1323),
   `unassignable_fields` (#1325), `opaque_fields` (#1367), and `wrapped_value_fields` (#1325). Migration: end a struct literal with `..Default::default()`.
 - **Breaking** (Rust API): `PackageMetadataConfig` gains the public field `notice_files`, `DocsOnly` gains

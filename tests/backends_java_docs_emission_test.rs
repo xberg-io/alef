@@ -333,6 +333,7 @@ fn plain_enum_variants_carry_summary_javadoc() {
         types: vec![],
         functions: vec![],
         enums: vec![EnumDef {
+            serde_deny_unknown_fields: false,
             is_non_exhaustive: false,
             is_clone: false,
             name: "Mode".into(),
@@ -422,6 +423,7 @@ fn plain_enum_variant_multiline_summary_preserves_every_line() {
         types: vec![],
         functions: vec![],
         enums: vec![EnumDef {
+serde_deny_unknown_fields: false,
             is_non_exhaustive: false,
             is_clone: false,
             name: "Region".into(),
@@ -488,6 +490,7 @@ fn sealed_interface_variant_multiline_summary_preserves_every_line() {
         types: vec![],
         functions: vec![],
         enums: vec![EnumDef {
+serde_deny_unknown_fields: false,
             is_non_exhaustive: false,
             is_clone: false,
             name: "FallbackPolicy".into(),

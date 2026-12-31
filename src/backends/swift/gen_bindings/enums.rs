@@ -1,3 +1,4 @@
+use super::strict_enum;
 use crate::backends::swift::gen_bindings::adjacent_codable::{emit_serde_adjacent_codable, is_newtype_variant};
 use crate::backends::swift::gen_bindings::bytes_wire;
 use crate::backends::swift::naming::swift_source_ident as swift_case_ident;
@@ -218,8 +219,18 @@ pub(super) fn emit_serde_external_codable(en: &EnumDef, out: &mut String, mapper
             ));
         }
         let reads = reads.trim_end().trim_end_matches(',').to_string();
+        let strict_check = strict_enum::reject_unknown_keys(
+            en,
+            "            ",
+            "container.superDecoder(forKey: key)",
+            &variant
+                .fields
+                .iter()
+                .map(|field| crate::codegen::naming::wire_field_name(&field.name, field.serde_rename.as_deref(), None))
+                .collect::<Vec<_>>(),
+        );
         keyed_decode.push_str(&format!(
-            "        case \"{tag}\":\n            let nested = try container.nestedContainer(keyedBy: __AlefExternalTagKey.self, forKey: key)\n            self = .{case_name}(\n{reads}\n            )\n"
+            "        case \"{tag}\":\n{strict_check}            let nested = try container.nestedContainer(keyedBy: __AlefExternalTagKey.self, forKey: key)\n            self = .{case_name}(\n{reads}\n            )\n"
         ));
         encode_cases.push_str(&format!(
             "        case .{case_name}({}):\n            var container = encoder.container(keyedBy: __AlefExternalTagKey.self)\n            var nested = container.nestedContainer(keyedBy: __AlefExternalTagKey.self, forKey: __AlefExternalTagKey(\"{tag}\"))\n{writes}",
@@ -242,6 +253,7 @@ pub(super) fn emit_serde_external_codable(en: &EnumDef, out: &mut String, mapper
             encode_cases => encode_cases,
             untagged_attempts => untagged_attempts,
             unknown_tag_arm => unknown_tag_arm,
+            strict_members => strict_enum::members(en),
         },
     ));
 }
@@ -360,6 +372,12 @@ pub(super) fn emit_serde_tagged_codable(en: &EnumDef, out: &mut String, mapper: 
                     variant_tag => &variant_tag,
                     case_name => &case_name,
                     field_decoders => field_decoders.join(", "),
+                    strict_check => strict_enum::reject_unknown_keys(
+                        en,
+                        "            ",
+                        "decoder",
+                        &[vec![tag_wire.to_string()], strict_enum::wire_names(en, &variant.fields)].concat(),
+                    ),
                 },
             ));
         }
@@ -442,6 +460,7 @@ pub(super) fn emit_serde_tagged_codable(en: &EnumDef, out: &mut String, mapper: 
             coding_key_cases => coding_key_cases,
             decode_cases => decode_cases,
             encode_cases => encode_cases,
+            strict_members => strict_enum::members(en),
         },
     ));
 }

@@ -59,6 +59,7 @@ pub(super) fn make_enum(
     variants: Vec<EnumVariant>,
 ) -> EnumDef {
     EnumDef {
+        serde_deny_unknown_fields: false,
         is_non_exhaustive: false,
         name: name.to_string(),
         rust_path: format!("crate::{name}"),

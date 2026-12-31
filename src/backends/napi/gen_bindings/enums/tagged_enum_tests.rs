@@ -10,6 +10,7 @@ use crate::core::ir::{EnumDef, EnumVariant, FieldDef, TypeRef};
 #[test]
 fn default_tagged_data_enum_preserves_custom_string_variant_payload_round_trip() {
     let e = EnumDef {
+        serde_deny_unknown_fields: false,
         is_non_exhaustive: false,
         is_clone: false,
         name: "FormatMetadata".to_string(),

@@ -130,6 +130,7 @@ fn opaque_with_constructor_api() -> ApiSurface {
         ],
         functions: vec![],
         enums: vec![EnumDef {
+            serde_deny_unknown_fields: false,
             is_non_exhaustive: false,
             name: "Method".to_string(),
             rust_path: "my_lib::Method".to_string(),
