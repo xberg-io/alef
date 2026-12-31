@@ -253,6 +253,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Breaking** (Rust API): `EnumDef` gains the public field `serde_deny_unknown_fields` (#1455).
 - **Breaking** (Dart, `ffi` style): an optional integer argument outside the range of its C type, or equal to the value
   that means absent, throws `RangeError` instead of being truncated (#1410).
+- **Breaking** (PHP): a function or method returning a data enum with serde returns its serde JSON, as `Option` and
+  `Vec` returns already did, and needs no `Debug` (#1412).
 - **Breaking** (Rust API): `SerdeDeserializationPolicy` gains the public fields `static_borrow_fields` (#1323),
   `unassignable_fields` (#1325), `opaque_fields` (#1367), and `wrapped_value_fields` (#1325). Migration: end a struct literal with `..Default::default()`.
 - **Breaking** (Rust API): `PackageMetadataConfig` gains the public field `notice_files`, `DocsOnly` gains

@@ -77,11 +77,13 @@ pub(super) fn generate_bindings(api: &ApiSurface, config: &ResolvedCrateConfig) 
         .cloned()
         .collect();
 
-    // Only a plain unit enum with serde serializes to a string; every other one keeps `Debug`. ~keep
+    // A plain unit enum with serde serializes to its variant string and a data enum with serde to
+    // JSON; every other one keeps `Debug`. ~keep
     let debug_enum_names: AHashSet<String> = api
         .enums
         .iter()
         .filter(|e| all_string_enums.contains(&e.name) && !serializes_as_variant_string(e))
+        .filter(|e| !(e.has_serde && json_string_enum_names.contains(&e.name)))
         .map(|e| e.name.clone())
         .collect();
 

@@ -149,12 +149,35 @@ pub fn bare() -> Bare { Bare::First }
     let root = tempfile::tempdir().expect("tempdir");
     let manifest = generate(root.path(), Language::Php, &PhpBackend, OTHERS);
     let binding = std::fs::read_to_string(manifest.with_file_name("src").join("lib.rs")).expect("binding source");
-    for call in ["sample_core::data()", "sample_core::bare()"] {
-        assert!(
-            binding.contains(&format!("format!(\"{{:?}}\", {call})")),
-            "{call}: {binding}"
-        );
-    }
+    assert!(binding.contains("format!(\"{:?}\", sample_core::bare())"), "{binding}");
+    assert!(
+        binding.contains("serde_json::to_string(&sample_core::data())"),
+        "{binding}"
+    );
+}
+
+#[test]
+#[ignore = "requires PHP with development headers"]
+fn php_serde_data_enum_returns_need_no_debug() {
+    const DATA: &str = "
+#[derive(Clone, serde::Serialize, serde::Deserialize)]
+pub enum Data { Empty, Sized(u32) }
+
+pub fn data() -> Data { Data::Empty }
+
+pub fn optional_data() -> Option<Data> { None }
+
+pub fn all_data() -> Vec<Data> { Vec::new() }
+
+pub struct Source;
+
+impl Source {
+    pub fn open() -> Source { Source }
+
+    pub fn current(&self) -> Data { Data::Empty }
+}
+";
+    compile(Language::Php, &PhpBackend, DATA, None);
 }
 
 #[test]
