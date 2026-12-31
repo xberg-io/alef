@@ -124,6 +124,13 @@ pub(crate) fn is_str_slice(param: &ParamDef) -> bool {
     str_slice_lending(param).is_some()
 }
 
+/// The `Option` adapter that lends an owned `Option<Vec<Struct>>` as `param` declares it: `as_ref` for
+/// `Option<&Vec<Struct>>`, `as_deref` for `Option<&[Struct]>`.
+pub(crate) fn optional_vec_lend(param: &ParamDef) -> &'static str {
+    let borrows_vec = lending(param, is_plain_path).is_some_and(|lending| lending.borrows_vec);
+    if borrows_vec { "as_ref" } else { "as_deref" }
+}
+
 /// Whether `param` is a `&Struct` or `&[Struct]` (optionally in `Option`) that a binding can lend from
 /// an owned conversion of its own value. `Option<&Vec<Struct>>` is not: the builders lend an optional
 /// vector as a slice.

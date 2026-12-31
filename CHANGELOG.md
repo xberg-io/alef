@@ -55,6 +55,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `Array<number>` and `number`, as the `.d.ts` declares them, not as `Float32Array` (#1411).
 - Node: functions and methods that take or return such a map compile, converting each value between `f64` and `f32`
   (#1411).
+- NAPI constructors, and opaque methods that pass their arguments through serde, narrow `f32`
+  parameters to the core types, and lend an `Option<&Vec<Dto>>` argument as such.
 - Dart e2e tests pass `dart analyze` with trait-bridge stubs: a numeric vector return is a typed list,
   an optional parameter is nullable, `Uint64List` comes from flutter_rust_bridge and `dart:typed_data` is imported
   only when used. Error field checks compare `u64` and `usize` values as `BigInt`.

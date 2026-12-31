@@ -31,15 +31,6 @@ pub(super) fn napi_variant_wrapper_constructor(
         .map(|p| {
             let mapped_type = map_fn(&p.ty);
 
-            if crate::backends::napi::type_map::is_f32_vec(&p.ty) {
-                return match (p.optional, p.is_ref) {
-                    (true, true) => format!("{}.as_deref()", p.name),
-                    (true, false) => format!("{}.map(|v| v.to_vec())", p.name),
-                    (false, true) => format!("&{}", p.name),
-                    (false, false) => format!("{}.to_vec()", p.name),
-                };
-            }
-
             let core_type_name = match &p.ty {
                 crate::core::ir::TypeRef::Named(name) => name.as_str(),
                 _ => "",
@@ -56,7 +47,7 @@ pub(super) fn napi_variant_wrapper_constructor(
         })
         .collect::<Vec<_>>()
         .join(", ");
-
+    let call_args = super::functions::napi_apply_primitive_casts_to_call_args(&call_args, &ctor.params);
     let call_args = super::inputs::call_args(call_args, inputs, &ctor.params);
 
     let struct_name = format!("{prefix}{}", typ.name);

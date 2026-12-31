@@ -541,7 +541,7 @@ fn gen_call_args_with_let_bindings_inner(
                         }
                     } else if matches!(inner.as_ref(), TypeRef::Named(_)) {
                         if p.optional && p.is_ref {
-                            format!("{}_core.as_deref()", p.name)
+                            format!("{}_core.{}()", p.name, crate::codegen::str_slices::optional_vec_lend(p))
                         } else if p.optional {
                             format!("{}_core", p.name)
                         } else if p.is_ref {
