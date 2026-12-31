@@ -48,7 +48,7 @@ const BUILTIN_CLIPPY_DEFAULTS: &[(&str, &str)] = &[
 /// guard them for `cargo machete` through `[package.metadata.cargo-machete] ignored`. Cargo's
 /// own `unused_dependencies` lint (Rust 1.100) does not read that key and, with
 /// `build.warnings = "deny"`, fails the build, so it is allowed here. ~keep
-const CARGO_LINTS_BLOCK: &str = "[lints.cargo]\nunused_dependencies = \"allow\"";
+pub(crate) const CARGO_LINTS_BLOCK: &str = "[lints.cargo]\nunused_dependencies = \"allow\"";
 
 /// Raw `[lints.rust]` / `[lints.clippy]` tables for a generated binding-crate
 /// `Cargo.toml`. Each entry's value may be a bare string (`print_stdout = "deny"`)

@@ -53,6 +53,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- The generated Rust e2e crate allows Cargo's `unused_dependencies` lint, so it builds under Rust 1.100 with
+  `build.warnings = "deny"`, as the generated binding crates already do.
 - Swift services: `config(host:port:)` applies both and throws on failure, a rejected registration throws
   `ServiceError.registrationFailed`, a `String` registration argument no longer crashes, an unreadable handler reply
   is an error, and the handler bridge follows `dispatch_extra_params` (#1434).

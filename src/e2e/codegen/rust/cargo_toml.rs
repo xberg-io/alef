@@ -1,5 +1,6 @@
 //! Cargo.toml generation for Rust e2e test crates.
 
+use crate::core::config::cargo_lints::CARGO_LINTS_BLOCK;
 use crate::core::hash::{self, CommentStyle};
 use crate::core::template_versions as tv;
 
@@ -299,8 +300,10 @@ pub fn render_cargo_toml(inputs: &CargoTomlInputs<'_>) -> String {
     let middle_block = middle_sections.join("\n\n");
     let middle_separator = if middle_block.is_empty() { "" } else { "\n\n" };
 
+    // Several dependencies are declared by test category and only sometimes used, and the
+    // cargo-machete ignore list above does not reach Cargo's own `unused_dependencies` lint. ~keep
     format!(
-        "{header}\n[workspace]\n\n[package]\nname = \"{e2e_name}\"\nversion = \"{pkg_version}\"\nedition = \"2024\"\nlicense = \"MIT\"\npublish = false{middle_separator}{middle_block}\n\n[dependencies]\n{dep_block}\n"
+        "{header}\n[workspace]\n\n[package]\nname = \"{e2e_name}\"\nversion = \"{pkg_version}\"\nedition = \"2024\"\nlicense = \"MIT\"\npublish = false{middle_separator}{middle_block}\n\n[dependencies]\n{dep_block}\n\n{CARGO_LINTS_BLOCK}\n"
     )
 }
 
@@ -360,6 +363,23 @@ mod tests {
             !out.contains("Issues & docs:"),
             "e2e Cargo.toml must not contain 'Issues & docs:' — cargo-sort strips it, \
              causing prek to loop forever:\n{out}"
+        );
+    }
+
+    #[test]
+    fn render_cargo_toml_allows_the_unused_dependencies_cargo_lint() {
+        let out = render_cargo_toml(&CargoTomlInputs {
+            crate_name: "sample",
+            dep_name: "sample",
+            crate_path: "../sample",
+            needs_mock_server: true,
+            dep_mode: DependencyMode::Local,
+            ..Default::default()
+        });
+        let manifest: toml::Value = toml::from_str(&out).expect("valid emitted manifest");
+        assert_eq!(
+            manifest["lints"]["cargo"]["unused_dependencies"].as_str(),
+            Some("allow")
         );
     }
 
