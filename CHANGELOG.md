@@ -56,6 +56,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Node: generation fails, naming the item, for a method of an opaque type that takes a DTO or a list of DTOs by `&mut`.
   Node and Python: the same for a free function, and Python for an opaque method, that takes a list of DTOs or an
   optional DTO by `&mut`. The generated binding did not compile.
+- A tuple newtype in a list parameter, such as `&[Label]`, `Option<&[Label]>` or `Vec<Label>` on a method, compiles in
+  the Python, Node, Ruby, PHP, wasm, R, Elixir, Dart, C FFI, JNI and Swift bindings (#1468).
+- Bindings generated from a surface read straight from source no longer spell a method's tuple list as a type name, which
+  stopped NAPI generation with a parse error (#1467).
+- A fallible method or function that takes a DTO by `&mut` and converts it through serde declares the converted value
+  `mut`; the generated binding did not compile.
 - The generated Rust e2e crate allows Cargo's `unused_dependencies` lint, so it builds under Rust 1.100 with
   `build.warnings = "deny"`, as the generated binding crates already do.
 - The MkDocs `poly.toml` scaffold test no longer depends on the process working directory for its licence file.
@@ -425,6 +431,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed (BREAKING)
 
+- **Breaking** (every binding): a method with a `&mut` list-of-newtype parameter, such as `&mut Vec<Label>` or
+  `Option<&mut Vec<Label>>`, or one that returns a borrowed list of newtypes, such as `&[Label]`, is now a generation
+  error. A per-language exclude does not lift it: exclude the method for the whole crate with
+  `[crates.exclude] methods = ["Type.method"]`, or for a method of an error type, the type with
+  `[crates.exclude] types` (#1468).
 - **Breaking** (Go): an error is returned as the Go type of the Rust error that raised it, not always as the crate's main
   error type, so `errors.As` and `errors.Is` work for every declared error (#1443). The FFI crate exports
   `<prefix>_last_error_type` for this: regenerate and rebuild it together with the Go package.

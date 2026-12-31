@@ -20,6 +20,12 @@ pub(super) fn gen_rustler_method_call_args(
 }
 
 fn method_call_arg(p: &ParamDef, opaque_types: &AHashSet<String>, default_types: &AHashSet<String>) -> String {
+    if p.newtype_wrapper.is_some()
+        && let Some(argument) =
+            crate::codegen::generators::binding_helpers::apply_param_newtype_argument(&p.name, p, false)
+    {
+        return argument;
+    }
     if let Some(argument) = string_slice_argument(p) {
         return argument;
     }

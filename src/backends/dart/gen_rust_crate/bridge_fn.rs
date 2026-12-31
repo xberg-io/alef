@@ -316,6 +316,20 @@ fn frb_rust_type_mirror_inner(ty: &TypeRef) -> String {
 /// For Named types with sanitized fields (e.g. a config DTO with `Option<String>`
 /// in the mirror but different-sized types in core),
 /// we use `SourceT::from(name)` instead to avoid UB from layout mismatches.
+/// The argument for a method parameter whose newtype was resolved away, and the closure that unwraps
+/// a method's newtype return.
+pub(super) fn method_newtype_argument(param: &ParamDef) -> Option<String> {
+    param.newtype_wrapper.as_ref()?;
+    borrow_shapes::classify(param).ok()?;
+    Some(newtypes::argument(param, false))
+}
+
+pub(super) fn method_newtype_return(method: &crate::core::ir::MethodDef) -> Option<String> {
+    let wrapper = method.return_newtype_wrapper.as_deref()?;
+    let result = newtypes::result("v", &method.return_type, wrapper, method.returns_ref);
+    Some(format!("|v| {result}"))
+}
+
 fn dart_call_arg_with_mirror_transmute(
     p: &ParamDef,
     source_crate_name: &str,

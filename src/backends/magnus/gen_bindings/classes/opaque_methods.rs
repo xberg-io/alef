@@ -122,7 +122,10 @@ pub(super) fn gen_opaque_instance_method(
                 format!("{preamble}let result = {core_call}.map_err(alef_magnus_err)?;\n        Ok({bytes})")
             } else {
                 let wrap = generators::wrap_return_with_mutex(
-                    "result",
+                    &crate::codegen::generators::binding_helpers::apply_return_newtype_unwrap(
+                        "result",
+                        &method.return_newtype_wrapper,
+                    ),
                     &method.return_type,
                     type_name,
                     opaque_types,
@@ -139,7 +142,10 @@ pub(super) fn gen_opaque_instance_method(
             format!("{preamble}{bytes}")
         } else {
             let wrapped = generators::wrap_return_with_mutex(
-                &core_call,
+                &crate::codegen::generators::binding_helpers::apply_return_newtype_unwrap(
+                    &core_call,
+                    &method.return_newtype_wrapper,
+                ),
                 &method.return_type,
                 type_name,
                 opaque_types,
@@ -241,7 +247,10 @@ pub(super) fn gen_opaque_async_instance_method(
         let result_wrap =
             super::super::method_result_wrap::method_bytes_result(method, "result").unwrap_or_else(|| {
                 generators::wrap_return_with_mutex(
-                    "result",
+                    &crate::codegen::generators::binding_helpers::apply_return_newtype_unwrap(
+                        "result",
+                        &method.return_newtype_wrapper,
+                    ),
                     &method.return_type,
                     type_name,
                     opaque_types,

@@ -218,3 +218,62 @@ fn wrapper_struct_alongside_per_element_struct_is_extracted() {
         "return_type must resolve to Named, not String"
     );
 }
+
+#[test]
+fn should_record_list_newtype_conversions_on_methods_as_on_functions() {
+    let surface = extract_from_source(
+        r#"
+        pub struct Label(pub String);
+
+        pub fn join(labels: &[Label]) -> Vec<Label> { Vec::new() }
+
+        #[derive(Default)]
+        pub struct Client;
+
+        impl Client {
+            pub fn join(&self, labels: &[Label]) -> Vec<Label> { Vec::new() }
+        }
+    "#,
+    );
+
+    let function = surface.functions.first().expect("the free function");
+    let client = surface.types.iter().find(|t| t.name == "Client").expect("Client");
+    let method = client.methods.first().expect("the method");
+
+    assert!(function.params[0].newtype_wrapper.is_some());
+    assert_eq!(method.params[0].newtype_wrapper, function.params[0].newtype_wrapper);
+    assert_eq!(method.return_newtype_wrapper, function.return_newtype_wrapper);
+}
+
+#[test]
+fn should_name_the_collection_only_for_a_borrowed_slice_of_newtypes() {
+    let surface = extract_from_source(
+        r#"
+        pub struct Label(pub String);
+
+        pub fn slice(labels: &[Label]) {}
+        pub fn optional_slice(labels: Option<&[Label]>) {}
+        pub fn set(labels: &std::collections::HashSet<Label>) {}
+    "#,
+    );
+    let converted = |name: &str| {
+        let function = surface.functions.iter().find(|f| f.name == name).expect("function");
+        let param = &function.params[0];
+        (
+            crate::codegen::conversions::helpers::apply_param_newtype_to_core("labels", param).expect("newtype"),
+            param.optional_borrow(),
+        )
+    };
+
+    assert_eq!(
+        converted("slice"),
+        (
+            "(labels).into_iter().map(|value| test_crate::Label(value)).collect::<Vec<_>>()".to_string(),
+            "as_deref"
+        )
+    );
+    assert!(converted("optional_slice").0.contains(".collect::<Vec<_>>()"));
+    assert_eq!(converted("optional_slice").1, "as_deref");
+    // The set is inferred from the borrow, so naming `Vec` would break it.
+    assert!(converted("set").0.ends_with(".collect()"));
+}

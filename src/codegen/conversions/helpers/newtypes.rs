@@ -25,6 +25,13 @@ pub(crate) fn is_legacy_scalar_newtype(wrapper: &str, ty: &TypeRef) -> bool {
     decoded.tuple_path().is_some() && scalar_newtype_leaf(ty)
 }
 
+/// True when `wrapper` is the legacy tuple form over text, which arrives as a `String` or `char` that
+/// only the tuple constructor turns back into the wrapper. ~keep
+pub(crate) fn is_legacy_text_newtype(wrapper: &str, ty: &TypeRef) -> bool {
+    matches!(ty, TypeRef::String | TypeRef::Char)
+        && NewtypeWrapper::decode(wrapper).is_ok_and(|decoded| decoded.tuple_path().is_some())
+}
+
 fn scalar_newtype_leaf(ty: &TypeRef) -> bool {
     match ty {
         TypeRef::Primitive(_) | TypeRef::Char => true,
@@ -145,38 +152,50 @@ pub(crate) fn apply_explicit_field_newtype_from_core(expr: &str, field: &FieldDe
 }
 
 pub(crate) fn apply_field_newtype_to_core(expr: &str, ty: &TypeRef, optional: bool, wrapper: &str) -> String {
-    apply_field_newtype_to_core_with_map_collection(expr, ty, optional, wrapper, None)
+    apply_field_newtype_to_core_with_collections(expr, ty, optional, wrapper, None, None)
 }
 
 pub(crate) fn apply_param_newtype_to_core(expr: &str, param: &ParamDef) -> Option<String> {
     let wrapper = param.newtype_wrapper.as_deref()?;
     let map_collection = param.map_is_btree.then_some("std::collections::BTreeMap<_, _>");
-    Some(apply_field_newtype_to_core_with_map_collection(
+    // A borrowed slice leaves `collect()` nothing to infer: `&_` would have to be the unsized `[T]`.
+    // Other targets stay inferred, because a set also reaches here as `TypeRef::Vec`. ~keep
+    Some(apply_field_newtype_to_core_with_collections(
         expr,
         &param.ty,
         param.optional,
         wrapper,
         map_collection,
+        param.is_borrowed_slice().then_some("Vec<_>"),
     ))
 }
 
-fn apply_field_newtype_to_core_with_map_collection(
+fn apply_field_newtype_to_core_with_collections(
     expr: &str,
     ty: &TypeRef,
     optional: bool,
     wrapper: &str,
     map_collection: Option<&str>,
+    vec_collection: Option<&str>,
 ) -> String {
     let decoded = NewtypeWrapper::decode(wrapper).expect("newtype metadata must be validated during extraction");
     if !decoded.explicit_paths().is_empty() {
-        return apply_explicit_paths(expr, decoded.explicit_paths(), Direction::ToCore { map_collection });
+        return apply_explicit_paths(
+            expr,
+            decoded.explicit_paths(),
+            Direction::ToCore {
+                map_collection,
+                vec_collection,
+            },
+        );
     }
     let path = decoded.tuple_path().expect("legacy wrapper must have a tuple path");
     match ty {
         TypeRef::Optional(_) => format!("({expr}).map({path})"),
         TypeRef::Vec(_) => {
             let inner_expr = type_intermediate_vec_collect(expr);
-            format!("({inner_expr}).into_iter().map({path}).collect()")
+            let turbofish = vec_collection.map_or_else(String::new, |vec| format!("::<{vec}>"));
+            format!("({inner_expr}).into_iter().map({path}).collect{turbofish}()")
         }
         _ if optional => format!("({expr}).map({path})"),
         _ => format!("{path}({expr})"),
@@ -229,7 +248,10 @@ pub(crate) fn apply_newtype_from_core_after_optionals(expr: &str, wrapper: &str,
 
 #[derive(Clone, Copy)]
 enum Direction<'a> {
-    ToCore { map_collection: Option<&'a str> },
+    ToCore {
+        map_collection: Option<&'a str>,
+        vec_collection: Option<&'a str>,
+    },
     FromCore,
 }
 
@@ -285,7 +307,10 @@ fn apply_at_container_paths(expr: &str, paths: &[ConversionPath<'_>], direction:
             let key_paths = advance_matching_paths(paths, NewtypeContainer::MapKey);
             let value_paths = advance_matching_paths(paths, NewtypeContainer::MapValue);
             let nested_direction = match direction {
-                Direction::ToCore { .. } => Direction::ToCore { map_collection: None },
+                Direction::ToCore { vec_collection, .. } => Direction::ToCore {
+                    map_collection: None,
+                    vec_collection,
+                },
                 Direction::FromCore => Direction::FromCore,
             };
             let key = if key_paths.is_empty() {
@@ -346,10 +371,12 @@ fn apply_leaf(expr: &str, metadata: &NewtypeWrapperMetadata, direction: Directio
 
 fn collection_suffix(direction: Direction<'_>, collection_type: &str) -> String {
     match direction {
-        Direction::ToCore { map_collection } if collection_type.starts_with("std::collections::HashMap") => {
+        Direction::ToCore { map_collection, .. } if collection_type.starts_with("std::collections::HashMap") => {
             map_collection.map_or_else(|| "()".to_string(), |collection| format!("::<{collection}>()"))
         }
-        Direction::ToCore { .. } => "()".to_string(),
+        Direction::ToCore { vec_collection, .. } => {
+            vec_collection.map_or_else(|| "()".to_string(), |vec| format!("::<{vec}>()"))
+        }
         Direction::FromCore => format!("::<{collection_type}>()"),
     }
 }

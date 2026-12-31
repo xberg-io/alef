@@ -196,6 +196,12 @@ pub(in crate::backends::rustler::gen_bindings) fn gen_nif_function(
             .iter()
             .map(|p| {
                 let argument = (|| {
+                    if p.newtype_wrapper.is_some()
+                        && let Some(argument) =
+                            crate::codegen::generators::binding_helpers::apply_param_newtype_argument(&p.name, p, false)
+                    {
+                        return argument;
+                    }
                     if let TypeRef::Named(n) = &p.ty
                         && default_types.contains(n)
                     {
@@ -372,7 +378,10 @@ pub(in crate::backends::rustler::gen_bindings) fn gen_nif_function(
         let core_call = format!("{core_fn_path}({})", call_args.join(", "));
         if func.error_type.is_some() {
             let wrap = gen_rustler_wrap_return(
-                "result",
+                &crate::codegen::generators::binding_helpers::apply_return_newtype_unwrap(
+                    "result",
+                    &func.return_newtype_wrapper,
+                ),
                 &func.return_type,
                 "",
                 opaque_types,
@@ -382,7 +391,10 @@ pub(in crate::backends::rustler::gen_bindings) fn gen_nif_function(
             render_result_body(&preamble, &core_call, &wrap)
         } else {
             let wrap = gen_rustler_wrap_return(
-                &core_call,
+                &crate::codegen::generators::binding_helpers::apply_return_newtype_unwrap(
+                    &core_call,
+                    &func.return_newtype_wrapper,
+                ),
                 &func.return_type,
                 "",
                 opaque_types,
@@ -402,6 +414,12 @@ pub(in crate::backends::rustler::gen_bindings) fn gen_nif_function(
             .iter()
             .map(|p| {
                 let argument = (|| {
+                    if p.newtype_wrapper.is_some()
+                        && let Some(argument) =
+                            crate::codegen::generators::binding_helpers::apply_param_newtype_argument(&p.name, p, false)
+                    {
+                        return argument;
+                    }
                 if let TypeRef::Named(n) = &p.ty {
                     if opaque_types.contains(n) {
                         return opaque_argument(p);
@@ -517,7 +535,10 @@ pub(in crate::backends::rustler::gen_bindings) fn gen_nif_function(
         };
         let core_call = format!("{core_fn_path}({})", call_args.join(", "));
         let wrap = gen_rustler_wrap_return(
-            "result",
+            &crate::codegen::generators::binding_helpers::apply_return_newtype_unwrap(
+                "result",
+                &func.return_newtype_wrapper,
+            ),
             &func.return_type,
             "",
             opaque_types,

@@ -64,7 +64,7 @@ pub(super) fn argument(param: &ParamDef, checked: bool) -> String {
     };
     match super::borrow_shapes::classify(param).expect("borrow shape validated before emission") {
         super::borrow_shapes::Shape::Reference => format!("&({wrapped})"),
-        super::borrow_shapes::Shape::OptionalReference => format!("({wrapped}).as_ref()"),
+        super::borrow_shapes::Shape::OptionalReference => format!("({wrapped}).{}()", param.optional_borrow()),
         super::borrow_shapes::Shape::Owned => wrapped,
     }
 }

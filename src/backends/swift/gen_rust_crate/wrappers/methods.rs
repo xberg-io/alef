@@ -13,7 +13,7 @@ use crate::backends::swift::gen_rust_crate::type_bridge::{
     method_bridge_param_type, needs_json_bridge, needs_json_bridge_with_handles, swift_bridge_rust_type,
 };
 use crate::codegen::conversions::helpers::{
-    apply_param_newtype_to_core, is_explicit_newtype, is_legacy_scalar_newtype,
+    apply_param_newtype_to_core, is_explicit_newtype, is_legacy_scalar_newtype, is_legacy_text_newtype,
 };
 use crate::codegen::generators::core_bytes_from_owned;
 use crate::core::ir::{CoreWrapper, ParamDef, PrimitiveType, ReceiverKind, TypeDef, TypeRef};
@@ -25,9 +25,11 @@ use std::collections::{HashMap, HashSet};
 /// container paths) or a legacy tuple over a scalar leaf. The latter still needs the `newtype(x)`
 /// reconstruction the explicit path already performs, or the wrapper receives an unwrapped scalar.
 fn param_has_newtype_conversion(p: &ParamDef) -> bool {
-    p.newtype_wrapper
-        .as_deref()
-        .is_some_and(|wrapper| is_explicit_newtype(wrapper) || is_legacy_scalar_newtype(wrapper, &p.ty))
+    p.newtype_wrapper.as_deref().is_some_and(|wrapper| {
+        is_explicit_newtype(wrapper)
+            || is_legacy_scalar_newtype(wrapper, &p.ty)
+            || is_legacy_text_newtype(wrapper, &p.ty)
+    })
 }
 
 /// Emit free function shims for each method on `ty`.
@@ -157,12 +159,8 @@ pub(crate) fn emit_type_method_shims(
                         let mutability = if p.is_mut { "mut " } else { "" };
                         pre_call_bindings.push(format!("    let {mutability}{bound} = {converted};"));
                         if p.optional {
-                            return if p.is_mut {
-                                format!("{bound}.as_mut()")
-                            } else {
-                                format!("{bound}.as_ref()")
-                            };
-                        }
+return format!("{bound}.{}()", p.optional_borrow());
+}
                         return if p.is_mut {
                             format!("&mut {bound}")
                         } else {
@@ -589,11 +587,7 @@ pub(crate) fn emit_first_class_dto_method_wrappers(
                         let mutability = if p.is_mut { "mut " } else { "" };
                         pre_call_bindings.push(format!("    let {mutability}{bound} = {converted};\n"));
                         if p.optional {
-                            return if p.is_mut {
-                                format!("{bound}.as_mut()")
-                            } else {
-                                format!("{bound}.as_ref()")
-                            };
+                            return format!("{bound}.{}()", p.optional_borrow());
                         }
                         return if p.is_mut {
                             format!("&mut {bound}")

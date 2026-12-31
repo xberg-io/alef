@@ -64,7 +64,7 @@ pub(crate) fn apply_param_newtype_argument(expr: &str, param: &ParamDef, promote
         return Some(converted);
     }
     if effective.optional {
-        Some(format!("({converted}).as_ref()"))
+        Some(format!("({converted}).{}()", effective.optional_borrow()))
     } else {
         Some(format!("&({converted})"))
     }
