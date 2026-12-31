@@ -338,4 +338,10 @@ fn test_php_typed_interface_emitted_for_plugin_bridge() {
         "PHPDoc must type the serde struct param:\n{iface}"
     );
     assert!(iface.contains("@return Doc"), "PHPDoc must type the return:\n{iface}");
+    for method in ["public function name(): string;", "public function version(): string;"] {
+        assert!(
+            iface.contains(method),
+            "the bridge reads `{method}` off a plugin:\n{iface}"
+        );
+    }
 }

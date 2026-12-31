@@ -153,6 +153,7 @@ pub fn emit_test_backend_with_ns(
             setup,
             "    public function name(): string {{ return '{escaped_name}'; }}"
         );
+        let _ = writeln!(setup, "    public function version(): string {{ return '1.0.0'; }}");
     }
 
     // Required methods, and any the fixture authors a value for: the bridge forwards a defaulted
@@ -160,7 +161,7 @@ pub fn emit_test_backend_with_ns(
     // When super_trait is set, name() is already hardcoded above, so exclude it from iteration.
     for method in methods
         .iter()
-        .filter(|m| !(trait_bridge.super_trait.is_some() && m.name == "name"))
+        .filter(|m| !(trait_bridge.super_trait.is_some() && ["name", "version"].contains(&m.name.as_str())))
     {
         // Stubs must match the generated interface signature, which preserves
         // snake_case Rust names verbatim (the interface does not opt into the

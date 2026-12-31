@@ -128,7 +128,7 @@ impl TraitBridgeGenerator for PhpBridgeGenerator {
         };
         let mut required_methods: Vec<&str> = spec.required_methods().iter().map(|m| m.name.as_str()).collect();
         if spec.bridge_config.super_trait.is_some() {
-            required_methods.insert(0, "name");
+            required_methods.splice(0..0, ["name", "version"]);
         }
         let extra_args = spec
             .bridge_config

@@ -16,7 +16,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   (ADR 0042). A callback no call is serving returns an error, a thrown exception reaches the caller, and registrations
   end with the request. A bridge runs callbacks when PHP is not excluded for it: remove `php` or `php:callbacks` from
   `exclude_languages` to enable it. `php:callbacks` still emits lifecycle functions only. Visitor bridges attached
-  through a function parameter are now a configuration error for PHP. The visitor interface takes `array $context` and
+  through a function parameter are now a configuration error for PHP. A plugin interface declares `name()` and
+  `version()`, and registration requires both. The visitor interface takes `array $context` and
   returns `string|array`.
 - The generated mock server can serve TLS: a fixture that uses `{{mock_tls_origin}}` gets an `https://127.0.0.1:<port>`
   sibling of its listener, with a self-signed certificate generated at run time, so a certificate-error fixture needs no

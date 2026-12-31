@@ -296,6 +296,7 @@ mod trait_bridge_tests {
         let expected_setup = concat!(
             "$stub = new class implements DocumentExtractor {\n",
             "    public function name(): string { return 'test-extractor'; }\n",
+            "    public function version(): string { return '1.0.0'; }\n",
             "    public function extract_bytes($content, $mime_type, $config): mixed { return '{}'; }\n",
             "};\n",
         );
