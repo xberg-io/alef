@@ -12,7 +12,7 @@ mod repeat_follow_up;
 mod teardown;
 use inert_refusal::refuse_inert_example;
 
-use crate::core::config::ResolvedCrateConfig;
+use crate::core::config::{Language, ResolvedCrateConfig};
 use crate::e2e::config::E2eConfig;
 use crate::e2e::fixture::Fixture;
 use heck::{ToLowerCamelCase, ToUpperCamelCase};
@@ -63,11 +63,49 @@ pub(super) fn render_test_method(
         )
     };
     let start = out.len();
-    render(out, fixture)?;
-    if kotlin_android_style {
-        teardown::guard(out, start, &teardown::statements(fixture, e2e_config, config));
+    let registers_backend = registers_backend(fixture, e2e_config);
+    if registers_backend && !kotlin_android_style && !crate::backends::kotlin::wraps_java_binding(config) {
+        render_without_interface(out, fixture);
+        return Ok(());
     }
+    render(out, fixture)?;
+    let style = if kotlin_android_style {
+        Language::KotlinAndroid
+    } else {
+        Language::Kotlin
+    };
+    teardown::guard(out, start, &teardown::statements(fixture, e2e_config, config, style));
     repeat_follow_up::render_step_methods(out, fixture, render)
+}
+
+fn registers_backend(fixture: &Fixture, e2e_config: &E2eConfig) -> bool {
+    crate::e2e::codegen::with_follow_up_steps(fixture).any(|step| {
+        let call = e2e_config.resolve_call_for_fixture(
+            step.call.as_deref(),
+            &step.id,
+            &step.resolved_category(),
+            &step.tags,
+            &step.input,
+        );
+        step.resolved_args(call)
+            .iter()
+            .any(|arg| arg.arg_type == "test_backend")
+    })
+}
+
+/// A disabled test saying why the fixture cannot run: without the Java binding there is no
+/// `I<Trait>` for a stub to implement.
+fn render_without_interface(out: &mut String, fixture: &Fixture) {
+    let reason = "the Kotlin (JVM) binding declares no trait interface outside the `jvm` Panama mode";
+    tracing::warn!(fixture = %fixture.id, "skipping the Kotlin (JVM) test: {reason}");
+    let name = fixture.id.to_upper_camel_case();
+    let _ = writeln!(out, "    @Test");
+    let _ = writeln!(
+        out,
+        "    @org.junit.jupiter.api.Disabled(\"{}\")",
+        escape_kotlin(reason)
+    );
+    let _ = writeln!(out, "    fun test{name}() {{}}");
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -196,6 +234,22 @@ fn render_one_method(
             }
         })
         .unwrap_or_else(|| class_name.to_string());
+    // The Kotlin (JVM) wrapper object omits every function whose signature names a trait, so a
+    // backend is registered through the Java facade it wraps.
+    let effective_class_name = if !kotlin_android_style
+        && fixture
+            .resolved_args(call_config)
+            .iter()
+            .any(|arg| arg.arg_type == "test_backend")
+    {
+        format!(
+            "{}.{}",
+            config.java_package(),
+            crate::backends::java::naming::public_class_name(&config.name)
+        )
+    } else {
+        effective_class_name
+    };
     let function_name = effective_function_name.as_str();
     let class_name_for_call = effective_class_name.as_str();
     let result_var = fixture.result_local(call_config, "kotlin");

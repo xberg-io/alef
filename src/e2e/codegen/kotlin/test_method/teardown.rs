@@ -7,7 +7,12 @@ use crate::e2e::escape::escape_kotlin;
 use crate::e2e::fixture::Fixture;
 
 /// One `unregister` statement per stub that the test or one of its `follow_up` calls registers.
-pub(super) fn statements(fixture: &Fixture, e2e_config: &E2eConfig, config: &ResolvedCrateConfig) -> Vec<String> {
+pub(super) fn statements(
+    fixture: &Fixture,
+    e2e_config: &E2eConfig,
+    config: &ResolvedCrateConfig,
+    language: Language,
+) -> Vec<String> {
     let mut statements = Vec::new();
     for step in with_follow_up_steps(fixture) {
         let call = e2e_config.resolve_call_for_fixture(
@@ -20,14 +25,27 @@ pub(super) fn statements(fixture: &Fixture, e2e_config: &E2eConfig, config: &Res
         for arg in call.args.iter().filter(|arg| arg.arg_type == "test_backend") {
             let registered = config
                 .trait_bridges_for(Language::Kotlin)
-                .find(|bridge| Some(&bridge.trait_name) == arg.trait_name.as_ref() && bridge.unregister_fn.is_some());
-            let Some(bridge) = registered else {
+                .filter(|bridge| Some(&bridge.trait_name) == arg.trait_name.as_ref())
+                .find_map(|bridge| Some((bridge, bridge.unregister_fn.as_deref()?)));
+            let Some((bridge, unregister_fn)) = registered else {
                 continue;
             };
-            let object = crate::backends::kotlin_android::naming::bridge_object_name(&bridge.trait_name);
-            let unregister = crate::backends::kotlin_android::trait_bridge::UNREGISTER_METHOD;
+            let unregister = if language == Language::KotlinAndroid {
+                format!(
+                    "{}.{}",
+                    crate::backends::kotlin_android::naming::bridge_object_name(&bridge.trait_name),
+                    crate::backends::kotlin_android::trait_bridge::UNREGISTER_METHOD
+                )
+            } else {
+                format!(
+                    "{}.{}.{}",
+                    config.java_package(),
+                    crate::backends::java::naming::public_class_name(&config.name),
+                    crate::codegen::naming::to_java_name(unregister_fn)
+                )
+            };
             let name = escape_kotlin(&stub_returns::backend_name(&step));
-            let statement = format!("{object}.{unregister}(\"{name}\")");
+            let statement = format!("{unregister}(\"{name}\")");
             if !statements.contains(&statement) {
                 statements.push(statement);
             }

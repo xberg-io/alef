@@ -410,7 +410,7 @@ jobs:
         if: runner.os != 'Windows'
         timeout-minutes: 30
         run: mise run test:run -- --test ffi_trait_optional_params_native -- --ignored --test-threads=1 --nocapture
-      - name: Generated Go, Java and C# suites reach an authored OCR stub
+      - name: Generated Go, Java, C# and Kotlin suites reach an authored OCR stub
         if: runner.os != 'Windows'
         run: mise run test:run -- --test e2e_ocr_stub_native -- --ignored --test-threads=1 --nocapture
       - name: Typed enum and config arguments in C and Zig snippets

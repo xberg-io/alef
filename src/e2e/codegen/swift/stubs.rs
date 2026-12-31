@@ -28,9 +28,7 @@ pub(in crate::e2e::codegen) fn emit_test_backend_with_opaque_types(
     enums: &[crate::core::ir::EnumDef],
     opaque_types: &std::collections::HashSet<String>,
 ) -> TestBackendEmission {
-    use crate::backends::swift::type_map::SwiftMapper;
     use crate::codegen::defaults::language_defaults;
-    use crate::codegen::type_mapper::TypeMapper as _;
     use heck::{ToLowerCamelCase, ToUpperCamelCase};
     use std::fmt::Write as _;
 
@@ -43,7 +41,6 @@ pub(in crate::e2e::codegen) fn emit_test_backend_with_opaque_types(
     let plugin_name = stub_returns::backend_name(fixture);
 
     let defaults = language_defaults("swift");
-    let mapper = SwiftMapper;
 
     // The protocol spells every struct and enum in the trait's signatures as JSON text.
     let mut json_types = std::collections::HashSet::new();
@@ -75,19 +72,13 @@ pub(in crate::e2e::codegen) fn emit_test_backend_with_opaque_types(
     for method in methods {
         let method_name = method.name.to_lower_camel_case();
 
-        // Build parameter list. Named types (excluded/internal) are marshalled as String in trait bridges.
-        let params: Vec<String> = method
-            .params
-            .iter()
-            .map(|param| {
-                let param_type = match &param.ty {
-                    crate::core::ir::TypeRef::Named(_) => "String".to_string(),
-                    _ => mapper.map_type(&param.ty).to_string(),
-                };
-                format!("{}: {}", param.name.to_lower_camel_case(), param_type)
-            })
-            .collect();
-        let params_str = params.join(", ");
+        // The protocol's own parameter spelling, over the same set of JSON-marshalled types.
+        let params_str =
+            crate::backends::swift::gen_bindings::trait_bridge::swift_method_param_list(&method.params, &json_types)
+                .into_iter()
+                .map(|(name, ty)| format!("{name}: {ty}"))
+                .collect::<Vec<_>>()
+                .join(", ");
 
         // A `&mut` DTO write-back method returns the optional updated document to the bridge
         // (`nil` leaves it unchanged). The generated protocol declares its JSON-marshalled
@@ -102,7 +93,8 @@ pub(in crate::e2e::codegen) fn emit_test_backend_with_opaque_types(
         let body = match (authored, &method.return_type) {
             (Some(value), ty) => {
                 let ty = writeback.map_or(ty, |param| &param.ty);
-                authored::expression(value, ty, &return_type).unwrap_or_else(|| unauthored(fixture, &method.name))
+                authored::expression(value, ty, &return_type)
+                    .unwrap_or_else(|| unauthored(fixture, &method.name, &return_type))
             }
             (None, _) if writeback.is_some() => "nil".to_string(),
             (None, crate::core::ir::TypeRef::Named(name)) => match stub_returns::default_variant(enums, name) {
@@ -110,7 +102,7 @@ pub(in crate::e2e::codegen) fn emit_test_backend_with_opaque_types(
                     let json = serde_json::Value::String(variant).to_string();
                     format!("\"{}\"", escape_swift(&json))
                 }
-                None => unauthored(fixture, &method.name),
+                None => unauthored(fixture, &method.name, &return_type),
             },
             (None, ty) => {
                 // A stub that reports "zero of everything" is indistinguishable from a broken
@@ -154,9 +146,14 @@ pub(in crate::e2e::codegen) fn emit_test_backend_with_opaque_types(
 
 /// A body that fails the running test, naming the value the fixture has to author. A method with
 /// no return value to fall back on still has to return JSON text.
-fn unauthored(fixture: &crate::e2e::fixture::Fixture, method: &str) -> String {
-    let message = stub_returns::must_author("swift", &fixture.id, method);
-    format!("XCTFail(\"{}\"); return \"null\"", escape_swift(&message))
+fn unauthored(fixture: &crate::e2e::fixture::Fixture, method: &str, return_type: &str) -> String {
+    let message = escape_swift(&stub_returns::must_author("swift", &fixture.id, method));
+    // Only a JSON-text method has a value to return after recording the failure.
+    if return_type.starts_with("String") {
+        format!("XCTFail(\"{message}\"); return \"null\"")
+    } else {
+        format!("fatalError(\"{message}\")")
+    }
 }
 
 #[cfg(test)]

@@ -232,31 +232,19 @@ fn emit_trait_methods(
         emit_kdoc_pub(body, &method.doc, "    ");
         let suspend_keyword = if method.is_async { "suspend " } else { "" };
         let method_name = to_lower_camel(&method.name);
-        let params = method
-            .params
+        let (params, return_type) = method_signature_types(
+            bridge,
+            method,
+            &visible_type_names,
+            &opaque_type_names,
+            &|name| is_hidden_type(api, name),
+            imports,
+        );
+        let params = params
             .iter()
-            .map(|param| {
-                let name = to_lower_camel(&param.name);
-                let ty_ref = substitute_trait_carrier_type(api, bridge, &param.ty);
-                let ty = kotlin_type_str_visible(&ty_ref, param.optional, &visible_type_names, imports);
-                format!("{name}: {ty}")
-            })
+            .map(|(name, ty)| format!("{name}: {ty}"))
             .collect::<Vec<_>>()
             .join(", ");
-        let return_type_ref = substitute_trait_carrier_type(api, bridge, &method.return_type);
-        let return_type = if let Some(wback) =
-            crate::codegen::generators::trait_bridge::writeback_param(method, &opaque_type_names)
-        {
-            // A `&mut` DTO post-processor returns the (optionally) updated value so the bridge
-            // can write it back; `null` means the host left it unchanged.
-            let wb_ref = substitute_trait_carrier_type(api, bridge, &wback.ty);
-            format!(
-                "{}?",
-                kotlin_type_str_visible(&wb_ref, false, &visible_type_names, imports)
-            )
-        } else {
-            kotlin_type_str_visible(&return_type_ref, false, &visible_type_names, imports)
-        };
         let mut signature = format_method_signature(suspend_keyword, &method_name, &params, &return_type);
         if method.has_default_impl {
             let message = format!("I{}.{} is not overridden", trait_def.name, method_name);
@@ -292,33 +280,59 @@ fn kotlin_type_str_visible(
     }
 }
 
-fn substitute_trait_carrier_type(api: &ApiSurface, bridge: &TraitBridgeConfig, ty: &TypeRef) -> TypeRef {
-    match ty {
-        TypeRef::Named(name) if should_project_trait_carrier(api, bridge, name) => TypeRef::Named(
-            bridge
-                .result_type
-                .as_ref()
-                .expect("checked by should_project_trait_carrier")
-                .clone(),
-        ),
-        TypeRef::Optional(inner) => TypeRef::Optional(Box::new(substitute_trait_carrier_type(api, bridge, inner))),
-        TypeRef::Vec(inner) => TypeRef::Vec(Box::new(substitute_trait_carrier_type(api, bridge, inner))),
-        TypeRef::Map(key, value) => TypeRef::Map(
-            Box::new(substitute_trait_carrier_type(api, bridge, key)),
-            Box::new(substitute_trait_carrier_type(api, bridge, value)),
-        ),
-        other => other.clone(),
-    }
+/// The parameter names with their Kotlin types, and the return type, that `I<Trait>` declares for
+/// `method`. `is_hidden` says whether the binding declares no type of that name.
+pub(crate) fn method_signature_types(
+    bridge: &TraitBridgeConfig,
+    method: &crate::core::ir::MethodDef,
+    visible_type_names: &std::collections::HashSet<&str>,
+    opaque_type_names: &std::collections::HashSet<String>,
+    is_hidden: &dyn Fn(&str) -> bool,
+    imports: &mut BTreeSet<String>,
+) -> (Vec<(String, String)>, String) {
+    let render = |ty: &TypeRef, optional: bool, imports: &mut BTreeSet<String>| {
+        let ty = substitute_trait_carrier_type(bridge, is_hidden, ty);
+        kotlin_type_str_visible(&ty, optional, visible_type_names, imports)
+    };
+    let params = method
+        .params
+        .iter()
+        .map(|param| (to_lower_camel(&param.name), render(&param.ty, param.optional, imports)))
+        .collect();
+    let writeback = crate::codegen::generators::trait_bridge::writeback_param(method, opaque_type_names);
+    // A `&mut` DTO post-processor returns the (optionally) updated value so the bridge can write
+    // it back; `null` means the host left it unchanged.
+    let return_type = match writeback {
+        Some(param) => format!("{}?", render(&param.ty, false, imports)),
+        None => render(&method.return_type, false, imports),
+    };
+    (params, return_type)
 }
 
-fn should_project_trait_carrier(api: &ApiSurface, bridge: &TraitBridgeConfig, type_name: &str) -> bool {
-    bridge.context_type.as_deref() == Some(type_name)
-        && bridge.result_type.is_some()
-        && (api.excluded_type_paths.contains_key(type_name)
-            || api
-                .types
-                .iter()
-                .any(|typ| typ.name == type_name && (typ.binding_excluded || typ.is_opaque)))
+/// Whether the API surface has no type of this name that a trait signature could spell.
+fn is_hidden_type(api: &ApiSurface, name: &str) -> bool {
+    api.excluded_type_paths.contains_key(name)
+        || api
+            .types
+            .iter()
+            .any(|typ| typ.name == name && (typ.binding_excluded || typ.is_opaque))
+}
+
+fn substitute_trait_carrier_type(
+    bridge: &TraitBridgeConfig,
+    is_hidden: &dyn Fn(&str) -> bool,
+    ty: &TypeRef,
+) -> TypeRef {
+    let substitute = |ty: &TypeRef| Box::new(substitute_trait_carrier_type(bridge, is_hidden, ty));
+    match ty {
+        TypeRef::Named(name) if bridge.context_type.as_deref() == Some(name.as_str()) && is_hidden(name) => {
+            bridge.result_type.clone().map_or_else(|| ty.clone(), TypeRef::Named)
+        }
+        TypeRef::Optional(inner) => TypeRef::Optional(substitute(inner)),
+        TypeRef::Vec(inner) => TypeRef::Vec(substitute(inner)),
+        TypeRef::Map(key, value) => TypeRef::Map(substitute(key), substitute(value)),
+        other => other.clone(),
+    }
 }
 
 #[cfg(test)]

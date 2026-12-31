@@ -595,6 +595,17 @@ fn emit_streaming_client_method(adapter: &crate::core::config::AdapterConfig, ou
 
 const BRIDGE_ALIAS: &str = "Bridge";
 
+/// Whether the Kotlin package wraps the Java binding, whose `I<Trait>` interfaces and facade are
+/// then how a JVM host registers a backend.
+pub(crate) fn wraps_java_binding(config: &ResolvedCrateConfig) -> bool {
+    config.kotlin.as_ref().and_then(|k| k.mode.as_deref()) != Some("kmp")
+        && config.kotlin_ffi_style() != KotlinFfiStyle::Jni
+        && config
+            .kotlin
+            .as_ref()
+            .is_none_or(|k| matches!(k.target, KotlinTarget::Jvm))
+}
+
 pub struct KotlinBackend;
 
 impl Backend for KotlinBackend {

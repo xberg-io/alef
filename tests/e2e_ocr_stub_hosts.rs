@@ -18,6 +18,10 @@ const RECEIPT: &str = r#"{"id":"invokes_backend","description":"the registered b
     "assertions":[{"type":"equals","value":"receipt from the stub"}]}]}"#;
 
 fn generate(language: &str, test_file: &str) -> String {
+    generate_with(language, test_file, "")
+}
+
+fn generate_with(language: &str, test_file: &str, host_config: &str) -> String {
     let directory = tempfile::tempdir().expect("tempdir");
     let fixtures = directory.path().join("fixtures/contract");
     std::fs::create_dir_all(&fixtures).expect("fixtures directory");
@@ -37,6 +41,7 @@ super_trait = "Plugin"
 register_fn = "register_backend"
 unregister_fn = "unregister_backend"
 
+{host_config}
 [crates.e2e]
 fixtures = '{fixtures}'
 output = "e2e"
@@ -72,13 +77,15 @@ type = "string"
     .expect("config parses");
     let resolved = config.clone().resolve().expect("config resolves").remove(0);
     let e2e = config.crates[0].e2e.clone().expect("e2e config");
-    let method = |name: &str, parameter: TypeRef, return_type: TypeRef| MethodDef {
+    let parameter = |name: &str, ty: TypeRef, optional: bool| ParamDef {
         name: name.to_string(),
-        params: vec![ParamDef {
-            name: "input".to_string(),
-            ty: parameter,
-            ..ParamDef::default()
-        }],
+        ty,
+        optional,
+        ..ParamDef::default()
+    };
+    let method = |name: &str, params: Vec<ParamDef>, return_type: TypeRef| MethodDef {
+        name: name.to_string(),
+        params,
         return_type,
         error_type: None,
         ..MethodDef::default()
@@ -90,10 +97,18 @@ type = "string"
         methods: vec![
             method(
                 "supports_language",
-                TypeRef::String,
+                vec![parameter("input", TypeRef::String, false)],
                 TypeRef::Primitive(PrimitiveType::Bool),
             ),
-            method("process_image", TypeRef::String, TypeRef::Named("Document".to_string())),
+            method(
+                "process_image",
+                vec![
+                    parameter("input", TypeRef::String, false),
+                    parameter("options", TypeRef::Named("Document".to_string()), false),
+                    parameter("hint", TypeRef::String, true),
+                ],
+                TypeRef::Named("Document".to_string()),
+            ),
         ],
         ..TypeDef::default()
     };
@@ -219,14 +234,14 @@ const SWIFT_PROTOCOL: &str = r#"public protocol SwiftPluginBridge {
 
 public protocol SwiftBackendBridge: SwiftPluginBridge {
     func supportsLanguage(input: String) -> Bool
-    func processImage(input: String) -> String
+    func processImage(input: String, options: String, hint: String?) -> String
 }
 "#;
 
 fn swift_binding(asks_backend: bool) -> String {
     let body = if asks_backend {
         "    guard let backend = registered, backend.supportsLanguage(input: \"xx\") else { return \"declined\" }\n\
-         \x20   let document = backend.processImage(input: path)\n\
+         \x20   let document = backend.processImage(input: path, options: \"{}\", hint: nil)\n\
          \x20   let fields = try JSONSerialization.jsonObject(with: Data(document.utf8)) as! [String: Any]\n\
          \x20   return fields[\"content\"] as! String\n"
     } else {
@@ -333,7 +348,7 @@ const KOTLIN_STAND_INS: &[(&str, &str)] = &[
 fn kotlin_binding(package: &str, asks_backend: bool) -> String {
     let body = if asks_backend {
         "val backend = registered\n\
-         \x20       return if (backend != null && backend.supportsLanguage(\"xx\")) backend.processImage(path).content else \"declined\""
+         \x20       return if (backend != null && backend.supportsLanguage(\"xx\")) backend.processImage(path, Document(\"\"), null).content else \"declined\""
     } else {
         "return \"plain text\""
     };
@@ -342,8 +357,10 @@ fn kotlin_binding(package: &str, asks_backend: bool) -> String {
 
 interface IBackend {{
     fun name(): String
+    // Declared by the binding for every plugin trait, whether or not the IR holds the super-trait.
+    fun version(): String
     fun supportsLanguage(input: String): Boolean
-    fun processImage(input: String): Document
+    fun processImage(input: String, options: Document, hint: String?): Document
 }}
 
 private fun record(line: String) = java.io.File("calls.log").appendText("$line;")
@@ -435,4 +452,23 @@ fn kotlin_android_suite_reaches_the_authored_stub() {
         let output = run(root, "java", &["-Djava.library.path=.", "-jar", "probe.jar"]);
         assert_receipt(&source, root, asks_backend, &output);
     }
+}
+
+#[test]
+fn kotlin_jvm_without_the_java_binding_disables_the_test_and_says_why() {
+    let source = generate_with("kotlin", "ContractTest.kt", "[crates.kotlin]\nffi_style = \"jni\"");
+    assert!(
+        source.contains("@org.junit.jupiter.api.Disabled(\"") && source.contains("declares no trait interface"),
+        "{source}"
+    );
+    assert!(!source.contains("TestStub"), "{source}");
+}
+
+#[test]
+fn kotlin_jvm_registers_a_java_stub_through_the_java_facade() {
+    let source = generate("kotlin", "ContractTest.kt");
+    assert!(
+        source.contains(".registerBackend(TestStubInvokesBackend())"),
+        "{source}"
+    );
 }

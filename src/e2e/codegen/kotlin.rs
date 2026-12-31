@@ -196,6 +196,8 @@ impl E2eCodegen for KotlinE2eCodegen {
             })
             .collect();
 
+        files.extend(stubs::java_stub_files(groups, e2e_config, config, type_defs, enums));
+
         for group in groups {
             let active: Vec<&Fixture> = group
                 .fixtures

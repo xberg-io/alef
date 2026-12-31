@@ -8,7 +8,9 @@ mod ffi_cancel;
 use alef::backends::csharp::CsharpBackend;
 use alef::backends::go::GoBackend;
 use alef::backends::java::JavaBackend;
+use alef::backends::kotlin::KotlinBackend;
 use alef::core::backend::Backend;
+use alef::core::config::KotlinTarget;
 use alef::core::config::e2e::E2eConfig;
 use alef::core::config::{Language, ResolvedCrateConfig};
 use alef::core::ir::ApiSurface;
@@ -24,8 +26,8 @@ module = "example.com/sample"
 [[crates.trait_bridges]]
 trait_name = "OcrBackend"
 super_trait = "Plugin"
-register_fn = "register_ocr_backend"
-unregister_fn = "unregister_ocr_backend"
+register_fn = "register_backend"
+unregister_fn = "unregister_backend"
 registry_getter = "sample_core::registry"
 "#;
 
@@ -33,7 +35,7 @@ const RECEIPT: &str = "receipt from the stub";
 
 fn fixture(extract: &str) -> String {
     format!(
-        r#"{{"id":"invokes_backend","description":"the registered backend is called","call":"register_ocr_backend",
+        r#"{{"id":"invokes_backend","description":"the registered backend is called","call":"register_backend",
   "input":{{"backend":{{"name":"test-backend","supports_language":true,
     "process_image":{{"content":"{RECEIPT}","page_count":1}}}}}},
   "follow_up":[{{"call":"{extract}","input":{{"path":"page.png"}},
@@ -68,11 +70,11 @@ output = "e2e"
 function = "extract_file"
 module = "sample"
 
-[calls.register_ocr_backend]
-function = "register_ocr_backend"
+[calls.register_backend]
+function = "register_backend"
 returns_void = true
 returns_result = true
-[[calls.register_ocr_backend.args]]
+[[calls.register_backend.args]]
 name = "backend"
 field = "input.backend"
 type = "test_backend"
@@ -106,7 +108,8 @@ fn native() -> Suite {
     let root = tempfile::tempdir().expect("native fixture");
     let (mut api, mut config) = ffi_cancel::prepare_with(root.path(), CORE, CONFIG);
     // The e2e projects name the package after this version.
-    config.version_from = root.path().join("crates/sample-core/Cargo.toml").display().to_string();
+    config.workspace_root = Some(root.path().to_path_buf());
+    config.version_from = "crates/sample-core/Cargo.toml".to_string();
     config.error_type = Some("OcrError".to_string());
     config.languages.push(Language::Go);
     config.package_metadata.get_or_insert_default().repository = Some("https://example.com/sample".to_string());
@@ -222,10 +225,8 @@ fn generated_go_suite_reaches_the_authored_stub() {
     });
 }
 
-#[test]
-#[ignore = "requires Cargo FFI dependencies, a JDK 25 and Maven"]
-fn generated_java_suite_reaches_the_authored_stub() {
-    let suite = native();
+/// Generate the Java package and build the jar the JVM e2e projects depend on.
+fn java_binding(suite: &Suite) {
     let root = suite.root.path();
     let mut files = JavaBackend
         .generate_bindings(&suite.api, &suite.config)
@@ -235,7 +236,7 @@ fn generated_java_suite_reaches_the_authored_stub() {
             .generate_public_api(&suite.api, &suite.config)
             .expect("facade"),
     );
-    scaffold(&suite, Language::Java);
+    scaffold(suite, Language::Java);
     for file in files {
         write(&root.join(&file.path), &file.content);
     }
@@ -252,12 +253,163 @@ fn generated_java_suite_reaches_the_authored_stub() {
             ])
             .current_dir(root.join("packages/java")),
     );
+}
+
+#[test]
+#[ignore = "requires Cargo FFI dependencies, a JDK 25 and Maven"]
+fn generated_java_suite_reaches_the_authored_stub() {
+    let suite = native();
+    java_binding(&suite);
     let library = suite.library.display().to_string();
     suite.check("java", |project| {
         let mut command = alef::core::tool_command("mvn");
         command
             .args(["--batch-mode", "--quiet", "test"])
             .arg(format!("-Dsample_ffi.library.path={library}"))
+            .current_dir(project);
+        command
+    });
+}
+
+/// JUnit, `kotlin.test` and coroutines reduced to what the binding and the generated class call.
+const KOTLIN_STAND_INS: &[(&str, &str)] = &[
+    ("Junit.kt", "package org.junit.jupiter.api\n\nannotation class Test\n"),
+    (
+        "Assertions.kt",
+        r#"package kotlin.test
+
+fun assertEquals(expected: Any?, actual: Any?, message: String = "") {
+    if (expected != actual) throw AssertionError("expected $expected, got $actual")
+}
+
+fun assertTrue(condition: Boolean, message: String = "") {
+    if (!condition) throw AssertionError(message)
+}
+
+fun assertFalse(condition: Boolean, message: String = "") = assertTrue(!condition, message)
+
+fun assertFailsWith(block: () -> Unit) = assertTrue(runCatching(block).isFailure)
+"#,
+    ),
+    (
+        "Coroutines.kt",
+        r#"package kotlinx.coroutines
+
+object Dispatchers {
+    val IO = Any()
+}
+
+suspend fun <T> withContext(context: Any, block: suspend () -> T): T = block()
+"#,
+    ),
+];
+
+#[test]
+#[ignore = "requires Cargo FFI dependencies, a JDK 25, Maven and kotlinc"]
+fn generated_kotlin_suite_reaches_the_authored_stub() {
+    let mut suite = native();
+    // The shared fixture configures Kotlin/Native, which wraps no Java binding.
+    suite.config.kotlin.as_mut().expect("kotlin config").target = KotlinTarget::Jvm;
+    let root = suite.root.path();
+    java_binding(&suite);
+    let mut binding = Vec::new();
+    for file in KotlinBackend
+        .generate_bindings(&suite.api, &suite.config)
+        .expect("bindings")
+    {
+        let path = root.join(&file.path);
+        write(&path, &file.content);
+        if path.extension().is_some_and(|extension| extension == "kt") {
+            binding.push(path);
+        }
+    }
+    assert!(!binding.is_empty(), "no Kotlin binding sources");
+    let java = root.join("packages/java");
+    let dependencies = root.join("classpath.txt");
+    ffi_cancel::run(
+        alef::core::tool_command("mvn")
+            .args(["--batch-mode", "--quiet", "dependency:build-classpath"])
+            .arg(format!("-Dmdep.outputFile={}", dependencies.display()))
+            .current_dir(&java),
+    );
+    let separator = if cfg!(windows) { ";" } else { ":" };
+    let classpath = [
+        std::fs::read_to_string(&dependencies).expect("classpath"),
+        java.join("target/classes").display().to_string(),
+    ]
+    .join(separator);
+    let stand_ins: Vec<PathBuf> = KOTLIN_STAND_INS
+        .iter()
+        .map(|(name, content)| {
+            let path = root.join("stand-ins").join(name);
+            write(&path, content);
+            path
+        })
+        .collect();
+    let library = suite.library.display().to_string();
+    suite.check("kotlin", |project| {
+        let sources = |directory: &str, extension: &str| -> Vec<PathBuf> {
+            let mut pending = vec![project.join(directory)];
+            let mut found = Vec::new();
+            while let Some(directory) = pending.pop() {
+                for entry in std::fs::read_dir(directory).into_iter().flatten().flatten() {
+                    if entry.path().is_dir() {
+                        pending.push(entry.path());
+                    } else if entry.path().extension().is_some_and(|found| found == extension) {
+                        found.push(entry.path());
+                    }
+                }
+            }
+            found
+        };
+        let stubs = sources("src/test/java", "java");
+        let tests = sources("src/test/kotlin", "kt");
+        assert!(
+            !stubs.is_empty() && !tests.is_empty(),
+            "no Kotlin sources under {project:?}"
+        );
+        let classes = project.join("classes");
+        ffi_cancel::run(
+            alef::core::tool_command("javac")
+                .args(["-cp", &classpath, "-d"])
+                .arg(&classes)
+                .args(&stubs),
+        );
+        let classpath = [classpath.clone(), classes.display().to_string()].join(separator);
+        let package = std::fs::read_to_string(&tests[0])
+            .expect("test source")
+            .lines()
+            .find_map(|line| line.strip_prefix("package "))
+            .expect("package clause")
+            .to_string();
+        write(
+            &project.join("Probe.kt"),
+            &format!("fun main() {{\n    {package}.ContractTest().testInvokesBackend()\n}}\n"),
+        );
+        let jar = project.join("probe.jar");
+        ffi_cancel::run(
+            alef::core::tool_command("kotlinc")
+                .args(&binding)
+                .args(&tests)
+                .arg(project.join("Probe.kt"))
+                .args(&stand_ins)
+                .args([
+                    "-Xallow-kotlin-package",
+                    "-jvm-target",
+                    "21",
+                    "-include-runtime",
+                    "-cp",
+                    &classpath,
+                    "-d",
+                ])
+                .arg(&jar),
+        );
+        let mut command = alef::core::tool_command("java");
+        command
+            .arg(format!("-Dsample_ffi.library.path={library}"))
+            .args(["--enable-native-access=ALL-UNNAMED", "-cp"])
+            .arg([jar.display().to_string(), classpath].join(separator))
+            .arg("ProbeKt")
             .current_dir(project);
         command
     });
@@ -278,10 +430,7 @@ fn generated_csharp_suite_reaches_the_authored_stub() {
     // The e2e project copies the native library of its platform out of the package.
     let file_name = suite.library.file_name().expect("library name");
     for rid in ["osx-arm64", "linux-x64", "linux-arm64"] {
-        let native = root
-            .join("packages/csharp/SampleCore/runtimes")
-            .join(rid)
-            .join("native");
+        let native = root.join("packages/csharp/Sample/runtimes").join(rid).join("native");
         std::fs::create_dir_all(&native).expect("native directory");
         std::fs::copy(&suite.library, native.join(file_name)).expect("native library");
     }

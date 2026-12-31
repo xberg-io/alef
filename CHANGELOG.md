@@ -131,7 +131,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   a failed assertion (#1403). An authored `0` is no longer replaced by `1`, and the stub is registered under the
   fixture's backend name. A struct return Java or Swift has no default for now fails the test until the fixture
   authors it, as does a data enum return in C# and Kotlin Android. Kotlin Android imports the stub interface of
-  every bridge, not only of six fixed names. The Kotlin JVM target still has no test stubs.
+  every bridge, not only of six fixed names.
+- Kotlin JVM: E2E suites render trait-bridge fixtures instead of panicking during generation (#1403). The stub is a
+  Java class implementing the Java binding's `I<Trait>`, registered through its facade. In `kmp`, JNI, native and
+  multiplatform modes the test is disabled with the reason, and a Kotlin JVM snippet for such a fixture is an error.
+- Swift and Kotlin Android E2E stubs declare the parameter and return types of the binding's protocol or interface,
+  including `version()`, and a `&mut` write-back method returns the authored value.
+- Swift: a fallible trait bridge method returns `{"ok": ...}` in the shape Rust decodes. Structs, maps, `Vec`, bytes
+  and optional results were encoded twice and every such call failed (#1495).
+- A trait bridge `register_fn` other than `register_<trait>` no longer breaks the Java facade, binds a symbol the FFI
+  crate does not export in Java, C# and Zig, or makes Go E2E suites call a function Go does not declare (#1492).
+- C#: E2E projects copy native libraries from beside the referenced `[packages.csharp] path` project (#1493).
+- A relative `version_from` is read under `workspace_root` when that is configured, not the current directory (#1494).
 - C#: the `TestSetup.cs` of an e2e suite that registers or clears trait bridges compiles with the pinned xunit 4,
   which rejects `CollectionBehavior(DisableTestParallelization = true)` as an error.
 - Go, Java, C#, Zig, Swift and Kotlin E2E tests and snippets leave out, with a warning, a call the configured

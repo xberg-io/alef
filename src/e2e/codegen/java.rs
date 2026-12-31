@@ -367,6 +367,7 @@ impl E2eCodegen for JavaCodegen {
 }
 
 mod args;
+pub(in crate::e2e::codegen) use args::bridge_stub;
 mod assertion_mock_capture;
 mod assertion_wildcard;
 mod assertions;

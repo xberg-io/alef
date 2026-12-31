@@ -14,7 +14,7 @@
 //! `KotlinFfiStyle::Jni` here.
 
 mod module_facade;
-mod trait_interfaces;
+pub(crate) mod trait_interfaces;
 
 use crate::core::config::Language;
 
