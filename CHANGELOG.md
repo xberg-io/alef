@@ -65,6 +65,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `Cow<str>` keys, is collected into that type (#1454).
 - Python: `api.py` imports the extension relative to its package, so a package installed only under
   a namespace, such as `vendor.sample`, can be imported (#1461).
+- Python: a trait-bridge host receives the public dataclass the package exports, not the native object (#1463).
 - Python: a dataclass field holding a map of dataclasses or enums, including `HashMap<String, Vec<Nested>>`, converts
   to the native class instead of raising `TypeError` (#1415).
 - Python: the accessors of a data enum with a single variant no longer emit an unreachable `_` arm, which failed the

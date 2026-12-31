@@ -315,6 +315,12 @@ impl Backend for ConfiguredPyo3Backend {
 
         let public_dataclasses =
             natively_accepted_dataclasses(api, &config.dto, &public_files::python_reexported_types(config));
+        if !public_dataclasses.is_empty() || !active_trait_bridges.is_empty() {
+            builder.add_item(&crate::backends::pyo3::template_env::render(
+                "package_record.rs.jinja",
+                crate::alef_context! { package => public_files::python_package_name(config) },
+            ));
+        }
         if !public_dataclasses.is_empty() {
             let dataclasses: Vec<_> = public_dataclasses
                 .iter()
@@ -990,7 +996,7 @@ impl Backend for ConfiguredPyo3Backend {
             builder.add_item(&crate::backends::pyo3::template_env::render(
                 "trait_bridge/options_from_native_helper.jinja",
                 crate::alef_context! {
-                    options_module => format!("{}.options", config.python_module_name()),
+                    package => public_files::python_package_name(config),
                     py_to_json_helper => crate::codegen::generators::dto_coercion::PYO3_PY_TO_JSON_HELPER,
                 },
             ));

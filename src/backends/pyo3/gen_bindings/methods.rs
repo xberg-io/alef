@@ -26,7 +26,10 @@ pub(super) fn gen_module_init(module_name: &str, api: &ApiSurface, config: &Reso
     ];
 
     let reexported = super::public_files::python_reexported_types(config);
-    if !super::natively_accepted_dataclasses(api, &config.dto, &reexported).is_empty() {
+    // Both the constructors and the trait-bridge helper import the public package by this name. ~keep
+    if !active_trait_bridges.is_empty()
+        || !super::natively_accepted_dataclasses(api, &config.dto, &reexported).is_empty()
+    {
         lines.push("    alef_record_package(m)?;".to_string());
     }
 
