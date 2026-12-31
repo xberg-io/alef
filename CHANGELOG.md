@@ -45,7 +45,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Breaking:** generation fails, naming the item, for a `&mut` DTO parameter whose writes the binding would drop.
   Before, the binding built (or generated code that did not compile) and the core's changes never reached the caller.
   This covers every method taking a DTO by `&mut`; every free function doing so in the Ruby, wasm, R, Elixir, Kotlin
-  Android, JNI, C# and Zig bindings; and lists of DTOs by `&mut` in every binding, the C ABI included. A unit free
+  Android, JNI, C# and Zig bindings; and, in every binding, the C ABI included, any list, map, string, path or JSON
+  value by `&mut` (`&mut Vec<_>`, `&mut HashMap<_, _>`, `&mut String`, `&mut PathBuf`, `&mut serde_json::Value`,
+  optional or not). A unit free
   function with one required `&mut` DTO still returns the updated value in the Python, Node, PHP, Dart, Swift, Go,
   Java and Kotlin bindings, and C callers still see writes through the handle. Change the core signature to take the
   value by move and return it, or exclude the item (`[crates.<language>] exclude_functions`,
@@ -65,8 +67,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   newtype or a list of them compile (#1469, #1475).
 - Non-opaque struct methods taking a list of strings compile in the Python, Ruby and R bindings instead of emitting
   `compile_error!`, and in the Swift bindings, which pass it as JSON text (#1469, #1475).
-- `&mut` maps of any container, and maps of structs or enums, compile as parameters in the Node, PHP, Elixir, Dart,
-  wasm, JNI, Swift and C bindings. Writes through `&mut` to a map do not reach the caller (#1464).
+- Maps of structs or enums, and `AHashMap`s, compile as parameters in the Node, PHP, Elixir, Dart, wasm, JNI, Swift
+  and C bindings (#1464).
 - Node: generation fails, naming the item, for a method of an opaque type that takes a DTO or a list of DTOs by `&mut`.
   Node and Python: the same for a free function, and Python for an opaque method, that takes a list of DTOs or an
   optional DTO by `&mut`. The generated binding did not compile.

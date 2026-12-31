@@ -28,26 +28,6 @@ impl Store {
         Store
     }
 
-    /// tree_mut.
-    pub fn tree_mut(&self, extra: &mut BTreeMap<String, String>) -> u32 {
-        extra.len() as u32
-    }
-
-    /// tree_maybe_mut.
-    pub fn tree_maybe_mut(&self, extra: Option<&mut BTreeMap<String, String>>) -> u32 {
-        extra.map_or(0, |map| map.len() as u32)
-    }
-
-    /// ahash_mut.
-    pub fn ahash_mut(&self, extra: &mut AHashMap<String, String>) -> u32 {
-        extra.len() as u32
-    }
-
-    /// ahash_maybe_mut.
-    pub fn ahash_maybe_mut(&self, extra: Option<&mut AHashMap<String, String>>) -> u32 {
-        extra.map_or(0, |map| map.len() as u32)
-    }
-
     /// ahash_lent.
     pub fn ahash_lent(&self, extra: &AHashMap<String, String>) -> u32 {
         extra.len() as u32
@@ -55,16 +35,6 @@ impl Store {
 
     /// ahash_maybe_lent.
     pub fn ahash_maybe_lent(&self, extra: Option<&AHashMap<String, String>>) -> u32 {
-        extra.map_or(0, |map| map.len() as u32)
-    }
-
-    /// hash_mut.
-    pub fn hash_mut(&self, extra: &mut HashMap<String, String>) -> u32 {
-        extra.len() as u32
-    }
-
-    /// hash_maybe_mut.
-    pub fn hash_maybe_mut(&self, extra: Option<&mut HashMap<String, String>>) -> u32 {
         extra.map_or(0, |map| map.len() as u32)
     }
 
@@ -127,36 +97,6 @@ impl Store {
     pub fn hash_enum_maybe_lent(&self, extra: Option<&HashMap<String, Mode>>) -> u32 {
         extra.map_or(0, |map| map.len() as u32)
     }
-}
-
-/// tree_mut.
-pub fn free_tree_mut(extra: &mut BTreeMap<String, String>) -> u32 {
-    extra.len() as u32
-}
-
-/// tree_maybe_mut.
-pub fn free_tree_maybe_mut(extra: Option<&mut BTreeMap<String, String>>) -> u32 {
-    extra.map_or(0, |map| map.len() as u32)
-}
-
-/// ahash_mut.
-pub fn free_ahash_mut(extra: &mut AHashMap<String, String>) -> u32 {
-    extra.len() as u32
-}
-
-/// ahash_maybe_mut.
-pub fn free_ahash_maybe_mut(extra: Option<&mut AHashMap<String, String>>) -> u32 {
-    extra.map_or(0, |map| map.len() as u32)
-}
-
-/// hash_mut.
-pub fn free_hash_mut(extra: &mut HashMap<String, String>) -> u32 {
-    extra.len() as u32
-}
-
-/// hash_maybe_mut.
-pub fn free_hash_maybe_mut(extra: Option<&mut HashMap<String, String>>) -> u32 {
-    extra.map_or(0, |map| map.len() as u32)
 }
 
 /// tree_struct_owned.

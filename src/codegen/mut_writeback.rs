@@ -12,7 +12,8 @@
 //! function** in the Python, Node, PHP, Dart, Swift, Go, Java and Kotlin bindings. The binding then
 //! returns the updated `T`. The C ABI takes a handle, so its caller sees writes to a single value
 //! directly. Every other `&mut` DTO shape, including every method, fails generation
-//! ([`reject::Binding::reject_dropped_writes`]) rather than being emitted lossily.
+//! ([`reject::Binding::reject_dropped_writes`]) rather than being emitted lossily, as does every
+//! `&mut` list, map, string, path or JSON value ([`is_mut_copied_param`]).
 
 use crate::adapters::AdapterBodies;
 use crate::core::ir::{ParamDef, TypeDef, TypeRef};
@@ -141,6 +142,31 @@ pub fn is_mut_dto_param(param: &ParamDef, opaque_types: &AHashSet<String>) -> bo
 /// Whether `param` is a `&mut` DTO shape that cannot be written back: a list, or an optional.
 pub fn is_unwritable_mut_dto_param(param: &ParamDef, opaque_types: &AHashSet<String>) -> bool {
     is_mut_dto_param(param, opaque_types) && !is_writeback_param(param, opaque_types)
+}
+
+/// Whether `param` borrows mutably a value every binding copies in from the host (a list, map, string,
+/// path or JSON value), so the core's writes stay in the copy.
+pub fn is_mut_copied_param(param: &ParamDef) -> bool {
+    let value = match &param.ty {
+        TypeRef::Optional(inner) => inner.as_ref(),
+        other => other,
+    };
+    param.is_ref
+        && param.is_mut
+        && matches!(
+            value,
+            TypeRef::Vec(_) | TypeRef::Map(_, _) | TypeRef::String | TypeRef::Path | TypeRef::Json
+        )
+}
+
+/// Whether a method loses the core's writes to `param`: no method writes anything back.
+pub fn loses_method_writes(param: &ParamDef, opaque_types: &AHashSet<String>) -> bool {
+    is_mut_dto_param(param, opaque_types) || is_mut_copied_param(param)
+}
+
+/// Whether a function loses the core's writes to `param` in a binding that returns one `&mut` DTO.
+pub fn loses_function_writes(param: &ParamDef, opaque_types: &AHashSet<String>) -> bool {
+    is_unwritable_mut_dto_param(param, opaque_types) || is_mut_copied_param(param)
 }
 
 /// Fail for the first of `params` that `rejects` matches, naming it and `item`.

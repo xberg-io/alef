@@ -246,3 +246,99 @@ fn function_diagnostic_offers_exclusion_and_no_adapter() {
         );
     }
 }
+
+fn every_backend() -> [(&'static str, &'static dyn Backend); 17] {
+    [
+        ("python", &Pyo3Backend),
+        ("node", &NapiBackend),
+        ("ruby", &MagnusBackend),
+        ("wasm", &WasmBackend),
+        ("elixir", &RustlerBackend),
+        ("r", &ExtendrBackend),
+        ("php", &PhpBackend),
+        ("dart", &DartBackend),
+        ("go", &GoBackend),
+        ("java", &JavaBackend),
+        ("csharp", &CsharpBackend),
+        ("zig", &ZigBackend),
+        ("jni", &JniBackend),
+        ("kotlin", &KotlinBackend),
+        ("kotlin_android", &KotlinAndroidBackend),
+        ("swift", &SwiftBackend),
+        ("ffi", &FfiBackend),
+    ]
+}
+
+/// Shapes whose host value is copied into the core's, so no write can come back.
+fn copied_shapes() -> Vec<ParamDef> {
+    let list = TypeRef::Vec(Box::new(TypeRef::String));
+    let map = |value: TypeRef| TypeRef::Map(Box::new(TypeRef::String), Box::new(value));
+    let shape = |ty: TypeRef| ParamDef { ty, ..record(false) };
+    vec![
+        shape(list),
+        shape(map(TypeRef::String)),
+        shape(map(TypeRef::Named("Record".to_string()))),
+        shape(TypeRef::String),
+        shape(TypeRef::Json),
+        ParamDef {
+            optional: true,
+            ..shape(map(TypeRef::String))
+        },
+    ]
+}
+
+fn function(params: Vec<ParamDef>) -> ApiSurface {
+    let mut api = bump_function();
+    api.functions[0].params = params;
+    api
+}
+
+#[test]
+fn every_backend_rejects_a_list_map_or_string_by_mut_reference() {
+    let mut accepted = Vec::new();
+    for (language, backend) in every_backend() {
+        for param in copied_shapes() {
+            let shape = format!("{:?} optional={}", param.ty, param.optional);
+            if backend
+                .generate_bindings(&function(vec![param.clone()]), &config())
+                .is_ok()
+            {
+                accepted.push(format!("{language} function {shape}"));
+            }
+            // R emits no method that borrows.
+            if language != "r" && backend.generate_bindings(&method(param), &config()).is_ok() {
+                accepted.push(format!("{language} method {shape}"));
+            }
+        }
+    }
+    assert!(accepted.is_empty(), "writes silently lost:\n{}", accepted.join("\n"));
+}
+
+/// A handle declared in `[crates.opaque_types]` or by a trait bridge is not in the API's types.
+#[test]
+fn a_configured_handle_by_mut_reference_is_not_a_dto() {
+    let mut config = config();
+    config
+        .opaque_types
+        .insert("Handle".to_string(), "test_lib::Handle".to_string());
+    let handle = ParamDef {
+        name: "handle".to_string(),
+        ty: TypeRef::Named("Handle".to_string()),
+        ..record(false)
+    };
+    let mut refused = Vec::new();
+    // Python and Node refuse a `&mut` handle for their own reason: they share handles immutably.
+    for (language, backend) in every_backend().into_iter().skip(2) {
+        if let Err(error) = backend.generate_bindings(&function(vec![handle.clone()]), &config) {
+            refused.push(format!("{language} alone: {error}"));
+        }
+        // Swift writes the DTO back, so the handle beside it must not count as a second one. PHP,
+        // Dart, Go, Java and Kotlin have their own, older check that reads only the API's types. ~keep
+        if language == "swift"
+            && let Err(error) = backend.generate_bindings(&function(vec![record(false), handle.clone()]), &config)
+        {
+            refused.push(format!("{language} beside a DTO: {error}"));
+        }
+    }
+    assert!(refused.is_empty(), "over-rejected:\n{}", refused.join("\n"));
+}

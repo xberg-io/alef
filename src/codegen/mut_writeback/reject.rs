@@ -1,13 +1,13 @@
-//! Fails generation for the `&mut` DTO parameters whose writes a binding would drop.
+//! Fails generation for the `&mut` parameters whose writes a binding would drop.
 //!
 //! The PyO3 and NAPI backends reject their own, because they also know which bodies they stub.
 
-use super::{is_mut_dto_param, is_writeback_param, reject_unsupported_writeback};
+use super::{is_mut_copied_param, is_mut_dto_param, is_writeback_param, reject_unsupported_writeback};
 use crate::core::config::{AdapterConfig, ResolvedCrateConfig};
 use crate::core::ir::{ApiSurface, ParamDef, TypeRef};
 use ahash::AHashSet;
 
-/// What a binding does with a `&mut` DTO, and which methods it emits that could take one.
+/// What a binding does with a `&mut` DTO, and which methods it emits that could borrow mutably.
 pub struct Binding {
     language: &'static str,
     /// The `[crates.<key>]` table holding the binding's `exclude_functions`.
@@ -80,30 +80,31 @@ impl Binding {
     ) -> anyhow::Result<()> {
         let dtos = dto_names(api, config);
         let adapted = adapter_keys(&config.adapters);
-        let others: AHashSet<String> = api
-            .types
-            .iter()
-            .map(|typ| typ.name.clone())
-            .filter(|name| !dtos.contains(name))
-            .collect();
-        let lost = |param: &ParamDef| self.drops(param, &dtos, &others, &excluded_type);
+        let others = handle_names(api, config, &dtos);
+        let lost = |param: &ParamDef| {
+            is_mut_copied_param(param) && !is_excluded(param, &excluded_type)
+                || self.drops(param, &dtos, &others, &excluded_type)
+        };
 
         for func in api.functions.iter().filter(|f| {
             !f.binding_excluded && !f.sanitized && !excluded_function(&f.name) && !adapted.contains(&f.name)
         }) {
-            let Some(first) = func.params.iter().find(|p| is_dto(p, &dtos, &others)) else {
-                continue;
-            };
             if func.params.iter().any(|p| is_excluded(p, &excluded_type)) {
                 continue;
             }
-            if self.writes == Writes::Returned {
-                reject_unsupported_writeback(&func.name, &func.params, &func.return_type, &others)?;
-                if is_writeback_param(first, &others) {
-                    continue;
+            let first_dto = func.params.iter().find(|p| is_dto(p, &dtos, &others));
+            let written_back = match first_dto {
+                Some(first) if self.writes == Writes::Returned => {
+                    reject_unsupported_writeback(&func.name, &func.params, &func.return_type, &others)?;
+                    Some(first).filter(|p| is_writeback_param(p, &others))
                 }
-            }
-            if let Some(param) = func.params.iter().find(|p| lost(p)) {
+                _ => None,
+            };
+            let dropped = func
+                .params
+                .iter()
+                .find(|p| lost(p) && written_back.is_none_or(|back| back.name != p.name));
+            if let Some(param) = dropped {
                 return Err(self.error(
                     &func.name,
                     param,
@@ -186,17 +187,30 @@ fn dto_names(api: &ApiSurface, config: &ResolvedCrateConfig) -> AHashSet<String>
         .map(|typ| typ.name.clone())
         .chain(api.enums.iter().map(|item| item.name.clone()))
         .collect();
-    for alias in config
-        .trait_bridges
-        .iter()
-        .filter_map(|bridge| bridge.type_alias.as_ref())
-    {
-        names.remove(alias);
-    }
-    for name in config.opaque_types.keys() {
+    for name in configured_handles(config) {
         names.remove(name);
     }
     names
+}
+
+/// The handles configuration declares, which `api.types` need not hold.
+fn configured_handles(config: &ResolvedCrateConfig) -> impl Iterator<Item = &String> {
+    let aliases = config
+        .trait_bridges
+        .iter()
+        .filter_map(|bridge| bridge.type_alias.as_ref());
+    aliases.chain(config.opaque_types.keys())
+}
+
+/// The named types that are not DTOs, so a `&mut` of one is no write to hand back.
+fn handle_names(api: &ApiSurface, config: &ResolvedCrateConfig, dtos: &AHashSet<String>) -> AHashSet<String> {
+    api.types
+        .iter()
+        .map(|typ| &typ.name)
+        .filter(|name| !dtos.contains(*name))
+        .chain(configured_handles(config))
+        .cloned()
+        .collect()
 }
 
 fn adapter_keys(adapters: &[AdapterConfig]) -> AHashSet<String> {

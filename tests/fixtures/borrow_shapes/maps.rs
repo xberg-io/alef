@@ -141,10 +141,6 @@ impl Store {
     pub fn item_lists_maybe_lent(&self, extra: Option<&AHashMap<String, Vec<Item>>>) -> u32 {
         extra.map_or(0, |map| map.len() as u32)
     }
-
-    pub fn hash_in_place(&self, extra: &mut HashMap<String, String>) -> u32 {
-        extra.len() as u32
-    }
 }
 
 pub fn free_tree_owned(extra: BTreeMap<String, String>) -> u32 {
@@ -273,8 +269,4 @@ pub fn free_item_lists_maybe_owned(extra: Option<AHashMap<String, Vec<Item>>>) -
 
 pub fn free_item_lists_maybe_lent(extra: Option<&AHashMap<String, Vec<Item>>>) -> u32 {
     extra.map_or(0, |map| map.len() as u32)
-}
-
-pub fn free_hash_in_place(extra: &mut HashMap<String, String>) -> u32 {
-    extra.len() as u32
 }
