@@ -634,6 +634,12 @@ jobs:
           cargo fetch --manifest-path "$warm/packages/dart/rust/Cargo.toml"
       - name: Emitted Dart callers round-trip wide integers
         run: mise run test:run -- --lib actual_emitted_u64_callers_roundtrip_through_frb -- --ignored --nocapture
+      - name: Dart FFI-style lists, structs, enums and bytes reach C
+        env:
+          ALEF_REQUIRE_DART: "1"
+        run: >-
+          mise run test:run -- --lib should_pass_containers_structs_enums_and_bytes_as_the_ffi_crate_reads_them
+          -- --ignored --nocapture
       - name: Dart usize streams round-trip
         run: mise run test:run -- --test backends_dart_stream_usize -- --ignored --nocapture
       - name: Dart e2e trait stubs pass dart analyze

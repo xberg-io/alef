@@ -83,7 +83,7 @@ refused
 refused
 ";
 
-fn parameter(name: &str, ty: TypeRef, optional: bool) -> ParamDef {
+pub(super) fn parameter(name: &str, ty: TypeRef, optional: bool) -> ParamDef {
     ParamDef {
         name: name.to_string(),
         ty,
@@ -92,7 +92,7 @@ fn parameter(name: &str, ty: TypeRef, optional: bool) -> ParamDef {
     }
 }
 
-fn function(name: &str, params: Vec<ParamDef>, return_type: TypeRef) -> FunctionDef {
+pub(super) fn function(name: &str, params: Vec<ParamDef>, return_type: TypeRef) -> FunctionDef {
     FunctionDef {
         name: name.to_string(),
         rust_path: format!("demo::{name}"),
@@ -146,7 +146,7 @@ fn api() -> ApiSurface {
     }
 }
 
-fn config() -> ResolvedCrateConfig {
+pub(super) fn config() -> ResolvedCrateConfig {
     let parsed: NewAlefConfig = toml::from_str(
         "[workspace]\nlanguages = [\"dart\"]\n[[crates]]\nname = \"demo\"\n\
          sources = [\"src/lib.rs\"]\n[crates.dart]\nstyle = \"ffi\"\n",
@@ -155,7 +155,7 @@ fn config() -> ResolvedCrateConfig {
     parsed.resolve().expect("resolve Dart configuration").remove(0)
 }
 
-fn run(directory: &Path, program: &Path, args: &[&str]) -> String {
+pub(super) fn run(directory: &Path, program: &Path, args: &[&str]) -> String {
     let output = std::process::Command::new(program)
         .args(args)
         .current_dir(directory)
@@ -172,19 +172,11 @@ fn run(directory: &Path, program: &Path, args: &[&str]) -> String {
     String::from_utf8(output.stdout).expect("utf-8 output")
 }
 
-#[test]
-fn should_marshal_scalar_arguments_as_the_ffi_crate_reads_them() {
-    if cfg!(windows) {
-        return;
-    }
-    let Some(dart) = toolchain::DART.open() else { return };
-    let config = config();
-    let files = super::emit(&api(), &config).expect("emit dart:ffi");
-    let package = tempfile::tempdir().expect("temp dir");
-    let root = package.path();
+/// Lay the generated files out as a package: the wrapper in `lib/`, the rest in `lib/src/`.
+pub(super) fn write_sources(root: &Path, files: &[crate::core::backend::GeneratedFile]) {
     let library_directory = root.join("lib/src");
     std::fs::create_dir_all(&library_directory).expect("create lib/src");
-    for file in &files {
+    for file in files {
         let name = file.path.file_name().expect("file name");
         let source = file
             .content
@@ -197,6 +189,19 @@ fn should_marshal_scalar_arguments_as_the_ffi_crate_reads_them() {
         };
         std::fs::write(directory.join(name), source).expect("write generated Dart");
     }
+}
+
+#[test]
+fn should_marshal_scalar_arguments_as_the_ffi_crate_reads_them() {
+    if cfg!(windows) {
+        return;
+    }
+    let Some(dart) = toolchain::DART.open() else { return };
+    let config = config();
+    let files = super::emit(&api(), &config).expect("emit dart:ffi");
+    let package = tempfile::tempdir().expect("temp dir");
+    let root = package.path();
+    write_sources(root, &files);
     std::fs::write(
         root.join("pubspec.yaml"),
         "name: demo\nenvironment:\n  sdk: '>=3.5.0 <4.0.0'\ndependencies:\n  ffi: any\n",

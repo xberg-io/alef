@@ -2,6 +2,7 @@ use crate::codegen::naming::{PublicIdentifierKind, public_host_identifier};
 use crate::core::config::Language;
 use crate::core::ir::{FunctionDef, ParamDef, TypeRef};
 
+use super::marshal::ParamPlan;
 use super::result_presence::{PrimarySignature, emit_presence_lookup, indent_fragment, presence_gate};
 use super::type_map::{
     argument_check, call_arg_name, dart_callable_return, dart_callable_type, dart_param_name, dart_public_return,
@@ -12,17 +13,25 @@ use super::type_map::{
 /// Emit a Dart function that resolves its C symbol via `_lib.lookupFunction`.
 pub(super) fn emit_function(
     f: &FunctionDef,
+    plans: &[ParamPlan],
     prefix: &str,
     free_symbol: &str,
     error_code_symbol: &str,
     capsule_types: &std::collections::HashMap<String, crate::core::config::HostCapsuleTypeConfig>,
     out: &mut String,
-) {
+) -> anyhow::Result<()> {
     use crate::backends::dart::template_env;
 
+    let marshalled = plans.iter().any(|plan| !matches!(plan, ParamPlan::Plain));
     if let Some(cap) = capsule_return_config(f, capsule_types) {
+        anyhow::ensure!(
+            !marshalled,
+            "dart:ffi backend: capsule function `{}` takes a list, map, struct, enum or bytes parameter, which \
+             it cannot marshal; add it to `[crates.dart] exclude_functions`",
+            f.name
+        );
         emit_capsule_function(f, prefix, cap, out);
-        return;
+        return Ok(());
     }
 
     if f.is_async {
@@ -56,9 +65,10 @@ pub(super) fn emit_function(
     let c_symbol = format!("{prefix}_{}", f.name);
     let fn_name = public_host_identifier(Language::Dart, PublicIdentifierKind::Function, &f.name);
 
-    let native_params: Vec<String> = f.params.iter().map(native_param_type).collect();
+    let params = || f.params.iter().zip(plans);
+    let native_params: Vec<String> = params().map(|(p, plan)| native_type_of(p, plan)).collect();
     let native_return = native_return_type(&f.return_type);
-    let dart_params: Vec<String> = f.params.iter().map(dart_callable_type).collect();
+    let dart_params: Vec<String> = params().map(|(p, plan)| dart_type_of(p, plan)).collect();
     let dart_return = dart_callable_return(&f.return_type);
 
     let typedef_native = format!("_{fn_name}Native");
@@ -117,10 +127,21 @@ pub(super) fn emit_function(
 
     emit_param_setup(&f.params, out);
 
-    let call_args: Vec<String> = f.params.iter().map(call_arg_name).collect();
+    let call_args: Vec<String> = params().map(|(p, plan)| call_arg_of(p, plan)).collect();
     let call_args_str = call_args.join(", ");
 
-    if matches!(f.return_type, TypeRef::Unit) {
+    if marshalled {
+        let call = MarshalledCall {
+            def: f,
+            plans,
+            fn_name: &fn_name,
+            call_args: &call_args_str,
+            presence_fn: presence_fn.as_deref(),
+            free_symbol,
+            error_code_symbol,
+        };
+        emit_marshalled_call(&call, out);
+    } else if matches!(f.return_type, TypeRef::Unit) {
         out.push_str(&template_env::render(
             "ffi_call_void.jinja",
             crate::alef_context! {
@@ -164,6 +185,88 @@ pub(super) fn emit_function(
     }
 
     out.push_str("}\n");
+    Ok(())
+}
+
+fn native_type_of(param: &ParamDef, plan: &ParamPlan) -> String {
+    match plan {
+        ParamPlan::Plain | ParamPlan::Json(_) => native_param_type(param),
+        ParamPlan::Handle { .. } => "Uint64".to_string(),
+        ParamPlan::Discriminant(_) => "Int32".to_string(),
+        ParamPlan::Bytes => "Pointer<Uint8>, Size".to_string(),
+    }
+}
+
+fn dart_type_of(param: &ParamDef, plan: &ParamPlan) -> String {
+    match plan {
+        ParamPlan::Plain | ParamPlan::Json(_) => dart_callable_type(param),
+        ParamPlan::Handle { .. } | ParamPlan::Discriminant(_) => "int".to_string(),
+        ParamPlan::Bytes => "Pointer<Uint8>, int".to_string(),
+    }
+}
+
+fn call_arg_of(param: &ParamDef, plan: &ParamPlan) -> String {
+    let name = dart_param_name(&param.name);
+    match plan {
+        ParamPlan::Plain => call_arg_name(param),
+        ParamPlan::Json(_) => format!("{name}Native"),
+        ParamPlan::Handle { .. } => format!("{name}Handle"),
+        ParamPlan::Discriminant(expr) => expr.clone(),
+        ParamPlan::Bytes => format!("{name}Native, {name}Length"),
+    }
+}
+
+struct MarshalledCall<'a> {
+    def: &'a FunctionDef,
+    plans: &'a [ParamPlan],
+    fn_name: &'a str,
+    call_args: &'a str,
+    presence_fn: Option<&'a str>,
+    free_symbol: &'a str,
+    error_code_symbol: &'a str,
+}
+
+/// Call with JSON, handle and byte arguments, releasing them however the call ends. The last error
+/// is always checked: it is how the C side reports an argument it could not decode.
+fn emit_marshalled_call(call: &MarshalledCall<'_>, out: &mut String) {
+    let params: Vec<_> = call
+        .def
+        .params
+        .iter()
+        .zip(call.plans)
+        .map(|(param, plan)| {
+            let (kind, value, type_name) = match plan {
+                ParamPlan::Json(value) => ("json", value.as_str(), ""),
+                ParamPlan::Bytes => ("bytes", "", ""),
+                ParamPlan::Handle { type_name, value } => ("handle", value.as_str(), type_name.as_str()),
+                ParamPlan::Plain if is_string_param(param) => ("text", "", ""),
+                ParamPlan::Plain | ParamPlan::Discriminant(_) => ("plain", "", ""),
+            };
+            minijinja::context! {
+                kind,
+                value,
+                type_name,
+                name => dart_param_name(&param.name),
+                optional => param_shape(param).1,
+            }
+        })
+        .collect();
+    let gate = call
+        .presence_fn
+        .map(|presence_fn| indent_fragment(&presence_gate(presence_fn, call.call_args, "", true), "  "));
+    let return_type = &call.def.return_type;
+    let value = (!matches!(return_type, TypeRef::Unit))
+        .then(|| unwrap_return_expr("_result", return_type, call.free_symbol, call.error_code_symbol));
+    out.push_str(&crate::backends::dart::template_env::render(
+        "ffi_marshalled_call.jinja",
+        crate::alef_context! {
+            params,
+            value,
+            fn_name => call.fn_name,
+            call_args => call.call_args,
+            presence_gate => gate.unwrap_or_default(),
+        },
+    ));
 }
 
 /// Refuse out-of-range arguments, converting each `BigInt` on the way, then allocate a native UTF-8
@@ -184,7 +287,7 @@ fn emit_param_setup(params: &[ParamDef], out: &mut String) {
             out.push_str(&format!("  final {name}Native = {check}({name}, '{name}', {bits});\n"));
         }
     }
-    for p in params.iter().filter(|p| is_string_param(p)) {
+    for p in params.iter().filter(|p| is_string_param(p) && is_text(p)) {
         let name = dart_param_name(&p.name);
         out.push_str(&template_env::render(
             "ffi_param_alloc_string.jinja",
@@ -194,6 +297,11 @@ fn emit_param_setup(params: &[ParamDef], out: &mut String) {
             },
         ));
     }
+}
+
+/// Whether the argument is itself the text passed, not a value encoded into it.
+fn is_text(param: &ParamDef) -> bool {
+    !matches!(param_shape(param).0, TypeRef::Vec(_) | TypeRef::Map(_, _))
 }
 
 /// Free all previously allocated native strings.
@@ -386,7 +494,7 @@ mod tests {
             },
         );
         let mut out = String::new();
-        emit_function(&f, "tsp", "", "", &capsule_types, &mut out);
+        emit_function(&f, &[ParamPlan::Plain], "tsp", "", "", &capsule_types, &mut out).unwrap();
         assert!(
             out.contains("Pointer<Void>?"),
             "capsule fn must return Pointer<Void>? type. Got:\n{out}"
@@ -414,7 +522,7 @@ mod tests {
         let capsule_types: HashMap<String, HostCapsuleTypeConfig> = HashMap::new();
         let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
             let mut out = String::new();
-            emit_function(&f, "tsp", "", "", &capsule_types, &mut out);
+            emit_function(&f, &[ParamPlan::Plain], "tsp", "", "", &capsule_types, &mut out).unwrap();
         }));
         let err = result.expect_err("emit_function must panic for an async function in dart:ffi mode");
         let message = err
@@ -433,7 +541,7 @@ mod tests {
         let f = get_language_fn();
         let capsule_types: HashMap<String, HostCapsuleTypeConfig> = HashMap::new();
         let mut out = String::new();
-        emit_function(&f, "tsp", "", "", &capsule_types, &mut out);
+        emit_function(&f, &[ParamPlan::Plain], "tsp", "", "", &capsule_types, &mut out).unwrap();
         assert!(
             out.contains("tsp_get_language"),
             "sync fn must still emit a real FFI wrapper referencing the C symbol. Got:\n{out}"
@@ -463,7 +571,7 @@ mod tests {
             },
         );
         let mut out = String::new();
-        emit_function(&f, "tsp", "", "", &capsule_types, &mut out);
+        emit_function(&f, &[ParamPlan::Plain], "tsp", "", "", &capsule_types, &mut out).unwrap();
         assert!(
             out.contains("Pointer<Void>?"),
             "empty host_type should default to Pointer<Void>?"

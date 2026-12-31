@@ -1,0 +1,5 @@
+Map<String, Object?> _alefWireDuration(Duration value) => <String, Object?>{
+      'secs': value.inSeconds,
+      'nanos': (value.inMicroseconds % Duration.microsecondsPerSecond) * 1000,
+    };
+

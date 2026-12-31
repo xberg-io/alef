@@ -1,4 +1,4 @@
-use super::TEMPLATES;
+use super::{MARSHAL_TEMPLATES, TEMPLATES};
 use std::collections::HashSet;
 use std::path::Path;
 
@@ -11,7 +11,11 @@ use std::path::Path;
 #[test]
 fn every_template_file_is_registered() {
     let templates_dir = Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/src/backends/dart/templates"));
-    let registered_contents: HashSet<&str> = TEMPLATES.iter().map(|(_, content)| *content).collect();
+    let registered_contents: HashSet<&str> = TEMPLATES
+        .iter()
+        .chain(MARSHAL_TEMPLATES)
+        .map(|(_, content)| *content)
+        .collect();
 
     let mut unregistered = Vec::new();
     collect_unregistered(templates_dir, templates_dir, &registered_contents, &mut unregistered);

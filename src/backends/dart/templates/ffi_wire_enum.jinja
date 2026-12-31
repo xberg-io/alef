@@ -1,0 +1,6 @@
+String _alefWire{{ name }}({{ name }} value) => switch (value) {
+{% for arm in arms %}
+      {{ name }}.{{ arm.variant }} => {{ arm.wire }},
+{% endfor %}
+    };
+

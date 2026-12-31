@@ -1,0 +1,31 @@
+{% for p in params %}
+{% if p.kind == "json" %}
+  final {{ p.name }}Native = {% if p.optional %}{{ p.name }} == null ? nullptr : {% endif %}_alefJson({{ p.value }}).toNativeUtf8();
+{% elif p.kind == "bytes" %}
+  final {{ p.name }}Length = {% if p.optional %}{{ p.name }} == null ? 0 : {% endif %}{{ p.name }}.length;
+{# One spare byte, because an empty allocation may come back null. #}
+  final {{ p.name }}Native = {% if p.optional %}{{ p.name }} == null ? nullptr : {% endif %}(calloc<Uint8>({{ p.name }}Length + 1)..asTypedList({{ p.name }}Length).setAll(0, {{ p.name }}));
+{% elif p.kind == "handle" %}
+  var {{ p.name }}Handle = 0;
+{% endif %}
+{% endfor %}
+  try {
+{% for p in params %}
+{% if p.kind == "handle" %}
+    {{ p.name }}Handle = {% if p.optional %}{{ p.name }} == null ? 0 : {% endif %}_alefHandle(_alef{{ p.type_name }}FromJson, {{ p.value }});
+{% endif %}
+{% endfor %}
+{{ presence_gate }}    {% if value %}final _result = {% endif %}_{{ fn_name }}Fn({{ call_args }});
+    _checkError();
+{% if value %}
+    return {{ value }};
+{% endif %}
+  } finally {
+{% for p in params %}
+{% if p.kind == "handle" %}
+    if ({{ p.name }}Handle != 0) _alef{{ p.type_name }}Free({{ p.name }}Handle);
+{% elif p.kind != "plain" %}
+    calloc.free({{ p.name }}Native);
+{% endif %}
+{% endfor %}
+  }
