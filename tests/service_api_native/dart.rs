@@ -1,4 +1,4 @@
-use crate::support::{Workspace, fixture, run, scaffold, write};
+use crate::support::{Workspace, fixture_with_configurators, run, scaffold, write};
 use alef::backends::dart::{
     DartBackend, fix_handler_executor_calls, repair_undefined_dart_fn_decoders, rewrite_frb_sealed_variants,
 };
@@ -6,6 +6,15 @@ use alef::core::backend::Backend;
 use alef::core::config::Language;
 use std::path::Path;
 use std::process::Command;
+
+/// A configurator that takes the service by value and can refuse, which leaves no service behind.
+const SEALED: &str = r#"
+impl App {
+    pub fn sealed(self, accept: bool) -> Result<Self, RouteError> {
+        accept.then_some(self).ok_or_else(|| RouteError("seal refused".to_owned()))
+    }
+}
+"#;
 
 const PROBE: &str = r#"import 'dart:io' show exit;
 
@@ -36,6 +45,30 @@ Future<void> main(List<String> arguments) async {
     if (!error.toString().contains('must start with')) exit(1);
   }
   await app.run();
+  final refused = App()..sealed(accept: true);
+  try {
+    refused.sealed(accept: false);
+    print('a refused seal did not throw');
+    exit(1);
+  } catch (error) {
+    if (!error.toString().contains('seal refused')) exit(1);
+  }
+  for (final use in <void Function()>[
+    () => refused.sealed(accept: true),
+    () => refused.config(host: '127.0.0.1', port: 1),
+    () => refused.route(path: '/ok', cb: (request) async => echo(request)),
+  ]) {
+    try {
+      use();
+      print('a consumed service was used');
+      exit(1);
+    } catch (error) {
+      if (!error.toString().contains('already consumed')) {
+        print(error);
+        exit(1);
+      }
+    }
+  }
   print('ran');
   exit(0);
 }
@@ -46,7 +79,7 @@ Future<void> main(List<String> arguments) async {
 fn generated_dart_service_compiles_and_runs() {
     let workspace = Workspace::new("dart");
     let root = workspace.path();
-    let (api, config) = fixture(root, "");
+    let (api, config) = fixture_with_configurators(root, SEALED, &["sealed"], "");
     scaffold(root, &api, &config, Language::Dart, "packages/dart");
     let mut files = DartBackend.generate_bindings(&api, &config).expect("bindings");
     files.extend(DartBackend.generate_service_api(&api, &config).expect("service API"));

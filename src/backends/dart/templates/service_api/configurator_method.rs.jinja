@@ -6,7 +6,7 @@
         // mutate-in-place case the mutated value is the same `inner` we put back;
         // for the consuming case the new value is the configurator's return.
 {% if fallible %}
-        let inner = guard.take().ok_or_else(|| "Service not initialized".to_string())?;
+        let inner = guard.take().ok_or_else(|| "Service already consumed".to_string())?;
 {% else %}
         if let Some(inner) = guard.take() {
 {% endif %}

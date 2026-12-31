@@ -10,7 +10,7 @@
 {%- else %}
         let mut guard = self.inner.blocking_lock();
 {%- endif %}
-        let inner = guard.take().ok_or_else(|| "Service not initialized".to_string())?;
+        let inner = guard.take().ok_or_else(|| "Service already consumed".to_string())?;
         drop(guard);
 
         {%- if is_async %}
