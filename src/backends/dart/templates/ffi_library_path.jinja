@@ -1,0 +1,19 @@
+/// An absolute path to the native library, since a hardened macOS Dart VM refuses to load a bare
+/// name. Looks in `{{ lib_dir_variable }}`, the package's `lib/src/native/<os>-<arch>/` and the
+/// executable's directory, then leaves the name to the system loader.
+String _libraryPath() {
+  final name = _libraryName();
+  final override = Platform.environment['{{ lib_dir_variable }}'];
+  final package = Isolate.resolvePackageUriSync(Uri.parse('package:{{ package_name }}/'));
+  final directories = [
+    if (override != null && override.isNotEmpty) Directory(override).absolute.uri,
+    if (package != null) package.resolve('src/native/${Abi.current().toString().replaceAll('_', '-')}/'),
+    File(Platform.resolvedExecutable).parent.uri,
+  ];
+  for (final directory in directories) {
+    final library = File.fromUri(directory.resolve(name));
+    if (library.existsSync()) return library.absolute.path;
+  }
+  return name;
+}
+

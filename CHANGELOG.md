@@ -44,6 +44,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Dart (`ffi` style): optional `bool`, numeric, `Duration`, `char` and string arguments, and `bool` arguments, match the
+  C signatures, as do `bool`, `u64`, `Duration` and `char` returns (#1410).
+- Dart (`ffi` style): a package without data classes no longer needs `build_runner` (#1410).
+- Dart (`ffi` style): the library is loaded by absolute path from `{PREFIX}_LIB_DIR`, the package's
+  `lib/src/native/<os>-<arch>/` or the executable's directory when one holds it, since a hardened macOS Dart VM refuses
+  a bare name (#1410).
 - Dart e2e tests pass `dart analyze` with trait-bridge stubs: a numeric vector return is a typed list,
   an optional parameter is nullable, `Uint64List` comes from flutter_rust_bridge and `dart:typed_data` is imported
   only when used. Error field checks compare `u64` and `usize` values as `BigInt`.
@@ -245,6 +251,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   Rust enum rejects instead of dropping it. List the enum in `[crates.swift] lenient_serde_types` to keep ignoring
   unknown keys (#1455).
 - **Breaking** (Rust API): `EnumDef` gains the public field `serde_deny_unknown_fields` (#1455).
+- **Breaking** (Dart, `ffi` style): an optional integer argument outside the range of its C type, or equal to the value
+  that means absent, throws `RangeError` instead of being truncated (#1410).
 - **Breaking** (Rust API): `SerdeDeserializationPolicy` gains the public fields `static_borrow_fields` (#1323),
   `unassignable_fields` (#1325), `opaque_fields` (#1367), and `wrapped_value_fields` (#1325). Migration: end a struct literal with `..Default::default()`.
 - **Breaking** (Rust API): `PackageMetadataConfig` gains the public field `notice_files`, `DocsOnly` gains

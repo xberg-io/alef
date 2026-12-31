@@ -555,10 +555,14 @@ fn ffi_file_includes_part_of_directives_for_freezed() {
 }
 
 /// FFI generated files import freezed_annotation, which declares `@freezed` and re-exports
-/// json_annotation.
+/// json_annotation. A file that declares no `@freezed` type imports neither.
 #[test]
 fn ffi_file_imports_freezed_annotation() {
-    let api = make_empty_api();
+    let api = ApiSurface {
+        unresolved_modules: Vec::new(),
+        types: vec![make_type("Data", vec![make_field("value", TypeRef::String, false)])],
+        ..make_empty_api()
+    };
     let config = make_config_ffi();
 
     let files = DartBackend.generate_bindings(&api, &config).unwrap();

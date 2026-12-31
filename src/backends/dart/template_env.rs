@@ -903,6 +903,14 @@ static TEMPLATES: &[(&str, &str)] = &[
         include_str!("templates/ffi_wrapper_fn_open.jinja"),
     ),
     (
+        "ffi_argument_check.jinja",
+        include_str!("templates/ffi_argument_check.jinja"),
+    ),
+    (
+        "ffi_library_path.jinja",
+        include_str!("templates/ffi_library_path.jinja"),
+    ),
+    (
         "ffi_param_alloc_string.jinja",
         include_str!("templates/ffi_param_alloc_string.jinja"),
     ),
