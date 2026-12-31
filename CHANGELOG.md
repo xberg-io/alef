@@ -55,6 +55,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Python: enum defaults in `options.py` are the strings serde reads, honouring `rename` and `rename_all`, and so are the
+  values of its `str` enums. A default such as `"atx"` for a variant with neither is now `"Atx"`; both are accepted as
+  input. A converter also accepts any wire name, such as `"text/plain"` (#1489).
 - Elixir: a `Jason.Encoder` for a map of tagged enums no longer warns about the used variable `__alef_key` (#1460).
 - `alef setup` no longer reports a failed install command or before hook as a timeout; a real timeout is still reported
   by the underlying error, and the per-language log lines now include that cause (#1481).

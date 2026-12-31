@@ -280,10 +280,11 @@ pub(in crate::backends::pyo3::gen_bindings) fn gen_options_py(
         ));
         out.push('\n');
         for variant in &enum_def.variants {
-            let value = variant
-                .serde_rename
-                .clone()
-                .unwrap_or_else(|| crate::codegen::naming::pascal_to_snake(&variant.name));
+            let value = crate::codegen::naming::wire_variant_value(
+                &variant.name,
+                variant.serde_rename.as_deref(),
+                enum_def.serde_rename_all.as_deref(),
+            );
             out.push_str(&crate::backends::pyo3::template_env::render(
                 "enum_variant.jinja",
                 crate::alef_context! {

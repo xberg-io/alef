@@ -237,8 +237,8 @@ fn test_options_py_escapes_python_keyword_variant_names() {
         });
 
     assert!(
-        options_py.contains("del_ = \"del\"") || options_py.contains("del_ = 'del'"),
-        "options.py must escape Python-keyword variant Del → del_ (with original 'del' as value), got:\n{}",
+        options_py.contains("del_ = \"Del\"") || options_py.contains("del_ = 'Del'"),
+        "options.py must escape Python-keyword variant Del → del_ (with original 'Del' as value), got:\n{}",
         options_py
     );
     assert!(
@@ -247,13 +247,13 @@ fn test_options_py_escapes_python_keyword_variant_names() {
         options_py
     );
     assert!(
-        options_py.contains("ins = \"ins\"") || options_py.contains("ins = 'ins'"),
-        "non-keyword variants must still emit unescaped (ins), got:\n{}",
+        options_py.contains("ins = \"Ins\"") || options_py.contains("ins = 'Ins'"),
+        "non-keyword variants must still emit unescaped (ins, with value Ins), got:\n{}",
         options_py
     );
     assert!(
-        options_py.contains("title_ = \"title\"") || options_py.contains("title_ = 'title'"),
-        "options.py must escape str-method variant Title → title_ (with original 'title' as value), got:\n{}",
+        options_py.contains("title_ = \"Title\"") || options_py.contains("title_ = 'Title'"),
+        "options.py must escape str-method variant Title → title_ (with original 'Title' as value), got:\n{}",
         options_py
     );
 }
