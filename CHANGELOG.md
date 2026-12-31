@@ -53,6 +53,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Generated Python, Elixir, Ruby, C#, C and Rust suites start the mock server when its only use is a `mock_url` or
+  `mock_url_list` argument, and the remaining Elixir and Ruby lookups of `MOCK_SERVER_URL` fail when it is not set
+  instead of building a relative URL (#1499).
 - `alef build --lang dart` builds the bridge crate by its manifest path, so a crate excluded from the workspace builds,
   and stages the native library from that crate's target directory (#1480).
 - `alef build --lang dart` runs flutter_rust_bridge_codegen and the other source-writing post-build steps before it

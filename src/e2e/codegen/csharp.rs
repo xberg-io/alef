@@ -171,7 +171,21 @@ impl E2eCodegen for CSharpCodegen {
         // rejected the relative URL when MOCK_SERVER_URL was unset.
         let needs_mock_server = super::follow_up::every_call(groups.iter().flat_map(|g| g.fixtures.iter()))
             .iter()
-            .any(|f| f.needs_mock_server());
+            .any(|f| {
+                let call = e2e_config.resolve_call_for_fixture(
+                    f.call.as_deref(),
+                    &f.id,
+                    &f.resolved_category(),
+                    &f.tags,
+                    &f.input,
+                );
+                let has_client_factory = call
+                    .overrides
+                    .get("csharp")
+                    .or_else(|| e2e_config.call.overrides.get("csharp"))
+                    .is_some_and(|o| o.client_factory.is_some());
+                f.needs_mock_server() || has_client_factory || super::fixture_takes_mock_url(f, e2e_config)
+            });
 
         // See `project::assembly_has_registry_mutating_fixture` for why: a fixture that mutates a
         // process-global trait-bridge registry can race a concurrently-scheduled class that

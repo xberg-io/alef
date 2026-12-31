@@ -90,10 +90,11 @@ impl E2eCodegen for RubyCodegen {
         let uses_harness = has_http_fixtures && !e2e_config.harness.imports.is_empty();
 
         // Check if any fixture is an HTTP test (needs mock server bootstrap).
-        let has_mock_server_fixtures = groups
-            .iter()
-            .flat_map(|g| g.fixtures.iter())
-            .any(|f| f.needs_mock_server() || f.follow_up_fixtures().any(|step| step.needs_mock_server()));
+        let has_mock_server_fixtures = groups.iter().flat_map(|g| g.fixtures.iter()).any(|f| {
+            f.needs_mock_server()
+                || f.follow_up_fixtures().any(|step| step.needs_mock_server())
+                || super::fixture_takes_mock_url(f, e2e_config)
+        });
 
         let every_call = super::follow_up::every_call(groups.iter().flat_map(|g| g.fixtures.iter()));
         let file_input_scan = super::file_inputs::FileInputScan::new(type_defs, enums);

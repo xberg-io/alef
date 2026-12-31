@@ -336,7 +336,7 @@ pub(super) fn render_conftest(
         .flat_map(crate::e2e::codegen::with_follow_up_steps)
         .collect();
     let has_mock_server_fixtures = calls.iter().any(|f| {
-        if f.needs_mock_server() {
+        if f.needs_mock_server() || crate::e2e::codegen::fixture_takes_mock_url(f, e2e_config) {
             return true;
         }
         let cc =

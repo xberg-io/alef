@@ -340,6 +340,32 @@ pub(crate) fn transform_json_keys_for_language(value: &serde_json::Value, wire_c
 /// runtime with the per-fixture mock server base URL.
 pub(crate) const MOCK_URL_PLACEHOLDER: &str = "$mock_url";
 
+/// Whether `fixture` or one of its follow-up steps takes the mock server's address: as a
+/// `mock_url` or `mock_url_list` argument, or as a placeholder in its input. A suite with such a
+/// fixture has to start the server even when no fixture declares a response. ~keep
+pub(crate) fn fixture_takes_mock_url(
+    fixture: &crate::e2e::fixture::Fixture,
+    e2e_config: &crate::e2e::config::E2eConfig,
+) -> bool {
+    with_follow_up_steps(fixture).into_iter().any(|step| {
+        let call = e2e_config.resolve_call_for_fixture(
+            step.call.as_deref(),
+            &step.id,
+            &step.resolved_category(),
+            &step.tags,
+            &step.input,
+        );
+        call.args.iter().any(|arg| {
+            let value = step.resolve_field(&arg.field);
+            match arg.arg_type.as_str() {
+                "mock_url" => preserved_url_literal(step.preserve_input_urls, value).is_none(),
+                "mock_url_list" => preserved_url_list(step.preserve_input_urls, value).is_none(),
+                _ => false,
+            }
+        }) || value_contains_mock_url_placeholder(&step.input)
+    })
+}
+
 /// Return true when a fixture value recursively contains [`MOCK_URL_PLACEHOLDER`].
 pub(crate) fn value_contains_mock_url_placeholder(value: &serde_json::Value) -> bool {
     match value {

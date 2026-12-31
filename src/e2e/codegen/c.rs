@@ -265,10 +265,11 @@ impl E2eCodegen for CCodegen {
         if !visitor_fixtures.is_empty() {
             category_names.push("visitor".to_string());
         }
-        let needs_mock_server = active_groups
-            .iter()
-            .flat_map(|(_, fixtures)| fixtures.iter())
-            .any(|f| f.needs_mock_server() || f.follow_up_fixtures().any(|step| step.needs_mock_server()));
+        let needs_mock_server = active_groups.iter().flat_map(|(_, fixtures)| fixtures.iter()).any(|f| {
+            f.needs_mock_server()
+                || f.follow_up_fixtures().any(|step| step.needs_mock_server())
+                || super::fixture_takes_mock_url(f, e2e_config)
+        });
         files.push(GeneratedFile {
             path: output_base.join("Makefile"),
             content: render_makefile(
