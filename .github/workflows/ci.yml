@@ -592,7 +592,9 @@ jobs:
       - name: Transparent strings in free functions compile in the PHP binding
         run: mise run test:run -- --test php_transparent_string_native -- --ignored --nocapture
       - name: Generated PHP service API, built with cargo and phpize
-        run: mise run test:run -- --test service_api_native -- --ignored php:: --test-threads=1 --nocapture
+        run: >-
+          mise run test:run -- --test service_api_native --
+          --ignored php:: --test-threads=1 --nocapture
 
   # The `#[ignore]`d Dart fixtures run flutter_rust_bridge codegen over alef's bridge, compile it
   # and drive it from Dart, which the `test` job cannot: it has no codegen CLI. ~keep
