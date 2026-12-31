@@ -1,5 +1,6 @@
 //! HTTP server test function rendering for Python e2e tests.
 
+use crate::e2e::codegen::client::headers_with_cookies;
 use crate::e2e::escape::{escape_python, sanitize_ident};
 use crate::e2e::fixture::Fixture;
 
@@ -31,9 +32,7 @@ pub(super) fn render_http_test_function(out: &mut String, fixture: &Fixture) {
     }
 
     // Build headers dict literal.
-    let mut header_entries: Vec<String> = http
-        .request
-        .headers
+    let mut header_entries: Vec<String> = headers_with_cookies(&http.request.headers, &http.request.cookies)
         .iter()
         .map(|(k, v)| format!("        \"{}\": \"{}\",", escape_python(k), escape_python(v)))
         .collect();

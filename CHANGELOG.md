@@ -55,6 +55,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- e2e: the HTTP tests of Node, WASM, Ruby, Swift, Python, Rust and Zig send `request.cookies`, and PHP's cookie no
+  longer replaces the request's other headers (#1484).
 - Kotlin, Kotlin Android: a `#[serde(flatten)]` map is `Map<String, Any> = emptyMap()`, no longer nullable with a
   `null` default, so a document with no other member reads back equal to the value sent. Code that passes `null` to
   such a property must drop the argument (#1483).

@@ -86,21 +86,11 @@ impl client::TestClientRenderer for PhpTestClientRenderer {
                 header_pairs.push(format!("\"Content-Type\" => \"{}\"", escape_php(ct)));
             }
         }
-        for (k, v) in ctx.headers {
+        for (k, v) in &client::headers_with_cookies(ctx.headers, ctx.cookies) {
             header_pairs.push(format!("\"{}\" => \"{}\"", escape_php(k), escape_php(v)));
         }
         if !header_pairs.is_empty() {
             opts.push(format!("'headers' => [{}]", header_pairs.join(", ")));
-        }
-
-        if !ctx.cookies.is_empty() {
-            let cookie_str = ctx
-                .cookies
-                .iter()
-                .map(|(k, v)| format!("{}={}", k, v))
-                .collect::<Vec<_>>()
-                .join("; ");
-            opts.push(format!("'headers' => ['Cookie' => \"{}\"]", escape_php(&cookie_str)));
         }
 
         // `ctx.path` is `/fixtures/{id}{request.path}` and already embeds the

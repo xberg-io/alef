@@ -1,4 +1,5 @@
 use super::*;
+use crate::e2e::codegen::client::headers_with_cookies;
 
 pub(in crate::e2e::codegen::typescript::test_file) fn render_http_test_case(out: &mut String, fixture: &Fixture) {
     let Some(http) = &fixture.http else {
@@ -70,7 +71,8 @@ pub(in crate::e2e::codegen::typescript::test_file) fn render_http_test_case(out:
         .any(|(k, _)| k.eq_ignore_ascii_case("content-type"));
     let needs_json_content_type = has_body && !body_is_raw && !has_content_type_header;
 
-    let has_headers = !http.request.headers.is_empty() || needs_json_content_type || emit_multipart_boundary;
+    let request_headers = headers_with_cookies(&http.request.headers, &http.request.cookies);
+    let has_headers = !request_headers.is_empty() || needs_json_content_type || emit_multipart_boundary;
 
     // Build the body entry if present.
     let body_entry: Option<String> = effective_body.as_ref().map(|body| {
@@ -93,9 +95,7 @@ pub(in crate::e2e::codegen::typescript::test_file) fn render_http_test_case(out:
         lines.push(format!("      method: \"{method}\","));
         lines.push("      redirect: \"manual\",".to_string());
         if has_headers {
-            let mut header_lines: Vec<String> = http
-                .request
-                .headers
+            let mut header_lines: Vec<String> = request_headers
                 .iter()
                 // Skip the fixture Content-Type only when we replace it with the
                 // synthesized multipart boundary header below.

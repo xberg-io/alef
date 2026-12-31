@@ -15,12 +15,10 @@ fn zig_http_method(method: &str) -> &'static str {
     }
 }
 
-fn emit_extra_headers(out: &mut String, ctx: &client::CallCtx<'_>) {
-    if !ctx.headers.is_empty() {
-        let mut header_pairs: Vec<(&String, &String)> = ctx.headers.iter().collect();
-        header_pairs.sort_by_key(|(k, _)| k.as_str());
+fn emit_extra_headers(out: &mut String, headers: &BTreeMap<String, String>) {
+    if !headers.is_empty() {
         let _ = writeln!(out, "    const headers = [_]std.http.Header{{");
-        for (k, v) in &header_pairs {
+        for (k, v) in headers {
             let ek = escape_zig(k);
             let ev = escape_zig(v);
             let _ = writeln!(out, "        .{{ .name = \"{ek}\", .value = \"{ev}\" }},");
@@ -83,9 +81,10 @@ impl client::TestClientRenderer for ZigTestClientRenderer {
             "    const url = try std.fmt.bufPrint(&url_buf, \"{{s}}/fixtures/{escaped_fixture_id}\", .{{base_url}});"
         );
 
-        emit_extra_headers(out, ctx);
+        let headers = client::headers_with_cookies(ctx.headers, ctx.cookies);
+        emit_extra_headers(out, &headers);
 
-        let headers_arg = if ctx.headers.is_empty() { "&.{}" } else { "&headers" };
+        let headers_arg = if headers.is_empty() { "&.{}" } else { "&headers" };
         let has_body = ctx.body.is_some();
         // zig 0.16's std.http.Client.fetch asserts in `sendBodilessUnflushed` when a
         // body-requiring method (POST/PUT/PATCH) is sent without a `.payload`. The mock server

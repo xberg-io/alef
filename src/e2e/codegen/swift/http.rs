@@ -66,9 +66,11 @@ impl client::TestClientRenderer for SwiftTestClientRenderer {
         let _ = writeln!(out, "        _req.httpMethod = \"{method}\"");
 
         // Headers
-        let mut header_pairs: Vec<(&String, &String)> = ctx.headers.iter().collect();
-        header_pairs.sort_by_key(|(k, _)| k.as_str());
-        for (k, v) in &header_pairs {
+        if !ctx.cookies.is_empty() {
+            // Otherwise URLSession's own cookie storage owns the `Cookie` header.
+            out.push_str("        _req.httpShouldHandleCookies = false\n");
+        }
+        for (k, v) in &client::headers_with_cookies(ctx.headers, ctx.cookies) {
             let expanded_v = expand_fixture_templates(v);
             let ek = escape_swift(k);
             let ev = escape_swift(&expanded_v);

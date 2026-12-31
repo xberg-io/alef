@@ -75,6 +75,31 @@ pub fn is_raw_text_content_type(content_type: &str) -> bool {
     ct_lower.contains("multipart/form-data") || ct_lower.contains("application/x-www-form-urlencoded")
 }
 
+/// The request headers with the fixture's cookies folded into one `Cookie` header, after any
+/// `Cookie` header the fixture declares itself. One header, because several HTTP clients keep only
+/// the last value set under a name.
+pub fn headers_with_cookies(
+    headers: &BTreeMap<String, String>,
+    cookies: &BTreeMap<String, String>,
+) -> BTreeMap<String, String> {
+    let mut merged = headers.clone();
+    if cookies.is_empty() {
+        return merged;
+    }
+    let pairs: Vec<String> = cookies.iter().map(|(name, value)| format!("{name}={value}")).collect();
+    let name = merged
+        .keys()
+        .find(|name| name.eq_ignore_ascii_case("cookie"))
+        .cloned()
+        .unwrap_or_else(|| "Cookie".to_string());
+    let value = merged.entry(name).or_default();
+    if !value.is_empty() {
+        value.push_str("; ");
+    }
+    value.push_str(&pairs.join("; "));
+    merged
+}
+
 /// Per-language TestClient test renderer.
 ///
 /// Implementations live alongside the per-language codegen module

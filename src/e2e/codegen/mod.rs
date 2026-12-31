@@ -65,6 +65,8 @@ mod generated_marker_coverage_tests;
 pub mod gleam;
 pub mod go;
 pub mod homebrew;
+#[cfg(test)]
+mod http_request_wire_tests;
 pub(crate) mod inert_example;
 pub mod java;
 mod java_mvnw;

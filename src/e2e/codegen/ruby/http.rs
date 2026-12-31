@@ -55,8 +55,7 @@ impl client::TestClientRenderer for RubyTestClientRenderer {
             String::new()
         };
 
-        let headers: Vec<minijinja::Value> = ctx
-            .headers
+        let headers: Vec<minijinja::Value> = client::headers_with_cookies(ctx.headers, ctx.cookies)
             .iter()
             .filter(|(k, _)| {
                 // Skip Content-Type when already set from the body above.
