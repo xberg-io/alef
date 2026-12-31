@@ -7,9 +7,17 @@ use alef::e2e::codegen::c::CCodegen;
 use alef::e2e::codegen::csharp::CSharpCodegen;
 use alef::e2e::codegen::elixir::ElixirCodegen;
 use alef::e2e::codegen::gleam::GleamE2eCodegen;
+use alef::e2e::codegen::go::GoCodegen;
+use alef::e2e::codegen::java::JavaCodegen;
+use alef::e2e::codegen::kotlin::KotlinE2eCodegen;
+use alef::e2e::codegen::kotlin_android::KotlinAndroidE2eCodegen;
+use alef::e2e::codegen::php::PhpCodegen;
 use alef::e2e::codegen::python::PythonE2eCodegen;
 use alef::e2e::codegen::ruby::RubyCodegen;
 use alef::e2e::codegen::rust::RustE2eCodegen;
+use alef::e2e::codegen::typescript::TypeScriptCodegen;
+use alef::e2e::codegen::wasm::WasmCodegen;
+use alef::e2e::codegen::zig::ZigE2eCodegen;
 use alef::e2e::fixture::{Fixture, FixtureGroup};
 
 /// Every generated file of a suite whose one fixture reaches the mock server through a `mock_url`
@@ -202,28 +210,59 @@ fn ruby_client_factories_raise_when_the_address_is_unset() {
     }
 }
 
+/// Every generator that starts the mock server, and the text only that startup emits.
+const SPAWNING_SUITES: [(&dyn E2eCodegen, &str, &str); 14] = [
+    (&PythonE2eCodegen, "python", "_MOCK_SERVER_BIN"),
+    (&ElixirCodegen, "elixir", "mock-server"),
+    (&RubyCodegen, "ruby", "mock-server"),
+    (&CSharpCodegen, "csharp", "mock-server"),
+    (&CCodegen, "c", "mock-server"),
+    (&RustE2eCodegen, "rust", "name = \"mock-server\""),
+    (&GoCodegen, "go", "mock-server"),
+    (&JavaCodegen, "java", "MockServerListener"),
+    (&KotlinE2eCodegen, "kotlin", "MockServerListener"),
+    (&KotlinAndroidE2eCodegen, "kotlin_android", "MockServerListener"),
+    (&PhpCodegen, "php", "mock-server"),
+    (&TypeScriptCodegen, "node", "globalSetup.ts"),
+    (&WasmCodegen, "wasm", "globalSetup.ts"),
+    (&ZigE2eCodegen, "zig", "mock-server"),
+];
+
+/// The generators whose suite of one `args` fixture never starts the mock server.
+fn suites_without_a_mock_server(args: &str, calls: &str, fixture: serde_json::Value) -> Vec<&'static str> {
+    SPAWNING_SUITES
+        .iter()
+        .filter(|(codegen, language, marker)| !suite(*codegen, language, args, calls, fixture.clone()).contains(marker))
+        .map(|(_, language, _)| *language)
+        .collect()
+}
+
 /// A suite whose only use of the mock server is an address argument still starts it. ~keep
 #[test]
 fn a_suite_that_only_takes_server_addresses_starts_the_mock_server() {
-    let cases: [(&dyn E2eCodegen, &str, &str); 6] = [
-        (&PythonE2eCodegen, "python", "_MOCK_SERVER_BIN"),
-        (&ElixirCodegen, "elixir", "mock-server"),
-        (&RubyCodegen, "ruby", "mock-server"),
-        (&CSharpCodegen, "csharp", "mock-server"),
-        (&CCodegen, "c", "mock-server"),
-        (&RustE2eCodegen, "rust", "name = \"mock-server\""),
-    ];
-    let mut missing = Vec::new();
-    for (codegen, language, marker) in cases {
-        for args in [
-            r#"[{ name = "url", field = "input.url", type = "mock_url" }]"#,
-            r#"[{ name = "urls", field = "input.urls", type = "mock_url_list" }]"#,
-        ] {
-            let out = suite(codegen, language, args, "", address_fixture(serde_json::json!({})));
-            if !out.contains(marker) {
-                missing.push(format!("{language}: {args}"));
-            }
-        }
+    for args in [
+        r#"[{ name = "url", field = "input.url", type = "mock_url" }]"#,
+        r#"[{ name = "urls", field = "input.urls", type = "mock_url_list" }]"#,
+    ] {
+        let missing = suites_without_a_mock_server(args, "", address_fixture(serde_json::json!({})));
+        assert!(missing.is_empty(), "{args}: {missing:?}");
     }
-    assert!(missing.is_empty(), "{missing:#?}");
+}
+
+/// So does one where only a follow-up call takes the address.
+#[test]
+fn a_follow_up_that_takes_a_server_address_starts_the_mock_server() {
+    let calls = r#"[crates.e2e.calls.visit]
+function = "visit"
+result_var = "visited"
+args = [{ name = "url", field = "input.url", type = "mock_url" }]"#;
+    let fixture = serde_json::json!({
+        "id": "visits_later",
+        "description": "visits later",
+        "input": {},
+        "assertions": [{"type": "not_error"}],
+        "follow_up": [{"call": "visit", "input": {"url": "/page"}, "assertions": [{"type": "not_error"}]}]
+    });
+    let missing = suites_without_a_mock_server("[]", calls, fixture);
+    assert!(missing.is_empty(), "{missing:?}");
 }

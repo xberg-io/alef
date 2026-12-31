@@ -53,9 +53,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
-- Generated Python, Elixir, Ruby, C#, C and Rust suites start the mock server when its only use is a `mock_url` or
-  `mock_url_list` argument, and the remaining Elixir and Ruby lookups of `MOCK_SERVER_URL` fail when it is not set
-  instead of building a relative URL (#1499).
+- Generated suites start the mock server when its only use is a `mock_url` or `mock_url_list` argument, including one
+  in a follow-up call: Python, Elixir, Ruby, C#, C and Rust missed the argument, and Go, Java, Kotlin, Kotlin Android,
+  PHP, Node and WASM also missed follow-up calls (#1499).
+- The remaining Elixir and Ruby lookups of `MOCK_SERVER_URL` fail when it is not set instead of building a relative
+  URL (#1499).
 - `alef build` builds the PHP, JNI, Ruby and R binding crates by their manifest path when no output path is
   configured, so a crate excluded from the workspace builds, and R no longer asks for a package that does not exist
   (#1498).

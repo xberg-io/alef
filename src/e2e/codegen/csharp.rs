@@ -184,7 +184,7 @@ impl E2eCodegen for CSharpCodegen {
                     .get("csharp")
                     .or_else(|| e2e_config.call.overrides.get("csharp"))
                     .is_some_and(|o| o.client_factory.is_some());
-                f.needs_mock_server() || has_client_factory || super::fixture_takes_mock_url(f, e2e_config)
+                has_client_factory || super::fixture_uses_mock_server(f, e2e_config)
             });
 
         // See `project::assembly_has_registry_mutating_fixture` for why: a fixture that mutates a

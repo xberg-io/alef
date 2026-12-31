@@ -112,11 +112,7 @@ impl E2eCodegen for RustE2eCodegen {
             .iter()
             .flat_map(|g| g.fixtures.iter())
             .filter(|f| !rust_skips(f, e2e_config))
-            .any(|f| {
-                f.needs_mock_server()
-                    || f.follow_up_fixtures().any(|step| step.needs_mock_server())
-                    || crate::e2e::codegen::fixture_takes_mock_url(f, e2e_config)
-            });
+            .any(|f| crate::e2e::codegen::fixture_uses_mock_server(f, e2e_config));
 
         // Check if any fixture uses the http integration test pattern (sample_project http fixtures).
         let needs_http_tests = groups

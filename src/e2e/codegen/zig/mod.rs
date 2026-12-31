@@ -369,7 +369,7 @@ impl E2eCodegen for ZigE2eCodegen {
         // tests fail with `error.MissingMockServer` (the server binds an ephemeral
         // 127.0.0.1 port).
         let needs_mock_server = all_calls().any(|f| {
-            if f.needs_mock_server() {
+            if super::fixture_uses_mock_server(f, e2e_config) {
                 return true;
             }
             let cc = e2e_config.resolve_call_for_fixture(
@@ -379,13 +379,6 @@ impl E2eCodegen for ZigE2eCodegen {
                 &f.tags,
                 &f.input,
             );
-            if cc
-                .args
-                .iter()
-                .any(|a| a.arg_type == "mock_url" || a.arg_type == "mock_url_list")
-            {
-                return true;
-            }
             cc.overrides
                 .get("zig")
                 .or_else(|| e2e_config.call.overrides.get("zig"))

@@ -239,7 +239,9 @@ impl E2eCodegen for PhpCodegen {
         // Check if any fixture needs a mock HTTP server (either http-shape or
         // demo-client mock_response-shape) so bootstrap.php spawns it.
         let every_call = super::follow_up::every_call(groups.iter().flat_map(|g| g.fixtures.iter()));
-        let has_mock_server_fixtures = every_call.iter().any(|f| f.needs_mock_server());
+        let has_mock_server_fixtures = every_call
+            .iter()
+            .any(|f| super::fixture_uses_mock_server(f, e2e_config));
 
         // Check if any fixture uses HTTP server-pattern (has http field and harness config).
         let has_http_server_fixtures = groups.iter().flat_map(|g| g.fixtures.iter()).any(|f| f.http.is_some());

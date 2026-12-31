@@ -194,7 +194,7 @@ impl E2eCodegen for WasmCodegen {
         // `is_http_test`. The comment block below this line states the same
         // intent; the previous condition (`f.is_http_test()`) only detected
         // the `http: { ... }` shape and missed direct mock-response fixtures.
-        let has_http_fixtures = calls.iter().any(Fixture::needs_mock_server);
+        let has_http_fixtures = calls.iter().any(|f| super::fixture_uses_mock_server(f, e2e_config));
         let file_input_scan = super::file_inputs::FileInputScan::new(type_defs, enums);
         // File-backed arguments are read off disk by generated code at runtime, including byte
         // fields nested in typed request objects; add setup.ts so relative paths resolve.

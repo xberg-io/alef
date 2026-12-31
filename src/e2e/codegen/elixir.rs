@@ -82,7 +82,7 @@ impl E2eCodegen for ElixirCodegen {
         let has_nif_tests = groups.iter().any(|g| g.fixtures.iter().any(|f| !f.is_http_test()));
         // Check if any fixture needs the mock server (either via http or mock_response or client_factory).
         let has_mock_server_tests = groups.iter().flat_map(|g| &g.fixtures).chain(&follow_ups).any(|f| {
-            if f.needs_mock_server() || super::fixture_takes_mock_url(f, e2e_config) {
+            if super::fixture_uses_mock_server(f, e2e_config) {
                 return true;
             }
             let cc = e2e_config.resolve_call_for_fixture(
