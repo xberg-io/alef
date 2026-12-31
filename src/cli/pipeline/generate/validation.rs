@@ -9,8 +9,11 @@ pub(super) fn validate_generation_api<'a>(
     languages: &[Language],
 ) -> anyhow::Result<ValidatedApiSurface<'a>> {
     let bridged_trait_names: ahash::AHashSet<&str> = config.configured_trait_bridge_names().collect();
-    let validation_report =
-        crate::core::validation::validate_api_surface_for_config(api, &bridged_trait_names, config, languages);
+    let validation_report = crate::core::validation::validate_api_surface_for_resolved_languages(
+        api,
+        &bridged_trait_names,
+        Some(languages),
+    );
     let language_diagnostics = language_backend_readiness_diagnostics(api, config, languages);
     for diagnostic in language_diagnostics
         .iter()
@@ -38,7 +41,8 @@ pub(super) fn validate_generation_api<'a>(
         let formatted = format_fatal_diagnostics(&fatal, &fatal_language_diagnostics);
         anyhow::bail!("{formatted}");
     }
-    ValidatedApiSurface::new_for_config(api, config, &bridged_trait_names, languages)
+    let suppressed = &config.suppress_validation_codes;
+    ValidatedApiSurface::new_for_resolved_languages(api, suppressed, &bridged_trait_names, Some(languages))
         .map_err(|report| anyhow::anyhow!(report.format_errors()))
 }
 

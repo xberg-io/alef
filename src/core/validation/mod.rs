@@ -5,12 +5,11 @@
 //! validators can stay close to the subsystem they understand while returning
 //! structured reports here.
 
-use crate::core::config::{Language, ResolvedCrateConfig};
+use crate::core::config::Language;
 use crate::core::ir::ApiSurface;
 use crate::extract::validation::sanitized_public_api_diagnostics;
 use ahash::AHashSet;
 
-mod method_excludes;
 mod newtype_metadata;
 mod readiness;
 mod since_version;
@@ -233,17 +232,6 @@ impl<'a> ValidatedApiSurface<'a> {
         Self::new_for_resolved_languages(api, suppress_codes, bridged_trait_names, None)
     }
 
-    /// [`Self::new_for_resolved_languages`], honoring the per-language excludes in `config`.
-    pub(crate) fn new_for_config(
-        api: &'a ApiSurface,
-        config: &ResolvedCrateConfig,
-        bridged_trait_names: &AHashSet<&str>,
-        languages: &[Language],
-    ) -> Result<Self, ValidationReport> {
-        let report = validate_api_surface_for_config(api, bridged_trait_names, config, languages);
-        Self::from_report(api, report, &config.suppress_validation_codes)
-    }
-
     /// [`Self::new_with_bridged_traits`], scoped to the languages this run resolves.
     pub fn new_for_resolved_languages(
         api: &'a ApiSurface,
@@ -252,14 +240,6 @@ impl<'a> ValidatedApiSurface<'a> {
         resolved_languages: Option<&[Language]>,
     ) -> Result<Self, ValidationReport> {
         let report = validate_api_surface_for_resolved_languages(api, bridged_trait_names, resolved_languages);
-        Self::from_report(api, report, suppress_codes)
-    }
-
-    fn from_report(
-        api: &'a ApiSurface,
-        report: ValidationReport,
-        suppress_codes: &[String],
-    ) -> Result<Self, ValidationReport> {
         let fatal = report.errors().any(|diagnostic| {
             is_critical_unsuppressible(diagnostic.code)
                 || !suppress_codes.iter().any(|code| code == &diagnostic.code.to_string())
@@ -317,30 +297,6 @@ pub fn validate_api_surface_for_resolved_languages(
     bridged_trait_names: &AHashSet<&str>,
     resolved_languages: Option<&[Language]>,
 ) -> ValidationReport {
-    validate_api_surface_omitting(api, bridged_trait_names, resolved_languages, &|_, _| false)
-}
-
-/// [`validate_api_surface_for_resolved_languages`], honoring the per-language excludes in `config`.
-pub(crate) fn validate_api_surface_for_config(
-    api: &ApiSurface,
-    bridged_trait_names: &AHashSet<&str>,
-    config: &ResolvedCrateConfig,
-    languages: &[Language],
-) -> ValidationReport {
-    validate_api_surface_omitting(api, bridged_trait_names, Some(languages), &|type_name, method_name| {
-        !languages.is_empty()
-            && languages
-                .iter()
-                .all(|&language| method_excludes::omits_method(config, language, type_name, method_name))
-    })
-}
-
-fn validate_api_surface_omitting(
-    api: &ApiSurface,
-    bridged_trait_names: &AHashSet<&str>,
-    resolved_languages: Option<&[Language]>,
-    omitted: &dyn Fn(&str, &str) -> bool,
-) -> ValidationReport {
     let mut report = ValidationReport::new();
     report.extend(
         sanitized_public_api_diagnostics(api)
@@ -357,7 +313,7 @@ fn validate_api_surface_omitting(
             }),
     );
     report.extend(unresolved_module_diagnostics(api));
-    report.extend(newtype_metadata_diagnostics(api, omitted));
+    report.extend(newtype_metadata_diagnostics(api));
     report.extend(api.unsupported_public_items.iter().map(|item| {
         ValidationDiagnostic::error(
             ValidationCode::UnsupportedGenericItem,

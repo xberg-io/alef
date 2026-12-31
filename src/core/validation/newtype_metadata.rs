@@ -2,12 +2,7 @@ use crate::core::ir::{ApiSurface, FieldDef, MethodDef, NewtypeConversion, Newtyp
 
 use super::{ValidationCode, ValidationDiagnostic};
 
-/// `omitted(type_name, method_name)` says that no selected binding emits the method, so a shape no
-/// binding can express is not an error there. ~keep
-pub(super) fn newtype_metadata_diagnostics(
-    api: &ApiSurface,
-    omitted: &dyn Fn(&str, &str) -> bool,
-) -> Vec<ValidationDiagnostic> {
+pub(super) fn newtype_metadata_diagnostics(api: &ApiSurface) -> Vec<ValidationDiagnostic> {
     let mut diagnostics = Vec::new();
     for typ in &api.types {
         for field in &typ.fields {
@@ -24,7 +19,6 @@ pub(super) fn newtype_metadata_diagnostics(
                 api,
                 &format!("{}::{}", typ.rust_path, method.name),
                 method,
-                !method.binding_excluded && !omitted(&typ.name, &method.name),
                 &mut diagnostics,
             );
         }
@@ -49,7 +43,6 @@ pub(super) fn newtype_metadata_diagnostics(
                 api,
                 &format!("{}::{}", enum_def.rust_path, method.name),
                 method,
-                !method.binding_excluded && !omitted(&enum_def.name, &method.name),
                 &mut diagnostics,
             );
         }
@@ -71,7 +64,6 @@ pub(super) fn newtype_metadata_diagnostics(
                 api,
                 &format!("{}::{}", error.rust_path, method.name),
                 method,
-                !method.binding_excluded && !omitted(&error.name, &method.name),
                 &mut diagnostics,
             );
         }
@@ -187,19 +179,13 @@ fn validate_param(
     }
 }
 
-fn validate_method(
-    api: &ApiSurface,
-    item_path: &str,
-    method: &MethodDef,
-    enforce_supported_surface: bool,
-    diagnostics: &mut Vec<ValidationDiagnostic>,
-) {
+fn validate_method(api: &ApiSurface, item_path: &str, method: &MethodDef, diagnostics: &mut Vec<ValidationDiagnostic>) {
     for param in &method.params {
         validate_param(
             api,
             &format!("{item_path} parameter `{}`", param.name),
             param,
-            enforce_supported_surface,
+            !method.binding_excluded,
             diagnostics,
         );
     }
@@ -211,7 +197,7 @@ fn validate_method(
         method.return_newtype_wrapper.as_deref(),
         diagnostics,
     );
-    if enforce_supported_surface {
+    if !method.binding_excluded {
         validate_borrowed_return(
             api,
             &format!("{item_path} return"),
