@@ -53,6 +53,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Bindings generated from a surface read straight from source no longer spell a method's tuple list as a type name, which
+  stopped NAPI generation with a parse error (#1467).
 - A fallible method or function that takes a DTO by `&mut` and converts it through serde declares the converted value
   `mut`; the generated binding did not compile.
 - The generated Rust e2e crate allows Cargo's `unused_dependencies` lint, so it builds under Rust 1.100 with

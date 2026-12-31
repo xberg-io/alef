@@ -53,6 +53,10 @@ pub(crate) fn extract_method(
         resolve_self_refs(&mut param.ty, parent_type_name);
     }
 
+    // As on a free function: a parameter the extractor cannot represent marks the whole signature, so
+    // backends drop the method instead of spelling a tuple as a type name. ~keep
+    let sanitized = params.iter().any(|param| param.sanitized);
+
     MethodDef {
         name,
         params,
@@ -64,7 +68,7 @@ pub(crate) fn extract_method(
         doc,
         receiver,
         cfg,
-        sanitized: false,
+        sanitized,
         trait_source,
         returns_ref,
         returns_cow,
