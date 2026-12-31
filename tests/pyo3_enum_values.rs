@@ -60,7 +60,8 @@ fn enum_variants_methods_and_comparisons_work_from_python() {
         let name = file.path.file_name().unwrap().to_str().unwrap().to_string();
         write(root, &format!("public/sample/{name}"), &file.content);
     }
-    let public = root.join("public").display().to_string();
+    // Python reads a backslash in the literal as an escape, and takes `/` on Windows too. ~keep
+    let public = root.join("public").display().to_string().replace('\\', "/");
     write(
         root,
         "sample-py/src/probe.py",

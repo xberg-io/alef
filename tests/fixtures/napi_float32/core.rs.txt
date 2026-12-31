@@ -91,7 +91,7 @@ impl Store {
         items
     }
 
-    /// A borrowed optional `Vec` cannot be lent, so the arguments go through serde.
+    /// A borrowed optional `Vec` of DTOs beside float maps and floats, which are narrowed.
     pub fn weighted(
         &self,
         extra: HashMap<String, Vec<f32>>,

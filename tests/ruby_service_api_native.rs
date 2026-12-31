@@ -545,6 +545,11 @@ fn generated_ruby_service_registers_routes_and_serves_requests_concurrently() {
 
     // Gems of another installed Ruby must not shadow the ones of the selected one. ~keep
     // A frozen VM cannot time itself out. ~keep
+    // Files, not pipes: nothing drains a pipe while Ruby runs, and the backtraces of the expected
+    // thread panics fill one, which blocks Ruby. ~keep
+    let stdout = directory.path().join("check.stdout");
+    let stderr = directory.path().join("check.stderr");
+    let capture = |path: &Path| std::fs::File::create(path).expect("capture file");
     let mut child = Command::new(&ruby)
         .env_remove("GEM_HOME")
         .env_remove("GEM_PATH")
@@ -553,8 +558,8 @@ fn generated_ruby_service_registers_routes_and_serves_requests_concurrently() {
         .arg("-I")
         .arg(directory.path())
         .arg(directory.path().join("check.rb"))
-        .stdout(std::process::Stdio::piped())
-        .stderr(std::process::Stdio::piped())
+        .stdout(capture(&stdout))
+        .stderr(capture(&stderr))
         .spawn()
         .expect("execute Ruby runtime check");
     let started = std::time::Instant::now();
@@ -565,11 +570,11 @@ fn generated_ruby_service_registers_routes_and_serves_requests_concurrently() {
         }
         std::thread::sleep(std::time::Duration::from_millis(100));
     }
-    let output = child.wait_with_output().expect("Ruby output");
+    let status = child.wait().expect("Ruby exit status");
+    let read = |path: &Path| String::from_utf8_lossy(&std::fs::read(path).expect("captured output")).into_owned();
+    let (stdout, stderr) = (read(&stdout), read(&stderr));
     assert!(
-        output.status.success() && String::from_utf8_lossy(&output.stdout).trim() == "PASS",
-        "{}\n{}",
-        String::from_utf8_lossy(&output.stdout),
-        String::from_utf8_lossy(&output.stderr)
+        status.success() && stdout.trim() == "PASS",
+        "{status}\n{stdout}\n{stderr}"
     );
 }

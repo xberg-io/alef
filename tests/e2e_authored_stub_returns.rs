@@ -145,8 +145,18 @@ fn field(name: &str, ty: TypeRef) -> FieldDef {
     }
 }
 
+/// npm installs `tsc` as a batch file on Windows, which `Command` finds only by its full name, and CI
+/// names the Windows Ruby that holds the gems in `ALEF_TEST_RUBY_EXECUTABLE`. ~keep
+fn program(tool: &str) -> std::ffi::OsString {
+    match tool {
+        "tsc" if cfg!(windows) => "tsc.cmd".into(),
+        "ruby" if cfg!(windows) => std::env::var_os("ALEF_TEST_RUBY_EXECUTABLE").unwrap_or_else(|| tool.into()),
+        _ => tool.into(),
+    }
+}
+
 fn available(tool: &str, probe: &[&str]) -> bool {
-    let found = Command::new(tool)
+    let found = Command::new(program(tool))
         .args(probe)
         .output()
         .is_ok_and(|output| output.status.success());
@@ -165,7 +175,7 @@ fn write(root: &Path, path: &str, content: &str) {
 }
 
 fn run(root: &Path, tool: &str, arguments: &[&str]) -> Output {
-    Command::new(tool)
+    Command::new(program(tool))
         .args(arguments)
         .current_dir(root)
         .output()
