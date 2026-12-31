@@ -842,3 +842,23 @@ fn go_ci_guard_rejects_ignored_failures_and_conditional_execution() {
         }
     }
 }
+
+#[test]
+fn test_named_types_are_spelled_as_the_binding_declares_them() {
+    let mut api = make_fixture_surface();
+    api.types.push(crate::core::ir::TypeDef {
+        name: "HttpRouter".to_owned(),
+        ..Default::default()
+    });
+    api.services[0].entrypoints[0].return_type = TypeRef::Named("HttpRouter".to_owned());
+    let config = ResolvedCrateConfig {
+        name: "test_crate".to_owned(),
+        ..ResolvedCrateConfig::default()
+    };
+
+    let go = gen_service_go(&api, &config, "binding", "test_crate");
+
+    assert!(go.contains("(*HTTPRouter, error)"), "{go}");
+    assert!(!go.contains("HttpRouter{"), "{go}");
+    assert!(!go.contains("*HttpRouter"), "{go}");
+}

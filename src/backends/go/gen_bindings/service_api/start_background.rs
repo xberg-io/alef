@@ -1,6 +1,7 @@
 //! The `StartBackground` convenience method.
 
 use crate::backends::go::gen_bindings::types::needs_omitempty_pointer;
+use crate::codegen::naming::go_type_name;
 use crate::codegen::shared::binding_fields;
 use crate::core::ir::{ApiSurface, ParamDef, PrimitiveType, ServiceDef, TypeRef};
 
@@ -60,7 +61,7 @@ pub(super) fn gen_start_background_method(out: &mut String, service: &ServiceDef
         "service_start_background.jinja",
         crate::alef_context! {
             service_name => service_name,
-            config_type => config.type_name,
+            config_type => go_type_name(config.type_name),
             host_pointer => config.host_pointer,
             port_pointer => config.port_pointer,
         },

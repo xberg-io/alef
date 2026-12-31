@@ -19,29 +19,29 @@ use support::{
 
 const MODE: &str = r#"
 #[derive(Clone, Copy, Debug, serde::Serialize, serde::Deserialize)]
-pub enum Mode {
+pub enum TlsMode {
     Fast,
     Safe,
 }
 
 #[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
-pub enum Policy {
+pub enum HttpPolicy {
     Allow,
     Limit { max: u32 },
 }
 
 impl App {
-    pub fn policy(&mut self, policy: Policy) -> Result<(), RouteError> {
+    pub fn policy(&mut self, policy: HttpPolicy) -> Result<(), RouteError> {
         match policy {
-            Policy::Limit { max: 3 } => Ok(()),
+            HttpPolicy::Limit { max: 3 } => Ok(()),
             other => Err(RouteError(format!("{other:?} is not allowed"))),
         }
     }
 
-    pub fn mode(&mut self, mode: Mode) -> Result<(), RouteError> {
+    pub fn mode(&mut self, mode: TlsMode) -> Result<(), RouteError> {
         match mode {
-            Mode::Safe => Ok(()),
-            Mode::Fast => Err(RouteError("fast is not allowed".to_owned())),
+            TlsMode::Safe => Ok(()),
+            TlsMode::Fast => Err(RouteError("fast is not allowed".to_owned())),
         }
     }
 }
@@ -58,11 +58,11 @@ fn service_reads_enum_parameters() {
     assert_eq!(sample_app_mode(app, 0), 0, "Fast");
     assert_eq!(sample_app_mode(app, 7), 0, "no such variant");
     // SAFETY: a null-terminated string, and the handle is freed once.
-    let policy = unsafe { sample_policy_from_json(c"{\"Limit\":{\"max\":3}}".as_ptr()) };
+    let policy = unsafe { sample_http_policy_from_json(c"{\"Limit\":{\"max\":3}}".as_ptr()) };
     assert_ne!(policy, 0);
     assert_eq!(sample_app_policy(app, policy), app, "Limit");
     assert_eq!(sample_app_policy(app, 0), 0, "not a handle");
-    unsafe { sample_policy_free(policy) };
+    unsafe { sample_http_policy_free(policy) };
     sample_app_free(app);
 }
 "#;
@@ -76,16 +76,16 @@ func TestServicePassesEnums(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer app.Close()
-	if err := app.Mode(ModeSafe); err != nil {
+	if err := app.Mode(TLSModeSafe); err != nil {
 		t.Fatal("Safe", err)
 	}
-	if err := app.Mode(ModeFast); err == nil || err.Error() != "configurator failed" {
+	if err := app.Mode(TLSModeFast); err == nil || err.Error() != "configurator failed" {
 		t.Fatal("Fast", err)
 	}
-	if err := app.Policy(PolicyLimit{Max: 3}); err != nil {
+	if err := app.Policy(HTTPPolicyLimit{Max: 3}); err != nil {
 		t.Fatal("Limit 3", err)
 	}
-	if err := app.Policy(PolicyLimit{Max: 4}); err == nil || err.Error() != "configurator failed" {
+	if err := app.Policy(HTTPPolicyLimit{Max: 4}); err == nil || err.Error() != "configurator failed" {
 		t.Fatal("Limit 4", err)
 	}
 }
@@ -128,7 +128,7 @@ fn go_service_passes_enum_parameters() {
 
 const SERVER_CONFIG: &str = r#"
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
-pub struct ServerConfig {
+pub struct HttpConfig {
     #[serde(default = "default_host")]
     pub host: String,
     #[serde(default = "default_port")]
@@ -152,7 +152,7 @@ func TestStartBackgroundPassesTheAddress(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := app.Config(&ServerConfig{}); err != nil {
+	if err := app.Config(&HTTPConfig{}); err != nil {
 		t.Fatal("defaults", err)
 	}
 	if _, err := app.StartBackground("", 1); err == nil || err.Error() != "configurator failed" {
@@ -174,7 +174,7 @@ fn go_service_starts_in_the_background_with_a_defaulted_listen_record() {
     let root = workspace.path();
     let start = CORE.find("    pub fn config(").expect("config method");
     let end = start + CORE[start..].find("    pub fn route(").expect("route method");
-    let method = "    pub fn config(&mut self, config: ServerConfig) -> Result<(), RouteError> {\n        \
+    let method = "    pub fn config(&mut self, config: HttpConfig) -> Result<(), RouteError> {\n        \
                   if config.host.is_empty() {\n            \
                   return Err(RouteError(\"host must not be empty\".to_owned()));\n        }\n        \
                   self.address = format!(\"{}:{}\", config.host, config.port);\n        Ok(())\n    }\n\n";

@@ -57,8 +57,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - C FFI: a service method with an enum parameter compiles. A fieldless enum is read from its discriminant, a data enum
   crosses as a handle, and its `_from_json` and `_free` are exported (#1507).
-- Go: `service.go` compiles. Service API parameters that are enums are marshalled like method parameters, numeric
-  configurator parameters are converted with `C.` types, only the imports the file uses are written, and
+- Go: `service.go` compiles. Named types are spelled as the binding declares them (`HTTPConfig`), service API
+  parameters that are enums are marshalled like method parameters, numeric configurator parameters are converted with
+  `C.` types, only the imports the file uses are written, and
   `StartBackground` is emitted only for a service with a `config` configurator taking a record with `host` and `port`
   fields and a fallible `run` entrypoint without parameters (#1508).
 - C#: a `Copy` struct parameter is declared as an `AlefHandle` with its `FromJson` and `Free` imports, as the C header

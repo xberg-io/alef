@@ -14,7 +14,7 @@
 //! All names and signatures are derived from the `ApiSurface` IR — alef is generic.
 
 use crate::backends::go::c_symbols;
-use crate::codegen::naming::go_param_name;
+use crate::codegen::naming::{go_param_name, go_type_name};
 use crate::core::backend::GeneratedFile;
 use crate::core::config::ResolvedCrateConfig;
 use crate::core::ir::{ApiSurface, HandlerContractDef, RegistrationDef, ServiceDef, TypeRef, WrapperConstructorArg};
@@ -55,7 +55,7 @@ fn typeref_to_go_type(ty: &TypeRef) -> String {
         }
         TypeRef::Bytes => "[]byte".to_owned(),
         TypeRef::Unit => "".to_owned(),
-        TypeRef::Named(n) => n.clone(),
+        TypeRef::Named(n) => go_type_name(n),
         TypeRef::Optional(inner) => format!("*{}", typeref_to_go_type(inner)),
         TypeRef::Vec(inner) => format!("[]{}", typeref_to_go_type(inner)),
         TypeRef::Map(k, v) => format!("map[{}]{}", typeref_to_go_type(k), typeref_to_go_type(v)),
@@ -689,7 +689,7 @@ fn gen_entrypoint_method(
     };
 
     let opaque_return = match &ep.return_type {
-        TypeRef::Named(n) if api.types.iter().any(|t| t.name == *n) => Some(n.clone()),
+        TypeRef::Named(n) if api.types.iter().any(|t| t.name == *n) => Some(go_type_name(n)),
         _ => None,
     };
     let has_err = ep.error_type.is_some();
