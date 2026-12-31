@@ -1189,23 +1189,6 @@ pub(super) fn gen_opaque_static_constructor(
     let released = released_params(&method.params, enum_names, &clone_types).collect::<Vec<_>>();
     render_handle_release(&mut out, &released);
 
-    for p in &method.params {
-        if matches!(p.ty, TypeRef::Map(_, _))
-            && !p.optional
-            && p.is_ref
-            && p.map_is_btree
-            && !param_has_explicit_newtype(p)
-        {
-            out.push_str(&crate::backends::ffi::template_env::render(
-                "ffi_btree_binding.jinja",
-                crate::alef_context! {
-                    btree => format!("{}_btree", p.name),
-                    rs => format!("{}_rs", p.name),
-                },
-            ));
-        }
-    }
-
     let call_args = method
         .params
         .iter()

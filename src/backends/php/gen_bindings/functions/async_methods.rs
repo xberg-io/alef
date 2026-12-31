@@ -265,7 +265,7 @@ pub(crate) fn gen_async_instance_method(
         let receiver = needs_lock.then_some((type_name, is_ref_mut));
         let core_call = held(core_call, &method.params, mutex_types, receiver);
         let result_wrap = php_wrap_return(
-            "result",
+            &apply_return_newtype_unwrap("result", &method.return_newtype_wrapper),
             &method.return_type,
             type_name,
             opaque_types,
@@ -313,7 +313,7 @@ pub(crate) fn gen_async_instance_method(
         let receiver = needs_lock.then_some((type_name, is_ref_mut));
         let core_call = held(core_call, &method.params, mutex_types, receiver);
         let result_wrap = php_wrap_return(
-            "result",
+            &apply_return_newtype_unwrap("result", &method.return_newtype_wrapper),
             &method.return_type,
             type_name,
             opaque_types,

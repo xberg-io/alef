@@ -191,6 +191,9 @@ fn method_call_arg(
     if param.newtype_wrapper.is_some() {
         return method_newtype_call_arg(out, param, rust_name, produces_option);
     }
+    if let Some(argument) = jni_map_argument(param, base_type, rust_name, produces_option) {
+        return argument;
+    }
     if param.core_wrapper == CoreWrapper::Bytes && is_byte_slice(base_type) {
         // ~keep A request-map parameter is decoded as a plain `Vec<u8>` even when it is optional.
         if param.optional && !produces_option {
@@ -226,6 +229,23 @@ fn method_call_arg(
     } else {
         rust_name.to_string()
     }
+}
+
+/// The argument for a map decoded into `rust_name`, as an `Option` when `produces_option`.
+fn jni_map_argument(param: &ParamDef, base_type: &TypeRef, rust_name: &str, produces_option: bool) -> Option<String> {
+    // A required map that is neither is decoded as the core's own and passes through as any value does. ~keep
+    if !param.optional && !param.is_mut && !param.map_is_ahash && !param.map_key_is_cow {
+        return None;
+    }
+    let mut bound = param.clone();
+    bound.ty = base_type.clone();
+    bound.optional = produces_option;
+    let argument = crate::codegen::generators::binding_helpers::decoded_map_argument(&bound, rust_name, false)?;
+    Some(if param.optional && !produces_option {
+        format!("Some({argument})")
+    } else {
+        argument
+    })
 }
 
 fn method_newtype_call_arg(out: &mut String, param: &ParamDef, rust_name: &str, produces_option: bool) -> String {

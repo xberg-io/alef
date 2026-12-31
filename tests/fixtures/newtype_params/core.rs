@@ -3,7 +3,11 @@
 pub struct Label(pub String);
 
 fn joined(labels: &[Label]) -> String {
-    labels.iter().map(|label| label.0.as_str()).collect::<Vec<_>>().join(",")
+    labels
+        .iter()
+        .map(|label| label.0.as_str())
+        .collect::<Vec<_>>()
+        .join(",")
 }
 
 /// Joins borrowed labels.
@@ -71,6 +75,16 @@ impl Client {
         Vec::new()
     }
 
+    /// Returns labels without a client.
+    pub fn default_labels() -> Vec<Label> {
+        Vec::new()
+    }
+
+    /// Returns labels, later.
+    pub async fn labels_later(&self) -> Vec<Label> {
+        Vec::new()
+    }
+
     /// Returns one label.
     pub fn first(&self) -> Option<Label> {
         None
@@ -85,4 +99,48 @@ impl Client {
     pub fn count(labels: &[Label]) -> u32 {
         labels.len() as u32
     }
+}
+
+/// Settings.
+#[derive(Debug, Clone, Default, serde::Serialize, serde::Deserialize)]
+pub struct Settings {
+    /// Prefix.
+    pub prefix: String,
+}
+
+impl Settings {
+    /// Prefixes borrowed strings.
+    pub fn tag(&self, labels: &[String]) -> String {
+        format!("{}{}", self.prefix, labels.join(","))
+    }
+
+    /// Prefixes optional borrowed strings.
+    pub fn tag_maybe(&self, labels: Option<&[String]>) -> String {
+        labels.map(|labels| self.tag(labels)).unwrap_or_default()
+    }
+
+    /// Returns labels.
+    pub fn labels(&self) -> Vec<Label> {
+        vec![Label(self.prefix.clone())]
+    }
+
+    /// Returns labels without settings.
+    pub fn default_labels() -> Vec<Label> {
+        Vec::new()
+    }
+
+    /// Returns a label.
+    pub fn first(&self) -> Option<Label> {
+        None
+    }
+}
+
+/// Returns labels.
+pub fn all_labels() -> Vec<Label> {
+    Vec::new()
+}
+
+/// Makes settings.
+pub fn settings() -> Settings {
+    Settings::default()
 }

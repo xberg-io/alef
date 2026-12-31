@@ -166,7 +166,7 @@ pub(in crate::backends::magnus::gen_bindings) fn gen_async_function(
         let result_wrap =
             super::super::method_result_wrap::function_bytes_result(func, "result").unwrap_or_else(|| {
                 generators::wrap_return_with_mutex_mapped(
-                    "result",
+                    &generators::binding_helpers::apply_return_newtype_unwrap("result", &func.return_newtype_wrapper),
                     &func.return_type,
                     "",
                     opaque_types,

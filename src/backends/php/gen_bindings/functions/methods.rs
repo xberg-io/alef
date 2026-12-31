@@ -314,7 +314,7 @@ pub(crate) fn gen_instance_method_non_opaque(
         && method
             .params
             .iter()
-            .all(|p| !p.sanitized && generators::is_simple_non_opaque_param(&p.ty))
+            .all(|p| !p.sanitized && generators::is_simple_non_opaque_binding_param(p))
         && shared::is_delegatable_return(&method.return_type);
 
     let params_str = if params.is_empty() { String::new() } else { params };
@@ -331,7 +331,7 @@ pub(crate) fn gen_instance_method_non_opaque(
         let core_call = format!("core_self.{}({})", method.name, call_args);
 
         let wrapped_call = php_wrap_return(
-            &core_call,
+            &apply_return_newtype_unwrap(&core_call, &method.return_newtype_wrapper),
             &method.return_type,
             &typ.name,
             opaque_types,
@@ -357,7 +357,7 @@ pub(crate) fn gen_instance_method_non_opaque(
                 )
             } else {
                 let wrap = php_wrap_return(
-                    "result",
+                    &apply_return_newtype_unwrap("result", &method.return_newtype_wrapper),
                     &method.return_type,
                     &typ.name,
                     opaque_types,
@@ -502,7 +502,7 @@ pub(crate) fn gen_static_method(
                 format!("{core_call}.map(|val| AlefVariantName::alef_variant_name(&val)).map_err(alef_php_err)")
             } else {
                 let wrap = php_wrap_return(
-                    "val",
+                    &apply_return_newtype_unwrap("val", &method.return_newtype_wrapper),
                     &method.return_type,
                     &typ.name,
                     opaque_types,
@@ -523,7 +523,7 @@ pub(crate) fn gen_static_method(
             format!("AlefVariantName::alef_variant_name(&{core_call})")
         } else {
             php_wrap_return(
-                &core_call,
+                &apply_return_newtype_unwrap(&core_call, &method.return_newtype_wrapper),
                 &method.return_type,
                 &typ.name,
                 opaque_types,

@@ -580,11 +580,16 @@ pub(crate) fn emit_extern_block_for_first_class_dto_methods(
 
         let mut params: Vec<String> = vec!["json: String".to_string()];
         for p in &method.params {
-            let bridge_ty = bridge_type_enum_aware_ref(&p.ty, enum_names);
-            let bridge_ty = if p.optional && !needs_json_bridge(&p.ty) {
-                format!("Option<{bridge_ty}>")
+            // Lists and maps cross as JSON text, as `json_params::json_argument` decodes them. ~keep
+            let bridge_ty = if super::json_params::is_json_container(&p.ty) {
+                "String".to_string()
             } else {
-                bridge_ty
+                let bridge_ty = bridge_type_enum_aware_ref(&p.ty, enum_names);
+                if p.optional && !needs_json_bridge(&p.ty) {
+                    format!("Option<{bridge_ty}>")
+                } else {
+                    bridge_ty
+                }
             };
             let name = swift_ident(&p.name.to_snake_case());
             params.push(format!("{name}: {bridge_ty}"));

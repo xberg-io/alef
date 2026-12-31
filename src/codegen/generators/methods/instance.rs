@@ -3,7 +3,7 @@ use crate::codegen::generators::binding_helpers::{
     apply_return_newtype_unwrap, gen_async_body_with_error_type as gen_async_body, gen_call_args, gen_call_args_cfg,
     gen_call_args_with_let_bindings_json_str_cast_vec, gen_lossy_binding_to_core_fields,
     gen_lossy_binding_to_core_fields_mut, gen_named_let_bindings_pub_with_paths, gen_serde_let_bindings,
-    gen_unimplemented_body, has_named_params, is_simple_non_opaque_param, resolve_err_conv,
+    gen_unimplemented_body, has_named_params, is_simple_non_opaque_binding_param, resolve_err_conv,
     wrap_return_with_mutex_mapped,
 };
 use crate::codegen::generators::{AdapterBodies, AsyncPattern, RustBindingConfig};
@@ -249,7 +249,7 @@ pub fn gen_method(
         && method
             .params
             .iter()
-            .all(|p| !p.sanitized && is_simple_non_opaque_param(&p.ty))
+            .all(|p| !p.sanitized && is_simple_non_opaque_binding_param(p))
         && crate::codegen::shared::is_delegatable_return(&method.return_type);
     // PyO3 moves the rebuilt value into the future, which owns it until the core method is done. ~keep
     let pyo3_async_value = method.is_async
@@ -574,7 +574,7 @@ pub fn gen_method(
             && method
                 .params
                 .iter()
-                .all(|p| !p.sanitized && is_simple_non_opaque_param(&p.ty))
+                .all(|p| !p.sanitized && is_simple_non_opaque_binding_param(p))
             && matches!(&method.return_type, TypeRef::Named(n) if n == type_name)
         {
             let is_ref_mut = matches!(method.receiver.as_ref(), Some(crate::core::ir::ReceiverKind::RefMut));

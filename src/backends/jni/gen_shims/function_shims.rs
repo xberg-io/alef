@@ -303,10 +303,17 @@ fn project_complex_function_param(
 ) -> FunctionParamProjection {
     let type_path = type_ref_to_core_path_resolved(base_type, param.map_is_btree, paths);
     let mut unmarshal = render_complex_unmarshal(rust_name, &type_path, return_null, param.optional);
-    if param.is_ref && param.is_mut && !param.optional {
+    let mut bound = param.clone();
+    bound.ty = base_type.clone();
+    let map_argument = (param.optional || param.map_is_ahash || param.map_key_is_cow)
+        .then(|| crate::codegen::generators::binding_helpers::decoded_map_argument(&bound, rust_name, false))
+        .flatten();
+    if param.is_ref && param.is_mut && !param.optional && map_argument.is_none() {
         unmarshal.push_str(&format!("    let mut {rust_name} = {rust_name};\n"));
     }
-    let call_arg = if param.optional {
+    let call_arg = if let Some(argument) = map_argument {
+        argument
+    } else if param.optional {
         rust_name.to_string()
     } else if needs_vec_string_refs(param, base_type) {
         unmarshal.push_str(&render_vec_string_refs_binding(rust_name));

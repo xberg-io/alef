@@ -8,7 +8,10 @@ mod returns;
 mod unimplemented;
 
 pub(crate) use analysis::api_has_maps;
-pub use analysis::{can_auto_delegate_function_with_named_let_bindings, has_named_params, is_simple_non_opaque_param};
+pub use analysis::{
+    can_auto_delegate_function_with_named_let_bindings, has_named_params, is_simple_non_opaque_binding_param,
+    is_simple_non_opaque_param,
+};
 pub use async_body::{gen_async_body, gen_async_body_with_error_type};
 pub(crate) use call_args::{
     apply_param_newtype_argument, decoded_map_argument, map_argument, map_values_argument, named_map_argument,

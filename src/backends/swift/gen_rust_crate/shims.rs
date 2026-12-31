@@ -7,6 +7,7 @@
 //!   - converts the return value back to a bridge type
 //!   - for async fns, emits an `async fn` that spawns the work onto the process-wide Tokio runtime
 
+use super::json_params::{is_json_container, json_argument};
 use crate::backends::swift::gen_rust_crate::bridge_error::result_type;
 use crate::backends::swift::gen_rust_crate::type_bridge::{
     apply_return_newtype, bridge_result_ok_type_with_handles, bridge_type_enum_aware_ref, bridge_type_with_handles,
@@ -424,6 +425,10 @@ pub(crate) fn swift_call_arg(
         } else {
             bound_name
         };
+    }
+
+    if needs_json_bridge(&p.ty) && is_json_container(&p.ty) {
+        return json_argument(p, &name, &redact, p.optional);
     }
 
     if needs_json_bridge(&p.ty) {

@@ -487,10 +487,6 @@ static TEMPLATES: &[(&str, &str)] = &[
         include_str!("templates/ffi_allow_clippy_attr.jinja"),
     ),
     (
-        "ffi_btree_binding.jinja",
-        include_str!("templates/ffi_btree_binding.jinja"),
-    ),
-    (
         "param_optional_duration_conversion.jinja",
         include_str!("templates/param_optional_duration_conversion.jinja"),
     ),

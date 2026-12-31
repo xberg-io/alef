@@ -4,8 +4,8 @@
 use ahash::{AHashMap, AHashSet};
 
 use super::functions::{
-    ParamConversionContext, gen_param_conversion_with_enums, handle_requests, param_has_explicit_newtype,
-    presence_call_arg, released_params, render_handle_release,
+    ParamConversionContext, gen_param_conversion_with_enums, handle_requests, presence_call_arg, released_params,
+    render_handle_release,
 };
 use crate::core::ir::{ParamDef, TypeRef};
 
@@ -82,22 +82,6 @@ pub(crate) fn legacy_param_marshalling(
     }
     let released = released_params(params, env.enum_names, env.clone_types).collect::<Vec<_>>();
     render_handle_release(&mut conversions, &released);
-    for param in params {
-        if matches!(param.ty, TypeRef::Map(_, _))
-            && !param.optional
-            && param.is_ref
-            && param.map_is_btree
-            && !param_has_explicit_newtype(param)
-        {
-            conversions.push_str(&crate::backends::ffi::template_env::render(
-                "ffi_btree_binding.jinja",
-                crate::alef_context! {
-                    btree => format!("{}_btree", param.name),
-                    rs => format!("{}_rs", param.name),
-                },
-            ));
-        }
-    }
 
     LegacyParams {
         ffi_params,
