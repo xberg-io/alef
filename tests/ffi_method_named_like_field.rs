@@ -43,6 +43,17 @@ pub struct ServerConfig {
     pub tags: Option<Vec<String>>,
     pub blob: Vec<u8>,
 }
+
+#[derive(Clone, Copy, Default, Serialize, Deserialize)]
+pub struct Limits {
+    pub depth: u32,
+}
+
+impl Limits {
+    pub fn depth(self) -> u32 {
+        self.depth
+    }
+}
 "#;
 
 fn fixture(root: &std::path::Path, methods: &str, exclude: &str) -> ffi_fixture::Fixture {
@@ -62,6 +73,8 @@ fn should_reject_a_method_the_field_accessor_cannot_stand_in_for() {
             "pub fn development(mut self, on: bool) -> Self { self.development = on; self }",
         ),
         ("port", "pub fn port(&self) -> String { self.port.to_string() }"),
+        // Only a `Copy` receiver survives being taken by value.
+        ("port", "pub fn port(self) -> u16 { self.port }"),
         (
             "label",
             "pub fn label(&self) -> String { self.label.clone().unwrap_or_else(|| \"none\".into()) }",
@@ -121,6 +134,9 @@ int main(void) {
     char *label = demo_server_config_label(config);
     if (demo_server_config_tags(config) != 0) return 2;
     printf("%d %u %s %s\n", demo_server_config_development(config), demo_server_config_port(config), name, label);
+    uint64_t limits = demo_limits_from_json("{\"depth\": 3}");
+    if (limits == 0 || demo_limits_depth(limits) != 3 || demo_limits_depth(limits) != 3) return 3;
+    demo_limits_free(limits);
     demo_free_string(name);
     demo_free_string(label);
     demo_server_config_free(config);

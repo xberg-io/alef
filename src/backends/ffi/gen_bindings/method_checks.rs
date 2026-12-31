@@ -14,7 +14,7 @@ pub(super) fn ensure_accessor_stands_in(
     method: &MethodDef,
     prefix: &str,
 ) -> anyhow::Result<()> {
-    if method.binding_excluded || is_getter_of(method, field) {
+    if method.binding_excluded || is_getter_of(method, typ, field) {
         return Ok(());
     }
     let item = format!("{}.{}", typ.name, method.name);
@@ -29,7 +29,7 @@ pub(super) fn ensure_accessor_stands_in(
 /// Whether the accessor has the method's C signature and answers the same question. A bare collection
 /// read from an optional field counts: the accessor answers null where the method answers empty.
 /// Bytes never do, because a method returns them through out-parameters and the accessor does not.
-fn is_getter_of(method: &MethodDef, field: &FieldDef) -> bool {
+fn is_getter_of(method: &MethodDef, typ: &TypeDef, field: &FieldDef) -> bool {
     let (field_ty, optional) = match &field.ty {
         TypeRef::Optional(inner) => (inner.as_ref(), true),
         ty => (ty, field.optional),
@@ -38,8 +38,14 @@ fn is_getter_of(method: &MethodDef, field: &FieldDef) -> bool {
         TypeRef::Optional(inner) => optional && inner.as_ref() == field_ty,
         ty => ty == field_ty && (!optional || matches!(field_ty, TypeRef::Vec(_) | TypeRef::Map(_, _))),
     };
+    // Taking a `Copy` value leaves the handle's value in place, so it reads like `&self`. ~keep
+    let reads_receiver = match method.receiver {
+        Some(ReceiverKind::Ref) => true,
+        Some(ReceiverKind::Owned) => typ.is_copy,
+        _ => false,
+    };
     !method.is_static
-        && method.receiver == Some(ReceiverKind::Ref)
+        && reads_receiver
         && method.params.is_empty()
         && !method.is_async
         && method.error_type.is_none()
