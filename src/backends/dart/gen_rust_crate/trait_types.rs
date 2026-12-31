@@ -61,14 +61,7 @@ pub(super) fn trait_impl_param_type(
                 }
             }
             TypeRef::Vec(inner) => {
-                let inner_ty = match inner.as_ref() {
-                    TypeRef::Primitive(prim) => primitive_name(prim).to_string(),
-                    TypeRef::Named(name) => match type_paths.get(name) {
-                        Some(path) => path.clone(),
-                        None => format!("{source_crate_name}::{name}"),
-                    },
-                    _ => frb_rust_type_inner(inner),
-                };
+                let inner_ty = owned_ty(inner, source_crate_name, type_paths);
                 if p.is_mut {
                     format!("&mut [{inner_ty}]")
                 } else {
@@ -347,7 +340,7 @@ fn needs_nested_check(ty: &TypeRef) -> bool {
 }
 
 /// `value`, a callback result as FRB carries it, as a `Result` of the trait's type.
-fn checked_from_frb(ty: &TypeRef, value: &str) -> String {
+pub(super) fn checked_from_frb(ty: &TypeRef, value: &str) -> String {
     const OK: &str = "Ok::<_, std::num::TryFromIntError>";
     if let TypeRef::Named(_) = ty {
         return format!("{OK}({value}.into())");

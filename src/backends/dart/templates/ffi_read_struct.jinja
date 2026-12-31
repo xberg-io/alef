@@ -1,0 +1,9 @@
+
+{{ name }} _alefRead{{ name }}(Object? value) {
+  final json = value as Map<String, Object?>;
+  return {{ name }}(
+{% for entry in entries %}
+    {{ entry.member }}: {{ entry.value }},
+{% endfor %}
+  );
+}

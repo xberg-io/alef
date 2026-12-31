@@ -1,6 +1,8 @@
+use crate::backends::dart::gen_rust_crate::conversions::{Held, holds_named, needs_widening, to_frb};
+use crate::backends::dart::gen_rust_crate::trait_types::checked_from_frb;
 use crate::codegen::naming;
 use crate::core::config::Language;
-use crate::core::ir::{ApiSurface, TypeRef};
+use crate::core::ir::{ApiSurface, ParamDef, TypeRef};
 
 pub(super) fn excluded_carrier_name(type_name: &str) -> String {
     format!(
@@ -17,6 +19,131 @@ fn needs_excluded_carrier(ty: &TypeRef, excluded_type_paths: &std::collections::
             needs_excluded_carrier(key, excluded_type_paths) || needs_excluded_carrier(value, excluded_type_paths)
         }
         _ => false,
+    }
+}
+
+/// Whether `ty` holds an excluded type inside an option or a container. The bare type crosses
+/// through the single-value carrier paths.
+fn wraps_excluded(ty: &TypeRef, excluded_type_paths: &std::collections::BTreeMap<String, String>) -> bool {
+    !matches!(ty, TypeRef::Named(_)) && needs_excluded_carrier(ty, excluded_type_paths)
+}
+
+/// The statement turning a parameter holding excluded types in an option or a container into the
+/// shape the callback takes, or `None` for every other parameter.
+pub(super) fn carrier_param_conversion(
+    p: &ParamDef,
+    excluded_type_paths: &std::collections::BTreeMap<String, String>,
+    fallible: bool,
+) -> Option<String> {
+    let flat = match &p.ty {
+        TypeRef::Optional(inner) if p.optional => inner.as_ref(),
+        ty => ty,
+    };
+    let ty = if p.optional {
+        TypeRef::Optional(Box::new(flat.clone()))
+    } else {
+        flat.clone()
+    };
+    if !wraps_excluded(&ty, excluded_type_paths) {
+        return None;
+    }
+    let name = &p.name;
+    let encoded = to_carriers(&ty, name, excluded_type_paths);
+    let finish = if fallible {
+        "?"
+    } else {
+        ".expect(\"serialize excluded Dart trait bridge value\")"
+    };
+    Some(format!("let {name} = {encoded}{finish};"))
+}
+
+/// The suffix turning a callback result holding excluded types in an option or a container into the
+/// trait's types, or `None` for every other return type.
+pub(super) fn carrier_return_conversion(
+    ty: &TypeRef,
+    source_crate_name: &str,
+    excluded_type_paths: &std::collections::BTreeMap<String, String>,
+    fallible: bool,
+) -> Option<String> {
+    if !wraps_excluded(ty, excluded_type_paths) {
+        return None;
+    }
+    // With an empty value the conversion reads as a suffix.
+    let decoded = from_carriers(ty, "", source_crate_name, excluded_type_paths);
+    let finish = if fallible {
+        "?"
+    } else {
+        ".expect(\"deserialize excluded Dart trait bridge value\")"
+    };
+    Some(format!("{decoded}{finish}"))
+}
+
+/// `value`, borrowed or owned core values, as a `Result` of what the callback takes.
+fn to_carriers(ty: &TypeRef, value: &str, excluded: &std::collections::BTreeMap<String, String>) -> String {
+    const OK: &str = "Ok::<_, serde_json::Error>";
+    if !needs_excluded_carrier(ty, excluded) {
+        return format!("{OK}({})", to_frb(ty, value, Held::Borrowed));
+    }
+    match ty {
+        TypeRef::Named(name) => format!(
+            "serde_json::to_string(&{value}).map(|json| {} {{ json }})",
+            excluded_carrier_name(name)
+        ),
+        TypeRef::Optional(inner) => format!(
+            "{value}.as_ref().map(|x| {}).transpose()",
+            to_carriers(inner, "x", excluded)
+        ),
+        TypeRef::Vec(element) => format!(
+            "{value}.iter().map(|x| {}).collect::<Result<Vec<_>, _>>()",
+            to_carriers(element, "x", excluded)
+        ),
+        TypeRef::Map(key, item) => format!(
+            "{value}.iter().map(|(k, v)| {OK}(({}?, {}?)))\
+             .collect::<Result<std::collections::HashMap<_, _>, _>>()",
+            to_carriers(key, "k", excluded),
+            to_carriers(item, "v", excluded)
+        ),
+        _ => format!("{OK}({value}.to_owned())"),
+    }
+}
+
+/// `value`, a callback result, as a `Result` of the trait's types.
+fn from_carriers(
+    ty: &TypeRef,
+    value: &str,
+    source_crate_name: &str,
+    excluded: &std::collections::BTreeMap<String, String>,
+) -> String {
+    const OK: &str = "Ok::<_, serde_json::Error>";
+    if !needs_excluded_carrier(ty, excluded) {
+        return if needs_widening(ty) || holds_named(ty) {
+            format!(
+                "{}.map_err(<serde_json::Error as serde::de::Error>::custom)",
+                checked_from_frb(ty, value)
+            )
+        } else {
+            format!("{OK}({value})")
+        };
+    }
+    let convert = |ty: &TypeRef, value: &str| from_carriers(ty, value, source_crate_name, excluded);
+    match ty {
+        TypeRef::Named(name) => {
+            let path = excluded_type_core_path(name, source_crate_name, excluded);
+            let redact = crate::codegen::secret_errors::redact_serde(&path);
+            format!("serde_json::from_str::<{path}>(&{value}.json){redact}")
+        }
+        TypeRef::Optional(inner) => format!("{value}.map(|x| {}).transpose()", convert(inner, "x")),
+        TypeRef::Vec(element) => format!(
+            "{value}.into_iter().map(|x| {}).collect::<Result<Vec<_>, _>>()",
+            convert(element, "x")
+        ),
+        TypeRef::Map(key, item) => format!(
+            "{value}.into_iter().map(|(k, v)| {OK}(({}?, {}?)))\
+             .collect::<Result<std::collections::HashMap<_, _>, _>>()",
+            convert(key, "k"),
+            convert(item, "v")
+        ),
+        _ => format!("{OK}({value})"),
     }
 }
 

@@ -261,10 +261,11 @@ pub fn generate_snippets(
     enums: &[EnumDef],
     functions: &[crate::core::ir::FunctionDef],
 ) -> Result<Vec<GeneratedFile>> {
+    let e2e = crate::e2e::omitted_calls::skip_omitted_calls(e2e, crate_config, type_defs, enums, functions);
     Ok(generate_snippet_report(
         fixtures,
         languages,
-        e2e,
+        &e2e,
         snippets,
         crate_config,
         type_defs,

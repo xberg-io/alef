@@ -1,0 +1,7 @@
+
+{{ name }} _alefRead{{ name }}(Object? value) => switch (value) {
+{% for arm in arms %}
+      {{ arm.wire }} => {{ name }}.{{ arm.variant }},
+{% endfor %}
+      _ => throw StateError('unknown {{ name }} value: $value'),
+    };

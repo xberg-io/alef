@@ -128,11 +128,9 @@ fn zig_members_default_to_the_serde_default() {
 
 #[test]
 fn dart_ffi_arguments_default_to_the_serde_default() {
-    let binding = joined(
-        DartBackend
-            .generate_bindings(&surface(), &config("dart", "style = \"ffi\""))
-            .expect("bindings"),
-    );
+    // `ShapedConfig` holds a data enum, which this style cannot pass to `describe_shaped`. ~keep
+    let ffi = config("dart", "style = \"ffi\"\nexclude_functions = [\"describe_shaped\"]");
+    let binding = joined(DartBackend.generate_bindings(&surface(), &ffi).expect("bindings"));
 
     assert_contains(
         &binding,

@@ -5,11 +5,11 @@ use heck::ToSnakeCase;
 use super::analysis::return_type_references_trait;
 use super::callbacks::{
     dart_fn_future_boxed_callback_type, dart_fn_future_callback_type, dart_fn_future_factory_param_type,
+    dart_fn_future_param_and_return_types,
 };
 use super::defaults::{DefaultDelegateContext, emit_default_delegates};
 use super::forwarders::{emit_clear_forwarder, emit_register_forwarder, emit_unregister_forwarder};
 use super::methods::{emit_static_trait_method_stub, emit_trait_bridge_method};
-use crate::backends::dart::gen_rust_crate::conversions::frb_rust_type_excluded_aware;
 use crate::backends::dart::trait_methods::{
     is_bridged_method, is_optional_callback_method, is_static_trait_method, unbridged_reason,
 };
@@ -268,12 +268,8 @@ pub(crate) fn emit_trait_bridge(
         ));
         for method in &bridged_methods {
             let param_name = &method.name;
-            let params: Vec<String> = method
-                .params
-                .iter()
-                .map(|p| frb_rust_type_excluded_aware(&p.ty, p.optional, &api.excluded_type_paths))
-                .collect();
-            let ret = frb_rust_type_excluded_aware(&method.return_type, false, &api.excluded_type_paths);
+            let (params, ret) =
+                dart_fn_future_param_and_return_types(method, source_crate_name, &api.excluded_type_paths);
             let params_str = params.join(", ");
             let optional = is_optional_callback_method(method);
             out.push_str(&crate::backends::dart::template_env::render(

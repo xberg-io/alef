@@ -1,0 +1,56 @@
+{# Every buffer is declared empty, filled inside the `try` and released in `finally`, so a later
+   argument that throws leaks nothing. #}
+{% for p in params %}
+{% if p.kind == "json" or p.kind == "text" %}
+  Pointer<Utf8> {{ p.name }}Native = nullptr;
+{% elif p.kind == "bytes" %}
+  final {{ p.name }}Length = {% if p.optional %}{{ p.name }} == null ? 0 : {% endif %}{{ p.name }}.length;
+  Pointer<Uint8> {{ p.name }}Native = nullptr;
+{% elif p.kind == "handle" %}
+  var {{ p.name }}Handle = 0;
+{% endif %}
+{% endfor %}
+{% if out_bytes %}
+  Pointer<Pointer<Uint8>> _outPtr = nullptr;
+  Pointer<Size> _outLen = nullptr;
+  Pointer<Size> _outCap = nullptr;
+{% endif %}
+  try {
+{% for p in params %}
+{% if p.kind == "json" %}
+    {% if p.optional %}if ({{ p.name }} != null) {% endif %}{{ p.name }}Native = _alefJson({{ p.value }}).toNativeUtf8();
+{% elif p.kind == "text" %}
+    {% if p.optional %}if ({{ p.name }} != null) {% endif %}{{ p.name }}Native = {{ p.name }}.toNativeUtf8();
+{% elif p.kind == "bytes" %}
+{# One spare byte, because an empty allocation may come back null. #}
+    {% if p.optional %}if ({{ p.name }} != null) {% endif %}{{ p.name }}Native = calloc<Uint8>({{ p.name }}Length + 1)..asTypedList({{ p.name }}Length).setAll(0, {{ p.name }});
+{% elif p.kind == "handle" %}
+    {{ p.name }}Handle = {% if p.optional %}{{ p.name }} == null ? 0 : {% endif %}_alefHandle(_alef{{ p.type_name }}FromJson, {{ p.value }});
+{% endif %}
+{% endfor %}
+{% if out_bytes %}
+    _outPtr = calloc<Pointer<Uint8>>();
+    _outLen = calloc<Size>();
+    _outCap = calloc<Size>();
+{% endif %}
+{{ presence_gate }}    {% if bind_result %}final _result = {% endif %}_{{ fn_name }}Fn({{ call_args }});
+{% if checks_error %}
+    _checkError();
+{% endif %}
+{{ result_guard }}{% if value %}
+    return {{ value }};
+{% endif %}
+  } finally {
+{% for p in params %}
+{% if p.kind == "handle" %}
+    if ({{ p.name }}Handle != 0) _alef{{ p.type_name }}Free({{ p.name }}Handle);
+{% elif p.kind != "plain" %}
+    calloc.free({{ p.name }}Native);
+{% endif %}
+{% endfor %}
+{% if out_bytes %}
+    calloc.free(_outPtr);
+    calloc.free(_outLen);
+    calloc.free(_outCap);
+{% endif %}
+  }

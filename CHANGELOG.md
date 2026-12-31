@@ -57,6 +57,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - `alef setup` no longer reports a failed install command or before hook as a timeout; a real timeout is still reported
   by the underlying error, and the per-language log lines now include that cause (#1481).
+- `dart:ffi` style: list, map, struct, fieldless enum and byte parameters are marshalled as the C FFI reads them.
+  Before, the generated package did not compile. A shape that cannot be passed faithfully, such as an enum with data,
+  now fails generation and names the function to add to `[crates.dart] exclude_functions` (#1410).
+- `dart:ffi` style: list, map, struct, fieldless enum and byte return values are read as the C FFI hands them back.
+  Before, the generated package did not compile. An argument that fails to encode no longer leaks the buffers
+  allocated before it, and a result that cannot be read, such as an opaque type, fails generation (#1410).
+- Dart trait callbacks convert an excluded type inside a list, map or option to and from its JSON carrier, so the bridge
+  crate compiles (#1410).
+- Dart trait bridges spell a slice of optional or nested values, such as `&[Option<T>]`, with the trait's own types,
+  so the bridge crate compiles.
+- Dart trait bridges no longer wrap the converted result of an infallible `async` method in `Ok`, which did not
+  compile.
+- End-to-end tests and snippets skip, for each language, a call to an item its binding leaves out because it cannot lend
+  a borrowed parameter. Whether a call is a client method follows the factory the renderers use (#1412).
+- PHP: a data enum that derives `Serialize` without `Deserialize` is returned as JSON and no longer needs `Debug`
+  (#1412).
 - Node: generation fails, naming the item, for a method of an opaque type that takes a DTO or a list of DTOs by `&mut`.
   Node and Python: the same for a free function, and Python for an opaque method, that takes a list of DTOs or an
   optional DTO by `&mut`. The generated binding did not compile.
