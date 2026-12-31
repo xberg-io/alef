@@ -565,6 +565,7 @@ impl Backend for SwiftBackend {
             &mapper,
             &exclude_fields,
             client::ClientReturnTypes::new(&known_dto_names, &client_class_names),
+            &lenient_serde::rust_validated(api, config),
             &mut body,
         );
 
