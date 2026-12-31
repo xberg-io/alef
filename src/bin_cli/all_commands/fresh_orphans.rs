@@ -6,14 +6,14 @@
 //!
 //! - The record lists its path: alef wrote a file there. A copy elsewhere is never listed.
 //! - Before this run wrote anything it was under a configured language's output root, committed
-//!   with no pending change, and its `alef:hash:` matched its content.
+//!   with no pending change, and byte-for-byte what the record says alef left there.
 //! - This run did not emit it, and `alef verify` would call it orphaned: a fresh render of every
 //!   stage does not contain it, and it is neither a create-once seed nor declared user-owned.
 //!
 //! Any incomplete input removes nothing: a crate filter, a failed stage, or a recorded extension
 //! this binary has not registered. ~keep
 
-use std::collections::{BTreeSet, HashSet};
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context as _, Result};
@@ -27,10 +27,18 @@ use crate::core::config::{Language, ResolvedCrateConfig};
 pub(super) struct FreshOrphans {
     record: OutputRecord,
     roots: Vec<PathBuf>,
+    before: HashMap<PathBuf, Before>,
     pristine: HashSet<PathBuf>,
     emitted: HashSet<PathBuf>,
     edited: HashSet<PathBuf>,
     all_crates_selected: bool,
+}
+
+/// An alef file as it stood when the run started.
+struct Before {
+    content: String,
+    body: String,
+    stamp_valid: bool,
 }
 
 impl FreshOrphans {
@@ -52,25 +60,33 @@ impl FreshOrphans {
             let stamped = pipeline::generate_sweep_roots(&languages, false, config, base_dir);
             edited.extend(pipeline::edited_since_stamped(&stamped));
         }
+        let mut before = HashMap::new();
         let mut pristine = HashSet::new();
         for root in &roots {
+            let files = pipeline::collect_alef_headered_paths(root);
+            before.extend(
+                files
+                    .iter()
+                    .filter_map(|path| Some((path.clone(), Before::read(path)?))),
+            );
             let (Some(tracked), Some(uncommitted)) = (
                 crate::cli::git::tracked_paths_under(root),
                 crate::cli::git::uncommitted_paths_under(root),
             ) else {
                 continue;
             };
-            let removable = pipeline::collect_alef_headered_paths(root).into_iter().filter(|path| {
-                relative_key(base_dir, path).is_some_and(|key| record.outputs.contains(&key))
-                    && tracked.contains(path)
+            let removable = files.into_iter().filter(|path| {
+                let recorded = relative_key(base_dir, path).and_then(|key| record.outputs.get(&key));
+                tracked.contains(path)
                     && !uncommitted.contains(path)
-                    && is_unmodified(path)
+                    && recorded.is_some_and(|hash| before.get(path).is_some_and(|file| &file.content == hash))
             });
             pristine.extend(removable);
         }
         Ok(Self {
             record,
             roots: roots.into_iter().collect(),
+            before,
             pristine,
             emitted: HashSet::new(),
             edited,
@@ -172,8 +188,9 @@ impl FreshOrphans {
         Ok(())
     }
 
-    /// Add this run's marked outputs, and forget the ones that are gone. A path an ownership guard
-    /// refused was not written by alef, and a git-ignored one is absent from other checkouts.
+    /// Hash this run's marked outputs, and forget the ones that are gone. A path an ownership guard
+    /// refused was not written by alef, and a git-ignored one is absent from other checkouts. Every
+    /// other entry keeps its hash, so an edited file stays unlike it.
     fn update_record(
         mut self,
         base_dir: &Path,
@@ -182,19 +199,48 @@ impl FreshOrphans {
     ) -> Result<()> {
         let refused: HashSet<PathBuf> = refused.iter().map(|path| base_dir.join(path)).collect();
         let visible = crate::cli::git::IgnoreFilter::for_root(base_dir);
-        let written = self.emitted.iter().filter(|path| {
-            self.roots.iter().any(|root| path.starts_with(root))
-                && !refused.contains(*path)
-                && visible.allows(path)
-                && std::fs::read_to_string(path)
-                    .is_ok_and(|content| crate::core::hash::content_has_alef_marker(&content))
-        });
-        self.record
-            .outputs
-            .extend(written.filter_map(|path| relative_key(base_dir, path)));
-        self.record.outputs.retain(|key| base_dir.join(key).is_file());
+        for path in &self.emitted {
+            if !self.roots.iter().any(|root| path.starts_with(root)) || refused.contains(path) || !visible.allows(path)
+            {
+                continue;
+            }
+            let (Some(key), Ok(content)) = (relative_key(base_dir, path), std::fs::read_to_string(path)) else {
+                continue;
+            };
+            if crate::core::hash::content_has_alef_marker(&content) && self.is_alef_content(path, &key, &content) {
+                let hash = outputs_record::content_hash(content.as_bytes());
+                self.record.outputs.insert(key, hash);
+            }
+        }
+        self.record.outputs.retain(|key, _| base_dir.join(key).is_file());
         self.record.extensions.extend(registered);
         outputs_record::write(base_dir, &self.record)
+    }
+
+    /// Whether an emitted file's content is alef's to record. A run keeps some files without
+    /// writing them (a cached language, a create-once seed), and those may hold a hand edit: one
+    /// this run left unchanged counts only if it matched its entry, or, having none, its stamp.
+    fn is_alef_content(&self, path: &Path, key: &str, content: &str) -> bool {
+        self.before.get(path).is_none_or(|before| {
+            before.body != crate::core::hash::compute_file_hash(content)
+                || self
+                    .record
+                    .outputs
+                    .get(key)
+                    .map_or(before.stamp_valid, |recorded| recorded == &before.content)
+        })
+    }
+}
+
+impl Before {
+    fn read(path: &Path) -> Option<Self> {
+        let text = std::fs::read_to_string(path).ok()?;
+        let body = crate::core::hash::compute_file_hash(&text);
+        Some(Self {
+            content: outputs_record::content_hash(text.as_bytes()),
+            stamp_valid: crate::core::hash::extract_hash(&text).is_some_and(|hash| hash == body),
+            body,
+        })
     }
 }
 
@@ -220,11 +266,4 @@ fn relative_key(base_dir: &Path, path: &Path) -> Option<String> {
 
 fn canonical(path: PathBuf) -> PathBuf {
     path.canonicalize().unwrap_or(path)
-}
-
-fn is_unmodified(path: &Path) -> bool {
-    std::fs::read_to_string(path).is_ok_and(|content| {
-        crate::core::hash::extract_hash(&content)
-            .is_some_and(|hash| hash == crate::core::hash::compute_file_hash(&content))
-    })
 }

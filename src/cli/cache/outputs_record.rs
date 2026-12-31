@@ -1,10 +1,11 @@
 //! The committed record of the marker-carrying files `alef all` wrote under language output roots.
 //!
-//! An `alef:hash:` proves a file's bytes are alef's, not that alef wrote *that path*: a copy of a
-//! generated file carries a valid one. Only a path listed here may be removed as an orphan on a
-//! checkout with no `.alef/` (ADR 0042).
+//! An `alef:hash:` proves neither that alef wrote *that path* (a copy of a generated file carries a
+//! valid one) nor that the content is still alef's (a later stamping pass gives a hand edit a valid
+//! one). Only a path listed here, with exactly the content listed for it, may be removed as an
+//! orphan on a checkout with no `.alef/` (ADR 0042).
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
 use anyhow::{Context as _, Result};
@@ -17,20 +18,26 @@ const HEADER: &str = "\
 # alef output record -- COMMIT THIS FILE, do not add it to .gitignore.
 #
 # The files `alef all` wrote under the language output directories. Once nothing generates one of
-# them any more, `alef all` deletes it, unless it was edited. To keep such a file, declare it in
-# alef.toml under `[workspace.ownership] user_owned`.
+# them any more, `alef all` deletes it, if its content still matches the hash listed here. To keep
+# such a file unedited, declare it in alef.toml under `[workspace.ownership] user_owned`.
 #
 # `extensions` lists the extensions of the binaries that wrote these files. A binary lacking one of
 # them deletes nothing; remove the name here if the extension is gone for good.
 ";
 
-/// Paths relative to the workspace root, with `/` separators.
 #[derive(Debug, Default, serde::Deserialize)]
 pub(crate) struct OutputRecord {
     #[serde(default)]
     pub(crate) extensions: BTreeSet<String>,
+    /// Path relative to the workspace root, with `/` separators, to the [`content_hash`] alef
+    /// left there.
     #[serde(default)]
-    pub(crate) outputs: BTreeSet<String>,
+    pub(crate) outputs: BTreeMap<String, String>,
+}
+
+/// The hash of a file's exact bytes, its `alef:hash:` line included.
+pub(crate) fn content_hash(content: &[u8]) -> String {
+    blake3::hash(content).to_hex().to_string()
 }
 
 /// The record under `base_dir`, empty when there is none.
@@ -52,12 +59,15 @@ pub(crate) fn write(base_dir: &Path, record: &OutputRecord) -> Result<()> {
     if existing.is_none() && record.outputs.is_empty() {
         return Ok(());
     }
-    let list = |values: &BTreeSet<String>| values.iter().cloned().collect::<Vec<_>>();
-    let content = format!(
-        "{HEADER}\n{}\n{}\n",
-        render_record_assignment("extensions", &list(&record.extensions)),
-        render_record_assignment("outputs", &list(&record.outputs)),
+    let extensions: Vec<String> = record.extensions.iter().cloned().collect();
+    let quoted = |value: &str| toml_edit::Value::from(value).to_string();
+    let mut content = format!(
+        "{HEADER}\n{}\n\n[outputs]\n",
+        render_record_assignment("extensions", &extensions)
     );
+    for (output, hash) in &record.outputs {
+        content.push_str(&format!("{} = {}\n", quoted(output), quoted(hash)));
+    }
     if existing.as_deref() == Some(content.as_str()) {
         return Ok(());
     }

@@ -57,7 +57,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - `alef all` removes orphaned binding files on a fresh checkout (#1487). It records the files it writes under the
   language output directories in `.alef-outputs.toml`, which you must commit. A listed file is deleted only if it was
-  committed without changes, its `alef:hash:` matched, and nothing generates it now; nothing is deleted under
+  committed without changes, its content matches the hash recorded for it, and nothing generates it now; nothing is deleted under
   `--crate`, after a failed stage, or by a binary lacking a recorded extension. Declare a file under
   `[workspace.ownership] user_owned` to keep it. Files orphaned before the record exists are still only reported by
   `alef verify`.

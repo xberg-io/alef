@@ -414,7 +414,8 @@ Run `alef --help` or `alef <command> --help` for the full option set.
 ### Orphaned outputs and hand-maintained files
 
 `alef all` records the files it writes under the language output directories in `.alef-outputs.toml`. Commit it. When
-nothing generates a listed file any more, `alef all` deletes it, unless it was edited or has uncommitted changes.
+nothing generates a listed file any more, `alef all` deletes it, unless its content differs from the hash recorded for
+it or it has uncommitted changes.
 
 To maintain a generated file by hand, declare it, and alef never overwrites or deletes it:
 

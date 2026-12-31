@@ -11,12 +11,19 @@ use std::process::Command;
 const ORPHANS: &[&str] = &[
     "packages/csharp/FreshOrphans/Foo.cs",
     "packages/java/dev/sample/Foo.java",
+    "packages/java/dev/sample/Baz.java",
+    "packages/java/dev/sample/Qux.java",
 ];
 
 fn write(root: &Path, relative: &str, content: &str) {
     let path = root.join(relative);
     fs::create_dir_all(path.parent().expect("parent")).expect("create directory");
     fs::write(path, content).expect("write file");
+}
+
+fn append(root: &Path, relative: &str, addition: &str) {
+    let content = fs::read_to_string(root.join(relative)).unwrap_or_else(|error| panic!("read {relative}: {error}"));
+    write(root, relative, &format!("{content}{addition}"));
 }
 
 fn config(excluded: &str) -> String {
@@ -65,6 +72,8 @@ fn a_fresh_clone_removes_only_unmodified_generated_orphans() {
         "src/lib.rs",
         "#[derive(Clone)]\npub struct Foo { pub value: String }\n#[derive(Clone)]\npub struct Bar { pub value: String }\n\
          #[derive(Clone)]\npub struct Baz { pub value: String }\n\
+         #[derive(Clone)]\npub struct Qux { pub value: String }\n\
+         pub fn read_qux(input: Qux) -> String { input.value }\n\
          pub fn read_foo(input: Foo) -> String { input.value }\n\
          pub fn read_bar(input: Bar) -> String { input.value }\n\
          pub fn read_baz(input: Baz) -> String { input.value }\n",
@@ -109,14 +118,42 @@ fn a_fresh_clone_removes_only_unmodified_generated_orphans() {
         &fs::read_to_string(root.join(ORPHANS[0])).expect("Foo.cs"),
     );
     let record = fs::read_to_string(root.join(".alef-outputs.toml")).expect("output record");
-    let record = record.replacen("outputs = [", &format!("outputs = [\n  \"{unconfigured}\","), 1);
+    let entry = record
+        .lines()
+        .find(|line| line.contains(ORPHANS[0]))
+        .expect("Foo.cs entry")
+        .replace(ORPHANS[0], unconfigured);
+    let record = record.replacen("[outputs]\n", &format!("[outputs]\n{entry}\n"), 1);
     write(root, ".alef-outputs.toml", &record);
+    // `alef sync-versions` and `alef init` stamp the whole tree, which gives a hand edit a valid hash.
+    let restamped = "packages/java/dev/sample/Qux.java";
+    append(root, restamped, "// a local addition\n");
+    alef::cli::pipeline::finalize_hashes_after_tree_format(&Default::default(), root, "", &[]).expect("stamp the tree");
+    // With its hash line gone an edited file has nothing left to mismatch, so the next run stamps it.
+    let unhashed = "packages/java/dev/sample/Baz.java";
+    let generated = fs::read_to_string(root.join(unhashed)).expect("generated Baz.java");
+    let stripped: String = generated
+        .split_inclusive('\n')
+        .filter(|line| !line.contains("alef:hash:"))
+        .collect();
+    assert_ne!(stripped, generated, "fixture must remove a hash line");
+    write(root, unhashed, &format!("{stripped}// a local addition\n"));
     git(root, &["add", "--all"]);
     git(root, &["commit", "--quiet", "--message", "generated"]);
 
     let edited = fs::read_to_string(root.join(hand_edited)).expect("edited Baz.cs");
-    let kept = [hand_written, hand_edited, marker_only, copy, unconfigured];
-    let excluded = config("exclude_types = [\"Foo\", \"Baz\"]\nexclude_functions = [\"read_foo\", \"read_baz\"]\n");
+    let kept = [
+        hand_written,
+        hand_edited,
+        marker_only,
+        copy,
+        unconfigured,
+        restamped,
+        unhashed,
+    ];
+    let excluded = config(
+        "exclude_types = [\"Foo\", \"Baz\", \"Qux\"]\nexclude_functions = [\"read_foo\", \"read_baz\", \"read_qux\"]\n",
+    );
 
     // A binary lacking an extension that wrote the recorded files cannot tell what is orphaned.
     let (_unknown, checkout) = clone_of(root);
@@ -130,8 +167,8 @@ fn a_fresh_clone_removes_only_unmodified_generated_orphans() {
     let (_clone, checkout) = clone_of(root);
     write(&checkout, "alef.toml", &excluded);
     let log = run(env!("CARGO_BIN_EXE_alef"), &checkout, &["all", "--clean"]);
-    let mut expected = ORPHANS.to_vec();
-    expected.push("packages/java/dev/sample/Baz.java");
+    let mut expected: Vec<&str> = ORPHANS.iter().copied().filter(|path| !kept.contains(path)).collect();
+    expected.push("packages/csharp/FreshOrphans/Qux.cs");
     expected.sort_unstable();
     assert_eq!(deleted_files(&checkout), expected, "{log}");
 
