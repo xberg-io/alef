@@ -3,7 +3,11 @@
 pub struct Label(pub String);
 
 fn joined(labels: &[Label]) -> String {
-    labels.iter().map(|label| label.0.as_str()).collect::<Vec<_>>().join(",")
+    labels
+        .iter()
+        .map(|label| label.0.as_str())
+        .collect::<Vec<_>>()
+        .join(",")
 }
 
 /// Joins borrowed labels.
