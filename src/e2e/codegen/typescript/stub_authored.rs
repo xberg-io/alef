@@ -76,26 +76,33 @@ impl Bridge<'_> {
         }
     }
 
-    /// The value of an unauthored method, where an empty string or array would not decode.
-    pub(super) fn default(&self, return_type: &TypeRef, declared: &str) -> Option<String> {
+    /// The value of an unauthored method, where the plain default would not decode, or why none
+    /// can be written and the fixture has to author it.
+    pub(super) fn default(&self, return_type: &TypeRef, declared: &str) -> Option<Result<String, String>> {
         let wasm = !self.wasm_type_prefix.is_empty();
-        match return_type {
+        let value = match return_type {
             TypeRef::Named(name) if self.enum_named(name).is_some() || self.type_named(name).is_some() => {
-                let value = self.zero(return_type, 0);
-                Some(if wasm && self.enum_named(name).is_none() {
-                    json_text(&value, declared)
-                } else if wasm {
-                    cast(value.to_string(), declared)
-                } else {
-                    cast(self.node_literal(&value, name), declared)
-                })
+                return Some(self.zero(return_type, false, 0).map(|value| {
+                    if wasm && self.enum_named(name).is_none() {
+                        json_text(&value, declared)
+                    } else if wasm {
+                        cast(value.to_string(), declared)
+                    } else {
+                        cast(self.node_literal(&value, name), declared)
+                    }
+                }));
             }
-            TypeRef::Vec(_) if wasm => Some(json_text(&Value::Array(Vec::new()), declared)),
-            TypeRef::Optional(_) | TypeRef::Json if wasm => Some(json_text(&Value::Null, declared)),
-            TypeRef::Map(..) if wasm => Some(json_text(&Value::Object(Default::default()), declared)),
-            TypeRef::Path | TypeRef::Char if wasm => Some(json_text(&Value::String(String::new()), declared)),
-            _ => None,
-        }
+            _ if !wasm => return None,
+            TypeRef::Vec(_) => Value::Array(Vec::new()),
+            TypeRef::Optional(_) | TypeRef::Json => Value::Null,
+            TypeRef::Map(..) => Value::Object(Default::default()),
+            TypeRef::Path | TypeRef::Char | TypeRef::Duration => match self.zero(return_type, false, 0) {
+                Ok(value) => value,
+                Err(reason) => return Some(Err(reason)),
+            },
+            _ => return None,
+        };
+        Some(Ok(json_text(&value, declared)))
     }
 
     fn node_literal(&self, value: &Value, name: &str) -> String {
@@ -115,52 +122,66 @@ impl Bridge<'_> {
     }
 
     /// The smallest wire value that decodes as `ty`: every field a caller must give, and no more.
-    fn zero(&self, ty: &TypeRef, depth: usize) -> Value {
-        match ty {
-            TypeRef::String | TypeRef::Char | TypeRef::Path => Value::String(String::new()),
+    /// `native` is whether a NAPI DTO holds it, which declares a duration as a number. Serde's
+    /// tagged, data-carrying and flattened shapes are not reproduced here. ~keep
+    fn zero(&self, ty: &TypeRef, native: bool, depth: usize) -> Result<Value, String> {
+        Ok(match ty {
+            TypeRef::String | TypeRef::Path => Value::String(String::new()),
+            TypeRef::Char => Value::String("a".to_string()),
             TypeRef::Primitive(PrimitiveType::Bool) => Value::Bool(false),
-            TypeRef::Primitive(_) | TypeRef::Duration => Value::from(0),
+            TypeRef::Primitive(_) => Value::from(0),
+            TypeRef::Duration if native => Value::from(0),
+            TypeRef::Duration => serde_json::json!({ "secs": 0, "nanos": 0 }),
             TypeRef::Vec(_) | TypeRef::Bytes => Value::Array(Vec::new()),
             TypeRef::Map(..) => Value::Object(Default::default()),
-            TypeRef::Named(name) => {
-                if let Some(definition) = self.enum_named(name) {
-                    let variants = &definition.variants;
-                    let variant = variants
-                        .iter()
-                        .find(|v| v.fields.is_empty())
-                        .or_else(|| variants.first());
-                    return variant.map_or(Value::Null, |variant| {
-                        Value::String(wire_variant_value(
-                            &variant.name,
-                            variant.serde_rename.as_deref(),
-                            definition.serde_rename_all.as_deref(),
-                        ))
-                    });
-                }
-                let Some(definition) = self.type_named(name).filter(|_| depth < MAX_DEPTH) else {
-                    return Value::Object(Default::default());
-                };
-                let native = self.wasm_type_prefix.is_empty() && is_native_marshalled_type(name, self.types);
-                let fields = definition
-                    .fields
-                    .iter()
-                    .filter(|field| !field.binding_excluded && !field.optional)
-                    .filter(|field| !matches!(field.ty, TypeRef::Optional(_)))
-                    .map(|field| {
-                        let wire = wire_field_name(
-                            &field.name,
-                            field.serde_rename.as_deref(),
-                            definition.serde_rename_all.as_deref(),
-                        );
-                        // `json_to_js_camel_with_types` finds a field by either of its names. ~keep
-                        let key = if native { to_node_name(&field.name) } else { wire };
-                        (key, self.zero(&field.ty, depth + 1))
-                    });
-                Value::Object(fields.collect())
-            }
+            TypeRef::Named(name) => match self.enum_named(name) {
+                Some(definition) => unit_variant(definition)?,
+                None => self.zero_struct(name, depth)?,
+            },
             _ => Value::Null,
-        }
+        })
     }
+
+    fn zero_struct(&self, name: &str, depth: usize) -> Result<Value, String> {
+        let Some(definition) = self.type_named(name).filter(|_| depth < MAX_DEPTH) else {
+            return Err(format!("the fields of {name} are not known"));
+        };
+        let native = self.wasm_type_prefix.is_empty() && is_native_marshalled_type(name, self.types);
+        let fields = definition
+            .fields
+            .iter()
+            .filter(|field| !field.binding_excluded && !field.optional)
+            .filter(|field| !matches!(field.ty, TypeRef::Optional(_)))
+            .map(|field| {
+                if field.serde_flatten {
+                    return Err(format!("{name}.{} is flattened", field.name));
+                }
+                let wire = wire_field_name(
+                    &field.name,
+                    field.serde_rename.as_deref(),
+                    definition.serde_rename_all.as_deref(),
+                );
+                // `json_to_js_camel_with_types` finds a field by either of its names. ~keep
+                let key = if native { to_node_name(&field.name) } else { wire };
+                Ok((key, self.zero(&field.ty, native, depth + 1)?))
+            });
+        Ok(Value::Object(fields.collect::<Result<_, String>>()?))
+    }
+}
+
+/// The wire name of an enum's first variant, for an enum whose variants are all plain strings.
+fn unit_variant(definition: &EnumDef) -> Result<Value, String> {
+    let plain = definition.serde_tag.is_none()
+        && !definition.serde_untagged
+        && definition.variants.iter().all(|variant| variant.fields.is_empty());
+    let Some(variant) = definition.variants.first().filter(|_| plain) else {
+        return Err(format!("the enum {} is tagged or carries data", definition.name));
+    };
+    Ok(Value::String(wire_variant_value(
+        &variant.name,
+        variant.serde_rename.as_deref(),
+        definition.serde_rename_all.as_deref(),
+    )))
 }
 
 fn cast(literal: String, declared: &str) -> String {
@@ -173,5 +194,112 @@ fn json_text(value: &Value, declared: &str) -> String {
         literal
     } else {
         cast(literal, declared)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::emit_test_backend;
+    use crate::core::config::TraitBridgeConfig;
+    use crate::core::ir::{EnumDef, EnumVariant, FieldDef, MethodDef, TypeDef, TypeRef};
+    use crate::e2e::fixture::Fixture;
+
+    fn field(name: &str, ty: TypeRef) -> FieldDef {
+        FieldDef {
+            name: name.to_string(),
+            ty,
+            ..FieldDef::default()
+        }
+    }
+
+    fn document(name: &str, fields: Vec<FieldDef>) -> TypeDef {
+        TypeDef {
+            name: name.to_string(),
+            has_serde: true,
+            fields,
+            ..TypeDef::default()
+        }
+    }
+
+    fn named(name: &str) -> TypeRef {
+        TypeRef::Named(name.to_string())
+    }
+
+    /// The stub for one `probe` method returning `return_type`.
+    fn stub(return_type: TypeRef, authored: &str, prefix: &str) -> String {
+        let variant = |name: &str, fields: Vec<FieldDef>| EnumVariant {
+            name: name.to_string(),
+            fields,
+            ..EnumVariant::default()
+        };
+        let enums = [
+            EnumDef {
+                name: "Tagged".to_string(),
+                serde_tag: Some("kind".to_string()),
+                variants: vec![variant("Empty", Vec::new())],
+                ..EnumDef::default()
+            },
+            EnumDef {
+                name: "Data".to_string(),
+                variants: vec![
+                    variant("Empty", Vec::new()),
+                    variant("Text", vec![field("0", TypeRef::String)]),
+                ],
+                ..EnumDef::default()
+            },
+        ];
+        let flattened = FieldDef {
+            serde_flatten: true,
+            ..field("inner", named("Simple"))
+        };
+        let types = [
+            document(
+                "Simple",
+                vec![field("grade", TypeRef::Char), field("timeout", TypeRef::Duration)],
+            ),
+            document("Flat", vec![flattened]),
+            document("Holder", vec![field("mode", named("Tagged"))]),
+        ];
+        let method = MethodDef {
+            name: "probe".to_string(),
+            return_type,
+            ..MethodDef::default()
+        };
+        let fixture: Fixture = serde_json::from_str(&format!(
+            r#"{{"id":"one","description":"one","input":{{"backend":{{{authored}}}}}}}"#
+        ))
+        .expect("fixture");
+        let bridge = TraitBridgeConfig {
+            trait_name: "Backend".to_string(),
+            ..TraitBridgeConfig::default()
+        };
+        emit_test_backend(&bridge, &[&method], &fixture, &enums, &types, prefix).setup_block
+    }
+
+    #[test]
+    fn a_default_char_and_duration_decode() {
+        let node = stub(named("Simple"), "", "");
+        assert!(node.contains(r#"grade: "a""#), "{node}");
+        assert!(node.contains("timeout: 0"), "{node}");
+        let wasm = stub(named("Simple"), "", "Wasm");
+        assert!(wasm.contains(r#"\"grade\":\"a\""#), "{wasm}");
+        assert!(wasm.contains(r#"\"secs\":0"#), "{wasm}");
+        let letter = stub(TypeRef::Char, "", "Wasm");
+        assert!(letter.contains(r#"return "\"a\"""#), "{letter}");
+    }
+
+    #[test]
+    fn a_shape_with_no_certain_default_must_be_authored() {
+        for prefix in ["", "Wasm"] {
+            for name in ["Tagged", "Data", "Flat", "Holder"] {
+                let source = stub(named(name), "", prefix);
+                assert!(
+                    source.contains(r#"{ throw new Error("author input.backend.probe"#),
+                    "{prefix}{name}: {source}"
+                );
+            }
+            let source = stub(named("Flat"), r#""probe":{"grade":"b"}"#, prefix);
+            assert!(!source.contains("throw"), "{prefix}: {source}");
+        }
     }
 }

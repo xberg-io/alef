@@ -579,21 +579,31 @@ fn emit_ts_stub_method(
             type_imports.push(prefixed_name);
         }
     }
-    let default_val = fixture_backend_value(backend_input, &method.name)
-        .and_then(|value| bridge.authored(value, &method.return_type, &return_type))
+    let authored = fixture_backend_value(backend_input, &method.name)
+        .and_then(|value| bridge.authored(value, &method.return_type, &return_type));
+    let body = match authored
+        .map(Ok)
         .or_else(|| bridge.default(&method.return_type, &return_type))
-        .unwrap_or(default_val);
+        .unwrap_or(Ok(default_val))
+    {
+        Ok(value) => format!("return {value};"),
+        Err(reason) => {
+            let message = format!("author input.backend.{}: {reason}", method.name);
+            tracing::warn!("a TypeScript stub throws until the fixture does so: {message}");
+            format!("throw new Error(\"{}\");", escape_js(&message))
+        }
+    };
 
     if method.is_async {
         let _ = writeln!(
             out,
-            "  async {name}({params_str}): Promise<{return_type}> {{ return {default_val}; }}",
+            "  async {name}({params_str}): Promise<{return_type}> {{ {body} }}",
             name = to_camel_case(&method.name)
         );
     } else {
         let _ = writeln!(
             out,
-            "  {name}({params_str}): {return_type} {{ return {default_val}; }}",
+            "  {name}({params_str}): {return_type} {{ {body} }}",
             name = to_camel_case(&method.name)
         );
     }
