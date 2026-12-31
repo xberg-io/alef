@@ -30,6 +30,8 @@ use build_command::{build_command_for, output_path_for, resolve_crate_dir};
 pub use staging_profile::StagingProfile;
 
 #[cfg(test)]
+mod build_command_crate_tests;
+#[cfg(test)]
 mod build_command_tests;
 #[cfg(all(test, unix))]
 mod build_orchestration_tests;

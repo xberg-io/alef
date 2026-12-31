@@ -172,8 +172,9 @@ pub(super) fn build_command_for(
         }
         "cargo" => {
             // `-p <name>-ffi` is a workspace package spec: it resolves only if the emitted crate
-            // is a member of the workspace cargo is invoked from. The Dart bridge crate is routinely
-            // listed under `[workspace] exclude`, and the generated FFI crate is standalone whenever the consumer does not list it under `[workspace] members`, and
+            // is a member of the workspace cargo is invoked from. Binding crates are often listed
+            // under `[workspace] exclude`, their package names do not all follow `crate_suffix`, and
+            // the generated FFI crate is standalone whenever the consumer does not list it under `[workspace] members`, and
             // cargo then rejects the spec outright rather than falling back to the path — which
             // is what broke the generated-output gate's own fixture. `default_binding_crate_root`
             // is the same formula `OutputTemplate::resolve` uses for the default output path, so
@@ -186,6 +187,12 @@ pub(super) fn build_command_for(
                 Language::Dart => crate::backends::dart::gen_rust_crate::dart_native_manifest_path(config)
                     .parent()
                     .map(|root| root.display().to_string()),
+                Language::Php => Some(format!("crates/{}-php", config.core_crate_dir())),
+                Language::Jni => Some(format!("crates/{}-jni", config.jni_crate_base())),
+                Language::Ruby => crate::scaffold::ruby_native_manifest_path(config)
+                    .parent()
+                    .map(|root| root.display().to_string()),
+                Language::R => Some("packages/r/src/rust".to_string()),
                 _ => None,
             };
             if let Some(root) = standalone_root {
