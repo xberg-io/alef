@@ -3,18 +3,19 @@
 #![cfg(unix)]
 
 use alef::backends::ffi::FfiBackend;
-use alef::backends::go::GoBackend;
 use alef::core::backend::Backend;
 use alef::core::config::{Language, ResolvedCrateConfig};
 use alef::core::ir::ApiSurface;
 use std::path::{Path, PathBuf};
-use std::process::Command;
 
 #[allow(dead_code)]
 #[path = "service_api_native/support.rs"]
 mod support;
 
-use support::{Workspace, cargo, fixture_with_configurators, run, scaffold, standalone, write};
+use support::{
+    CONFIGURATION, CORE, Workspace, cargo, fixture_from, fixture_with_configurators, go_package_test, scaffold,
+    standalone, write,
+};
 
 const MODE: &str = r#"
 #[derive(Clone, Copy, Debug, serde::Serialize, serde::Deserialize)]
@@ -121,43 +122,66 @@ fn go_service_passes_enum_parameters() {
     let manifest = generate(root, &api, &mut config);
     cargo(root, &manifest, &["build", "--quiet"]);
 
-    scaffold(root, &api, &config, Language::Go, "packages/go");
-    let mut files = GoBackend.generate_bindings(&api, &config).expect("Go bindings");
-    files.extend(GoBackend.generate_service_api(&api, &config).expect("Go service API"));
-    for file in &files {
-        write(root, &file.path, &file.content);
-    }
-    let service = files
-        .iter()
-        .find(|file| file.path.ends_with("service.go"))
-        .expect("service.go");
-    let package_dir = root.join(service.path.parent().expect("Go package directory"));
-    let header = std::fs::read_dir(root.join("crates/sample-core-ffi/include"))
-        .expect("include directory")
-        .map(|entry| entry.expect("entry").path())
-        .find(|path| path.extension().is_some_and(|extension| extension == "h"))
-        .expect("generated header");
-    write(
-        &package_dir,
-        &Path::new("include").join(header.file_name().expect("header name")),
-        &std::fs::read_to_string(&header).expect("header"),
-    );
-    let library = std::env::var_os("ALEF_SERVICE_API_TARGET_DIR")
-        .map_or_else(|| root.join("target"), PathBuf::from)
-        .join("debug");
-    let package = std::fs::read_to_string(root.join(&service.path)).expect("service.go");
-    let clause = package
-        .lines()
-        .find(|line| line.starts_with("package "))
-        .expect("package clause");
-    write(
-        &package_dir,
-        Path::new("service_enum_test.go"),
-        &format!("{clause}\n{GO_DRIVER}"),
-    );
-    run(Command::new("go")
-        .args(["test", "-mod=mod", "-count=1", "."])
-        .current_dir(&package_dir)
-        .env("GOWORK", "off")
-        .env("CGO_LDFLAGS", format!("-L{0} -Wl,-rpath,{0}", library.display())));
+    let target = std::env::var_os("ALEF_SERVICE_API_TARGET_DIR").map_or_else(|| root.join("target"), PathBuf::from);
+    go_package_test(root, &api, &config, &target, GO_DRIVER);
+}
+
+const SERVER_CONFIG: &str = r#"
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+pub struct ServerConfig {
+    #[serde(default = "default_host")]
+    pub host: String,
+    #[serde(default = "default_port")]
+    pub port: u16,
+}
+
+fn default_host() -> String {
+    "127.0.0.1".to_owned()
+}
+
+fn default_port() -> u16 {
+    8000
+}
+"#;
+
+const LISTEN_DRIVER: &str = r#"
+import "testing"
+
+func TestStartBackgroundPassesTheAddress(t *testing.T) {
+	app, err := NewApp()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := app.Config(&ServerConfig{}); err != nil {
+		t.Fatal("defaults", err)
+	}
+	if _, err := app.StartBackground("", 1); err == nil || err.Error() != "configurator failed" {
+		t.Fatal("an empty host must reach the core", err)
+	}
+	server, err := app.StartBackground("127.0.0.1", 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := server.Stop(); err != nil {
+		t.Fatal(err)
+	}
+}
+"#;
+
+#[test]
+fn go_service_starts_in_the_background_with_a_defaulted_listen_record() {
+    let workspace = Workspace::new("listen-record-go");
+    let root = workspace.path();
+    let start = CORE.find("    pub fn config(").expect("config method");
+    let end = start + CORE[start..].find("    pub fn route(").expect("route method");
+    let method = "    pub fn config(&mut self, config: ServerConfig) -> Result<(), RouteError> {\n        \
+                  if config.host.is_empty() {\n            \
+                  return Err(RouteError(\"host must not be empty\".to_owned()));\n        }\n        \
+                  self.address = format!(\"{}:{}\", config.host, config.port);\n        Ok(())\n    }\n\n";
+    let core = format!("{}{method}{}{SERVER_CONFIG}", &CORE[..start], &CORE[end..]);
+    let (api, mut config) = fixture_from(root, &core, CONFIGURATION);
+    let manifest = generate(root, &api, &mut config);
+    cargo(root, &manifest, &["build", "--quiet"]);
+    let target = std::env::var_os("ALEF_SERVICE_API_TARGET_DIR").map_or_else(|| root.join("target"), PathBuf::from);
+    go_package_test(root, &api, &config, &target, LISTEN_DRIVER);
 }

@@ -484,7 +484,7 @@ fn test_start_background_method_exists() {
     assert!(go.contains("func (h *ServerHandle) Stop()"));
     assert!(go.contains("host string, port uint16"));
     assert!(go.contains("*ServerHandle, error"));
-    assert!(go.contains("s.Config(&ListenOptions{Host: &hostPtr, Port: &portPtr})"));
+    assert!(go.contains("s.Config(&ListenOptions{Host: &host, Port: &port})"));
 }
 
 #[test]

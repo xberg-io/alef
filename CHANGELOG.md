@@ -59,8 +59,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   crosses as a handle, and its `_from_json` and `_free` are exported (#1507).
 - Go: `service.go` compiles. Service API parameters that are enums are marshalled like method parameters, numeric
   configurator parameters are converted with `C.` types, only the imports the file uses are written, and
-  `StartBackground` is emitted only for a service with a `config` configurator taking a record with optional `host` and
-  `port` fields and a fallible `run` entrypoint without parameters (#1508).
+  `StartBackground` is emitted only for a service with a `config` configurator taking a record with `host` and `port`
+  fields and a fallible `run` entrypoint without parameters (#1508).
 - C#: a `Copy` struct parameter is declared as an `AlefHandle` with its `FromJson` and `Free` imports, as the C header
   declares it, instead of an `int`. Service API parameters follow the same rule, so a fieldless enum that is not `Copy`
   is an `int` there too (#1490).

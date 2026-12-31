@@ -21,7 +21,7 @@ use crate::core::ir::{ApiSurface, HandlerContractDef, RegistrationDef, ServiceDe
 use heck::ToUpperCamelCase;
 pub(super) use params::needs_last_error_wrapper;
 use params::{cgo_cast, enum_param_setup, is_enum};
-use start_background::{gen_start_background_method, start_background_config_type};
+use start_background::{gen_start_background_method, start_background_config};
 use std::path::PathBuf;
 
 /// Find the `HandlerContractDef` by trait name in the surface.
@@ -376,8 +376,8 @@ fn gen_service_struct(
         gen_entrypoint_method(out, service, ep, api_surface, ffi_prefix);
     }
 
-    if let Some(config_type) = start_background_config_type(service, api) {
-        gen_start_background_method(out, service, config_type);
+    if let Some(config) = start_background_config(service, api) {
+        gen_start_background_method(out, service, &config);
     }
 }
 

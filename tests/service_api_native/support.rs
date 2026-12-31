@@ -1,11 +1,13 @@
+use alef::backends::go::GoBackend;
+use alef::core::backend::Backend;
 use alef::core::config::{Language, NewAlefConfig, ResolvedCrateConfig};
 use alef::core::ir::ApiSurface;
 use std::path::Path;
 use std::process::Command;
 
-const CORE: &str = include_str!("../fixtures/service_api/core.rs");
+pub const CORE: &str = include_str!("../fixtures/service_api/core.rs");
 
-const CONFIGURATION: &str = r#"
+pub const CONFIGURATION: &str = r#"
 [workspace]
 languages = ["ffi", "php", "zig", "swift", "dart"]
 
@@ -73,7 +75,7 @@ pub fn fixture_with_configurators(
     fixture_from(root, &format!("{CORE}{methods}"), &format!("{configuration}{extra}"))
 }
 
-fn fixture_from(root: &Path, core_source: &str, relative: &str) -> (ApiSurface, ResolvedCrateConfig) {
+pub fn fixture_from(root: &Path, core_source: &str, relative: &str) -> (ApiSurface, ResolvedCrateConfig) {
     write(root, Path::new("crates/sample-core/src/lib.rs"), core_source);
     write(
         root,
@@ -161,4 +163,47 @@ pub fn cargo(root: &Path, manifest: &Path, arguments: &[&str]) {
         .env("CARGO_INCREMENTAL", "0")
         .env("RUSTC_WRAPPER", "")
         .env("ALEF_EXPORT_GENERATED_HEADERS", "1"));
+}
+
+/// Generate the Go package over the FFI crate already built in `target`, then `go test` it with
+/// `driver`, the body of a `_test.go` file in the generated package.
+#[allow(dead_code)] // Only the Go test includes this module and calls it.
+pub fn go_package_test(root: &Path, api: &ApiSurface, config: &ResolvedCrateConfig, target: &Path, driver: &str) {
+    scaffold(root, api, config, Language::Go, "packages/go");
+    let mut files = GoBackend.generate_bindings(api, config).expect("Go bindings");
+    files.extend(GoBackend.generate_service_api(api, config).expect("Go service API"));
+    for file in &files {
+        write(root, &file.path, &file.content);
+    }
+    let service = files
+        .iter()
+        .find(|file| file.path.ends_with("service.go"))
+        .expect("service.go");
+    let package_dir = root.join(service.path.parent().expect("Go package directory"));
+    let header = std::fs::read_dir(root.join("crates/sample-core-ffi/include"))
+        .expect("include directory")
+        .map(|entry| entry.expect("entry").path())
+        .find(|path| path.extension().is_some_and(|extension| extension == "h"))
+        .expect("generated header");
+    write(
+        &package_dir,
+        &Path::new("include").join(header.file_name().expect("header name")),
+        &std::fs::read_to_string(&header).expect("header"),
+    );
+    let clause = service
+        .content
+        .lines()
+        .find(|line| line.starts_with("package "))
+        .expect("package clause");
+    write(
+        &package_dir,
+        Path::new("driver_test.go"),
+        &format!("{clause}\n{driver}"),
+    );
+    let library = target.join("debug");
+    run(Command::new("go")
+        .args(["test", "-mod=mod", "-count=1", "."])
+        .current_dir(&package_dir)
+        .env("GOWORK", "off")
+        .env("CGO_LDFLAGS", format!("-L{0} -Wl,-rpath,{0}", library.display())));
 }
