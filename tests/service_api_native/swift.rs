@@ -76,12 +76,15 @@ fn generated_swift_service_compiles_and_runs() {
     // The post-build step copies the swift-bridge sources out of the build output. It finds the
     // target directory from the nearest `Cargo.lock` above the working directory.
     write(root, std::path::Path::new("Cargo.lock"), "");
+    // Restored before the fixture is deleted: later tests extract relative to the working directory. ~keep
+    let previous = std::env::current_dir().expect("working directory");
     std::env::set_current_dir(root).expect("working directory");
     let build = SwiftBackend
         .build_config_with_config(&config)
         .expect("build configuration");
     alef::cli::pipeline::run_post_build(Language::Swift, &build, &config, root, StagingProfile::PreferOnDisk)
         .expect("post build");
+    std::env::set_current_dir(previous).expect("restored working directory");
     let manifest = root.join("packages/swift/Package.swift");
     let package = std::fs::read_to_string(&manifest).expect("package manifest");
     write(root, &manifest, &format!("{package}{PROBE_TARGET}"));
