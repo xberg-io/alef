@@ -12,11 +12,8 @@ pub(super) fn format_bulleted_errors(messages: &[String]) -> String {
 
 pub(super) fn validate_extracted_api(api: &ApiSurface, config: &ResolvedCrateConfig) -> anyhow::Result<()> {
     let bridged_trait_names: AHashSet<&str> = config.configured_trait_bridge_names().collect();
-    let validation_report = crate::core::validation::validate_api_surface_for_resolved_languages(
-        api,
-        &bridged_trait_names,
-        Some(&config.languages),
-    );
+    let validation_report =
+        crate::core::validation::validate_api_surface_for_config(api, &bridged_trait_names, config, &config.languages);
     // `options_field` trait bridges read a specific field off a specific options struct rather
     // than a whole-trait carrier, so this check needs the full bridge config (options_type,
     // resolved field name), not just the trait names threaded through `validation_report`.
