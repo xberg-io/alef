@@ -516,6 +516,12 @@ impl Backend for ConfiguredPyo3Backend {
                 &methods_cfg
             };
             if typ.is_opaque {
+                crate::codegen::mut_writeback::reject_mut_dto_methods(
+                    typ,
+                    &opaque_types,
+                    &adapter_bodies,
+                    crate::codegen::mut_writeback::is_unwritable_mut_dto_param,
+                )?;
                 let mut struct_code = generators::gen_opaque_struct(typ, type_cfg);
                 let mut impl_block = generators::gen_opaque_impl_block(
                     typ,
@@ -880,6 +886,12 @@ impl Backend for ConfiguredPyo3Backend {
                 &f.params,
                 &f.return_type,
                 &opaque_types,
+            )?;
+            crate::codegen::mut_writeback::reject_mut_dto_params(
+                &f.name,
+                &f.params,
+                &opaque_types,
+                crate::codegen::mut_writeback::is_unwritable_mut_dto_param,
             )?;
             let bridge_param = crate::backends::pyo3::trait_bridge::find_bridge_param(f, &active_trait_bridges);
             let bridge_field =

@@ -1,3 +1,3 @@
 let {{ name }}_json = serde_json::to_string(&{{ name }}){{ err_conv }}?;
-{{ indent }}let {% if is_mut %}mut {% endif %}{{ name }}_core: Vec<{{ core_path }}> = serde_json::from_str(&{{ name }}_json){{ core_path|redact_json }}{{ err_conv }}?;
+{{ indent }}let {{ name }}_core: Vec<{{ core_path }}> = serde_json::from_str(&{{ name }}_json){{ core_path|redact_json }}{{ err_conv }}?;
 {{ indent -}}

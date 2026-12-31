@@ -87,6 +87,17 @@ type = "json_object"
         .expect("the wrapper type");
     // Service extraction sets this; it is what makes the backend emit a JavaScript constructor.
     scaler.is_variant_wrapper = true;
+    // Only a `&` borrow the binding cannot lend is routed through serde on a method, and the pipeline
+    // omits those spellings, so the IR is marked to reach that route's `f32` narrowing.
+    let batch = api
+        .types
+        .iter_mut()
+        .filter(|typ| typ.name == "Store")
+        .flat_map(|typ| &mut typ.methods)
+        .find(|method| method.name == "retained")
+        .and_then(|method| method.params.first_mut())
+        .expect("the borrowed batch");
+    batch.original_type = Some("&'static Weights".to_string());
     // The scaffold adds `napi-build` when the crate has a build script.
     write(
         root,
@@ -180,7 +191,7 @@ fn generated_float32_arguments_are_accepted_by_the_addon() {
          console.log(JSON.stringify([store.items(), store.merged({{ b: [1.5] }}).b]));\n\
          const extra = {{ b: [1.5] }};\n\
          console.log(JSON.stringify(store.weighted(extra, Float32Array.from([2]), 0.5, [weights]).b));\n\
-         console.log(JSON.stringify(store.absorbed(weights, extra, Float32Array.from([2]), 0.5).b));\n\
+         console.log(JSON.stringify(store.retained(weights, {{ a: [1.5] }}, Float32Array.from([2]), 0.5).a));\n\
          console.log(JSON.stringify(new Scaler(map, 0.25).weights()));\n\
          laterMap(map).then((later) => console.log(JSON.stringify(later)));\n"
     );

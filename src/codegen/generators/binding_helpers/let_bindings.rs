@@ -406,7 +406,6 @@ pub fn gen_serde_let_bindings(
                         crate::alef_context! {
                             name => &p.name,
                             core_path => core_path,
-                            is_mut => p.is_mut,
                             err_conv => err_conv,
                             indent => indent,
                         },
@@ -417,7 +416,6 @@ pub fn gen_serde_let_bindings(
                         crate::alef_context! {
                             name => &p.name,
                             core_path => core_path,
-                            is_mut => p.is_mut,
                             err_conv => err_conv,
                             indent => indent,
                         },
@@ -428,7 +426,6 @@ pub fn gen_serde_let_bindings(
                         crate::alef_context! {
                             name => &p.name,
                             core_path => core_path,
-                            is_mut => p.is_mut,
                             err_conv => err_conv,
                             indent => indent,
                         },
@@ -445,7 +442,6 @@ pub fn gen_serde_let_bindings(
                                 crate::alef_context! {
                                     name => &p.name,
                                     core_path => core_path,
-                                    is_mut => p.is_mut,
                                     err_conv => err_conv,
                                     indent => indent,
                                 },
@@ -456,7 +452,6 @@ pub fn gen_serde_let_bindings(
                                 crate::alef_context! {
                                     name => &p.name,
                                     core_path => core_path,
-                                    is_mut => p.is_mut,
                                     err_conv => err_conv,
                                     indent => indent,
                                 },

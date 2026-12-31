@@ -107,16 +107,16 @@ impl Store {
         Ok(items)
     }
 
-    /// A mutably borrowed DTO cannot be lent, so the arguments are converted through serde.
-    pub fn absorbed(
+    /// The test marks `batch` as a borrow the binding cannot lend, so the arguments are converted through serde.
+    pub fn retained(
         &self,
-        batch: &mut Weights,
+        batch: &Weights,
         extra: HashMap<String, Vec<f32>>,
         shift: Vec<f32>,
         bias: f32,
     ) -> Result<HashMap<String, Vec<f32>>, String> {
-        batch.by_name.extend(extra);
-        let mut items = self.merged(std::mem::take(&mut batch.by_name));
+        let mut items = self.merged(extra);
+        items.retain(|name, _| batch.by_name.contains_key(name));
         for values in items.values_mut() {
             values.extend(shift.iter().map(|value| value + bias));
         }

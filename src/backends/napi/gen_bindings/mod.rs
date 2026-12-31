@@ -359,6 +359,12 @@ impl Backend for NapiBackend {
                 let mut unserved = typ.clone();
                 let served = service_api::service_method_names(api, &typ.name);
                 unserved.methods.retain(|method| !served.contains(method.name.as_str()));
+                crate::codegen::mut_writeback::reject_mut_dto_methods(
+                    &unserved,
+                    &opaque_types,
+                    &adapter_bodies,
+                    crate::codegen::mut_writeback::is_mut_dto_param,
+                )?;
                 builder.add_item(&types::gen_opaque_struct_methods(
                     &unserved,
                     &mapper,
@@ -487,6 +493,12 @@ impl Backend for NapiBackend {
                 &func.params,
                 &func.return_type,
                 &opaque_types,
+            )?;
+            crate::codegen::mut_writeback::reject_mut_dto_params(
+                &func.name,
+                &func.params,
+                &opaque_types,
+                crate::codegen::mut_writeback::is_unwritable_mut_dto_param,
             )?;
             let bridge_param = crate::backends::napi::trait_bridge::find_bridge_param(func, &active_trait_bridges);
             let options_field_bridge = crate::backends::napi::trait_bridge::find_options_field_binding(func, &active_trait_bridges)
