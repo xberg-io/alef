@@ -824,7 +824,7 @@ fn render_test_method(
                 "        var apiKey = System.Environment.GetEnvironmentVariable(\"{api_key_var}\");\n"
             ));
             client_factory_setup.push_str(&format!(
-                "        var baseUrl = string.IsNullOrEmpty(apiKey)\n            ? (System.Environment.GetEnvironmentVariable(\"MOCK_SERVER_URL\") ?? string.Empty) + \"/fixtures/{fixture_id}\"\n            : null;\n"
+                "        var baseUrl = string.IsNullOrEmpty(apiKey)\n            ? {MOCK_SERVER_URL_EXPR} + \"/fixtures/{fixture_id}\"\n            : null;\n"
             ));
             client_factory_setup.push_str(&format!(
                 "        Console.WriteLine($\"{fixture_id}: \" + (baseUrl == null ? \"using real API ({api_key_var} is set)\" : \"using mock server ({api_key_var} not set)\"));\n"
@@ -843,11 +843,13 @@ fn render_test_method(
             client_factory_setup.push_str(&format!(
                 "        var _perFixtureUrl = System.Environment.GetEnvironmentVariable(\"{env_key}\");\n"
             ));
-            client_factory_setup.push_str(&format!("        var baseUrl = !string.IsNullOrEmpty(_perFixtureUrl) ? _perFixtureUrl : (System.Environment.GetEnvironmentVariable(\"MOCK_SERVER_URL\") ?? string.Empty) + \"/fixtures/{fixture_id}\";\n"));
+            client_factory_setup.push_str(&format!("        var baseUrl = !string.IsNullOrEmpty(_perFixtureUrl) ? _perFixtureUrl : {MOCK_SERVER_URL_EXPR} + \"/fixtures/{fixture_id}\";\n"));
             let client_call = construct("\"test-key\"", "baseUrl");
             client_factory_setup.push_str(&format!("        var client = {client_call};\n"));
         } else {
-            client_factory_setup.push_str(&format!("        var baseUrl = (System.Environment.GetEnvironmentVariable(\"MOCK_SERVER_URL\") ?? string.Empty) + \"/fixtures/{fixture_id}\";\n"));
+            client_factory_setup.push_str(&format!(
+                "        var baseUrl = {MOCK_SERVER_URL_EXPR} + \"/fixtures/{fixture_id}\";\n"
+            ));
             let client_call = construct("\"test-key\"", "baseUrl");
             client_factory_setup.push_str(&format!("        var client = {client_call};\n"));
         }
@@ -1061,6 +1063,12 @@ use streaming::{render_streaming_test_method, resolve_csharp_streaming_item_type
 use values::{json_to_csharp, render_sealed_display};
 use visitor::{build_csharp_visitor, resolve_csharp_visitor_config};
 
+/// C# expression for the mock server's address. It throws when none is set: a built-in default or
+/// an empty string would send the test to whatever happens to listen there, or to a relative URL.
+/// `System` is spelled out so the expression also resolves without `using System;`. ~keep
+const MOCK_SERVER_URL_EXPR: &str = "(System.Environment.GetEnvironmentVariable(\"MOCK_SERVER_URL\") ?? \
+     throw new System.InvalidOperationException(\"MOCK_SERVER_URL is not set: start the mock server or export its address\"))";
+
 /// A `new JsonSerializerOptions { ... }` expression that disables HTML-safe escaping.
 ///
 /// `JsonSerializer.Serialize` with no options argument uses `JavaScriptEncoder.Default`, which
@@ -1193,6 +1201,8 @@ mod enum_field_classification_tests;
 mod fact_attribute_layout_tests;
 #[cfg(test)]
 mod mock_capture_gate_tests;
+#[cfg(test)]
+mod mock_server_url_tests;
 #[cfg(test)]
 mod not_error_presence_guard_tests;
 #[cfg(test)]

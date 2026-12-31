@@ -116,13 +116,13 @@ fn a_mock_assertion_gets_both_its_call_and_the_helper_definition_in_one_file() {
 
     assert!(
         out.contains(
-            "Assert.Equal(1, alefMockRequestCount(Environment.GetEnvironmentVariable(\"MOCK_SERVER_URL\") ?? \"http://localhost:8080\", \"/__alef/requests/total?prefix=\"));"
+            "Assert.Equal(1, alefMockRequestCount((System.Environment.GetEnvironmentVariable(\"MOCK_SERVER_URL\") ?? throw new System.InvalidOperationException(\"MOCK_SERVER_URL is not set: start the mock server or export its address\")), \"/__alef/requests/total?prefix=\"));"
         ),
         "expected the total-count call, got:\n{out}"
     );
     assert!(
         out.contains(
-            "Assert.True(alefMockRequestCount(Environment.GetEnvironmentVariable(\"MOCK_SERVER_URL\") ?? \"http://localhost:8080\", \"/__alef/requests/one?key=POST%20%2Fv1%2Fchat\") >= 1);"
+            "Assert.True(alefMockRequestCount((System.Environment.GetEnvironmentVariable(\"MOCK_SERVER_URL\") ?? throw new System.InvalidOperationException(\"MOCK_SERVER_URL is not set: start the mock server or export its address\")), \"/__alef/requests/one?key=POST%20%2Fv1%2Fchat\") >= 1);"
         ),
         "expected the bracketed-key call, got:\n{out}"
     );

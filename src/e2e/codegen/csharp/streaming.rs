@@ -1,5 +1,6 @@
 //! C# streaming e2e test method rendering.
 
+use super::MOCK_SERVER_URL_EXPR;
 use crate::core::config::ResolvedCrateConfig;
 use crate::e2e::codegen::assertion_type_skip::{
     streaming_assertion_type_skip_line, streaming_assertion_value_skip_line,
@@ -149,7 +150,7 @@ pub(super) fn render_streaming_test_method(
                 "        var apiKey = System.Environment.GetEnvironmentVariable(\"{api_key_var}\");\n"
             ));
             client_factory_setup.push_str(&format!(
-                "        var baseUrl = string.IsNullOrEmpty(apiKey)\n            ? (System.Environment.GetEnvironmentVariable(\"MOCK_SERVER_URL\") ?? string.Empty) + \"/fixtures/{fixture_id}\"\n            : null;\n"
+                "        var baseUrl = string.IsNullOrEmpty(apiKey)\n            ? {MOCK_SERVER_URL_EXPR} + \"/fixtures/{fixture_id}\"\n            : null;\n"
             ));
             client_factory_setup.push_str(&format!(
                 "        Console.WriteLine($\"{fixture_id}: \" + (baseUrl == null ? \"using real API ({api_key_var} is set)\" : \"using mock server ({api_key_var} not set)\"));\n"
@@ -168,12 +169,12 @@ pub(super) fn render_streaming_test_method(
             client_factory_setup.push_str(&format!(
                 "        var _perFixtureUrl = System.Environment.GetEnvironmentVariable(\"{env_key}\");\n"
             ));
-            client_factory_setup.push_str(&format!("        var baseUrl = !string.IsNullOrEmpty(_perFixtureUrl) ? _perFixtureUrl : (System.Environment.GetEnvironmentVariable(\"MOCK_SERVER_URL\") ?? string.Empty) + \"/fixtures/{fixture_id}\";\n"));
+            client_factory_setup.push_str(&format!("        var baseUrl = !string.IsNullOrEmpty(_perFixtureUrl) ? _perFixtureUrl : {MOCK_SERVER_URL_EXPR} + \"/fixtures/{fixture_id}\";\n"));
             let client_call = construct("\"test-key\"", "baseUrl");
             client_factory_setup.push_str(&format!("        var client = {client_call};\n"));
         } else {
             client_factory_setup.push_str(&format!(
-                "        var baseUrl = (System.Environment.GetEnvironmentVariable(\"MOCK_SERVER_URL\") ?? string.Empty) + \"/fixtures/{fixture_id}\";\n"
+                "        var baseUrl = {MOCK_SERVER_URL_EXPR} + \"/fixtures/{fixture_id}\";\n"
             ));
             let client_call = construct("\"test-key\"", "baseUrl");
             client_factory_setup.push_str(&format!("        var client = {client_call};\n"));
@@ -784,7 +785,7 @@ mod strict_field_availability_marker_tests {
 
         assert_eq!(
             out,
-            "        Assert.Equal(3, alefMockRequestCount(Environment.GetEnvironmentVariable(\"MOCK_SERVER_URL\") ?? \"http://localhost:8080\", \"/__alef/requests/total?prefix=\"));\n",
+            "        Assert.Equal(3, alefMockRequestCount((System.Environment.GetEnvironmentVariable(\"MOCK_SERVER_URL\") ?? throw new System.InvalidOperationException(\"MOCK_SERVER_URL is not set: start the mock server or export its address\")), \"/__alef/requests/total?prefix=\"));\n",
             "a mock.* field must resolve via the capture helper, not the streaming field-availability skip -- got: {out}"
         );
     }
@@ -911,7 +912,7 @@ mod emit_chat_stream_assertion_tests {
         emit_chat_stream_assertion(&mut out, &assertion);
         assert_eq!(
             out,
-            "        Assert.True(alefMockRequestCount(Environment.GetEnvironmentVariable(\"MOCK_SERVER_URL\") ?? \"http://localhost:8080\", \"/__alef/requests/one?key=POST%20%2Fv1%2Fchat\") >= 2);\n",
+            "        Assert.True(alefMockRequestCount((System.Environment.GetEnvironmentVariable(\"MOCK_SERVER_URL\") ?? throw new System.InvalidOperationException(\"MOCK_SERVER_URL is not set: start the mock server or export its address\")), \"/__alef/requests/one?key=POST%20%2Fv1%2Fchat\") >= 2);\n",
             "a mock.* field must resolve via the capture helper, not chat-stream field dispatch -- got: {out}"
         );
     }

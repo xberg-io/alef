@@ -492,10 +492,6 @@ static TEMPLATES: &[(&str, &str)] = &[
         include_str!("templates/csharp/http_test_close.jinja"),
     ),
     (
-        "csharp/http_request.jinja",
-        include_str!("templates/csharp/http_request.jinja"),
-    ),
-    (
         "csharp/http_test_body.jinja",
         include_str!("templates/csharp/http_test_body.jinja"),
     ),

@@ -18,7 +18,7 @@ fn renders_the_exact_text_for_a_total_equals_assertion() {
     assert!(try_render_mock_capture_assertion(&mut out, &assertion));
     assert_eq!(
         out,
-        "    try testing.expectEqual(@as(u64, 3), alefMockRequestCount(if (std.c.getenv(\"MOCK_SERVER_URL\")) |v| std.mem.span(v) else \"http://localhost:8080\", \"/__alef/requests/total?prefix=\"));\n"
+        "    try testing.expectEqual(@as(u64, 3), alefMockRequestCount(if (std.c.getenv(\"MOCK_SERVER_URL\")) |v| std.mem.span(v) else return error.MissingMockServer, \"/__alef/requests/total?prefix=\"));\n"
     );
 }
 
@@ -34,7 +34,7 @@ fn renders_the_exact_text_for_a_method_and_path_key_greater_than_or_equal_assert
     assert!(try_render_mock_capture_assertion(&mut out, &assertion));
     assert_eq!(
         out,
-        "    try testing.expect(alefMockRequestCount(if (std.c.getenv(\"MOCK_SERVER_URL\")) |v| std.mem.span(v) else \"http://localhost:8080\", \"/__alef/requests/one?key=POST%20%2Fv1%2Fchat\") >= @as(u64, 2));\n"
+        "    try testing.expect(alefMockRequestCount(if (std.c.getenv(\"MOCK_SERVER_URL\")) |v| std.mem.span(v) else return error.MissingMockServer, \"/__alef/requests/one?key=POST%20%2Fv1%2Fchat\") >= @as(u64, 2));\n"
     );
 }
 
