@@ -322,6 +322,7 @@ fn gen_service_owner(out: &mut String, service: &ServiceDef, api: &ApiSurface, _
                 method_params => method_params.as_str(),
                 configurator_params => configurator_params,
                 is_owned => is_owned,
+                fallible => config.error_type.is_some(),
             },
         ));
         out.push('\n');

@@ -19,6 +19,14 @@ String echo(String request) => '{"body":"${RegExp(r'"path":"([^"]*)"').firstMatc
 Future<void> main(List<String> arguments) async {
   await RustLib.init(externalLibrary: ExternalLibrary.open(arguments.single));
   final app = App();
+  try {
+    app.config(host: '', port: 1);
+    print('a rejected configuration did not throw');
+    exit(1);
+  } catch (error) {
+    if (!error.toString().contains('host must not be empty')) exit(1);
+  }
+  app.config(host: '127.0.0.1', port: 1);
   app.route(path: '/ok', cb: (request) async => echo(request));
   try {
     app.route(path: 'no', cb: (request) async => echo(request));

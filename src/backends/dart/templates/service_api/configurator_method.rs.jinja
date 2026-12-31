@@ -1,27 +1,39 @@
     #[frb(sync)]
-    pub fn {{ config_name }}(&mut self{{ method_params }}) -> &mut Self {
+    pub fn {{ config_name }}(&mut self{{ method_params }}) -> {% if fallible %}Result<(), String>{% else %}&mut Self{% endif %} {
         let mut guard = self.inner.blocking_lock();
         // Take-modify-replace: works for both consume-self builders (returning
         // `Self`) and `&mut self` builders (returning `&mut Self`). For the
         // mutate-in-place case the mutated value is the same `inner` we put back;
         // for the consuming case the new value is the configurator's return.
+{% if fallible %}
+        let inner = guard.take().ok_or_else(|| "Service not initialized".to_string())?;
+{% else %}
         if let Some(inner) = guard.take() {
-{%- if is_owned %}
+{% endif %}
+{% if is_owned %}
             *guard = Some(inner.{{ config_name }}(
-{%- for param in configurator_params %}
+{% for param in configurator_params %}
                 {{ param.name }}{% if param.is_opaque %}.inner{% elif param.is_named %}.into(){% endif %},
-{%- endfor %}
-            ));
-{%- else %}
+{% endfor %}
+            ){% if fallible %}.map_err(|e| e.to_string())?{% endif %});
+{% else %}
             let mut inner = inner;
-            inner.{{ config_name }}(
-{%- for param in configurator_params %}
+            {% if fallible %}let outcome = {% endif %}inner.{{ config_name }}(
+{% for param in configurator_params %}
                 {{ param.name }}{% if param.is_opaque %}.inner{% elif param.is_named %}.into(){% endif %},
-{%- endfor %}
-            );
+{% endfor %}
+            ){% if fallible %}.map(|_| ()){% endif %};
             *guard = Some(inner);
-{%- endif %}
+{% if fallible %}
+            outcome.map_err(|e| e.to_string())?;
+{% endif %}
+{% endif %}
+{% if fallible %}
+        drop(guard);
+        Ok(())
+{% else %}
         }
         drop(guard);
         self
+{% endif %}
     }
