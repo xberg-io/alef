@@ -61,6 +61,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   allocated before it, and a result that cannot be read, such as an opaque type, fails generation (#1410).
 - Dart trait callbacks convert an excluded type inside a list, map or option to and from its JSON carrier, so the bridge
   crate compiles (#1410).
+- Dart trait bridges spell a slice of optional or nested values, such as `&[Option<T>]`, with the trait's own types,
+  so the bridge crate compiles.
 - Dart trait bridges no longer wrap the converted result of an infallible `async` method in `Ok`, which did not
   compile.
 - End-to-end tests and snippets skip, for each language, a call to an item its binding leaves out because it cannot lend

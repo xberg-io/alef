@@ -13,6 +13,9 @@ use std::collections::HashMap;
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Hidden { pub size: u32 }
 
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct Shown { pub size: u32 }
+
 #[derive(Debug)]
 pub struct Error(pub String);
 
@@ -33,6 +36,9 @@ pub trait Plugin: Send + Sync {
     fn checked(&self, items: Vec<Hidden>) -> Result<Vec<Hidden>>;
     async fn later(&self, items: Vec<Hidden>) -> Vec<Hidden>;
     async fn later_checked(&self, items: Vec<Hidden>) -> Result<Option<Hidden>>;
+    fn sparse(&self, items: &[Option<Shown>]) -> u32;
+    fn hidden_sparse(&self, items: &[Option<Hidden>]) -> Vec<Option<Hidden>>;
+    fn rows(&self, items: &[Vec<Shown>]) -> u32;
 }
 "#;
 
@@ -90,6 +96,9 @@ fn main() {
         }),
         later: std::sync::Arc::new(|items: Items| ready(items)),
         later_checked: std::sync::Arc::new(|items: Items| ready(items.into_iter().next())),
+        sparse: std::sync::Arc::new(|items: Vec<Option<Shown>>| ready(items.into_iter().flatten().map(|x| x.size).sum())),
+        hidden_sparse: std::sync::Arc::new(|items: Vec<Option<HiddenBridge>>| ready(items)),
+        rows: std::sync::Arc::new(|items: Vec<Vec<Shown>>| ready(items.into_iter().flatten().map(|x| x.size).sum())),
     };
     let one = vec![Hidden { size: 7 }];
     let map = std::collections::HashMap::from([("a".to_string(), Hidden { size: 1 })]);
@@ -103,6 +112,11 @@ fn main() {
     assert!(callbacks.checked(Vec::new()).is_err());
     assert_eq!(alef_dart_block_on(callbacks.later(one.clone())), one);
     assert_eq!(alef_dart_block_on(callbacks.later_checked(one.clone())).unwrap(), Some(Hidden { size: 7 }));
+    let shown = sample::Shown { size: 3 };
+    assert_eq!(callbacks.sparse(&[Some(shown.clone()), None]), 3);
+    assert_eq!(callbacks.rows(&[vec![shown.clone()], vec![shown]]), 6);
+    let sparse = [Some(Hidden { size: 2 }), None];
+    assert_eq!(callbacks.hidden_sparse(&sparse), sparse);
     println!("excluded_ok");
 }
 "#;
@@ -112,6 +126,8 @@ fn should_pass_excluded_types_inside_containers_through_their_carriers() {
     let lib = generated_lib();
     let carrier = brace_block(&lib, "pub struct HiddenBridge {");
     let callbacks = brace_block(&lib, "struct PluginDartCallbacks {");
+    let mirror = brace_block(&lib, "pub struct Shown {");
+    let conversion = brace_block(&lib, "impl From<sample::Shown> for Shown {");
     let implementation = brace_block(&lib, "impl sample::Plugin for PluginDartCallbacks {");
     let source = format!(
         r#"
@@ -137,6 +153,11 @@ mod sample {{
 
 #[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
 {carrier}
+
+#[derive(Clone)]
+{mirror}
+
+{conversion}
 
 #[derive(Clone)]
 {callbacks}
