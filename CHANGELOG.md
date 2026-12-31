@@ -17,7 +17,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `Extension::transform_service_api_files` (#1432).
 - `alef test --e2e --coverage` instruments the project's own `e2e` commands for Python (pytest-cov), Ruby (`Coverage`),
   C# (coverlet) and Java (JaCoCo), so these need no `e2e_coverage` command. The report names repository paths. The
-  generated e2e projects depend on `pytest-cov` and `coverlet.collector`: run `alef e2e generate` once (#1297).
+  generated e2e projects depend on `pytest-cov` and `coverlet.collector`: run `alef e2e generate` once. The README
+  section "Binding coverage" shows the `alef.toml` setup (#1297).
 - Python: a unit variant of an enum that also has data variants is a class attribute, such as `Backend.CPU`, and is
   declared in the `.pyi` (#1357). Without `PartialEq` on the Rust enum, `==` is identity comparison, so a variant a
   method or function returns does not equal `Backend.CPU`.
