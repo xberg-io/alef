@@ -31,10 +31,10 @@ def test_{{ fn_name }}() -> None:
 {% if is_multipart and body_is_bytes_literal %}
     _body = {{ body_py }}
     _headers.setdefault("Content-Type", "multipart/form-data; boundary=alef-boundary")
-{% elif is_multipart and body_is_string %}
-    _body = ({{ body_py }}).encode()
-    _headers.setdefault("Content-Type", "multipart/form-data; boundary=alef-boundary")
-{% elif is_form_body and body_is_string %}
+{% elif body_is_string %}
+{% if string_content_type %}
+    _headers.setdefault("Content-Type", "{{ string_content_type }}")
+{% endif %}
     _body = ({{ body_py }}).encode()
 {% else %}
     _headers.setdefault("Content-Type", "application/json")

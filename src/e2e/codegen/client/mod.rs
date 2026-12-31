@@ -18,6 +18,8 @@ use crate::e2e::fixture::{Fixture, HttpExpectedResponse, HttpRequest, Validation
 use std::collections::BTreeMap;
 
 pub mod http_call;
+#[cfg(test)]
+mod request_wire_tests;
 pub mod ws_script;
 
 /// Context for rendering a single TestClient HTTP call.
@@ -51,28 +53,45 @@ impl<'a> CallCtx<'a> {
     }
 }
 
-/// The effective Content-Type for a call: the explicit `Content-Type` request
-/// header when present (case-insensitive), falling back to `ctx.content_type`.
-///
-/// Fixtures commonly declare a form/multipart content type only in
-/// `request.headers`, leaving `ctx.content_type` unset; consulting only
-/// `ctx.content_type` misses that case and a raw string body then gets
-/// JSON-encoded (quoted) by a renderer that assumes JSON.
-pub fn effective_content_type<'a>(ctx: &CallCtx<'a>) -> Option<&'a str> {
-    ctx.headers
-        .iter()
-        .find(|(k, _)| k.eq_ignore_ascii_case("content-type"))
-        .map(|(_, v)| v.as_str())
-        .or(ctx.content_type)
+/// The request headers with the fixture's cookies folded into one `Cookie` header, after any
+/// `Cookie` header the fixture declares itself. One header, because several HTTP clients keep only
+/// the last value set under a name.
+pub fn headers_with_cookies(
+    headers: &BTreeMap<String, String>,
+    cookies: &BTreeMap<String, String>,
+) -> BTreeMap<String, String> {
+    let mut merged = headers.clone();
+    if cookies.is_empty() {
+        return merged;
+    }
+    let pairs: Vec<String> = cookies.iter().map(|(name, value)| format!("{name}={value}")).collect();
+    let name = merged
+        .keys()
+        .find(|name| name.eq_ignore_ascii_case("cookie"))
+        .cloned()
+        .unwrap_or_else(|| "Cookie".to_string());
+    let value = merged.entry(name).or_default();
+    if !value.is_empty() {
+        value.push_str("; ");
+    }
+    value.push_str(&pairs.join("; "));
+    merged
 }
 
-/// Whether a Content-Type indicates a raw (non-JSON-encoded) text body — i.e.
-/// form-urlencoded or multipart, where the fixture body is already
-/// pre-encoded wire content and must be sent byte-for-byte rather than
-/// serialized as JSON.
-pub fn is_raw_text_content_type(content_type: &str) -> bool {
-    let ct_lower = content_type.to_ascii_lowercase();
-    ct_lower.contains("multipart/form-data") || ct_lower.contains("application/x-www-form-urlencoded")
+/// A fixture's request body as it goes on the wire. A string already is the payload (plain text,
+/// XML, a form or deliberately malformed JSON), so only other values are serialized.
+pub fn wire_body(body: &serde_json::Value) -> String {
+    match body {
+        serde_json::Value::String(text) => text.clone(),
+        other => other.to_string(),
+    }
+}
+
+/// The `Content-Type` a request with a body still has to set: `None` when a request header
+/// declares one.
+pub fn missing_content_type<'a>(headers: &BTreeMap<String, String>, content_type: Option<&'a str>) -> Option<&'a str> {
+    let declared = headers.keys().any(|name| name.eq_ignore_ascii_case("content-type"));
+    (!declared).then(|| content_type.unwrap_or("application/json"))
 }
 
 /// Per-language TestClient test renderer.

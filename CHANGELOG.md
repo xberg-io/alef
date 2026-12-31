@@ -69,6 +69,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Swift: the `*FromJson` helper of a `[crates.swift] lenient_serde_types` type, and of any type that holds one, now
   runs the Rust deserializer before it decodes, so a misspelled member is rejected as it is in Rust. The type stays a
   Swift struct; decoding it with `JSONDecoder` directly still ignores unknown keys (#1497).
+- e2e: Dart, Java, Kotlin and Gleam HTTP tests keep a fixture-declared `Cookie` header beside `request.cookies`
+  (#1484).
+- e2e: the Ruby, PHP, Dart and Elixir HTTP snippets and Elixir's HTTP tests send a fixture-declared `Cookie` header and
+  `request.cookies` as one header (#1484).
+- e2e: generated literals escape control characters in Zig and line terminators in C#, keep non-ASCII text intact in
+  Go, and escape a quoted Content-Type parameter or boundary in Java, Kotlin, Go and C# (#1485).
+- e2e: every generated HTTP test, and the Ruby, Elixir, Dart and PHP HTTP snippets, send a string `request.body` as
+  written, with the fixture's content type, instead of JSON-quoting it, so plain text, XML and malformed-JSON cases reach the server unchanged. A fixture that
+  meant a JSON string must now write it with its quotes, such as `"\"text\""` (#1485).
+- e2e: the HTTP tests of Node, WASM, Ruby, Swift, Python, Rust and Zig send `request.cookies`, and PHP's cookie no
+  longer replaces the request's other headers (#1484).
+- Kotlin, Kotlin Android: a `#[serde(flatten)]` map is `Map<String, Any> = emptyMap()`, no longer nullable with a
+  `null` default, so a document with no other member reads back equal to the value sent. Code that passes `null` to
+  such a property must drop the argument (#1483).
 - `alef setup` no longer reports a failed install command or before hook as a timeout; a real timeout is still reported
   by the underlying error, and the per-language log lines now include that cause (#1481).
 - `dart:ffi` style: list, map, struct, fieldless enum and byte parameters are marshalled as the C FFI reads them.

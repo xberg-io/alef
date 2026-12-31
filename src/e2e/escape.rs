@@ -127,24 +127,20 @@ pub fn go_string_literal(s: &str) -> String {
 
 /// Escape a string for embedding in a Go double-quoted string.
 ///
-/// Handles all characters that cannot appear literally in a Go interpreted string:
-/// `\\`, `"`, `\n`, `\r`, `\t`, and NUL (`\x00`). Other non-printable bytes are
-/// emitted as `\xNN` hex escape sequences.
+/// Non-ASCII text is kept as written, because Go source is UTF-8. Control characters become
+/// `\xNN`, and a byte order mark, which Go refuses inside a file, becomes `\uFEFF`.
 pub fn escape_go(s: &str) -> String {
     let mut out = String::with_capacity(s.len());
-    for b in s.bytes() {
-        match b {
-            b'\\' => out.push_str("\\\\"),
-            b'"' => out.push_str("\\\""),
-            b'\n' => out.push_str("\\n"),
-            b'\r' => out.push_str("\\r"),
-            b'\t' => out.push_str("\\t"),
-            0 => out.push_str("\\x00"),
-            // Other control characters or non-ASCII bytes: hex escape.
-            b if b < 0x20 || b == 0x7f => {
-                out.push_str(&format!("\\x{b:02x}"));
-            }
-            _ => out.push(b as char),
+    for character in s.chars() {
+        match character {
+            '\\' => out.push_str("\\\\"),
+            '"' => out.push_str("\\\""),
+            '\n' => out.push_str("\\n"),
+            '\r' => out.push_str("\\r"),
+            '\t' => out.push_str("\\t"),
+            '\u{feff}' => out.push_str("\\uFEFF"),
+            other if other.is_ascii_control() => out.push_str(&format!("\\x{:02x}", u32::from(other))),
+            other => out.push(other),
         }
     }
     out
@@ -192,13 +188,17 @@ pub fn escape_kotlin(s: &str) -> String {
         .replace('\t', "\\t")
 }
 
-/// Escape a string for embedding in a C# string literal.
+/// Escape a string for embedding in a C# string literal. U+0085, U+2028 and U+2029 end a line in
+/// C# source, so they cannot appear in one as written.
 pub fn escape_csharp(s: &str) -> String {
     s.replace('\\', "\\\\")
         .replace('"', "\\\"")
         .replace('\n', "\\n")
         .replace('\r', "\\r")
         .replace('\t', "\\t")
+        .replace('\u{85}', "\\u0085")
+        .replace('\u{2028}', "\\u2028")
+        .replace('\u{2029}', "\\u2029")
 }
 
 /// Escape a string for embedding in a PHP string literal.
@@ -581,13 +581,22 @@ pub fn escape_gleam(s: &str) -> String {
         .replace('\t', "\\t")
 }
 
-/// Escape a string for embedding in a Zig string literal.
+/// Escape a string for embedding in a Zig string literal, which admits no control character as
+/// written.
 pub fn escape_zig(s: &str) -> String {
-    s.replace('\\', "\\\\")
-        .replace('"', "\\\"")
-        .replace('\n', "\\n")
-        .replace('\r', "\\r")
-        .replace('\t', "\\t")
+    let mut out = String::with_capacity(s.len());
+    for character in s.chars() {
+        match character {
+            '\\' => out.push_str("\\\\"),
+            '"' => out.push_str("\\\""),
+            '\n' => out.push_str("\\n"),
+            '\r' => out.push_str("\\r"),
+            '\t' => out.push_str("\\t"),
+            other if other.is_ascii_control() => out.push_str(&format!("\\x{:02x}", u32::from(other))),
+            other => out.push(other),
+        }
+    }
+    out
 }
 
 #[cfg(test)]

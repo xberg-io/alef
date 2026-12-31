@@ -1,4 +1,5 @@
 use super::*;
+use crate::e2e::codegen::client::{headers_with_cookies, missing_content_type};
 
 pub(in crate::e2e::codegen::typescript::test_file) fn render_http_test_case(out: &mut String, fixture: &Fixture) {
     let Some(http) = &fixture.http else {
@@ -30,11 +31,6 @@ pub(in crate::e2e::codegen::typescript::test_file) fn render_http_test_case(out:
                 .map(|ct| ct.to_ascii_lowercase())
                 .unwrap_or_default()
         });
-    let is_form_body = content_type_lower
-        .split(';')
-        .next()
-        .map(str::trim)
-        .is_some_and(|t| t.eq_ignore_ascii_case("application/x-www-form-urlencoded"));
     let is_multipart = content_type_lower
         .split(';')
         .next()
@@ -49,35 +45,33 @@ pub(in crate::e2e::codegen::typescript::test_file) fn render_http_test_case(out:
         http.request.body.clone()
     };
 
-    // Determine body shape. A raw pre-encoded body (form-urlencoded or a
-    // synthesized/pre-encoded multipart string) is sent as UTF-8 bytes verbatim;
-    // every other body is JSON.stringify'd and needs an application/json
-    // Content-Type. A plain JSON object declared under a multipart param must NOT
-    // receive the synthesized multipart boundary Content-Type — that makes the
-    // server's multipart parser reject the JSON body with 400 before the handler
-    // runs. Mirrors the Python generator's body_is_bytes_literal/body_is_string
-    // branch logic.
+    // Determine body shape. A string body already is the payload (plain text, XML, a form, a
+    // pre-encoded multipart body or deliberately malformed JSON) and is sent as UTF-8 bytes; every
+    // other body is JSON.stringify'd and needs an application/json Content-Type. A plain JSON object
+    // declared under a multipart param must NOT receive the synthesized multipart boundary
+    // Content-Type — that makes the server's multipart parser reject the JSON body with 400 before
+    // the handler runs.
     let has_body = effective_body.is_some();
     let body_is_string = effective_body
         .as_ref()
         .is_some_and(|b| matches!(b, serde_json::Value::String(_)));
-    let body_is_raw = (is_form_body || is_multipart) && body_is_string;
-    let emit_multipart_boundary = is_multipart && body_is_string;
-    let has_content_type_header = http
-        .request
-        .headers
-        .iter()
-        .any(|(k, _)| k.eq_ignore_ascii_case("content-type"));
-    let needs_json_content_type = has_body && !body_is_raw && !has_content_type_header;
+    let emit_multipart_boundary = is_multipart && body_is_string && !content_type_lower.contains("boundary=");
+    let added_content_type: Option<&str> = if emit_multipart_boundary {
+        Some("multipart/form-data; boundary=alef-boundary")
+    } else if has_body {
+        let declared = http.request.content_type.as_deref().filter(|_| body_is_string);
+        missing_content_type(&http.request.headers, declared)
+    } else {
+        None
+    };
 
-    let has_headers = !http.request.headers.is_empty() || needs_json_content_type || emit_multipart_boundary;
+    let request_headers = headers_with_cookies(&http.request.headers, &http.request.cookies);
+    let has_headers = !request_headers.is_empty() || added_content_type.is_some();
 
     // Build the body entry if present.
     let body_entry: Option<String> = effective_body.as_ref().map(|body| {
         let js_body = json_to_js(body);
-        // Raw form-urlencoded/multipart string bodies are sent as UTF-8 bytes
-        // as-is; everything else is JSON.stringify'd.
-        if body_is_raw {
+        if body_is_string {
             format!("body: Buffer.from({js_body}, 'utf-8')")
         } else {
             format!("body: JSON.stringify({js_body})")
@@ -93,9 +87,7 @@ pub(in crate::e2e::codegen::typescript::test_file) fn render_http_test_case(out:
         lines.push(format!("      method: \"{method}\","));
         lines.push("      redirect: \"manual\",".to_string());
         if has_headers {
-            let mut header_lines: Vec<String> = http
-                .request
-                .headers
+            let mut header_lines: Vec<String> = request_headers
                 .iter()
                 // Skip the fixture Content-Type only when we replace it with the
                 // synthesized multipart boundary header below.
@@ -105,13 +97,8 @@ pub(in crate::e2e::codegen::typescript::test_file) fn render_http_test_case(out:
                     format!("        \"{}\": \"{}\",", escape_js(k), escape_js(&expanded_v))
                 })
                 .collect();
-            if needs_json_content_type {
-                header_lines.push("        \"Content-Type\": \"application/json\",".to_string());
-            }
-            if emit_multipart_boundary {
-                // Real multipart string body: add the Content-Type with our boundary.
-                header_lines
-                    .push("        \"Content-Type\": \"multipart/form-data; boundary=alef-boundary\",".to_string());
+            if let Some(content_type) = added_content_type {
+                header_lines.push(format!("        \"Content-Type\": \"{}\",", escape_js(content_type)));
             }
             lines.push("      headers: {".to_string());
             lines.extend(header_lines);

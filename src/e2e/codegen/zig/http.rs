@@ -15,12 +15,10 @@ fn zig_http_method(method: &str) -> &'static str {
     }
 }
 
-fn emit_extra_headers(out: &mut String, ctx: &client::CallCtx<'_>) {
-    if !ctx.headers.is_empty() {
-        let mut header_pairs: Vec<(&String, &String)> = ctx.headers.iter().collect();
-        header_pairs.sort_by_key(|(k, _)| k.as_str());
+fn emit_extra_headers(out: &mut String, headers: &BTreeMap<String, String>) {
+    if !headers.is_empty() {
         let _ = writeln!(out, "    const headers = [_]std.http.Header{{");
-        for (k, v) in &header_pairs {
+        for (k, v) in headers {
             let ek = escape_zig(k);
             let ev = escape_zig(v);
             let _ = writeln!(out, "        .{{ .name = \"{ek}\", .value = \"{ev}\" }},");
@@ -83,9 +81,15 @@ impl client::TestClientRenderer for ZigTestClientRenderer {
             "    const url = try std.fmt.bufPrint(&url_buf, \"{{s}}/fixtures/{escaped_fixture_id}\", .{{base_url}});"
         );
 
-        emit_extra_headers(out, ctx);
+        let mut headers = client::headers_with_cookies(ctx.headers, ctx.cookies);
+        if ctx.body.is_some()
+            && let Some(content_type) = client::missing_content_type(ctx.headers, ctx.content_type)
+        {
+            headers.insert("Content-Type".to_string(), content_type.to_string());
+        }
+        emit_extra_headers(out, &headers);
 
-        let headers_arg = if ctx.headers.is_empty() { "&.{}" } else { "&headers" };
+        let headers_arg = if headers.is_empty() { "&.{}" } else { "&headers" };
         let has_body = ctx.body.is_some();
         // zig 0.16's std.http.Client.fetch asserts in `sendBodilessUnflushed` when a
         // body-requiring method (POST/PUT/PATCH) is sent without a `.payload`. The mock server
@@ -96,8 +100,7 @@ impl client::TestClientRenderer for ZigTestClientRenderer {
 
         // Body
         if let Some(body) = ctx.body {
-            let json_str = serde_json::to_string(body).unwrap_or_default();
-            let escaped = escape_zig(&json_str);
+            let escaped = escape_zig(&client::wire_body(body));
             let _ = writeln!(out, "    const body_bytes: []const u8 = \"{escaped}\";");
         } else if emit_payload {
             let _ = writeln!(out, "    const body_bytes: []const u8 = \"\";");

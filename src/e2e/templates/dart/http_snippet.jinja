@@ -9,8 +9,10 @@ Future<void> main() async {
 {% for header in headers %}
     request.headers.set('{{ header.key }}', '{{ header.value }}');
 {% endfor %}
-{% if body_json %}
-    request.write({% if raw_body %}jsonDecode(r'''{{ body_json }}'''){% else %}jsonEncode(jsonDecode(r'''{{ body_json }}''')){% endif %});
+{% if raw_body %}
+    request.add(utf8.encode('{{ raw_text }}'));
+{% elif body_json %}
+    request.write(jsonEncode(jsonDecode(r'''{{ body_json }}''')));
 {% endif %}
     final response = await request.close();
     await response.drain();
