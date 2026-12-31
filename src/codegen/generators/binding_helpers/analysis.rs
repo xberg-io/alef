@@ -1,4 +1,4 @@
-use crate::core::ir::{FunctionDef, ParamDef, TypeRef};
+use crate::core::ir::{ApiSurface, FunctionDef, ParamDef, TypeRef};
 use ahash::AHashSet;
 
 /// Free-function analogue of [`crate::codegen::shared::can_auto_delegate_with_named_let_bindings`].
@@ -57,4 +57,25 @@ pub fn is_simple_non_opaque_param(ty: &TypeRef) -> bool {
         TypeRef::Optional(inner) => is_simple_non_opaque_param(inner),
         _ => false,
     }
+}
+
+/// Whether the binding of `api` can name `HashMap`: a field, parameter or return holds a map.
+pub(crate) fn api_has_maps(api: &ApiSurface) -> bool {
+    let is_map = |ty: &TypeRef| matches!(ty, TypeRef::Map(_, _));
+    let callables = api
+        .functions
+        .iter()
+        .map(|function| (&function.params, &function.return_type))
+        .chain(
+            api.types
+                .iter()
+                .flat_map(|ty| &ty.methods)
+                .map(|method| (&method.params, &method.return_type)),
+        );
+    api.types
+        .iter()
+        .any(|ty| ty.fields.iter().any(|field| is_map(&field.ty)))
+        || callables
+            .into_iter()
+            .any(|(params, returns)| is_map(returns) || params.iter().any(|param| is_map(&param.ty)))
 }

@@ -53,6 +53,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Python, Ruby, PHP, R, Elixir and Dart: a parameter of type `AHashMap<Cow<str>, serde_json::Value>`, on a method or a
+  free function, required or `Option`, owned or borrowed, is converted from the host's string map, so the binding
+  compiles. Ruby and Elixir also import `HashMap` when only a parameter or method uses a map (#1464).
 - Swift services: `config(host:port:)` applies both and throws on failure, a rejected registration throws
   `ServiceError.registrationFailed`, a `String` registration argument no longer crashes, an unreadable handler reply
   is an error, and the handler bridge follows `dispatch_extra_params` (#1434).

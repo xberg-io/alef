@@ -8,6 +8,7 @@ mod boxed_trait;
 mod newtypes;
 #[path = "bridge_fn/unsigned_checks.rs"]
 mod unsigned_checks;
+use crate::codegen::generators::binding_helpers::cow_ahash_map_argument;
 use unsigned_checks::{append_unsigned_field_checks, dto_parameter_shape, unsigned_primitive};
 
 use crate::codegen::mut_writeback;
@@ -180,19 +181,8 @@ pub(crate) fn emit_bridge_fn(
                 && p.newtype_wrapper.is_none()
                 && super::conversions::nested_call_arg(p).is_none()
             {
-                if p.map_is_ahash && p.map_key_is_cow {
-                    let bound_name = format!("__{}_ahash", p.name);
-                    pre_call_bindings.push(format!(
-                        "    let {bound_name} = {}.map(|m| m.into_iter().map(|(k, v)| (std::borrow::Cow::Owned(k), serde_json::Value::String(v))).collect::<ahash::AHashMap<std::borrow::Cow<'static, str>, serde_json::Value>>());",
-                        p.name
-                    ));
-                    return if p.optional && p.is_ref {
-                        format!("{bound_name}.as_ref()")
-                    } else if p.is_ref {
-                        format!("{bound_name}.as_ref().unwrap()")
-                    } else {
-                        bound_name
-                    };
+                if let Some(argument) = cow_ahash_map_argument(p, &p.name, false) {
+                    return argument;
                 }
                 if p.map_is_btree {
                     let bound_name = format!("__{}_btree", p.name);

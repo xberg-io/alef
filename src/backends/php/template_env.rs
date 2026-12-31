@@ -730,10 +730,6 @@ static TEMPLATES: &[(&str, &str)] = &[
         include_str!("templates/php_indented_phpdoc_block_end.jinja"),
     ),
     (
-        "php_ahash_cow_value_let_binding.jinja",
-        include_str!("templates/php_ahash_cow_value_let_binding.jinja"),
-    ),
-    (
         "php_service_register.jinja",
         include_str!("templates/php_service_register.jinja"),
     ),

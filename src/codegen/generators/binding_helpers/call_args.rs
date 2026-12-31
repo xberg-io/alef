@@ -118,19 +118,34 @@ pub(crate) fn named_map_argument(p: &ParamDef, opaque_types: &AHashSet<String>, 
     })
 }
 
-/// The argument for a map whose values cross as they are: collected where the core declares
+/// The argument for an `AHashMap<Cow<str>, _>` parameter held in the binding variable `name`, or
+/// `None` for any other parameter. The map type is left to inference, so the binding crate names no
+/// `ahash` type.
+pub(crate) fn cow_ahash_map_argument(p: &ParamDef, name: &str, promoted: bool) -> Option<String> {
+    if !(matches!(p.ty, TypeRef::Map(_, _)) && p.map_is_ahash && p.map_key_is_cow) {
+        return None;
+    }
+    let mut named = p.clone();
+    named.name = name.to_string();
+    Some(plain_map_argument(&named, promoted))
+}
+
+/// The argument for a map whose values are not binding types: collected where the core declares
 /// another kind of map or key (by inference, as above), borrowed as it declares, and required
-/// where the signature promoted it.
+/// where the signature promoted it. A collected JSON value is converted, because a binding may
+/// hold it as a `String`.
 fn plain_map_argument(p: &ParamDef, promoted: bool) -> String {
     let collects = p.map_is_btree || p.map_is_ahash || p.map_key_is_cow;
     let to_core = |map: String| {
         if !collects {
             return map;
         }
-        let keys = if p.map_key_is_cow {
-            ".map(|(k, v)| (k.into(), v))"
-        } else {
-            ""
+        let json_values = matches!(&p.ty, TypeRef::Map(_, value) if matches!(value.as_ref(), TypeRef::Json));
+        let keys = match (p.map_key_is_cow, json_values) {
+            (true, true) => ".map(|(k, v)| (k.into(), v.into()))",
+            (true, false) => ".map(|(k, v)| (k.into(), v))",
+            (false, true) => ".map(|(k, v)| (k, v.into()))",
+            (false, false) => "",
         };
         format!("{map}.into_iter(){keys}.collect()")
     };

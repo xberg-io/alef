@@ -11,6 +11,7 @@ use crate::backends::rustler::gen_bindings::types::gen_rustler_wrap_return;
 use crate::backends::rustler::template_env;
 use crate::backends::rustler::type_map::RustlerMapper;
 use crate::codegen::doc_emission;
+use crate::codegen::generators::binding_helpers::cow_ahash_map_argument;
 use crate::codegen::shared;
 use crate::codegen::type_mapper::TypeMapper;
 use crate::core::ir::{CoreWrapper, FunctionDef, TypeDef, TypeRef};
@@ -195,8 +196,9 @@ pub(in crate::backends::rustler::gen_bindings) fn gen_nif_function(
             .iter()
             .map(|p| {
                 let argument = (|| {
-                if let TypeRef::Named(n) = &p.ty
-                    && default_types.contains(n) {
+                    if let TypeRef::Named(n) = &p.ty
+                        && default_types.contains(n)
+                    {
                         let core_ty = resolve_core_type_path(n, types_by_name, core_import);
                         if term_decoded_types.contains(n) {
                             deser_lines.push(render_term_deser_line(&p.name, n, &core_ty, &func.name));
@@ -223,152 +225,135 @@ pub(in crate::backends::rustler::gen_bindings) fn gen_nif_function(
                             return format!("{}_core.unwrap_or_default()", p.name);
                         }
                     }
-                if let TypeRef::Vec(inner) = &p.ty
-                    && let TypeRef::Named(inner_name) = inner.as_ref()
-                        && !opaque_types.contains(inner_name.as_str()) {
-                            deser_lines.extend(vec_deser_lines(
-                                p,
-                                inner_name,
-                                term_decoded_types.contains(inner_name),
-                                core_import,
-                                &func.name,
-                                types_by_name,
-                            ));
-                            return if p.optional && p.is_ref {
-                                format!("{}_core.as_deref()", p.name)
-                            } else if p.is_ref && p.is_mut {
-                                format!("&mut {}_core", p.name)
-                            } else if p.is_ref {
-                                format!("&{}_core", p.name)
-                            } else {
-                                format!("{}_core", p.name)
-                            };
-                        }
-                if let TypeRef::Map(_, _) = &p.ty
-                    && p.map_is_ahash && p.map_key_is_cow {
-                        let bound_name = format!("__{}_ahash", p.name);
-                        deser_lines.push(format!(
-                            "let {bound_name} = {}.map(|m| m.into_iter().map(|(k, v)| (std::borrow::Cow::Owned(k), serde_json::Value::String(v))).collect::<ahash::AHashMap<std::borrow::Cow<'static, str>, serde_json::Value>>());",
-                            p.name
+                    if let TypeRef::Vec(inner) = &p.ty
+                        && let TypeRef::Named(inner_name) = inner.as_ref()
+                        && !opaque_types.contains(inner_name.as_str())
+                    {
+                        deser_lines.extend(vec_deser_lines(
+                            p,
+                            inner_name,
+                            term_decoded_types.contains(inner_name),
+                            core_import,
+                            &func.name,
+                            types_by_name,
                         ));
                         return if p.optional && p.is_ref {
-                            format!("{bound_name}.as_ref()")
+                            format!("{}_core.as_deref()", p.name)
+                        } else if p.is_ref && p.is_mut {
+                            format!("&mut {}_core", p.name)
                         } else if p.is_ref {
-                            format!("{bound_name}.as_ref().unwrap()")
+                            format!("&{}_core", p.name)
                         } else {
-                            bound_name
+                            format!("{}_core", p.name)
                         };
                     }
-                if let Some(argument) = string_slice_argument(p) {
-                    return argument;
-                }
-                match &p.ty {
-                    TypeRef::Named(name) if opaque_types.contains(name.as_str()) => {
-                        opaque_argument(p)
+                    if let Some(argument) = cow_ahash_map_argument(p, &p.name, false) {
+                        return argument;
                     }
-                    TypeRef::Named(_) => {
-                        if p.optional {
-                            if p.is_ref {
-                                format!("{}.clone().map(Into::into).as_ref()", p.name)
+                    if let Some(argument) = string_slice_argument(p) {
+                        return argument;
+                    }
+                    match &p.ty {
+                        TypeRef::Named(name) if opaque_types.contains(name.as_str()) => opaque_argument(p),
+                        TypeRef::Named(_) => {
+                            if p.optional {
+                                if p.is_ref {
+                                    format!("{}.clone().map(Into::into).as_ref()", p.name)
+                                } else {
+                                    format!("{}.map(Into::into)", p.name)
+                                }
+                            } else if p.is_ref {
+                                format!("&{}.clone().into()", p.name)
                             } else {
-                                format!("{}.map(Into::into)", p.name)
+                                format!("{}.into()", p.name)
                             }
-                        } else if p.is_ref {
-                            format!("&{}.clone().into()", p.name)
-                        } else {
+                        }
+                        TypeRef::String | TypeRef::Char if p.optional && p.is_ref => {
+                            format!("{}.as_deref()", p.name)
+                        }
+                        TypeRef::String | TypeRef::Char if p.optional && p.core_wrapper == CoreWrapper::Cow => {
+                            format!("{}.map(std::borrow::Cow::Owned)", p.name)
+                        }
+                        TypeRef::String | TypeRef::Char if p.optional => p.name.to_string(),
+                        TypeRef::String | TypeRef::Char if p.is_ref => {
+                            format!("&{}", p.name)
+                        }
+                        TypeRef::String | TypeRef::Char if p.core_wrapper == CoreWrapper::Cow => {
                             format!("{}.into()", p.name)
                         }
-                    }
-                    TypeRef::String | TypeRef::Char if p.optional && p.is_ref => {
-                        format!("{}.as_deref()", p.name)
-                    }
-                    TypeRef::String | TypeRef::Char if p.optional && p.core_wrapper == CoreWrapper::Cow => {
-                        format!("{}.map(std::borrow::Cow::Owned)", p.name)
-                    }
-                    TypeRef::String | TypeRef::Char if p.optional => {
-                        p.name.to_string()
-                    }
-                    TypeRef::String | TypeRef::Char if p.is_ref => {
-                        format!("&{}", p.name)
-                    }
-                    TypeRef::String | TypeRef::Char if p.core_wrapper == CoreWrapper::Cow => {
-                        format!("{}.into()", p.name)
-                    }
-                    TypeRef::String | TypeRef::Char => {
-                        p.name.clone()
-                    }
-                    TypeRef::Path => {
-                        if p.optional && p.is_ref {
-                            format!("{}.as_deref().map(std::path::Path::new)", p.name)
-                        } else if p.optional {
-                            format!("{}.map(std::path::PathBuf::from)", p.name)
-                        } else if p.is_ref {
-                            format!("&std::path::PathBuf::from({})", p.name)
-                        } else {
-                            format!("std::path::PathBuf::from({})", p.name)
-                        }
-                    }
-                    TypeRef::Bytes if p.core_wrapper == CoreWrapper::Bytes => core_bytes_argument(p),
-                    TypeRef::Bytes => {
-                        if p.optional {
-                            if p.is_ref {
-                                format!("{}.map(|b| b.as_slice())", p.name)
+                        TypeRef::String | TypeRef::Char => p.name.clone(),
+                        TypeRef::Path => {
+                            if p.optional && p.is_ref {
+                                format!("{}.as_deref().map(std::path::Path::new)", p.name)
+                            } else if p.optional {
+                                format!("{}.map(std::path::PathBuf::from)", p.name)
+                            } else if p.is_ref {
+                                format!("&std::path::PathBuf::from({})", p.name)
                             } else {
-                                format!("{}.map(|b| b.as_slice().to_vec())", p.name)
+                                format!("std::path::PathBuf::from({})", p.name)
                             }
-                        } else if p.is_ref {
-                            format!("{}.as_slice()", p.name)
-                        } else {
-                            format!("{}.as_slice().to_vec()", p.name)
                         }
-                    }
-                    TypeRef::Json => {
-                        if p.optional {
-                            deser_lines.push(render_fallible_deser_line(
-                                &p.name,
-                                &format!("{}_json", p.name),
-                                "serde_json::Value",
-                                true,
-                                &func.name,
-                            ));
-                            format!("{}_json", p.name)
-                        } else {
-                            deser_lines.push(render_fallible_deser_line(
-                                &p.name,
-                                &format!("{}_json", p.name),
-                                "serde_json::Value",
-                                false,
-                                &func.name,
-                            ));
-                            format!("{}_json", p.name)
-                        }
-                    }
-                    TypeRef::Duration => format!("std::time::Duration::from_millis({})", p.name),
-                    TypeRef::Vec(_) => {
-                        if p.is_ref {
+                        TypeRef::Bytes if p.core_wrapper == CoreWrapper::Bytes => core_bytes_argument(p),
+                        TypeRef::Bytes => {
                             if p.optional {
-                                format!("{}_core.as_ref().map(|v| v.as_slice()).unwrap_or(&[])", p.name)
+                                if p.is_ref {
+                                    format!("{}.map(|b| b.as_slice())", p.name)
+                                } else {
+                                    format!("{}.map(|b| b.as_slice().to_vec())", p.name)
+                                }
+                            } else if p.is_ref {
+                                format!("{}.as_slice()", p.name)
                             } else {
-                                format!("&{}_core", p.name)
+                                format!("{}.as_slice().to_vec()", p.name)
                             }
-                        } else {
-                            p.name.to_string()
                         }
-                    }
-                    TypeRef::Map(_, _) if p.map_is_btree => {
-                        if p.is_ref {
-                            let bound_name = format!("__{}_btree", p.name);
-                            deser_lines.push(format!(
-                                "let {bound_name} = {}.into_iter().collect::<std::collections::BTreeMap<_, _>>();",
-                                p.name
-                            ));
-                            format!("&{bound_name}")
-                        } else {
-                            format!("{}.into_iter().collect::<std::collections::BTreeMap<_, _>>()", p.name)
+                        TypeRef::Json => {
+                            if p.optional {
+                                deser_lines.push(render_fallible_deser_line(
+                                    &p.name,
+                                    &format!("{}_json", p.name),
+                                    "serde_json::Value",
+                                    true,
+                                    &func.name,
+                                ));
+                                format!("{}_json", p.name)
+                            } else {
+                                deser_lines.push(render_fallible_deser_line(
+                                    &p.name,
+                                    &format!("{}_json", p.name),
+                                    "serde_json::Value",
+                                    false,
+                                    &func.name,
+                                ));
+                                format!("{}_json", p.name)
+                            }
                         }
+                        TypeRef::Duration => format!("std::time::Duration::from_millis({})", p.name),
+                        TypeRef::Vec(_) => {
+                            if p.is_ref {
+                                if p.optional {
+                                    format!("{}_core.as_ref().map(|v| v.as_slice()).unwrap_or(&[])", p.name)
+                                } else {
+                                    format!("&{}_core", p.name)
+                                }
+                            } else {
+                                p.name.to_string()
+                            }
+                        }
+                        TypeRef::Map(_, _) if p.map_is_btree => {
+                            if p.is_ref {
+                                let bound_name = format!("__{}_btree", p.name);
+                                deser_lines.push(format!(
+                                    "let {bound_name} = {}.into_iter().collect::<std::collections::BTreeMap<_, _>>();",
+                                    p.name
+                                ));
+                                format!("&{bound_name}")
+                            } else {
+                                format!("{}.into_iter().collect::<std::collections::BTreeMap<_, _>>()", p.name)
+                            }
+                        }
+                        _ => p.name.clone(),
                     }
-                    _ => p.name.clone(),
-                }
                 })();
                 crate::codegen::borrow_shapes::rewrap(p, opaque_types, argument)
             })

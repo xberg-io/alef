@@ -1,3 +1,4 @@
+use crate::codegen::generators::binding_helpers::cow_ahash_map_argument;
 use crate::codegen::generators::core_bytes_from_owned;
 use crate::core::ir::{CoreWrapper, ParamDef, TypeRef};
 use ahash::AHashSet;
@@ -20,6 +21,9 @@ pub(super) fn gen_rustler_method_call_args(
 
 fn method_call_arg(p: &ParamDef, opaque_types: &AHashSet<String>, default_types: &AHashSet<String>) -> String {
     if let Some(argument) = string_slice_argument(p) {
+        return argument;
+    }
+    if let Some(argument) = cow_ahash_map_argument(p, &p.name, false) {
         return argument;
     }
     match &p.ty {

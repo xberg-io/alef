@@ -1,4 +1,5 @@
 use super::streaming::emit_streaming_sink_method;
+use crate::codegen::generators::binding_helpers::cow_ahash_map_argument;
 use std::collections::HashSet;
 
 use crate::codegen::generators::type_paths::resolve_type_path;
@@ -372,6 +373,9 @@ fn emit_static_opaque_method_body(
             if conversions::is_widened_primitive_vec(&p.ty) {
                 return conversions::dart_call_arg(p);
             }
+            if let Some(argument) = cow_ahash_map_argument(p, &p.name, false) {
+                return argument;
+            }
             let param_name = &p.name;
             match &p.ty {
                 TypeRef::Named(mirror_name) => {
@@ -553,6 +557,9 @@ fn emit_opaque_method_body(
             }
             if conversions::is_widened_primitive_vec(&p.ty) {
                 return conversions::dart_call_arg(p);
+            }
+            if let Some(argument) = cow_ahash_map_argument(p, &p.name, false) {
+                return argument;
             }
             let param_name = &p.name;
             match &p.ty {

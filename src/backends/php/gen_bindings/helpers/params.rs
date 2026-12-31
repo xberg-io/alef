@@ -1,4 +1,5 @@
 use crate::backends::php::type_map::PhpMapper;
+use crate::codegen::generators::binding_helpers::cow_ahash_map_argument;
 use crate::codegen::generators::binding_helpers::opaque_optional_arg;
 use crate::codegen::generators::core_bytes_from_owned;
 use crate::codegen::naming::to_php_name;
@@ -253,6 +254,9 @@ pub(crate) fn gen_php_call_args_vec(
                 if let Some(converted) = php_newtype_argument(&php_name, p) {
                     return converted;
                 }
+                if let Some(argument) = cow_ahash_map_argument(p, &php_name, false) {
+                    return argument;
+                }
                 match &p.ty {
                     TypeRef::Primitive(prim) if needs_i64_cast(prim) => {
                         let core_ty = core_prim_str(prim);
@@ -362,16 +366,6 @@ pub(crate) fn gen_php_call_args_vec(
                             }
                         }
                     }
-                    TypeRef::Map(_, _) if p.map_is_ahash && p.map_key_is_cow => {
-                        let bound_name = format!("__{}_ahash", p.name);
-                        if p.optional && p.is_ref {
-                            format!("{bound_name}.as_ref()")
-                        } else if p.is_ref {
-                            format!("{bound_name}.as_ref().unwrap()")
-                        } else {
-                            bound_name
-                        }
-                    }
                     TypeRef::Map(_, _) if p.map_is_btree => {
                         let collect = "iter().map(|(k, v)| (k.clone(), v.clone()))\
                         .collect::<std::collections::BTreeMap<_, _>>()";
@@ -403,7 +397,6 @@ pub(crate) fn gen_php_call_args_vec(
 /// Creates `let {name}_core: {core_import}::{TypeName} = {name}.clone().into();`
 /// so the function body can pass `&{name}_core` instead of `{name}.clone().into()`.
 /// Also handles Vec<NonOpaqueCustomType> by iterating PHP arrays and extracting each element.
-/// Also handles AHashMap<Cow, Value> params by converting from HashMap<String, String>.
 pub(crate) fn gen_php_named_let_bindings(
     params: &[crate::core::ir::ParamDef],
     opaque_types: &AHashSet<String>,
@@ -414,21 +407,6 @@ pub(crate) fn gen_php_named_let_bindings(
     let mut out = String::new();
 
     for p in params {
-        if let TypeRef::Map(_, _) = &p.ty
-            && p.map_is_ahash
-            && p.map_key_is_cow
-        {
-            let php_name = to_php_name(&p.name);
-            let bound_name = format!("__{}_ahash", p.name);
-            out.push_str(&crate::backends::php::template_env::render(
-                "php_ahash_cow_value_let_binding.jinja",
-                crate::alef_context! {
-                    bound_name => &bound_name,
-                    php_name => &php_name,
-                },
-            ));
-            continue;
-        }
         let php_param_name = to_php_name(&p.name);
         match &p.ty {
             TypeRef::Named(name) if !opaque_types.contains(name.as_str()) && enum_names.contains(name.as_str()) => {
@@ -543,6 +521,9 @@ pub(crate) fn gen_php_call_args_with_let_bindings_vec(
                 if let Some(converted) = php_newtype_argument(&php_name, p) {
                     return converted;
                 }
+                if let Some(argument) = cow_ahash_map_argument(p, &php_name, false) {
+                    return argument;
+                }
                 match &p.ty {
                     TypeRef::Primitive(prim) if needs_i64_cast(prim) => {
                         let core_ty = core_prim_str(prim);
@@ -654,16 +635,6 @@ pub(crate) fn gen_php_call_args_with_let_bindings_vec(
                             } else {
                                 php_name
                             }
-                        }
-                    }
-                    TypeRef::Map(_, _) if p.map_is_ahash && p.map_key_is_cow => {
-                        let bound_name = format!("__{}_ahash", p.name);
-                        if p.optional && p.is_ref {
-                            format!("{bound_name}.as_ref()")
-                        } else if p.is_ref {
-                            format!("{bound_name}.as_ref().unwrap()")
-                        } else {
-                            bound_name
                         }
                     }
                     TypeRef::Map(_, _) if p.map_is_btree => {
