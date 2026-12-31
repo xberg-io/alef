@@ -180,6 +180,7 @@ fn generated_float32_arguments_are_accepted_by_the_addon() {
          console.log(JSON.stringify([store.items(), store.merged({{ b: [1.5] }}).b]));\n\
          const extra = {{ b: [1.5] }};\n\
          console.log(JSON.stringify(store.weighted(extra, Float32Array.from([2]), 0.5, [weights]).b));\n\
+         console.log(JSON.stringify(store.absorbed(weights, extra, Float32Array.from([2]), 0.5).b));\n\
          console.log(JSON.stringify(new Scaler(map, 0.25).weights()));\n\
          laterMap(map).then((later) => console.log(JSON.stringify(later)));\n"
     );
@@ -200,6 +201,7 @@ fn generated_float32_arguments_are_accepted_by_the_addon() {
          {\"a\":[0.5]}\n\
          [{\"f\":0.5},{\"f\":0.25}]\n\
          [{\"a\":[0.5]},[1.5]]\n\
+         [1.5,2.5]\n\
          [1.5,2.5]\n\
          {\"a\":[0.75]}\n\
          {\"a\":[0.5]}\n"

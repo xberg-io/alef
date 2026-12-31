@@ -53,6 +53,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- A fallible method or function that takes a DTO by `&mut` and converts it through serde declares the converted value
+  `mut`; the generated binding did not compile.
 - The generated Rust e2e crate allows Cargo's `unused_dependencies` lint, so it builds under Rust 1.100 with
   `build.warnings = "deny"`, as the generated binding crates already do.
 - The MkDocs `poly.toml` scaffold test no longer depends on the process working directory for its licence file.
