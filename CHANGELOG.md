@@ -44,8 +44,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
-- Every binding: a variant's own `serde(rename_all)` cases its field names instead of being read as the variant's
-  name (#1455).
 - Swift: the `Codable` conformance of a data enum reads and writes the fields of an externally tagged struct variant
   under `rename_all_fields`, and accepts `serde(alias)` names of variant fields (#1455).
 - Dart (`ffi` style): optional `bool`, numeric, `Duration`, `char` and string arguments, and `bool` arguments, match the
@@ -250,6 +248,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed (BREAKING)
 
+- **Breaking** (every binding): a variant's own `serde(rename_all)` cases its field names instead of being read as the
+  variant's name (#1455). Migration: a tag or NAPI tuple property named after the rule now takes the variant name, so
+  regenerate and rename its uses.
 - **Breaking** (Swift): the `Codable` decoder of a data enum with `serde(deny_unknown_fields)` throws for a key the
   Rust enum rejects instead of dropping it. List the enum in `[crates.swift] lenient_serde_types` to keep ignoring
   unknown keys (#1455).
