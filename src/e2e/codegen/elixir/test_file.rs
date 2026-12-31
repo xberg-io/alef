@@ -6,7 +6,7 @@ use crate::e2e::fixture::Fixture;
 use std::collections::HashMap;
 use std::fmt::Write as FmtWrite;
 
-use super::stubs::emit_test_backend;
+use super::stubs::emit_typed_test_backend;
 use super::values::elixir_module_name;
 use super::{http, test_case};
 
@@ -79,7 +79,14 @@ pub(super) fn render_test_file(
                 // file-level emission; teardown_block is consumed separately in
                 // args.rs/test_case.rs where the per-test setup is rendered, so the
                 // facade_module argument here is inert (pass "" to skip building it twice).
-                let emission = emit_test_backend(trait_bridge, &methods, fixture, &elixir_nif_module, "");
+                let emission = emit_typed_test_backend(
+                    trait_bridge,
+                    &methods,
+                    fixture,
+                    (&elixir_nif_module, ""),
+                    type_defs,
+                    enums,
+                );
 
                 // Extract module defs from the combined setup_block
                 if let Some(pos) = emission.setup_block.find("__TRAIT_BRIDGE_MODULE_DEFS_END__") {

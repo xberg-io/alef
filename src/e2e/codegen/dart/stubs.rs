@@ -7,10 +7,9 @@ use crate::e2e::codegen::TestBackendEmission;
 
 /// Emit a Dart test backend stub class for a trait bridge.
 ///
-/// Generates a concrete subclass of the trait's abstract base class. Required
-/// methods are overridden with `Future.value(default)` (async) or the direct
-/// default (sync). The `name` getter is emitted when a Plugin super-trait is
-/// configured.
+/// Generates a concrete subclass of the trait's abstract base class. Each method
+/// returns what `input.backend.<method>` authors, or a trivial default. The `name`
+/// getter is emitted when a Plugin super-trait is configured.
 #[allow(unused_imports)]
 pub fn emit_test_backend(
     trait_bridge: &crate::core::config::TraitBridgeConfig,
@@ -18,9 +17,19 @@ pub fn emit_test_backend(
     fixture: &Fixture,
     enums: &[crate::core::ir::EnumDef],
 ) -> TestBackendEmission {
+    emit_typed_test_backend(trait_bridge, methods, fixture, &[], enums)
+}
+
+/// [`emit_test_backend`] with the IR types a named return is shaped by.
+pub(super) fn emit_typed_test_backend(
+    trait_bridge: &crate::core::config::TraitBridgeConfig,
+    methods: &[&crate::core::ir::MethodDef],
+    fixture: &Fixture,
+    types: &[crate::core::ir::TypeDef],
+    enums: &[crate::core::ir::EnumDef],
+) -> TestBackendEmission {
     use crate::backends::dart::type_map::DartMapper;
     use crate::codegen::defaults::language_defaults;
-    use crate::codegen::type_mapper::TypeMapper as _;
     use heck::{ToLowerCamelCase, ToUpperCamelCase};
     use std::fmt::Write as _;
 
@@ -32,12 +41,7 @@ pub fn emit_test_backend(
 
     // Prefer the fixture's input "name" field (e.g. "test-extractor") over the
     // fixture id, which is a snake_case internal identifier not a backend name.
-    let plugin_name = fixture
-        .input
-        .get("name")
-        .and_then(|v| v.as_str())
-        .unwrap_or(&fixture.id)
-        .to_string();
+    let plugin_name = backend_name(fixture);
 
     let defaults = language_defaults("dart");
     let mapper = DartMapper;
@@ -84,7 +88,7 @@ pub fn emit_test_backend(
         let params_str = params.join(", ");
 
         let return_type = map_dart_type_with_fallback(&mapper, &method.return_type);
-        let default_val = emit_dart_default_for_type(defaults.as_ref(), &method.return_type, enums);
+        let default_val = return_expression(fixture, method, &mapper, defaults.as_ref(), types, enums);
 
         // Always emit `Future<T> ... async => default` to match the abstract trait, which
         // wraps every method in `Future<T>` because FRB bridges every Dart-side callback as
@@ -102,12 +106,6 @@ pub fn emit_test_backend(
     // Dart trait bridges require wrapping the implementation in a `create<Trait>DartImpl()` call.
     // The wrapper requires pluginName, pluginVersion, and callbacks for all trait methods.
     let create_fn = format!("create{}DartImpl", trait_bridge.trait_name);
-    let plugin_name = fixture
-        .input
-        .get("name")
-        .and_then(|v| v.as_str())
-        .unwrap_or(&fixture.id);
-
     let instance_name = format!("_{class_name}_instance");
     let factory_fn = format!("_create{class_name}Wrapper");
 
@@ -120,7 +118,7 @@ pub fn emit_test_backend(
         setup,
         "Future<{trait_name}DartImpl> {factory_fn}() async => await {create_fn}("
     );
-    let escaped_plugin_name = escape_dart(plugin_name);
+    let escaped_plugin_name = escape_dart(&plugin_name);
     let _ = writeln!(setup, "  pluginName: '{escaped_plugin_name}',");
     let _ = writeln!(setup, "  pluginVersion: '0.0.1',");
 
@@ -215,12 +213,119 @@ pub(super) fn collect_test_stub_classes(
                 .find(|t| t.name == *trait_name)
                 .map(|t| t.methods.iter().collect())
                 .unwrap_or_default();
-            let emission = emit_test_backend(trait_bridge, &methods, fixture, enums);
+            let emission = emit_typed_test_backend(trait_bridge, &methods, fixture, type_defs, enums);
             // Emit only the class definition at module-level.
             let _ = writeln!(out, "{}", emission.setup_block);
             let _ = writeln!(out);
         }
     }
+}
+
+/// The name the stub registers under: `input.backend.name`, `input.name`, or the fixture id.
+pub(super) fn backend_name(fixture: &Fixture) -> String {
+    fixture
+        .input
+        .get("backend")
+        .and_then(|backend| backend.get("name"))
+        .or_else(|| fixture.input.get("name"))
+        .and_then(|value| value.as_str())
+        .unwrap_or(&fixture.id)
+        .to_string()
+}
+
+/// What the stub's `method` returns: the authored value written as Dart, else a trivial default.
+fn return_expression(
+    fixture: &Fixture,
+    method: &crate::core::ir::MethodDef,
+    mapper: &crate::backends::dart::type_map::DartMapper,
+    defaults: &dyn crate::codegen::defaults::LanguageDefaults,
+    types: &[crate::core::ir::TypeDef],
+    enums: &[crate::core::ir::EnumDef],
+) -> String {
+    let ty = &method.return_type;
+    let authored = crate::e2e::codegen::stub_returns::authored(fixture, &method.name);
+    let written = match authored {
+        Some(value) => authored_literal(value, ty, mapper),
+        None => {
+            let default = emit_dart_default_for_type(defaults, ty, enums);
+            if default != UNIMPLEMENTED {
+                return default;
+            }
+            // A struct that requires no field decodes from `{}`.
+            crate::e2e::codegen::stub_returns::wire::trivial_default(ty, types, enums)
+                .and_then(|value| authored_literal(&value, ty, mapper))
+        }
+    };
+    written.unwrap_or_else(|| {
+        let reason = format!(
+            "author input.backend.{}: the stub cannot write its return value",
+            method.name
+        );
+        tracing::warn!(language = "dart", fixture = %fixture.id, "trait-bridge stub: {reason}");
+        format!("throw UnimplementedError('{}')", super::values::escape_dart(&reason))
+    })
+}
+
+/// `value` as a Dart expression of `ty`. A named value is decoded by the binding's
+/// `create<Type>FromJson`, so its shape is serde's. ~keep
+fn authored_literal(
+    value: &serde_json::Value,
+    ty: &TypeRef,
+    mapper: &crate::backends::dart::type_map::DartMapper,
+) -> Option<String> {
+    use super::values::{escape_dart, type_name_to_create_from_json_dart};
+    use crate::codegen::type_mapper::TypeMapper as _;
+    use crate::core::ir::PrimitiveType;
+
+    let quoted = |text: &str| format!("'{}'", escape_dart(text));
+    Some(match ty {
+        TypeRef::Optional(inner) if !value.is_null() => authored_literal(value, inner, mapper)?,
+        TypeRef::Optional(_) | TypeRef::Unit => "null".to_string(),
+        TypeRef::String | TypeRef::Char | TypeRef::Path => quoted(value.as_str()?),
+        TypeRef::Json => quoted(&value.to_string()),
+        TypeRef::Primitive(PrimitiveType::Bool) => value.as_bool()?.to_string(),
+        TypeRef::Primitive(PrimitiveType::F32 | PrimitiveType::F64) => format!("{:?}", value.as_f64()?),
+        TypeRef::Primitive(_) => super::values::render_numeric_value(
+            match value {
+                serde_json::Value::Number(number) => number,
+                _ => return None,
+            },
+            Some(ty),
+        ),
+        TypeRef::Duration if mapper.map_type(ty) == "int" => value.as_u64()?.to_string(),
+        TypeRef::Vec(inner) => {
+            let items: Vec<String> = value
+                .as_array()?
+                .iter()
+                .map(|item| authored_literal(item, inner, mapper))
+                .collect::<Option<_>>()?;
+            let list = format!("[{}]", items.join(", "));
+            match crate::backends::dart::type_map::dart_typed_list_for(inner) {
+                Some(typed) => format!("{typed}.fromList({list})"),
+                None => list,
+            }
+        }
+        TypeRef::Map(_, item) => {
+            let entries: Vec<String> = value
+                .as_object()?
+                .iter()
+                .map(|(key, item_value)| {
+                    Some(format!(
+                        "{}: {}",
+                        quoted(key),
+                        authored_literal(item_value, item, mapper)?
+                    ))
+                })
+                .collect::<Option<_>>()?;
+            format!("{{{}}}", entries.join(", "))
+        }
+        TypeRef::Named(name) if !name.contains("Internal") => format!(
+            "await {}(json: {})",
+            type_name_to_create_from_json_dart(name),
+            quoted(&value.to_string())
+        ),
+        _ => return None,
+    })
 }
 
 /// A `Type name` parameter declaration, nullable where the binding interface declares it so.
@@ -247,6 +352,9 @@ pub(super) fn map_dart_type_with_fallback(
     }
     mapper.map_type(ty).to_string()
 }
+
+/// The default for a type the stub cannot construct.
+const UNIMPLEMENTED: &str = "throw UnimplementedError()";
 
 /// Emit a Dart default value for a type, with special handling for enums and internal types.
 pub(super) fn emit_dart_default_for_type(
@@ -306,7 +414,7 @@ pub(super) fn emit_dart_default_for_type(
         }
         // For non-enum Named types, throw UnimplementedError (struct/complex type stubs
         // are registration-only and methods are never invoked).
-        return "throw UnimplementedError()".to_string();
+        return UNIMPLEMENTED.to_string();
     }
     // Integer primitives default to `1` (not `0`). Floats stay at `0.0`;
     // booleans stay at `false`. Mirrors the Python e2e generator policy.

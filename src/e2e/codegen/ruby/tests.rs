@@ -340,7 +340,13 @@ mod trait_bridge_tests {
 
         let fixture = make_fixture("register_document_extractor_trait_bridge");
         let methods = vec![&extract_bytes];
-        let emission = emit_test_backend(&trait_bridge, &methods, &fixture);
+        let record = crate::core::ir::TypeDef {
+            name: "HiddenRecord".to_string(),
+            serde_container_default: true,
+            ..crate::core::ir::TypeDef::default()
+        };
+        let emission =
+            crate::e2e::codegen::ruby::stubs::emit_typed_test_backend(&trait_bridge, &methods, &fixture, &[record]);
 
         assert!(
             emission.setup_block.contains("'{}'"),
@@ -422,7 +428,13 @@ mod trait_bridge_tests {
         });
 
         let methods = vec![&extract_bytes];
-        let emission = emit_test_backend(&trait_bridge, &methods, &fixture);
+        let record = crate::core::ir::TypeDef {
+            name: "HiddenRecord".to_string(),
+            serde_container_default: true,
+            ..crate::core::ir::TypeDef::default()
+        };
+        let emission =
+            crate::e2e::codegen::ruby::stubs::emit_typed_test_backend(&trait_bridge, &methods, &fixture, &[record]);
 
         let expected_setup = concat!(
             "stub_register_document_extractor_trait_bridge = Class.new do\n",

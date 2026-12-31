@@ -5,7 +5,7 @@ use crate::e2e::escape::escape_elixir;
 use heck::ToSnakeCase;
 use std::collections::HashMap;
 
-use super::stubs::emit_test_backend;
+use super::stubs::emit_typed_test_backend;
 use super::values::json_to_elixir;
 
 mod typed_struct;
@@ -349,7 +349,14 @@ fn push_test_backend_arg(
         // Derive the NIF module from the test module path: the NIF module
         // follows the "{AppModule}.Native" convention used by the Elixir scaffold.
         let elixir_nif_module = format!("{}.Native", ctx.module_path);
-        let emission = emit_test_backend(trait_bridge, &methods, ctx.fixture, &elixir_nif_module, ctx.module_path);
+        let emission = emit_typed_test_backend(
+            trait_bridge,
+            &methods,
+            ctx.fixture,
+            (&elixir_nif_module, ctx.module_path),
+            ctx.type_defs,
+            ctx.enums,
+        );
         teardown_block.push_str(&emission.teardown_block);
 
         // Extract only the test-level setup part (after the marker).
@@ -375,6 +382,17 @@ fn push_test_backend_arg(
         if trait_bridge.register_fn.is_some() {
             let backend_name = extract_backend_name_from_input(&ctx.fixture.input, &ctx.fixture.id);
             parts.push(format!("\"{}\"", escape_elixir(&backend_name)));
+            // The bridge keeps a Rust default unless the registration names the method, so a
+            // defaulted method the fixture authors has to be named here to be called. ~keep
+            let authored: Vec<String> = methods
+                .iter()
+                .filter(|method| method.has_default_impl)
+                .filter(|method| crate::e2e::codegen::stub_returns::authored(ctx.fixture, &method.name).is_some())
+                .map(|method| format!("\"{}\"", method.name))
+                .collect();
+            if !authored.is_empty() {
+                parts.push(format!("[{}]", authored.join(", ")));
+            }
         }
         return;
     }

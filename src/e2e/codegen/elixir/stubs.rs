@@ -1,18 +1,3 @@
-pub(super) fn elixir_stub_default(
-    return_type: &crate::core::ir::TypeRef,
-    defaults: &dyn crate::codegen::defaults::LanguageDefaults,
-) -> String {
-    use crate::core::ir::{PrimitiveType, TypeRef};
-
-    match return_type {
-        TypeRef::Primitive(PrimitiveType::Bool | PrimitiveType::F32 | PrimitiveType::F64) => {
-            defaults.emit_default(return_type)
-        }
-        TypeRef::Primitive(_) => "1".to_string(),
-        _ => defaults.emit_default(return_type),
-    }
-}
-
 /// Emit an Elixir test backend stub module for a trait bridge.
 ///
 /// Generates a `defmodule TestStub{PascalId}` that implements the trait's required
@@ -37,10 +22,23 @@ pub fn emit_test_backend(
     nif_module: &str,
     facade_module: &str,
 ) -> crate::e2e::codegen::TestBackendEmission {
-    use crate::codegen::defaults::language_defaults;
+    emit_typed_test_backend(trait_bridge, methods, fixture, (nif_module, facade_module), &[], &[])
+}
+
+/// [`emit_test_backend`] with the IR types a named return is shaped by; `modules` is
+/// `(nif_module, facade_module)`.
+pub(super) fn emit_typed_test_backend(
+    trait_bridge: &crate::core::config::TraitBridgeConfig,
+    methods: &[&crate::core::ir::MethodDef],
+    fixture: &crate::e2e::fixture::Fixture,
+    modules: (&str, &str),
+    types: &[crate::core::ir::TypeDef],
+    enums: &[crate::core::ir::EnumDef],
+) -> crate::e2e::codegen::TestBackendEmission {
     use heck::ToUpperCamelCase;
     use std::fmt::Write as _;
 
+    let (nif_module, facade_module) = modules;
     let pascal_id = fixture.id.to_upper_camel_case();
     let module_name = format!("TestStub{pascal_id}");
 
@@ -61,8 +59,6 @@ pub fn emit_test_backend(
         .and_then(|v| v.as_str())
         .unwrap_or(&fixture.id)
         .to_string();
-
-    let defaults = language_defaults("elixir");
 
     // Use a fully-qualified E2e.TestStubs namespace so the module name is unique
     // and well-scoped. Guard the definition with Code.ensure_loaded?/1 so that
@@ -94,13 +90,11 @@ pub fn emit_test_backend(
         let params: Vec<&str> = method.params.iter().map(|p| p.name.as_str()).collect();
         let params_str = params.join(", ");
 
-        let default_val = elixir_stub_default(&method.return_type, &*defaults);
-
-        // Elixir NIFs that may error wrap the result in `{:ok, value}`.
-        let return_expr = if method.error_type.is_some() {
-            format!("{{:ok, {default_val}}}")
-        } else {
-            default_val
+        // The GenServer JSON-encodes what the function returns, so a fallible method
+        // returns the bare value: an `{:ok, value}` tuple has no JSON form. ~keep
+        let return_expr = match crate::e2e::codegen::stub_returns::wire::value(fixture, method, types, enums) {
+            Ok(value) => super::values::json_to_elixir(&value),
+            Err(reason) => format!("raise(\"{}\")", crate::e2e::escape::escape_elixir(&reason)),
         };
 
         if params_str.is_empty() {

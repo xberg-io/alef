@@ -17,17 +17,27 @@ use std::fmt::Write as FmtWrite;
 /// - `name` key is a plain string (`"test"`), not a function — the Rust bridge
 ///   reads it as `r_obj.dollar("name")` expecting a character vector.
 /// - Each required method key is the Rust snake_case method name.
-/// - Return defaults come from `RDefaults`.
+/// - A method returns what `input.backend.<method>` authors, or a trivial default, in the
+///   shape the extendr bridge decodes; see [`return_expression`].
 /// - The registration call uses `{register_fn}(r_backend_{id})`.
 pub fn emit_test_backend(
     trait_bridge: &crate::core::config::TraitBridgeConfig,
     methods: &[&crate::core::ir::MethodDef],
     fixture: &crate::e2e::fixture::Fixture,
 ) -> TestBackendEmission {
-    use crate::codegen::defaults::language_defaults;
+    emit_typed_test_backend(trait_bridge, methods, fixture, &[], &[])
+}
+
+/// [`emit_test_backend`] with the IR types a named return is shaped by.
+pub(super) fn emit_typed_test_backend(
+    trait_bridge: &crate::core::config::TraitBridgeConfig,
+    methods: &[&crate::core::ir::MethodDef],
+    fixture: &crate::e2e::fixture::Fixture,
+    types: &[crate::core::ir::TypeDef],
+    enums: &[crate::core::ir::EnumDef],
+) -> TestBackendEmission {
     use crate::e2e::escape::escape_r;
 
-    let defaults = language_defaults("r");
     let backend_name = extract_backend_name_from_input(&fixture.input, &fixture.id);
     let var_name = format!("r_backend_{}", sanitize_ident(&fixture.id));
 
@@ -35,8 +45,12 @@ pub fn emit_test_backend(
 
     let _ = writeln!(setup, "  {var_name} <- list(");
 
-    // Collect required methods (those without default implementations).
-    let required: Vec<_> = methods.iter().filter(|m| !m.has_default_impl).collect();
+    // Required methods, and any the fixture authors a value for.
+    let required: Vec<_> = methods
+        .iter()
+        .filter(|m| !(trait_bridge.super_trait.is_some() && m.name == "name"))
+        .filter(|m| !m.has_default_impl || crate::e2e::codegen::stub_returns::authored(fixture, &m.name).is_some())
+        .collect();
 
     // Plugin super-trait: emit `name`, `initialize`, and `shutdown` entries.
     // The R extendr trait bridge unconditionally calls `initialize` and
@@ -66,30 +80,7 @@ pub fn emit_test_backend(
     for method in required.iter() {
         let method_name = &method.name;
 
-        // Try to extract method return value from fixture input, fall back to default.
-        let method_val = if let Some(backend_obj) = fixture.input.get("backend") {
-            if let Some(val) = backend_obj.get(method_name) {
-                match val {
-                    serde_json::Value::Number(n) => n.to_string(),
-                    serde_json::Value::String(s) => format!("\"{}\"", escape_r(s)),
-                    serde_json::Value::Bool(b) => {
-                        if *b {
-                            "TRUE".to_string()
-                        } else {
-                            "FALSE".to_string()
-                        }
-                    }
-                    serde_json::Value::Array(_) => "c()".to_string(), // empty vector fallback
-                    serde_json::Value::Null | serde_json::Value::Object(_) => {
-                        defaults.emit_default(&method.return_type)
-                    }
-                }
-            } else {
-                defaults.emit_default(&method.return_type)
-            }
-        } else {
-            defaults.emit_default(&method.return_type)
-        };
+        let method_val = return_expression(fixture, method, types, enums);
 
         // Build parameter list: skip `&self` (no receiver in R).
         let params: Vec<&str> = method.params.iter().map(|p| p.name.as_str()).collect();
@@ -125,6 +116,37 @@ pub fn emit_test_backend(
         arg_expr: var_name,
         type_imports: Vec::new(),
         teardown_block,
+    }
+}
+
+/// The R expression the stub's `method` returns. The bridge takes a sync scalar or string as
+/// the R value and everything else as JSON text; an async method takes only a string as is. ~keep
+fn return_expression(
+    fixture: &crate::e2e::fixture::Fixture,
+    method: &crate::core::ir::MethodDef,
+    types: &[crate::core::ir::TypeDef],
+    enums: &[crate::core::ir::EnumDef],
+) -> String {
+    use crate::core::ir::{PrimitiveType, TypeRef};
+    use crate::e2e::escape::escape_r;
+    use serde_json::Value;
+
+    if method.return_type == TypeRef::Unit {
+        return "invisible(NULL)".to_string();
+    }
+    let value = match crate::e2e::codegen::stub_returns::wire::value(fixture, method, types, enums) {
+        Ok(value) => value,
+        Err(reason) => return format!("stop(\"{}\")", escape_r(&reason)),
+    };
+    let quoted = |text: &str| format!("\"{}\"", escape_r(text));
+    match (&method.return_type, &value) {
+        (TypeRef::String | TypeRef::Char, Value::String(text)) => quoted(text),
+        // An integer is read as a boolean too; an R logical is not an integer to extendr. ~keep
+        (TypeRef::Primitive(PrimitiveType::Bool), Value::Bool(flag)) if !method.is_async => {
+            format!("{}L", u8::from(*flag))
+        }
+        (TypeRef::Primitive(_), Value::Number(number)) if !method.is_async => number.to_string(),
+        _ => quoted(&value.to_string()),
     }
 }
 
