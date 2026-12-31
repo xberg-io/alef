@@ -364,7 +364,7 @@ fn typescript_stubs_return_the_shape_each_bridge_decodes() {
         }},
         "follow_up": [{"call": "extract", "input": {"path": "page.png"}, "assertions": [{
             "type": "equals",
-            "value": r#"["Fast",["b",2,{"my_key":1}],[["c",3,{}]],["x"],3,"t",true,"Fast",["",0,{}],"Slow",[]]"#
+            "value": r#"["Fast",["b",2,{"my_key":1}],[["c",3,{}]],["x"],3,"t",true,"Fast",["",0,{}],"Slow",[],{"nanos":0,"secs":0},null,[],"a"]"#
         }]}]
     })
     .to_string();
@@ -391,6 +391,10 @@ fn typescript_stubs_return_the_shape_each_bridge_decodes() {
             method("default_document", document()),
             method("default_mode", mode()),
             method("default_list", list(TypeRef::String)),
+            method("default_wait", TypeRef::Duration),
+            method("maybe_wait", optional(TypeRef::Duration)),
+            method("default_waits", list(TypeRef::Duration)),
+            method("default_letter", TypeRef::Char),
         ];
         let source = generate_for(
             language,
@@ -413,7 +417,9 @@ fn typescript_stubs_return_the_shape_each_bridge_decodes() {
              return JSON.stringify([stub.pickMode(), doc(decode(stub.findDocument())),\n\
              decode(stub.listDocuments()).map(doc), decode(stub.tags()), decode(stub.count()),\n\
              decode(stub.title()), decode(stub.flag()), decode(stub.findMode()),\n\
-             doc(decode(stub.defaultDocument())), stub.defaultMode(), decode(stub.defaultList())]); }}\n"
+             doc(decode(stub.defaultDocument())), stub.defaultMode(), decode(stub.defaultList()),\n\
+             decode(stub.defaultWait()), decode(stub.maybeWait()), decode(stub.defaultWaits()),\n\
+             decode(stub.defaultLetter())]); }}\n"
         );
         let types = format!(
             "export interface {prefix}Document {{ content: string; {pages}: number; extra: Record<string, number> }}\n\

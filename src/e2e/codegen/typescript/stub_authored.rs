@@ -5,6 +5,7 @@
 
 use serde_json::Value;
 
+use crate::backends::napi::{is_tagged_data_enum, napi_field_is_optional};
 use crate::codegen::generators::trait_bridge::is_native_marshalled_type;
 use crate::codegen::naming::{to_node_name, wire_field_name, wire_variant_value};
 use crate::core::ir::{EnumDef, PrimitiveType, TypeDef, TypeRef};
@@ -72,6 +73,9 @@ impl Bridge<'_> {
                 declared,
             )),
             Some(_) => Some(cast(value.to_string(), declared)),
+            None if matches!(inner, TypeRef::Vec(item) if **item == TypeRef::Duration) => {
+                Some(cast(value.to_string(), declared))
+            }
             None => Some(value.to_string()),
         }
     }
@@ -92,6 +96,15 @@ impl Bridge<'_> {
                     }
                 }));
             }
+            // NAPI reads these through serde too, so the annotation and the value differ. ~keep
+            TypeRef::Duration if !wasm => {
+                return Some(
+                    self.zero(return_type, false, 0)
+                        .map(|value| cast(value.to_string(), declared)),
+                );
+            }
+            TypeRef::Char if !wasm => return Some(Ok("\"a\"".to_string())),
+            TypeRef::Optional(_) if !wasm => return Some(Ok(cast("null".to_string(), declared))),
             _ if !wasm => return None,
             TypeRef::Vec(_) => Value::Array(Vec::new()),
             TypeRef::Optional(_) | TypeRef::Json => Value::Null,
@@ -135,11 +148,27 @@ impl Bridge<'_> {
             TypeRef::Vec(_) | TypeRef::Bytes => Value::Array(Vec::new()),
             TypeRef::Map(..) => Value::Object(Default::default()),
             TypeRef::Named(name) => match self.enum_named(name) {
-                Some(definition) => unit_variant(definition)?,
+                Some(definition) => self.fieldless_variant(definition, native)?,
                 None => self.zero_struct(name, depth)?,
             },
             _ => Value::Null,
         })
+    }
+
+    /// The wire name of the variant serde reads from a bare string: the first one without fields of
+    /// an externally tagged enum. A NAPI DTO holds a data enum as an object, not a string. ~keep
+    fn fieldless_variant(&self, definition: &EnumDef, native: bool) -> Result<Value, String> {
+        let bare = definition.serde_tag.is_none()
+            && !definition.serde_untagged
+            && !(native && is_tagged_data_enum(definition, self.types));
+        let Some(variant) = definition.variants.iter().find(|v| bare && v.fields.is_empty()) else {
+            return Err(format!("the enum {} is tagged or carries data", definition.name));
+        };
+        Ok(Value::String(wire_variant_value(
+            &variant.name,
+            variant.serde_rename.as_deref(),
+            definition.serde_rename_all.as_deref(),
+        )))
     }
 
     fn zero_struct(&self, name: &str, depth: usize) -> Result<Value, String> {
@@ -152,6 +181,14 @@ impl Bridge<'_> {
             .iter()
             .filter(|field| !field.binding_excluded && !field.optional)
             .filter(|field| !matches!(field.ty, TypeRef::Optional(_)))
+            // The NAPI DTO says what a JS object must give; otherwise serde does. ~keep
+            .filter(|field| {
+                if native {
+                    !napi_field_is_optional(field, definition, self.enums)
+                } else {
+                    !definition.serde_container_default && field.default.is_none() && !field.serde_skip
+                }
+            })
             .map(|field| {
                 if field.serde_flatten {
                     return Err(format!("{name}.{} is flattened", field.name));
@@ -167,21 +204,6 @@ impl Bridge<'_> {
             });
         Ok(Value::Object(fields.collect::<Result<_, String>>()?))
     }
-}
-
-/// The wire name of an enum's first variant, for an enum whose variants are all plain strings.
-fn unit_variant(definition: &EnumDef) -> Result<Value, String> {
-    let plain = definition.serde_tag.is_none()
-        && !definition.serde_untagged
-        && definition.variants.iter().all(|variant| variant.fields.is_empty());
-    let Some(variant) = definition.variants.first().filter(|_| plain) else {
-        return Err(format!("the enum {} is tagged or carries data", definition.name));
-    };
-    Ok(Value::String(wire_variant_value(
-        &variant.name,
-        variant.serde_rename.as_deref(),
-        definition.serde_rename_all.as_deref(),
-    )))
 }
 
 fn cast(literal: String, declared: &str) -> String {
@@ -247,6 +269,11 @@ mod tests {
                 ],
                 ..EnumDef::default()
             },
+            EnumDef {
+                name: "Payload".to_string(),
+                variants: vec![variant("Text", vec![field("0", TypeRef::String)])],
+                ..EnumDef::default()
+            },
         ];
         let flattened = FieldDef {
             serde_flatten: true,
@@ -259,6 +286,25 @@ mod tests {
             ),
             document("Flat", vec![flattened]),
             document("Holder", vec![field("mode", named("Tagged"))]),
+            TypeDef {
+                has_default: true,
+                serde_container_default: true,
+                ..document("Defaulted", vec![field("mode", named("Tagged"))])
+            },
+            document(
+                "Omitted",
+                vec![
+                    FieldDef {
+                        default: Some("/* serde(default) */".to_string()),
+                        ..field("mode", named("Tagged"))
+                    },
+                    FieldDef {
+                        serde_skip: true,
+                        ..field("cache", named("Tagged"))
+                    },
+                    field("grade", TypeRef::Char),
+                ],
+            ),
         ];
         let method = MethodDef {
             name: "probe".to_string(),
@@ -291,7 +337,7 @@ mod tests {
     #[test]
     fn a_shape_with_no_certain_default_must_be_authored() {
         for prefix in ["", "Wasm"] {
-            for name in ["Tagged", "Data", "Flat", "Holder"] {
+            for name in ["Tagged", "Payload", "Flat", "Holder"] {
                 let source = stub(named(name), "", prefix);
                 assert!(
                     source.contains(r#"{ throw new Error("author input.backend.probe"#),
@@ -301,5 +347,44 @@ mod tests {
             let source = stub(named("Flat"), r#""probe":{"grade":"b"}"#, prefix);
             assert!(!source.contains("throw"), "{prefix}: {source}");
         }
+    }
+
+    #[test]
+    fn a_field_serde_never_needs_is_left_out() {
+        for prefix in ["", "Wasm"] {
+            let source = stub(named("Defaulted"), "", prefix);
+            assert!(
+                !source.contains("throw") && !source.contains("mode"),
+                "{prefix}: {source}"
+            );
+        }
+        let source = stub(named("Omitted"), "", "Wasm");
+        assert!(source.contains(r#"return "{\"grade\":\"a\"}""#), "{source}");
+    }
+
+    #[test]
+    fn a_fieldless_variant_of_an_externally_tagged_enum_is_its_default() {
+        for prefix in ["", "Wasm"] {
+            let source = stub(named("Data"), "", prefix);
+            assert!(source.contains(r#"return "Empty" as unknown as"#), "{prefix}: {source}");
+        }
+    }
+
+    #[test]
+    fn a_napi_duration_is_a_number_that_serde_still_reads() {
+        let direct = stub(TypeRef::Duration, "", "");
+        assert!(
+            direct.contains(r#"probe(): number { return {"nanos":0,"secs":0} as unknown as number; }"#),
+            "{direct}"
+        );
+        let optional = stub(TypeRef::Optional(Box::new(TypeRef::Duration)), "", "");
+        assert!(
+            optional.contains("probe(): number { return null as unknown as number; }"),
+            "{optional}"
+        );
+        let list = stub(TypeRef::Vec(Box::new(TypeRef::Duration)), "", "");
+        assert!(list.contains("probe(): Array<number> { return []; }"), "{list}");
+        let letter = stub(TypeRef::Char, "", "");
+        assert!(letter.contains(r#"probe(): string { return "a"; }"#), "{letter}");
     }
 }

@@ -627,6 +627,8 @@ fn ts_stub_return_type(
         crate::core::ir::TypeRef::Unit => "void".to_string(),
         crate::core::ir::TypeRef::Primitive(crate::core::ir::PrimitiveType::Bool) => "boolean".to_string(),
         crate::core::ir::TypeRef::Primitive(_) => "number".to_string(),
+        // The NAPI declarations spell a duration as a number; WASM hands it over as JSON text. ~keep
+        crate::core::ir::TypeRef::Duration if wasm_type_prefix.is_empty() => "number".to_string(),
         // Duck-typed trait-bridge stubs must declare a TS return type matching the
         // real napi-rs interface (e.g. `EmbeddingBackend.embed(): Promise<Array<
         // Array<number>>>`). The stub body already emits `[]` for list-typed
