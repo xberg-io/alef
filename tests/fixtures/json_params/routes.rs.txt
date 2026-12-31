@@ -35,6 +35,7 @@ impl Route {
 
 /// An opaque type whose only member is an ordinary static factory.
 pub struct Catalog {
+    #[allow(dead_code)]
     schema: String,
 }
 
