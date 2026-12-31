@@ -133,6 +133,12 @@ pub struct PythonConfig {
     /// Empty by default.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub sdist_include: Vec<String>,
+    /// Cargo profile for editable installs, emitted as `editable-profile` under
+    /// `[tool.maturin]` in the scaffold-generated `pyproject.toml`, e.g. `"dev"`.
+    /// Wheel and sdist builds keep the `release` profile. Unset by default, so editable
+    /// installs use `release` too.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub editable_profile: Option<String>,
     /// Override the scaffold output directory for this language's Cargo.toml and package files.
     #[serde(default)]
     pub scaffold_output: Option<PathBuf>,

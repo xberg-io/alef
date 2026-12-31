@@ -39,6 +39,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Cancelling a call from Python (asyncio), Node (`AbortSignal`) or a C FFI host such as C# or Java can signal the
   core's own per-call cancellation token, named with its options type and per-call entry points in the new
   `[crates.core_cancellation]` table (#1389, #1390, #1391).
+- Python: `[crates.python] editable_profile` sets maturin's `editable-profile` in the generated `pyproject.toml`, so
+  editable installs can build with a faster profile while wheels stay on `release`.
 
 ### Changed
 
