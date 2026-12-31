@@ -5,7 +5,7 @@ use super::types::{
 };
 use crate::backends::kotlin::gen_bindings::helpers::emit_kdoc_for_item;
 use crate::backends::kotlin::gen_bindings::shared::{kotlin_field_name_with_type, to_screaming_snake};
-use crate::codegen::naming::wire_variant_value;
+use crate::codegen::naming::{wire_field_name, wire_variant_value};
 use crate::codegen::serde_enum_repr::SerdeEnumRepr;
 
 mod heterogeneous;
@@ -352,9 +352,21 @@ pub(crate) fn emit_enum(en: &EnumDef, out: &mut String, package: &str, text_type
                     out.push_str("    @com.fasterxml.jackson.databind.annotation.JsonSerialize(using = com.fasterxml.jackson.databind.JsonSerializer.None::class)\n");
                 }
 
-                let has_annotations = (needs_deserializer || needs_serializer) && emit_reset;
+                // A newtype variant's payload is flattened, so only struct variant fields have
+                // wire names of their own. ~keep
+                let wire_names: Vec<Option<String>> = visible_fields
+                    .iter()
+                    .map(|(_, f)| {
+                        let renamed = f.serde_rename.is_some() || en.rename_all_fields.is_some();
+                        (renamed && !variant.is_tuple).then(|| {
+                            wire_field_name(&f.name, f.serde_rename.as_deref(), en.rename_all_fields.as_deref())
+                        })
+                    })
+                    .collect();
+                let has_annotations =
+                    ((needs_deserializer || needs_serializer) && emit_reset) || wire_names.iter().any(Option::is_some);
                 let mut variant_field_strings: Vec<String> = Vec::with_capacity(visible_fields.len());
-                for (idx, f) in &visible_fields {
+                for ((idx, f), wire_name) in visible_fields.iter().zip(&wire_names) {
                     let ty_str = kotlin_type_disambiguated(&f.ty, f.optional, &variant_names, package);
                     let field_type_name = match &f.ty {
                         TypeRef::Named(name) => Some(name.as_str()),
@@ -369,7 +381,17 @@ pub(crate) fn emit_enum(en: &EnumDef, out: &mut String, package: &str, text_type
                         &variant.name,
                         visible_fields.len(),
                     );
-                    variant_field_strings.push(format!("val {name}: {ty_str}"));
+                    let annotation = wire_name.as_ref().map_or_else(String::new, |wire| {
+                        let lines = crate::backends::kotlin::template_env::render(
+                            "json_property_annotation.jinja",
+                            crate::alef_context! {
+                                indent => "        ",
+                                value => escape_kotlin_string(wire),
+                            },
+                        );
+                        format!("{}\n        ", lines.trim())
+                    });
+                    variant_field_strings.push(format!("{annotation}val {name}: {ty_str}"));
                 }
 
                 let variant_prefix = format!("data class {}", variant.name);

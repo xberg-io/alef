@@ -706,3 +706,34 @@ fn untagged_fractional_tuple_number_does_not_match_an_integer_variant() {
         "a fractional array must reach the later float variant: {out}"
     );
 }
+
+/// Jackson names a property from the Kotlin identifier (in snake case), so a sealed struct
+/// variant must annotate each field whose wire name serde takes from somewhere else.
+#[test]
+fn sealed_struct_variant_fields_carry_their_serde_wire_names() {
+    let renamed = crate::core::ir::FieldDef {
+        serde_rename: Some("bearerFormat".to_string()),
+        ..make_field("bearer_format", TypeRef::String)
+    };
+    let mut en = make_enum(
+        "Scheme",
+        Some("type"),
+        false,
+        None,
+        vec![make_variant(
+            "Http",
+            None,
+            vec![renamed, make_field("token_url", TypeRef::String)],
+        )],
+    );
+    en.rename_all_fields = Some("kebab-case".to_string());
+    let mut out = String::new();
+    emit_enum(&en, &mut out, "", &[]);
+
+    for wire in ["bearerFormat", "token-url"] {
+        for target in ["get", "param"] {
+            let annotation = format!("@{target}:com.fasterxml.jackson.annotation.JsonProperty(\"{wire}\")");
+            assert!(out.contains(&annotation), "{annotation} missing:\n{out}");
+        }
+    }
+}
