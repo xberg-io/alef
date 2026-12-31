@@ -60,6 +60,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   crate compiles (#1410).
 - Dart trait bridges no longer wrap the converted result of an infallible `async` method in `Ok`, which did not
   compile.
+- End-to-end tests and snippets skip, for each language, a call to an item its binding leaves out because it cannot lend
+  a borrowed parameter (#1412).
 - Node: generation fails, naming the item, for a method of an opaque type that takes a DTO or a list of DTOs by `&mut`.
   Node and Python: the same for a free function, and Python for an opaque method, that takes a list of DTOs or an
   optional DTO by `&mut`. The generated binding did not compile.

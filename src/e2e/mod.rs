@@ -15,6 +15,7 @@ pub mod fixture;
 mod fixture_api;
 pub mod format;
 mod inert_report;
+mod omitted_calls;
 pub mod scaffold;
 pub mod snippets;
 pub mod template_env;
@@ -236,6 +237,8 @@ fn generate_e2e_with_extensions(
         errors,
         ..
     } = api;
+    let narrowed = omitted_calls::skip_omitted_calls(e2e_config, config, type_defs, enums, functions);
+    let e2e_config = narrowed.as_ref();
     let fixtures_dir = Path::new(&e2e_config.fixtures);
     let fixtures = load_fixtures(fixtures_dir)
         .with_context(|| format!("failed to load fixtures from {}", fixtures_dir.display()))?;
