@@ -62,6 +62,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   compile.
 - End-to-end tests and snippets skip, for each language, a call to an item its binding leaves out because it cannot lend
   a borrowed parameter (#1412).
+- PHP: a data enum that derives `Serialize` without `Deserialize` is returned as JSON and no longer needs `Debug`
+  (#1412).
 - Node: generation fails, naming the item, for a method of an opaque type that takes a DTO or a list of DTOs by `&mut`.
   Node and Python: the same for a free function, and Python for an opaque method, that takes a list of DTOs or an
   optional DTO by `&mut`. The generated binding did not compile.
