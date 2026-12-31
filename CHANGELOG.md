@@ -56,6 +56,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `dart:ffi` style: list, map, struct, fieldless enum and byte parameters are marshalled as the C FFI reads them.
   Before, the generated package did not compile. A shape that cannot be passed faithfully, such as an enum with data,
   now fails generation and names the function to add to `[crates.dart] exclude_functions` (#1410).
+- `dart:ffi` style: list, map, struct, fieldless enum and byte return values are read as the C FFI hands them back.
+  Before, the generated package did not compile. An argument that fails to encode no longer leaks the buffers
+  allocated before it, and a result that cannot be read, such as an opaque type, fails generation (#1410).
 - Dart trait callbacks convert an excluded type inside a list, map or option to and from its JSON carrier, so the bridge
   crate compiles (#1410).
 - Dart trait bridges no longer wrap the converted result of an infallible `async` method in `Ok`, which did not

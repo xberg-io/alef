@@ -916,16 +916,8 @@ static TEMPLATES: &[(&str, &str)] = &[
         include_str!("templates/ffi_library_path.jinja"),
     ),
     (
-        "ffi_param_alloc_string.jinja",
-        include_str!("templates/ffi_param_alloc_string.jinja"),
-    ),
-    (
         "ffi_return_value.jinja",
         include_str!("templates/ffi_return_value.jinja"),
-    ),
-    (
-        "ffi_param_free_string.jinja",
-        include_str!("templates/ffi_param_free_string.jinja"),
     ),
     (
         "dart_streaming_method.jinja",

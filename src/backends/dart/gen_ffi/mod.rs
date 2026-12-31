@@ -11,6 +11,8 @@ mod marshal;
 mod native_call_tests;
 #[cfg(test)]
 mod native_marshal_tests;
+#[cfg(test)]
+mod native_return_tests;
 mod result_presence;
 mod type_map;
 mod types;
@@ -214,9 +216,18 @@ fn emit_declarations(
             .iter()
             .map(|param| marshaller.plan(&f.name, param))
             .collect::<anyhow::Result<Vec<_>>>()?;
+        // A capsule return is the host's own pointer, which its wrapper reads. ~keep
+        let is_capsule =
+            matches!(&f.return_type, crate::core::ir::TypeRef::Named(name) if dart_capsule_types.contains_key(name));
+        let returns = if is_capsule {
+            marshal::ReturnPlan::Plain
+        } else {
+            marshaller.plan_return(&f.name, &f.return_type)?
+        };
         emit_function(
             f,
             &plans,
+            &returns,
             prefix,
             free_symbol,
             error_code_symbol,

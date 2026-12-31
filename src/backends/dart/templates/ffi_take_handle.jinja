@@ -1,0 +1,14 @@
+
+final Pointer<Char> Function(int) _alef{{ name }}ToJson = _lib.lookupFunction<
+    Pointer<Char> Function(Uint64), Pointer<Char> Function(int)>('{{ prefix }}_{{ snake }}_to_json');
+
+/// Read the value behind `handle`, then release the handle.
+{{ name }} _alefTake{{ name }}(int handle) {
+  try {
+    final text = _alef{{ name }}ToJson(handle);
+    if (text == nullptr) _checkError();
+    return _alefRead{{ name }}(_alefDecode(_alefText(text)));
+  } finally {
+    _alef{{ name }}Free(handle);
+  }
+}

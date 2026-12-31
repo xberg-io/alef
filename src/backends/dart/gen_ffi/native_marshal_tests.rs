@@ -107,7 +107,7 @@ fn expected() -> String {
     )
 }
 
-fn field(name: &str, ty: TypeRef, optional: bool) -> FieldDef {
+pub(super) fn field(name: &str, ty: TypeRef, optional: bool) -> FieldDef {
     FieldDef {
         name: name.to_string(),
         ty,
@@ -116,7 +116,7 @@ fn field(name: &str, ty: TypeRef, optional: bool) -> FieldDef {
     }
 }
 
-fn structure(name: &str, rename_all: Option<&str>, fields: Vec<FieldDef>) -> TypeDef {
+pub(super) fn structure(name: &str, rename_all: Option<&str>, fields: Vec<FieldDef>) -> TypeDef {
     TypeDef {
         name: name.to_string(),
         rust_path: format!("demo::{name}"),
@@ -202,15 +202,15 @@ fn api() -> ApiSurface {
     }
 }
 
-#[test]
-#[ignore = "runs build_runner, which needs the freezed and json_serializable packages"]
-fn should_pass_containers_structs_enums_and_bytes_as_the_ffi_crate_reads_them() {
+/// Build the package of `api` against `c_library` and return what `program` prints, or `None`
+/// where there is no Dart.
+pub(super) fn build_and_run(api: &ApiSurface, c_library: &str, program: &str) -> Option<String> {
     if cfg!(windows) {
-        return;
+        return None;
     }
-    let Some(dart) = toolchain::DART.open() else { return };
+    let dart = toolchain::DART.open()?;
     let config = config();
-    let files = super::emit(&api(), &config).expect("emit dart:ffi");
+    let files = super::emit(api, &config).expect("emit dart:ffi");
     let package = tempfile::tempdir().expect("temp dir");
     let root = package.path();
     write_sources(root, &files);
@@ -229,8 +229,8 @@ fn should_pass_containers_structs_enums_and_bytes_as_the_ffi_crate_reads_them() 
         ),
     )
     .expect("write pubspec");
-    std::fs::write(root.join("main.dart"), PROGRAM).expect("write program");
-    std::fs::write(root.join("demo.c"), C_LIBRARY).expect("write C library");
+    std::fs::write(root.join("main.dart"), program).expect("write program");
+    std::fs::write(root.join("demo.c"), c_library).expect("write C library");
     let library = format!(
         "{}{}{}",
         std::env::consts::DLL_PREFIX,
@@ -242,7 +242,16 @@ fn should_pass_containers_structs_enums_and_bytes_as_the_ffi_crate_reads_them() 
     run(root, &dart, &["run", "build_runner", "build"]);
 
     run(root, &dart, &["analyze", "--fatal-warnings", "lib", "main.dart"]);
-    assert_eq!(run(root, &dart, &["run", "main.dart"]), expected());
+    Some(run(root, &dart, &["run", "main.dart"]))
+}
+
+#[test]
+#[ignore = "runs build_runner, which needs the freezed and json_serializable packages"]
+fn should_pass_containers_structs_enums_and_bytes_as_the_ffi_crate_reads_them() {
+    let Some(output) = build_and_run(&api(), C_LIBRARY, PROGRAM) else {
+        return;
+    };
+    assert_eq!(output, expected());
 }
 
 #[test]
@@ -258,4 +267,19 @@ fn should_refuse_a_parameter_it_cannot_marshal() {
         "{message}"
     );
     assert!(message.contains("enum `Mode` carries data"), "{message}");
+}
+
+/// An allocation before the `try` leaks when a later argument fails to encode.
+#[test]
+fn should_allocate_every_argument_buffer_inside_the_try() {
+    let content = super::emit(&api(), &config()).expect("emit dart:ffi")[0]
+        .content
+        .clone();
+
+    for wrapper in ["describe", "reject", "notify"] {
+        let start = content.find(&format!(" {wrapper}(")).expect("wrapper is emitted");
+        let body = &content[start..start + content[start..].find("\n}\n").expect("wrapper ends")];
+        let before = &body[..body.find("try {").expect("a try")];
+        assert!(!before.contains("toNativeUtf8") && !before.contains("calloc"), "{body}");
+    }
 }

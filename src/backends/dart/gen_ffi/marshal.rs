@@ -15,6 +15,9 @@ use crate::backends::dart::template_env::render;
 
 use super::type_map::{dart_param_name, param_shape};
 
+mod returns;
+pub(super) use returns::ReturnPlan;
+
 /// How one parameter reaches the C function.
 pub(super) enum ParamPlan {
     /// Scalars and strings, which `type_map` marshals.
@@ -182,18 +185,26 @@ impl<'a> Marshaller<'a> {
         Ok(())
     }
 
-    fn struct_encoder(&mut self, ty: &TypeDef) -> Shape<String> {
-        let name = &ty.name;
+    /// Whether serde writes `ty` as an object of the fields the Dart class declares.
+    fn require_plain_struct(&self, ty: &TypeDef) -> Shape<()> {
         let plain = !ty.is_opaque
             && !ty.is_trait
             && !ty.binding_excluded
             && !ty.has_lifetime_params
             && !ty.fields.is_empty()
             && ty.has_serde
-            && ty.serde_container_conversion == Default::default();
-        if !plain {
-            return Err(format!("`{name}` is not a plain serde struct"));
+            && ty.serde_container_conversion == Default::default()
+            && !ty.fields.iter().any(|field| field.name == "_0");
+        if plain {
+            Ok(())
+        } else {
+            Err(format!("`{}` is not a plain serde struct", ty.name))
         }
+    }
+
+    fn struct_encoder(&mut self, ty: &TypeDef) -> Shape<String> {
+        let name = &ty.name;
+        self.require_plain_struct(ty)?;
         let mut entries = Vec::new();
         for field in binding_fields(&ty.fields).filter(|field| !field.serde_skip) {
             let (wire, encoded) = self.field_entry(ty, field)?;
@@ -283,13 +294,15 @@ impl<'a> Marshaller<'a> {
     }
 
     fn declare_handle(&mut self, name: &str) -> Shape<()> {
-        let snake = crate::codegen::naming::pascal_to_snake(name);
-        let lookup = render(
-            "ffi_handle_lookup.jinja",
-            crate::alef_context! { name, prefix => self.prefix, snake },
-        );
-        self.declarations.insert(format!("_alef{name}FromJson"), lookup);
+        self.declare_for_type("ffi_handle_lookup.jinja", format!("_alef{name}FromJson"), name);
+        self.declare_for_type("ffi_handle_free.jinja", format!("_alef{name}Free"), name);
         Ok(())
+    }
+
+    fn declare_for_type(&mut self, template: &str, key: String, name: &str) {
+        let snake = crate::codegen::naming::pascal_to_snake(name);
+        let declaration = render(template, crate::alef_context! { name, prefix => self.prefix, snake });
+        self.declarations.insert(key, declaration);
     }
 }
 
