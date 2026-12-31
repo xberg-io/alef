@@ -14,6 +14,7 @@ mod json;
 mod not_error_sibling_assertion_tests;
 #[cfg(test)]
 mod npmrc_marker_tests;
+mod stub_authored;
 pub(crate) mod test_file;
 #[cfg(test)]
 mod undeclared_key_refusal_tests;
@@ -568,16 +569,17 @@ fn emit_ts_stub_method(
         other => defaults.emit_default(other),
     };
     let return_type = ts_stub_return_type(&method.return_type, enums, wasm_type_prefix);
-    let default_val = match fixture_backend_value(backend_input, &method.name) {
-        // A struct crosses the bridge as JSON text, so an authored one is serialized. ~keep
-        Some(value) if matches!(&method.return_type, crate::core::ir::TypeRef::Named(_)) && value.is_object() => {
-            format!("\"{}\" as unknown as {return_type}", escape_js(&value.to_string()))
+    if let Some(name) = stub_authored::named_leaf(&method.return_type) {
+        let prefixed_name = format!("{wasm_type_prefix}{name}");
+        if !type_imports.contains(&prefixed_name) {
+            type_imports.push(prefixed_name);
         }
-        Some(value) if matches!(&method.return_type, crate::core::ir::TypeRef::Vec(_)) && value.is_array() => {
-            value.to_string()
-        }
-        _ => default_val,
-    };
+    }
+    let default_val = fixture_backend_value(backend_input, &method.name)
+        .and_then(|value| {
+            stub_authored::authored_literal(value, &method.return_type, &return_type, enums, wasm_type_prefix)
+        })
+        .unwrap_or(default_val);
 
     if method.is_async {
         let _ = writeln!(

@@ -6,7 +6,7 @@ use std::path::Path;
 use std::process::{Command, Output};
 
 use alef::core::config::NewAlefConfig;
-use alef::core::ir::{MethodDef, ParamDef, PrimitiveType, TypeDef, TypeRef};
+use alef::core::ir::{EnumDef, EnumVariant, MethodDef, ParamDef, PrimitiveType, TypeDef, TypeRef};
 
 const RECEIPT: &str = r#"{"id":"invokes_backend","description":"the registered backend is called",
   "call":"register_backend",
@@ -16,10 +16,34 @@ const RECEIPT: &str = r#"{"id":"invokes_backend","description":"the registered b
     "assertions":[{"type":"equals","value":"receipt from the stub"}]}]}"#;
 
 fn generate(language: &str, test_file: &str) -> String {
+    let parameter = |name: &str, ty: TypeRef| ParamDef {
+        name: name.to_string(),
+        ty,
+        ..ParamDef::default()
+    };
+    let methods = vec![
+        MethodDef {
+            name: "supports_language".to_string(),
+            params: vec![parameter("language", TypeRef::String)],
+            return_type: TypeRef::Primitive(PrimitiveType::Bool),
+            has_default_impl: true,
+            ..MethodDef::default()
+        },
+        MethodDef {
+            name: "process_image".to_string(),
+            params: vec![parameter("image", TypeRef::Bytes)],
+            return_type: TypeRef::Named("Document".to_string()),
+            ..MethodDef::default()
+        },
+    ];
+    generate_for(language, test_file, RECEIPT, methods, &[])
+}
+
+fn generate_for(language: &str, test_file: &str, fixture: &str, methods: Vec<MethodDef>, enums: &[EnumDef]) -> String {
     let directory = tempfile::tempdir().expect("tempdir");
     let fixtures = directory.path().join("fixtures/contract");
     std::fs::create_dir_all(&fixtures).expect("fixtures directory");
-    std::fs::write(fixtures.join("receipt.json"), RECEIPT).expect("fixture");
+    std::fs::write(fixtures.join("receipt.json"), fixture).expect("fixture");
     let config: NewAlefConfig = toml::from_str(&format!(
         r#"
 [workspace]
@@ -40,6 +64,8 @@ fixtures = '{fixtures}'
 output = "e2e"
 
 [crates.e2e.packages.node]
+name = "sample"
+[crates.e2e.packages.wasm]
 name = "sample"
 
 [crates.e2e.call]
@@ -69,38 +95,24 @@ type = "string"
     .expect("config parses");
     let resolved = config.clone().resolve().expect("config resolves").remove(0);
     let e2e = config.crates[0].e2e.clone().expect("e2e config");
-    let parameter = |name: &str, ty: TypeRef| ParamDef {
-        name: name.to_string(),
-        ty,
-        ..ParamDef::default()
-    };
     let backend = TypeDef {
         name: "Backend".to_string(),
         rust_path: "sample::Backend".to_string(),
         is_trait: true,
-        methods: vec![
-            MethodDef {
-                name: "supports_language".to_string(),
-                params: vec![parameter("language", TypeRef::String)],
-                return_type: TypeRef::Primitive(PrimitiveType::Bool),
-                has_default_impl: true,
-                ..MethodDef::default()
-            },
-            MethodDef {
-                name: "process_image".to_string(),
-                params: vec![parameter("image", TypeRef::Bytes)],
-                return_type: TypeRef::Named("Document".to_string()),
-                ..MethodDef::default()
-            },
-        ],
+        methods,
+        ..TypeDef::default()
+    };
+    let document = TypeDef {
+        name: "Document".to_string(),
+        rust_path: "sample::Document".to_string(),
         ..TypeDef::default()
     };
     let (files, error) = alef::e2e::generate_e2e(
         &resolved,
         &e2e,
         Some(&[language.to_string()]),
-        &[backend],
-        &[],
+        &[backend, document],
+        enums,
         &[],
         &[],
     )
@@ -138,6 +150,44 @@ fn run(root: &Path, tool: &str, arguments: &[&str]) -> Output {
         .current_dir(root)
         .output()
         .unwrap_or_else(|error| panic!("run {tool}: {error}"))
+}
+
+/// The generated suite with stand-ins for the binding and `vitest`.
+fn write_node_project(root: &Path, source: &str, sample: &str, types: &str) {
+    write(root, "package.json", r#"{"type":"module"}"#);
+    let vitest = "import assert from 'node:assert/strict';\nexport const cases = [];\n\
+                  export function describe(_name, body) { body(); }\n\
+                  export function it(_name, body) { cases.push(body); }\n\
+                  export function expect(actual) { return {\n\
+                    toBe: (expected) => assert.equal(actual, expected),\n\
+                    toEqual: (expected) => assert.deepEqual(actual, expected),\n\
+                    toBeDefined: () => assert.notEqual(actual, undefined),\n\
+                    not: { toThrow: () => actual() },\n\
+                  }; }\n";
+    let vitest_types = "export declare function describe(name: string, body: () => void): void;\n\
+                        export declare function it(name: string, body: () => void | Promise<void>, timeout?: number): void;\n\
+                        export declare function expect(actual: unknown): any;\n";
+    for (package, code, types) in [("sample", sample, types), ("vitest", vitest, vitest_types)] {
+        write(
+            root,
+            &format!("node_modules/{package}/package.json"),
+            r#"{"type":"module","exports":{".":{"types":"./index.d.ts","default":"./index.js"}}}"#,
+        );
+        write(root, &format!("node_modules/{package}/index.js"), code);
+        write(root, &format!("node_modules/{package}/index.d.ts"), types);
+    }
+    write(root, "contract.test.ts", source);
+    // The Node surface the generated file's shared helpers name. ~keep
+    write(
+        root,
+        "globals.d.ts",
+        "declare const process: { env: Record<string, string | undefined> };\ndeclare module \"zlib\";\n",
+    );
+    write(
+        root,
+        "probe.mjs",
+        "import { cases } from 'vitest';\nawait import('./contract.test.ts');\nfor (const run of cases) await run();\n",
+    );
 }
 
 /// The run passes against a binding that calls the backend and fails against one that never does.
@@ -233,45 +283,115 @@ fn node_stub_returns_the_authored_receipt() {
         let root = directory.path();
         let body = if calls_backend {
             "if (!registry[0].supportsLanguage('xx')) throw new Error('declined');\n\
-             return JSON.parse(registry[0].processImage(null)).content;"
+             return registry[0].processImage(null).content;"
         } else {
             "return 'plain text';"
         };
-        write(root, "package.json", r#"{"type":"module"}"#);
         let sample = format!(
             "const registry = [];\nexport const Document = null;\n\
              export function registerBackend(backend) {{ registry.push(backend); }}\n\
              export function unregisterBackend() {{ registry.length = 0; }}\n\
              export function extract() {{ {body} }}\n"
         );
-        let vitest = "import assert from 'node:assert/strict';\nexport const cases = [];\n\
-                      export function describe(_name, body) { body(); }\n\
-                      export function it(_name, body) { cases.push(body); }\n\
-                      export function expect(actual) { return {\n\
-                        toBe: (expected) => assert.equal(actual, expected),\n\
-                        toEqual: (expected) => assert.deepEqual(actual, expected),\n\
-                        toBeDefined: () => assert.notEqual(actual, undefined),\n\
-                        not: { toThrow: () => actual() },\n\
-                      }; }\n";
-        for (package, code) in [("sample", sample.as_str()), ("vitest", vitest)] {
-            write(
-                root,
-                &format!("node_modules/{package}/package.json"),
-                r#"{"type":"module","exports":{".":"./index.js"}}"#,
-            );
-            write(root, &format!("node_modules/{package}/index.js"), code);
-        }
-        write(root, "contract.test.ts", &source);
-        write(
-            root,
-            "probe.mjs",
-            "import { cases } from 'vitest';\nawait import('./contract.test.ts');\n\
-             for (const run of cases) await run();\n",
-        );
+        write_node_project(root, &source, &sample, "");
         run(
             root,
             "node",
             &["--experimental-strip-types", "--no-warnings", "probe.mjs"],
         )
     });
+}
+
+const TYPED: &str = r#"{"id":"returns_typed_values","description":"each bridge gets the shape it decodes",
+  "call":"register_backend",
+  "input":{"backend":{"name":"test-backend","pick_mode":"Fast","find_document":{"content":"b"},
+                      "list_documents":[{"content":"c"}]}},
+  "follow_up":[{"call":"extract","input":{"path":"page.png"},
+    "assertions":[{"type":"equals","value":"[\"Fast\",{\"content\":\"b\"},[{\"content\":\"c\"}]]"}]}]}"#;
+
+/// NAPI decodes JS values; the WASM bridge decodes JSON text, and a bare string for an enum.
+#[test]
+fn typescript_stubs_return_the_shape_each_bridge_decodes() {
+    let method = |name: &str, return_type: TypeRef| MethodDef {
+        name: name.to_string(),
+        return_type,
+        ..MethodDef::default()
+    };
+    let document = || TypeRef::Named("Document".to_string());
+    let mode = EnumDef {
+        name: "Mode".to_string(),
+        variants: ["Slow", "Fast"]
+            .map(|name| EnumVariant {
+                name: name.to_string(),
+                ..EnumVariant::default()
+            })
+            .to_vec(),
+        ..EnumDef::default()
+    };
+    for (language, prefix, decode) in [("node", "", "(value) => value"), ("wasm", "Wasm", "JSON.parse")] {
+        let methods = vec![
+            method("pick_mode", TypeRef::Named("Mode".to_string())),
+            method("find_document", TypeRef::Optional(Box::new(document()))),
+            method("list_documents", TypeRef::Vec(Box::new(document()))),
+        ];
+        let source = generate_for(
+            language,
+            "contract.test.ts",
+            TYPED,
+            methods,
+            std::slice::from_ref(&mode),
+        );
+        if !available("node", &["--version"]) {
+            return;
+        }
+        let directory = tempfile::tempdir().expect("tempdir");
+        let root = directory.path();
+        let sample = format!(
+            "const registry = [];\nexport const {prefix}Document = null;\nexport const {prefix}Mode = null;\n\
+             export function registerBackend(backend) {{ registry.push(backend); }}\n\
+             export function unregisterBackend() {{ registry.length = 0; }}\n\
+             export function extract() {{ const decode = {decode}; const stub = registry[0];\n\
+             return JSON.stringify([stub.pickMode(), decode(stub.findDocument()), decode(stub.listDocuments())]); }}\n"
+        );
+        let types = format!(
+            "export interface {prefix}Document {{ content: string }}\nexport declare const {prefix}Document: null;\n\
+             export type {prefix}Mode = \"Slow\" | \"Fast\";\nexport declare const {prefix}Mode: null;\n\
+             export declare function registerBackend(backend: unknown): void;\n\
+             export declare function unregisterBackend(name: string): void;\n\
+             export declare function extract(path: string): string;\n"
+        );
+        write_node_project(root, &source, &sample, &types);
+        let output = run(
+            root,
+            "node",
+            &["--experimental-strip-types", "--no-warnings", "probe.mjs"],
+        );
+        assert!(
+            output.status.success(),
+            "{language}\n{}\n{source}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        if available("tsc", &["--version"]) {
+            let output = run(
+                root,
+                "tsc",
+                &[
+                    "--noEmit",
+                    "--strict",
+                    "--target",
+                    "es2022",
+                    "--module",
+                    "nodenext",
+                    "--skipLibCheck",
+                    "contract.test.ts",
+                    "globals.d.ts",
+                ],
+            );
+            assert!(
+                output.status.success(),
+                "{language}\n{}\n{source}",
+                String::from_utf8_lossy(&output.stdout)
+            );
+        }
+    }
 }
