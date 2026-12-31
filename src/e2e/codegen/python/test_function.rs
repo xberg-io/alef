@@ -493,6 +493,12 @@ fn render_call_function(
         );
         // ~keep The ledger recording now lives inside `error_path_assertions::render`, which every
         // backend's error block shares. Gating here as well would double-count every python marker.
+        // A stub that was registered before the expected failure must not outlive the test.
+        if step.is_some() {
+            deferred_teardown.push_str(&teardown_block);
+        } else if !teardown_block.is_empty() {
+            error_assertion_block = guarded_by_teardown(&error_assertion_block, &teardown_block);
+        }
 
         let ctx = crate::alef_context! {
             skip_decorator => skip_decorator,
@@ -509,9 +515,6 @@ fn render_call_function(
         };
         let rendered = crate::e2e::template_env::render("python/test_function.jinja", ctx);
         out.push_str(&rendered);
-        if step.is_some() {
-            deferred_teardown.push_str(&teardown_block);
-        }
         return function_is_async;
     }
 

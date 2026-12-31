@@ -279,7 +279,7 @@ fn render_call(
         }
         let error_check = render_r_error_check(&function_name, &final_args, fixture, errors);
         let _ = writeln!(out, "{error_check}");
-        return String::new();
+        return teardown_block;
     }
 
     for line in &setup_lines {

@@ -56,6 +56,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- E2E suites unregister a fixture backend also when the test fails: PHP runs it from `finally`, and PHP, Python, C#
+  and R tests that expect an error no longer leave it registered (#1510).
 - Generated Swift, TypeScript and C# tests unregister a stub backend through the function the binding exports for `unregister_fn`, and emit no unregister call when it is unset.
 - TypeScript E2E tests that expect an error also unregister their backends in `finally`, and WASM suites leave out an
   unregister function listed in `[crates.wasm] exclude_functions` (#1403).
