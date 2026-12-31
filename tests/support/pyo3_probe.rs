@@ -68,11 +68,12 @@ pub(crate) fn run_installed(
     // The pipeline names the merged surface after the config, not after the source crate. ~keep
     api.crate_name = config_name.to_string();
 
+    // Without `ahash`, as the scaffolded manifest is: the binding must not name the crate. ~keep
     write(
         root,
         "py/Cargo.toml",
         &format!(
-            "[package]\nname='{name}-probe'\nversion='0.0.0'\nedition='2024'\n[dependencies]\nsample-core={{path='../core'}}\npyo3={{version='0.30',features=['auto-initialize']}}\nserde={{version='1',features=['derive']}}\nserde_json='1'\ntokio={{version='1',features=['rt-multi-thread']}}\npyo3-async-runtimes={{version='0.30',features=['tokio-runtime']}}\nahash='0.8'\n[features]\nextra=['sample-core/extra']\n"
+            "[package]\nname='{name}-probe'\nversion='0.0.0'\nedition='2024'\n[dependencies]\nsample-core={{path='../core'}}\npyo3={{version='0.30',features=['auto-initialize']}}\nserde={{version='1',features=['derive']}}\nserde_json='1'\ntokio={{version='1',features=['rt-multi-thread']}}\npyo3-async-runtimes={{version='0.30',features=['tokio-runtime']}}\n[features]\nextra=['sample-core/extra']\n"
         ),
     );
     let binding = &Pyo3Backend.generate_bindings(&api, &config).unwrap()[0].content;

@@ -71,8 +71,9 @@ fn apply_param_newtype_argument(expr: &str, param: &ParamDef, promoted: bool) ->
 }
 
 /// The argument for a map whose values are binding structs or enums, or lists of them, which the
-/// core function takes as their core types. Each value is converted on the way into a map of the
-/// kind the core declares.
+/// core function takes as their core types. Each value is converted on the way, and the map is
+/// collected into the type the core function declares. It is left to inference: naming it would
+/// make the binding crate depend on the map's crate, such as `ahash`.
 pub(crate) fn named_map_argument(p: &ParamDef, opaque_types: &AHashSet<String>, promoted: bool) -> Option<String> {
     let TypeRef::Map(_, value) = &p.ty else {
         return None;
@@ -93,8 +94,7 @@ pub(crate) fn named_map_argument(p: &ParamDef, opaque_types: &AHashSet<String>, 
     };
     let collect = |map: &str| {
         let key = if p.map_key_is_cow { "k.into()" } else { "k" };
-        let kind = core_map_kind(p);
-        format!("{map}.into_iter().map(|(k, v)| ({key}, {value})).collect::<{kind}<_, _>>()")
+        format!("{map}.into_iter().map(|(k, v)| ({key}, {value})).collect()")
     };
     let borrow = match (p.is_ref, p.is_mut) {
         (true, true) => "&mut ",
@@ -118,20 +118,9 @@ pub(crate) fn named_map_argument(p: &ParamDef, opaque_types: &AHashSet<String>, 
     })
 }
 
-/// The map type the core function declares, where the binding holds a `HashMap<String, _>`.
-fn core_map_kind(p: &ParamDef) -> &'static str {
-    if p.map_is_btree {
-        "std::collections::BTreeMap"
-    } else if p.map_is_ahash {
-        "ahash::AHashMap"
-    } else {
-        "std::collections::HashMap"
-    }
-}
-
 /// The argument for a map whose values cross as they are: collected where the core declares
-/// another kind of map or key, borrowed as it declares, and required where the signature
-/// promoted it.
+/// another kind of map or key (by inference, as above), borrowed as it declares, and required
+/// where the signature promoted it.
 fn plain_map_argument(p: &ParamDef, promoted: bool) -> String {
     let collects = p.map_is_btree || p.map_is_ahash || p.map_key_is_cow;
     let to_core = |map: String| {
@@ -143,7 +132,7 @@ fn plain_map_argument(p: &ParamDef, promoted: bool) -> String {
         } else {
             ""
         };
-        format!("{map}.into_iter(){keys}.collect::<{}<_, _>>()", core_map_kind(p))
+        format!("{map}.into_iter(){keys}.collect()")
     };
     if p.optional && !promoted {
         let mapped = if collects {
@@ -824,8 +813,7 @@ mod tests {
             (false, "limit, &counts.expect(\"'counts' is required\")"),
             (
                 true,
-                "limit, &counts.expect(\"'counts' is required\").into_iter()\
-                 .collect::<std::collections::BTreeMap<_, _>>()",
+                "limit, &counts.expect(\"'counts' is required\").into_iter().collect()",
             ),
         ] {
             let params = optional_then_required_map(map_is_btree);

@@ -402,7 +402,7 @@ mod tests {
         };
         assert_eq!(
             napi_gen_call_args(&[param], &ahash::AHashSet::new()),
-            "retries.into_iter().map(|(k, v)| (k, v.into())).collect::<std::collections::HashMap<_, _>>()",
+            "retries.into_iter().map(|(k, v)| (k, v.into())).collect()",
         );
     }
 }

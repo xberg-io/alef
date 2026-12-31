@@ -62,7 +62,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - A promoted map parameter of plain values is required and is passed to the core function with the
   borrow and map kind it declares (#1454).
 - Python and other Rust backends: a map parameter that the core declares as an `AHashMap`, or with
-  `Cow<str>` keys, is collected into that type (#1454).
+  `Cow<str>` keys, is collected into that type, without the binding crate depending on `ahash`
+  (#1454).
 - Python: `api.py` imports the extension relative to its package, so a package installed only under
   a namespace, such as `vendor.sample`, can be imported (#1461).
 - Python: a trait-bridge host receives the public dataclass the package exports, not the native object (#1463).
