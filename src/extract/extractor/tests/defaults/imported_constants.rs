@@ -352,3 +352,41 @@ fn a_shift_that_loses_bits_stays_unresolved() {
     assert_eq!(default_of(&surface, "fits"), DefaultValue::IntLiteral(1 << 62));
     assert!(matches!(default_of(&surface, "overflows"), DefaultValue::Unresolved(_)));
 }
+
+#[test]
+fn a_cycle_met_on_the_way_does_not_make_a_later_read_unresolved() {
+    for reexport in ["pub use crate::a::*;", "pub use crate::a::X;"] {
+        let a = r#"
+            pub use crate::b::*;
+            pub use crate::c::*;
+
+            const FORWARD: u32 = X + crate::b::X;
+            const BACKWARD: u32 = crate::b::X + X;
+
+            pub struct Config {
+                pub forward: u32,
+                pub backward: u32,
+            }
+
+            impl Default for Config {
+                fn default() -> Self {
+                    Self { forward: FORWARD, backward: BACKWARD }
+                }
+            }
+        "#;
+        let surface = extract_files(&[
+            ("lib.rs", "pub mod a; mod b; mod c;"),
+            ("a.rs", a),
+            ("b.rs", reexport),
+            ("c.rs", "pub const X: u32 = 1;"),
+        ]);
+
+        for field in ["forward", "backward"] {
+            assert_eq!(
+                default_of(&surface, field),
+                DefaultValue::IntLiteral(2),
+                "{field} with `{reexport}`"
+            );
+        }
+    }
+}

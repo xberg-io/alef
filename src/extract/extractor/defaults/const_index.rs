@@ -9,12 +9,15 @@ use crate::core::ir::DefaultValue;
 use crate::extract::extractor::helpers::is_test_gated;
 use crate::extract::extractor::paths::{derive_module_path, module_children_dir};
 use ahash::{AHashMap, AHashSet};
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 
 /// How many constant and `use` hops one lookup follows; it also ends a cycle.
 const MAX_HOPS: usize = 32;
+
+/// How many names one lookup reads, which bounds a tangle of `use` declarations importing each other.
+const MAX_READS: usize = 10_000;
 
 #[derive(Default)]
 struct Module {
@@ -188,6 +191,25 @@ impl ConstIndex {
         }
     }
 
+    fn glob_targets(&self, module: &str) -> Vec<String> {
+        let globs = self
+            .modules
+            .get(module)
+            .map(|entry| entry.globs.as_slice())
+            .unwrap_or_default();
+        globs.iter().filter_map(|glob| self.module_of(module, glob)).collect()
+    }
+
+    /// Whether `module` itself gives `path` a meaning.
+    fn binds(&self, module: &str, path: &[String]) -> bool {
+        let (Some(entry), Some((head, rest))) = (self.modules.get(module), path.split_first()) else {
+            return false;
+        };
+        entry.imports.contains_key(head)
+            || (!rest.is_empty() && entry.children.contains(head))
+            || entry.consts.contains_key(&path.join("::"))
+    }
+
     /// The module `path` names when written in `module`, if the crate declares it.
     fn module_of(&self, module: &str, path: &[String]) -> Option<String> {
         let mut current = module.to_string();
@@ -212,6 +234,11 @@ type Seen = AHashMap<(String, Vec<String>), Option<DefaultValue>>;
 struct Search<'a> {
     index: &'a ConstIndex,
     seen: RefCell<Seen>,
+    /// The names being read, by how deep in the lookup each one is.
+    reading: RefCell<AHashMap<(String, Vec<String>), usize>>,
+    /// The shallowest name the current read ran into, `usize::MAX` for none.
+    reached: Cell<usize>,
+    reads: Cell<usize>,
 }
 
 impl<'a> Search<'a> {
@@ -219,22 +246,41 @@ impl<'a> Search<'a> {
         Self {
             index,
             seen: RefCell::default(),
+            reading: RefCell::default(),
+            reached: Cell::new(usize::MAX),
+            reads: Cell::new(MAX_READS),
         }
     }
 
     /// The value `path` names when written in `module`.
     fn resolve(&self, module: &str, path: &[String], hops: usize) -> Option<DefaultValue> {
-        if hops > MAX_HOPS {
-            return None;
-        }
         let name = (module.to_string(), path.to_vec());
         if let Some(known) = self.seen.borrow().get(&name) {
             return known.clone();
         }
-        // Coming back to a name still being read is a cycle, which gives it no value. ~keep
-        self.seen.borrow_mut().insert(name.clone(), None);
+        // Coming back to a name still being read is a cycle, which gives it no value here. ~keep
+        if let Some(&depth) = self.reading.borrow().get(&name) {
+            self.reached.set(self.reached.get().min(depth));
+            return None;
+        }
+        if hops > MAX_HOPS || self.reads.get() == 0 {
+            self.reached.set(0);
+            return None;
+        }
+        self.reads.set(self.reads.get() - 1);
+        let depth = self.reading.borrow().len();
+        self.reading.borrow_mut().insert(name.clone(), depth);
+        let outer = self.reached.replace(usize::MAX);
         let value = self.follow(module, path, hops);
-        self.seen.borrow_mut().insert(name, value.clone());
+        self.reading.borrow_mut().remove(&name);
+        // A value read while a shallower name was open, or cut short, holds only on this route. ~keep
+        let reached = self.reached.get();
+        if reached >= depth {
+            self.seen.borrow_mut().insert(name, value.clone());
+            self.reached.set(outer);
+        } else {
+            self.reached.set(outer.min(reached));
+        }
         value
     }
 
@@ -296,13 +342,23 @@ impl<'a> Search<'a> {
         )
     }
 
+    /// The one value `path` has through the globs of `module`. Modules are walked once each, so
+    /// modules re-exporting each other make no cycle.
     fn through_globs(&self, module: &str, path: &[String], hops: usize) -> Option<DefaultValue> {
-        let entry = self.index.modules.get(module)?;
+        let mut walked = AHashSet::from([module.to_string()]);
+        let mut targets = self.index.glob_targets(module);
         let mut found = None;
-        for glob in &entry.globs {
-            let Some(target) = self.index.module_of(module, glob) else {
+        let mut next = 0;
+        while let Some(target) = targets.get(next).cloned() {
+            next += 1;
+            if !walked.insert(target.clone()) {
                 continue;
-            };
+            }
+            // A module's own name for `path` shadows what its globs bring in. ~keep
+            if !self.index.binds(&target, path) {
+                targets.extend(self.index.glob_targets(&target));
+                continue;
+            }
             let Some(value) = self.resolve(&target, path, hops + 1) else {
                 continue;
             };
