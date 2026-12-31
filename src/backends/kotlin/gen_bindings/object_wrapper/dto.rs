@@ -82,7 +82,10 @@ pub(crate) fn emit_type_with_imports(
         field_names.push(name.clone());
         // collections (`#[serde(skip_serializing_if = "...")]`) or skip a
         // field entirely under a feature gate (`#[serde(skip)]`). Without a
-        let (effective_ty_str, default_suffix) = if field.serde_flatten {
+        let (effective_ty_str, default_suffix) = if field_is_flattened_json_map(field) {
+            // Jackson passes the any-setter nothing when the document has no other member. ~keep
+            (ty_str.trim_end_matches('?').to_string(), " = emptyMap()".to_string())
+        } else if field.serde_flatten {
             let nullable_ty = if ty_str.ends_with('?') {
                 ty_str.clone()
             } else {
