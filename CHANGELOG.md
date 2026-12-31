@@ -53,6 +53,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- `alef build --lang dart` builds the bridge crate by its manifest path, so a crate excluded from the workspace builds,
+  and stages the native library from that crate's target directory (#1480).
 - `alef build --lang dart` runs flutter_rust_bridge_codegen and the other source-writing post-build steps before it
   compiles the binding crate, so stale committed bridge sources no longer fail the build (#1473).
 - Java: an error variant without `#[alef(error_code = N)]` whose `#[error("...")]` message starts with literal text

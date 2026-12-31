@@ -172,23 +172,26 @@ pub(super) fn build_command_for(
         }
         "cargo" => {
             // `-p <name>-ffi` is a workspace package spec: it resolves only if the emitted crate
-            // is a member of the workspace cargo is invoked from. The generated FFI crate is
-            // standalone whenever the consumer does not list it under `[workspace] members`, and
+            // is a member of the workspace cargo is invoked from. The Dart bridge crate is routinely
+            // listed under `[workspace] exclude`, and the generated FFI crate is standalone whenever the consumer does not list it under `[workspace] members`, and
             // cargo then rejects the spec outright rather than falling back to the path — which
             // is what broke the generated-output gate's own fixture. `default_binding_crate_root`
             // is the same formula `OutputTemplate::resolve` uses for the default output path, so
             // this and the tree `generate` writes cannot name two different crate roots. Building
             // by manifest path is correct for a workspace member too, so no consumer loses the
             // workspace-aware behaviour. ~keep
-            if crate_dir.is_empty()
-                && lang == Language::Ffi
-                && let Some(root) =
-                    crate::core::config::resolve_helpers::default_binding_crate_root(&config.name, "ffi")
-            {
-                // `root` is derived from `config.name` (`[[crates]] name`), consumer-configured
-                // and reaching `sh -c` here -- quoted-prefix + unquoted `/Cargo.toml` suffix
-                // concatenates into one argument, the same shape as the `ffi` arm's own default
-                // in `build_defaults.rs`. ~keep
+            let standalone_root = match lang {
+                _ if !crate_dir.is_empty() => None,
+                Language::Ffi => crate::core::config::resolve_helpers::default_binding_crate_root(&config.name, "ffi"),
+                Language::Dart => crate::backends::dart::gen_rust_crate::dart_native_manifest_path(config)
+                    .parent()
+                    .map(|root| root.display().to_string()),
+                _ => None,
+            };
+            if let Some(root) = standalone_root {
+                // `root` is derived from consumer configuration and reaching `sh -c` here --
+                // quoted-prefix + unquoted `/Cargo.toml` suffix concatenates into one argument, the
+                // same shape as the `ffi` arm's own default in `build_defaults.rs`. ~keep
                 let root = crate::core::config::shell::quote_word(&root);
                 return format!("cargo build --manifest-path {root}/Cargo.toml{release_flag}");
             }
