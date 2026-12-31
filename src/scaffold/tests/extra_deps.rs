@@ -218,6 +218,7 @@ fn test_scaffold_language_level_extra_deps_override_crate_level() {
         extra_dependencies: python_extra,
         pip_dependencies: Vec::new(),
         sdist_include: Vec::new(),
+        editable_profile: None,
         readme: None,
         scaffold_output: None,
         rename_fields: Default::default(),

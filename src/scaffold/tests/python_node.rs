@@ -325,6 +325,36 @@ keywords = ["zebra", "apple", "banana"]
 }
 
 #[test]
+fn test_scaffold_python_emits_editable_profile_only_when_configured() {
+    let pyproject_for = |python_section: &str| {
+        let cfg: NewAlefConfig = toml::from_str(&format!(
+            r#"
+[workspace]
+languages = ["python"]
+
+[[crates]]
+name = "my-lib"
+sources = ["src/lib.rs"]
+{python_section}
+"#
+        ))
+        .expect("valid config");
+        let config = cfg.resolve().expect("resolvable config").remove(0);
+        let files = scaffold(&test_api(), &config, &[Language::Python]).expect("scaffold");
+        let manifest: toml::Value = toml::from_str(&files[0].content).expect("valid pyproject.toml");
+        manifest["tool"]["maturin"].clone()
+    };
+
+    let configured = pyproject_for("[crates.python]\neditable_profile = \"dev\"");
+    assert_eq!(configured["editable-profile"].as_str(), Some("dev"));
+    assert_eq!(configured["profile"].as_str(), Some("release"));
+
+    let default = pyproject_for("");
+    assert_eq!(default.get("editable-profile"), None);
+    assert_eq!(default["profile"].as_str(), Some("release"));
+}
+
+#[test]
 fn test_scaffold_python_emits_configured_pyrefly_sub_configs() {
     let config = test_config_from_toml(
         r#"
