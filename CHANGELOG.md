@@ -9,6 +9,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- PHP e2e trait-bridge stubs return the values a fixture authors in `input.backend.<method>`, and implement a
+  defaulted method only when one is authored (#1403).
 - PHP runs trait bridge callbacks again: plugin bridges and `options_field` visitor bridges. PHP objects stay on their
   request thread; a call that may invoke them runs on a worker thread while the request thread serves its callbacks
   (ADR 0042). A callback no call is serving returns an error, a thrown exception reaches the caller, and registrations
