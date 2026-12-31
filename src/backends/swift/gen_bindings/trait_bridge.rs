@@ -18,6 +18,8 @@ use crate::core::ir::{TypeDef, TypeRef};
 use heck::{ToLowerCamelCase, ToSnakeCase};
 use std::collections::HashSet;
 
+mod envelope;
+
 /// Generate Swift trait bridge protocol and adapter for outbound plugins.
 ///
 /// `exclude_types` is the set of types that are not visible in the generated Swift binding.
@@ -340,31 +342,12 @@ fn adapter_binds_result(return_type: &TypeRef) -> bool {
 }
 
 fn trait_adapter_success_body(return_type: &TypeRef, bridge_exclude_types: &HashSet<String>) -> String {
-    let expression = match return_type {
-        TypeRef::Unit => Some("marshal_ok_result(Empty())"),
-        TypeRef::String => Some("marshal_ok_result(String(result))"),
-        TypeRef::Primitive(_) | TypeRef::Bytes | TypeRef::Char => Some("marshal_ok_result(result)"),
-        TypeRef::Vec(inner) => match **inner {
-            TypeRef::String => Some("marshal_ok_result(result.map { String($0) })"),
-            _ => Some("marshal_ok_result(try JSONEncoder().encode(result))"),
+    crate::backends::swift::template_env::render(
+        "swift_trait_adapter_success.swift.jinja",
+        crate::alef_context! {
+            expression => envelope::ok_expression(return_type, bridge_exclude_types),
         },
-        TypeRef::Named(name) if bridge_exclude_types.contains(name) => None,
-        _ => Some("marshal_ok_result(try JSONEncoder().encode(result))"),
-    };
-
-    if let Some(expression) = expression {
-        crate::backends::swift::template_env::render(
-            "swift_trait_adapter_success.swift.jinja",
-            crate::alef_context! {
-                expression => expression,
-            },
-        )
-    } else {
-        crate::backends::swift::template_env::render(
-            "swift_trait_adapter_excluded_success.swift.jinja",
-            crate::alef_context! {},
-        )
-    }
+    )
 }
 
 /// Emit Swift method parameter signature from MethodDef params.
@@ -401,7 +384,7 @@ fn swift_method_params(params: &[crate::core::ir::ParamDef], exclude_types: &Has
 }
 
 /// The camelCase name and marshalled type of every method parameter.
-pub(super) fn swift_method_param_list(
+pub(crate) fn swift_method_param_list(
     params: &[crate::core::ir::ParamDef],
     exclude_types: &HashSet<String>,
 ) -> Vec<(String, String)> {
