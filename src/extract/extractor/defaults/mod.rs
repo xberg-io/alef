@@ -911,14 +911,9 @@ fn resolve_ident(expr: &syn::Expr, scope: &EvalScope<'_>) -> Option<DefaultValue
             .cloned()
             .or_else(|| scope.literal_consts.lookup(ident)),
         [owner, name] => scope.associated_const(owner, name),
-        [.., owner, name] => scope.literal_consts.lookup(&segments.join("::")).or_else(|| {
-            // A type keeps its name wherever it is declared; a module name would not. ~keep
-            owner
-                .starts_with(|c: char| c.is_ascii_uppercase())
-                .then(|| scope.associated_const(owner, name))
-                .flatten()
-        }),
         [] => None,
+        // Only the whole path says which type is meant; a local one may merely share its name. ~keep
+        _ => scope.literal_consts.lookup(&segments.join("::")),
     }
 }
 

@@ -51,7 +51,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   features compile out. The Kotlin JVM JNI bridge no longer declares externs for excluded types (#1450).
 - Extraction resolves a `Default` constant imported from another module or a sibling crate, integer arithmetic
   in a constant, and a constant array turned into a `Vec`. A constant whose `cfg` variants differ stays
-  unresolved (#1423).
+  unresolved, as do another type's associated constant and a shift that loses bits. Modules that glob re-export
+  each other no longer hang extraction (#1423).
 - Dart e2e tests pass `dart analyze` with trait-bridge stubs: a numeric vector return is a typed list,
   an optional parameter is nullable, `Uint64List` comes from flutter_rust_bridge and `dart:typed_data` is imported
   only when used. Error field checks compare `u64` and `usize` values as `BigInt`.

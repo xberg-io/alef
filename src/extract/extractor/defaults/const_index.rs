@@ -87,14 +87,14 @@ pub(crate) fn collect_literal_consts(items: &[syn::Item]) -> AHashMap<String, De
         .into_iter()
         .flat_map(|module| module.consts.keys());
     declared
-        .filter_map(|key| Some((key.clone(), view.index.member("", key, 0)?)))
+        .filter_map(|key| Some((key.clone(), Search::new(&view.index).member("", key, 0)?)))
         .collect()
 }
 
 impl ConstLookup for ModuleConsts {
     fn lookup(&self, path: &str) -> Option<DefaultValue> {
         let segments: Vec<String> = path.split("::").map(str::to_string).collect();
-        self.index.resolve(&self.module, &segments, 0)
+        Search::new(&self.index).resolve(&self.module, &segments, 0)
     }
 }
 
@@ -188,11 +188,57 @@ impl ConstIndex {
         }
     }
 
+    /// The module `path` names when written in `module`, if the crate declares it.
+    fn module_of(&self, module: &str, path: &[String]) -> Option<String> {
+        let mut current = module.to_string();
+        for (position, segment) in path.iter().enumerate() {
+            current = match segment.as_str() {
+                "crate" if position == 0 => String::new(),
+                "self" if position == 0 => current,
+                "super" => parent_of(&current)?.to_string(),
+                name if self.modules.get(&current)?.children.contains(name) => child_path(&current, name),
+                _ => return None,
+            };
+        }
+        Some(current)
+    }
+}
+
+/// Each `(module, path)` read so far, and its value.
+type Seen = AHashMap<(String, Vec<String>), Option<DefaultValue>>;
+
+/// One lookup, remembering each name it has read so that modules re-exporting each other are not
+/// walked once per route through them.
+struct Search<'a> {
+    index: &'a ConstIndex,
+    seen: RefCell<Seen>,
+}
+
+impl<'a> Search<'a> {
+    fn new(index: &'a ConstIndex) -> Self {
+        Self {
+            index,
+            seen: RefCell::default(),
+        }
+    }
+
     /// The value `path` names when written in `module`.
     fn resolve(&self, module: &str, path: &[String], hops: usize) -> Option<DefaultValue> {
         if hops > MAX_HOPS {
             return None;
         }
+        let name = (module.to_string(), path.to_vec());
+        if let Some(known) = self.seen.borrow().get(&name) {
+            return known.clone();
+        }
+        // Coming back to a name still being read is a cycle, which gives it no value. ~keep
+        self.seen.borrow_mut().insert(name.clone(), None);
+        let value = self.follow(module, path, hops);
+        self.seen.borrow_mut().insert(name, value.clone());
+        value
+    }
+
+    fn follow(&self, module: &str, path: &[String], hops: usize) -> Option<DefaultValue> {
         let (head, rest) = path.split_first()?;
         if rest.is_empty() {
             return self.member(module, head, hops);
@@ -208,7 +254,7 @@ impl ConstIndex {
     /// [`Self::resolve`] for a path that starts at a name in scope in `module`.
     fn resolve_named(&self, module: &str, path: &[String], hops: usize) -> Option<DefaultValue> {
         let (head, rest) = path.split_first()?;
-        let entry = self.modules.get(module)?;
+        let entry = self.index.modules.get(module)?;
         if entry.children.contains(head) {
             return self.resolve(&child_path(module, head), rest, hops + 1);
         }
@@ -234,7 +280,7 @@ impl ConstIndex {
 
     /// `key` as `module` sees it: declared there, imported by name, or brought in by a glob.
     fn member(&self, module: &str, key: &str, hops: usize) -> Option<DefaultValue> {
-        let entry = self.modules.get(module)?;
+        let entry = self.index.modules.get(module)?;
         let declared = entry.consts.get(key).map(Vec::as_slice).unwrap_or_default();
         let imported = entry.imports.get(key).map(Vec::as_slice).unwrap_or_default();
         if declared.is_empty() && imported.is_empty() {
@@ -251,10 +297,10 @@ impl ConstIndex {
     }
 
     fn through_globs(&self, module: &str, path: &[String], hops: usize) -> Option<DefaultValue> {
-        let entry = self.modules.get(module)?;
+        let entry = self.index.modules.get(module)?;
         let mut found = None;
         for glob in &entry.globs {
-            let Some(target) = self.module_of(module, glob) else {
+            let Some(target) = self.index.module_of(module, glob) else {
                 continue;
             };
             let Some(value) = self.resolve(&target, path, hops + 1) else {
@@ -266,21 +312,6 @@ impl ConstIndex {
             found = Some(value);
         }
         found
-    }
-
-    /// The module `path` names when written in `module`, if the crate declares it.
-    fn module_of(&self, module: &str, path: &[String]) -> Option<String> {
-        let mut current = module.to_string();
-        for (position, segment) in path.iter().enumerate() {
-            current = match segment.as_str() {
-                "crate" if position == 0 => String::new(),
-                "self" if position == 0 => current,
-                "super" => parent_of(&current)?.to_string(),
-                name if self.modules.get(&current)?.children.contains(name) => child_path(&current, name),
-                _ => return None,
-            };
-        }
-        Some(current)
     }
 
     fn evaluate(&self, module: &str, self_type: Option<&str>, value: &syn::Expr, hops: usize) -> Option<DefaultValue> {

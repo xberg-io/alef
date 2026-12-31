@@ -218,3 +218,137 @@ fn a_constant_without_one_readable_value_stays_unresolved() {
         assert!(matches!(default, DefaultValue::Unresolved(_)), "{field}: {default:?}");
     }
 }
+
+#[test]
+fn cyclic_glob_reexports_resolve_and_miss_in_bounded_time() {
+    let names = ["a", "b", "c", "d", "e", "f", "g", "h"];
+    let mut files: Vec<(String, String)> = names
+        .iter()
+        .map(|name| {
+            let globs: String = names
+                .iter()
+                .filter(|other| *other != name)
+                .map(|other| format!("pub use crate::{other}::*;\n"))
+                .collect();
+            (format!("{name}.rs"), globs)
+        })
+        .collect();
+    files[7].1.push_str("pub const PRESENT: u32 = 7;\n");
+    let mut lib: String = names.iter().map(|name| format!("mod {name};\n")).collect();
+    lib.push_str("pub mod config;\n");
+    files.push(("lib.rs".to_string(), lib));
+    files.push((
+        "config.rs".to_string(),
+        r#"
+            use crate::a::*;
+
+            pub struct Config {
+                pub present: u32,
+                pub missing: u32,
+            }
+
+            impl Default for Config {
+                fn default() -> Self {
+                    Self { present: PRESENT, missing: MISSING }
+                }
+            }
+        "#
+        .to_string(),
+    ));
+
+    let (sender, receiver) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let files: Vec<(&str, &str)> = files.iter().map(|(n, c)| (n.as_str(), c.as_str())).collect();
+        let _ = sender.send(extract_files(&files));
+    });
+    let surface = receiver
+        .recv_timeout(std::time::Duration::from_secs(60))
+        .expect("extraction finishes");
+
+    assert_eq!(default_of(&surface, "present"), DefaultValue::IntLiteral(7));
+    assert!(matches!(default_of(&surface, "missing"), DefaultValue::Unresolved(_)));
+}
+
+#[test]
+fn another_types_associated_constant_is_not_read() {
+    let surface = extract_files(&[
+        (
+            "lib.rs",
+            r#"
+                mod other;
+                mod server;
+                pub use server::Window;
+
+                pub struct Limits;
+                impl Limits {
+                    pub const MAX: u32 = 1;
+                }
+
+                pub struct Config {
+                    pub foreign: u32,
+                    pub sibling: u32,
+                    pub reexported: u32,
+                }
+
+                impl Default for Config {
+                    fn default() -> Self {
+                        Self {
+                            foreign: external::Limits::MAX,
+                            sibling: crate::other::Limits::MAX,
+                            reexported: crate::Window::SIZE,
+                        }
+                    }
+                }
+            "#,
+        ),
+        (
+            "other.rs",
+            r#"
+                pub struct Limits;
+                impl Limits {
+                    pub const MAX: u32 = compute();
+                }
+            "#,
+        ),
+        (
+            "server.rs",
+            r#"
+                pub struct Window;
+                impl Window {
+                    pub const SIZE: u32 = 5;
+                }
+            "#,
+        ),
+    ]);
+
+    for field in ["foreign", "sibling"] {
+        let default = default_of(&surface, field);
+        assert!(matches!(default, DefaultValue::Unresolved(_)), "{field}: {default:?}");
+    }
+    assert_eq!(default_of(&surface, "reexported"), DefaultValue::IntLiteral(5));
+}
+
+#[test]
+fn a_shift_that_loses_bits_stays_unresolved() {
+    let surface = extract_files(&[(
+        "lib.rs",
+        r#"
+            const FITS: i64 = 1 << 62;
+            const OVERFLOWS: i64 = 4 << 62;
+
+            pub struct Config {
+                pub fits: i64,
+                pub overflows: i64,
+            }
+
+            impl Default for Config {
+                fn default() -> Self {
+                    Self { fits: FITS, overflows: OVERFLOWS }
+                }
+            }
+        "#,
+    )]);
+
+    assert_eq!(default_of(&surface, "fits"), DefaultValue::IntLiteral(1 << 62));
+    assert!(matches!(default_of(&surface, "overflows"), DefaultValue::Unresolved(_)));
+}

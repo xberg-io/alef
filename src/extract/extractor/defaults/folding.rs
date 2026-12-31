@@ -13,7 +13,7 @@ pub(super) fn fold_binary(op: &syn::BinOp, lhs: DefaultValue, rhs: DefaultValue)
             syn::BinOp::Mul(_) => a.checked_mul(b),
             syn::BinOp::Div(_) => a.checked_div(b),
             syn::BinOp::Rem(_) => a.checked_rem(b),
-            syn::BinOp::Shl(_) if (0..63).contains(&b) => a.checked_shl(b as u32),
+            syn::BinOp::Shl(_) if (0..63).contains(&b) => Some(a << b).filter(|shifted| shifted >> b == a),
             syn::BinOp::Shr(_) if (0..63).contains(&b) => Some(a >> (b as u32)),
             syn::BinOp::BitOr(_) => Some(a | b),
             syn::BinOp::BitAnd(_) => Some(a & b),
