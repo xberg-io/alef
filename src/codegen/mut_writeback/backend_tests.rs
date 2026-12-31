@@ -19,7 +19,7 @@ use crate::backends::wasm::WasmBackend;
 use crate::backends::zig::ZigBackend;
 use crate::core::backend::Backend;
 use crate::core::config::{ResolvedCrateConfig, new_config::NewAlefConfig};
-use crate::core::ir::{ApiSurface, FunctionDef, MethodDef, ParamDef, ReceiverKind, TypeDef, TypeRef};
+use crate::core::ir::{ApiSurface, FieldDef, FunctionDef, MethodDef, ParamDef, ReceiverKind, TypeDef, TypeRef};
 
 fn config() -> ResolvedCrateConfig {
     let raw: NewAlefConfig = toml::from_str(
@@ -341,4 +341,86 @@ fn a_configured_handle_by_mut_reference_is_not_a_dto() {
         }
     }
     assert!(refused.is_empty(), "over-rejected:\n{}", refused.join("\n"));
+}
+
+/// A list by `&mut`, beside `other`.
+fn list_beside(other: TypeRef) -> Vec<ParamDef> {
+    let list = ParamDef {
+        ty: TypeRef::Vec(Box::new(TypeRef::String)),
+        ..record(false)
+    };
+    let other = ParamDef {
+        name: "other".to_string(),
+        ty: other,
+        ..Default::default()
+    };
+    vec![list, other]
+}
+
+/// A type with a lifetime cannot cross the C boundary, so nothing taking one is wrapped.
+fn with_borrowed_view(mut api: ApiSurface) -> ApiSurface {
+    api.types.push(TypeDef {
+        name: "View".to_string(),
+        rust_path: "test_lib::View".to_string(),
+        is_opaque: true,
+        has_lifetime_params: true,
+        ..Default::default()
+    });
+    api
+}
+
+#[test]
+fn ffi_ignores_what_it_emits_no_wrapper_for() {
+    let borrowed = TypeRef::Named("View".to_string());
+
+    let mut boundary_method = with_borrowed_view(method(record(false)));
+    boundary_method.types[1].methods[0].params = list_beside(borrowed.clone());
+    assert_generates(&FfiBackend, &boundary_method, &config());
+
+    let boundary_function = with_borrowed_view(function(list_beside(borrowed)));
+    assert_generates(&FfiBackend, &boundary_function, &config());
+
+    let mut unnamed = method(record(false));
+    unnamed.types[1].methods[0].params = list_beside(TypeRef::Named("Unknown".to_string()));
+    assert_generates(&FfiBackend, &unnamed, &config());
+
+    // A field's getter already holds the method's symbol.
+    let mut shadowed = method(copied_shapes().remove(0));
+    shadowed.types[1].fields.push(FieldDef {
+        name: "touch".to_string(),
+        ty: TypeRef::String,
+        ..Default::default()
+    });
+    assert_generates(&FfiBackend, &shadowed, &config());
+}
+
+#[test]
+fn ffi_rejects_a_static_constructor_it_wraps() {
+    let mut api = method(copied_shapes().remove(0));
+    let open = &mut api.types[1].methods[0];
+    open.name = "open".to_string();
+    open.is_static = true;
+    open.receiver = None;
+    open.return_type = TypeRef::Named("Store".to_string());
+    assert_rejected(&FfiBackend, &api, "Store.open");
+}
+
+#[test]
+fn dart_ignores_what_stub_methods_names() {
+    let raw: NewAlefConfig = toml::from_str(
+        "[workspace]\nlanguages = [\"dart\"]\n\n[[crates]]\nname = \"test-lib\"\nsources = [\"src/lib.rs\"]\n\n\
+         [crates.dart]\nstub_methods = [\"touch\", \"touch_one\"]\n",
+    )
+    .expect("configuration");
+    let config = raw.resolve().expect("resolved configuration").remove(0);
+
+    for param in copied_shapes() {
+        assert_generates(&DartBackend, &method(param.clone()), &config);
+        assert_generates(&DartBackend, &function(vec![param]), &config);
+    }
+    let optional = ParamDef {
+        optional: true,
+        ..record(false)
+    };
+    assert_generates(&DartBackend, &function(vec![optional]), &config);
 }

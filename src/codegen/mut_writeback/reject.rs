@@ -4,7 +4,7 @@
 
 use super::{is_mut_copied_param, is_mut_dto_param, is_writeback_param, reject_unsupported_writeback};
 use crate::core::config::{AdapterConfig, ResolvedCrateConfig};
-use crate::core::ir::{ApiSurface, ParamDef, TypeRef};
+use crate::core::ir::{ApiSurface, FunctionDef, MethodDef, ParamDef, TypeDef, TypeRef};
 use ahash::AHashSet;
 
 /// What a binding does with a `&mut` DTO, and which methods it emits that could borrow mutably.
@@ -78,63 +78,108 @@ impl Binding {
         excluded_function: impl Fn(&str) -> bool,
         excluded_type: impl Fn(&str) -> bool,
     ) -> anyhow::Result<()> {
-        let dtos = dto_names(api, config);
-        let adapted = adapter_keys(&config.adapters);
-        let others = handle_names(api, config, &dtos);
-        let lost = |param: &ParamDef| {
-            is_mut_copied_param(param) && !is_excluded(param, &excluded_type)
-                || self.drops(param, &dtos, &others, &excluded_type)
-        };
+        self.reject_dropped_writes_among(api, config, excluded_function, excluded_type, |_| false)
+    }
 
-        for func in api.functions.iter().filter(|f| {
-            !f.binding_excluded && !f.sanitized && !excluded_function(&f.name) && !adapted.contains(&f.name)
-        }) {
-            if func.params.iter().any(|p| is_excluded(p, &excluded_type)) {
-                continue;
-            }
-            let first_dto = func.params.iter().find(|p| is_dto(p, &dtos, &others));
-            let written_back = match first_dto {
-                Some(first) if self.writes == Writes::Returned => {
-                    reject_unsupported_writeback(&func.name, &func.params, &func.return_type, &others)?;
-                    Some(first).filter(|p| is_writeback_param(p, &others))
-                }
-                _ => None,
-            };
-            let dropped = func
-                .params
-                .iter()
-                .find(|p| lost(p) && written_back.is_none_or(|back| back.name != p.name));
-            if let Some(param) = dropped {
-                return Err(self.error(
-                    &func.name,
-                    param,
-                    &format!("list it in `[crates.{}] exclude_functions`", self.config_key),
-                ));
-            }
+    /// [`Self::reject_dropped_writes`] for a binding that also omits the methods `omitted` names.
+    pub fn reject_dropped_writes_among(
+        &self,
+        api: &ApiSurface,
+        config: &ResolvedCrateConfig,
+        excluded_function: impl Fn(&str) -> bool,
+        excluded_type: impl Fn(&str) -> bool,
+        omitted: impl Fn(&str) -> bool,
+    ) -> anyhow::Result<()> {
+        for func in api.functions.iter().filter(|f| !excluded_function(&f.name)) {
+            self.reject_function(api, config, func, &excluded_type)?;
         }
-
         for typ in api
             .types
             .iter()
             .filter(|t| !t.is_trait && !t.binding_excluded && !excluded_type(&t.name))
         {
-            for method in typ.methods.iter().filter(|m| !m.binding_excluded && !m.sanitized) {
+            for method in typ.methods.iter().filter(|m| !omitted(&m.name)) {
                 let emitted = match (typ.is_opaque, method.is_static) {
                     (true, false) => self.opaque_methods,
                     (true, true) => self.opaque_statics,
                     (false, false) => self.dto_methods,
                     (false, true) => self.dto_statics,
                 };
-                let item = format!("{}.{}", typ.name, method.name);
-                if !emitted || adapted.contains(&item) || method.params.iter().any(|p| is_excluded(p, &excluded_type)) {
-                    continue;
-                }
-                if let Some(param) = method.params.iter().find(|p| lost(p)) {
-                    return Err(self.error(&item, param, "exclude the method with `[crates.exclude] methods`"));
+                if emitted {
+                    self.reject_method(api, config, typ, method, &excluded_type)?;
                 }
             }
         }
         Ok(())
+    }
+
+    /// Fail when `func`, which the binding emits, drops writes through `&mut`.
+    pub fn reject_function(
+        &self,
+        api: &ApiSurface,
+        config: &ResolvedCrateConfig,
+        func: &FunctionDef,
+        excluded_type: impl Fn(&str) -> bool,
+    ) -> anyhow::Result<()> {
+        if func.binding_excluded
+            || func.sanitized
+            || !func.params.iter().any(|p| p.is_mut)
+            || func.params.iter().any(|p| is_excluded(p, &excluded_type))
+            || adapter_keys(&config.adapters).contains(&func.name)
+        {
+            return Ok(());
+        }
+        let dtos = dto_names(api, config);
+        let others = handle_names(api, config, &dtos);
+        let first_dto = func.params.iter().find(|p| is_dto(p, &dtos, &others));
+        let written_back = match first_dto {
+            Some(first) if self.writes == Writes::Returned => {
+                reject_unsupported_writeback(&func.name, &func.params, &func.return_type, &others)?;
+                Some(first).filter(|p| is_writeback_param(p, &others))
+            }
+            _ => None,
+        };
+        let dropped = func.params.iter().find(|p| {
+            self.drops(p, &dtos, &others, &excluded_type) && written_back.is_none_or(|back| back.name != p.name)
+        });
+        match dropped {
+            Some(param) => Err(self.error(
+                &func.name,
+                param,
+                &format!("list it in `[crates.{}] exclude_functions`", self.config_key),
+            )),
+            None => Ok(()),
+        }
+    }
+
+    /// Fail when `method` of `typ`, which the binding emits, drops writes through `&mut`.
+    pub fn reject_method(
+        &self,
+        api: &ApiSurface,
+        config: &ResolvedCrateConfig,
+        typ: &TypeDef,
+        method: &MethodDef,
+        excluded_type: impl Fn(&str) -> bool,
+    ) -> anyhow::Result<()> {
+        let item = format!("{}.{}", typ.name, method.name);
+        if method.binding_excluded
+            || method.sanitized
+            || !method.params.iter().any(|p| p.is_mut)
+            || method.params.iter().any(|p| is_excluded(p, &excluded_type))
+            || adapter_keys(&config.adapters).contains(&item)
+        {
+            return Ok(());
+        }
+        let dtos = dto_names(api, config);
+        let others = handle_names(api, config, &dtos);
+        match method
+            .params
+            .iter()
+            .find(|p| self.drops(p, &dtos, &others, &excluded_type))
+        {
+            Some(param) => Err(self.error(&item, param, "exclude the method with `[crates.exclude] methods`")),
+            None => Ok(()),
+        }
     }
 
     fn drops(
@@ -144,9 +189,12 @@ impl Binding {
         others: &AHashSet<String>,
         excluded_type: &impl Fn(&str) -> bool,
     ) -> bool {
-        is_dto(param, dtos, others)
-            && !is_excluded(param, excluded_type)
-            && (self.writes != Writes::Handle || matches!(param.ty, TypeRef::Vec(_)))
+        if is_excluded(param, excluded_type) {
+            return false;
+        }
+        // The C ABI passes a handle for a single DTO, so only a list of them is a copy. ~keep
+        is_mut_copied_param(param)
+            || is_dto(param, dtos, others) && (self.writes != Writes::Handle || matches!(param.ty, TypeRef::Vec(_)))
     }
 
     fn error(&self, item: &str, param: &ParamDef, alternative: &str) -> anyhow::Error {

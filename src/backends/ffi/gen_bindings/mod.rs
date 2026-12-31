@@ -92,18 +92,6 @@ impl Backend for FfiBackend {
         let ffi_capsule_types: std::collections::HashMap<String, crate::core::config::FfiCapsuleTypeConfig> =
             config.ffi.as_ref().map(|c| c.capsule_types.clone()).unwrap_or_default();
         let cbindgen_exclude_types = cbindgen_exclude_type_names(api, config);
-        crate::codegen::mut_writeback::reject::FFI.reject_dropped_writes(
-            api,
-            config,
-            |name| {
-                config
-                    .ffi
-                    .as_ref()
-                    .is_some_and(|c| c.exclude_functions.iter().any(|f| f == name))
-            },
-            |name| cbindgen_exclude_types.iter().any(|excluded| excluded == name),
-        )?;
-
         let lib_rs_content = lib_rs::gen_lib_rs(api, &prefix, config)?;
         let free_symbols: Vec<String> = api
             .functions
