@@ -599,7 +599,7 @@ pub(super) fn gen_lib_rs(api: &ApiSurface, prefix: &str, config: &ResolvedCrateC
         // `EntryPointNotFoundException`-shaped export that no caller expects. ~keep
         // A `Copy` enum carrying data is not among them: it is built from JSON like any data enum. ~keep
         let scalar_named_enums: ahash::AHashSet<String> = crate::backends::ffi::type_map::scalar_c_abi_named_types(api)
-            .intersection(&crate::backends::ffi::type_map::scalar_c_abi_param_named_types(api))
+            .intersection(ffi_param_enums)
             .cloned()
             .collect();
         let mut enum_pointer_param: ahash::AHashSet<String> = ahash::AHashSet::new();

@@ -55,6 +55,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- C#: a `Copy` struct parameter is declared as an `AlefHandle` with its `FromJson` and `Free` imports, as the C header
+  declares it, instead of an `int`. Service API parameters follow the same rule, so a fieldless enum that is not `Copy`
+  is an `int` there too (#1490).
 - `alef setup` no longer reports a failed install command or before hook as a timeout; a real timeout is still reported
   by the underlying error, and the per-language log lines now include that cause (#1481).
 - Node: generation fails, naming the item, for a method of an opaque type that takes a DTO or a list of DTOs by `&mut`.

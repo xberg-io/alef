@@ -11,7 +11,7 @@ use std::collections::{HashMap, HashSet};
 /// JSON-backed data struct alike — to `AlefHandle`, including through `Optional`.
 ///
 /// This is the *return*-position and default answer only. In parameter position the FFI backend
-/// narrows a `Named` whose type is `Copy` to `i32`, so `[DllImport]` parameters must go through
+/// narrows a `Named` fieldless enum to `i32`, so `[DllImport]` parameters must go through
 /// [`pinvoke_param_type_with_scalars`] rather than reading this predicate directly. ~keep
 pub(super) fn is_handle_type(ty: &TypeRef) -> bool {
     match ty {
@@ -256,7 +256,7 @@ pub(super) const SCALAR_NAMED_PINVOKE_TYPE: &str = "int";
 /// Returns the C# `[DllImport]` parameter type, resolving a `Named` position against the same
 /// scalar/handle split the C FFI crate emits.
 ///
-/// `scalar_named_types` must come from `backends::ffi::type_map::scalar_c_abi_named_types` — the
+/// `scalar_named_types` must come from `backends::ffi::type_map::scalar_c_abi_param_named_types` — the
 /// one construction of that set — so the C# declaration and the C header are two renderings of a
 /// single fact instead of two independent assertions. Declaring `ulong` where the header says
 /// `int32_t` is not merely a C# compile error against the wrapper's `(int)` cast: it is a live
