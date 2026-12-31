@@ -3,7 +3,7 @@
 /// Names a PHP callable in the thread-local registry, so it can be used as `Arc<dyn {{ trait_name }}>`.
 /// PHP values stay on their thread: a dispatch from another thread finds no handler and fails.
 pub struct {{ bridge_name }} {
-    handler_index: usize,
+    handler: PhpHandlerKey,
 }
 
 impl {{ core_import }}::{{ trait_name }} for {{ bridge_name }} {
@@ -15,7 +15,7 @@ impl {{ core_import }}::{{ trait_name }} for {{ bridge_name }} {
             let outcome: {{ wire_output }} = (async {
                 let req_json = serde_json::to_string(&{{ wire_name }})
                     .map_err(|e| Box::new(e) as {{ box_err }})?;
-                let raw_result = call_php_handler(self.handler_index, &req_json)
+                let raw_result = call_php_handler(self.handler, &req_json)
                     .map_err(|e| Box::new(std::io::Error::other(e)) as {{ box_err }})?;
 
                 // Deserialize the JSON result back into the wire response DTO.

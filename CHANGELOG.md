@@ -58,6 +58,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- PHP: a service handler is looked up by a token of its own on the thread that registered it, so a handler bridge on
+  another ZTS thread, or kept past its service call, fails instead of calling another handler (#1491).
 - Node, PHP, Ruby and Elixir: a failed async runtime start, a poisoned handle lock, an unserializable value and a
   missing required argument reach the host as its error, or are recovered from, instead of a panic. Ruby methods with
   such an argument did not compile (#1444).
