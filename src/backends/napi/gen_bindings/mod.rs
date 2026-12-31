@@ -21,6 +21,7 @@ pub(super) mod inputs;
 mod integer_validation_tests;
 mod locked_handles;
 pub mod methods;
+mod mut_params;
 #[cfg(test)]
 mod native_wrapper_regression_tests;
 mod options_field_patch;
@@ -359,12 +360,7 @@ impl Backend for NapiBackend {
                 let mut unserved = typ.clone();
                 let served = service_api::service_method_names(api, &typ.name);
                 unserved.methods.retain(|method| !served.contains(method.name.as_str()));
-                crate::codegen::mut_writeback::reject_mut_dto_methods(
-                    &unserved,
-                    &opaque_types,
-                    &adapter_bodies,
-                    crate::codegen::mut_writeback::is_mut_dto_param,
-                )?;
+                mut_params::reject_methods(&unserved, &opaque_types, &adapter_bodies, &capsule_type_names)?;
                 builder.add_item(&types::gen_opaque_struct_methods(
                     &unserved,
                     &mapper,
@@ -494,12 +490,6 @@ impl Backend for NapiBackend {
                 &func.return_type,
                 &opaque_types,
             )?;
-            crate::codegen::mut_writeback::reject_mut_dto_params(
-                &func.name,
-                &func.params,
-                &opaque_types,
-                crate::codegen::mut_writeback::is_unwritable_mut_dto_param,
-            )?;
             let bridge_param = crate::backends::napi::trait_bridge::find_bridge_param(func, &active_trait_bridges);
             let options_field_bridge = crate::backends::napi::trait_bridge::find_options_field_binding(func, &active_trait_bridges)
                 // into the binding struct. If the core field is `#[cfg(...)]`-gated, the
@@ -515,6 +505,7 @@ impl Backend for NapiBackend {
             if func.sanitized && bridge_param.is_none() && options_field_bridge.is_none() {
                 continue;
             }
+            mut_params::reject_function(func, &opaque_types)?;
             if let Some((param_idx, bridge_cfg)) = options_field_bridge {
                 let item = crate::backends::napi::trait_bridge::gen_options_field_bridge_function(
                     api,

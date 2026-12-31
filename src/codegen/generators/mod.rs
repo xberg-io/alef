@@ -534,10 +534,12 @@ pub use enums::{
     enum_has_data_variants, enum_has_sanitized_fields, gen_enum, gen_pyo3_data_enum, gen_pyo3_data_enum_with_coercion,
     gen_pyo3_data_enum_with_mapper,
 };
+pub(crate) use functions::takes_serde_path;
 pub use functions::{
     collect_explicit_core_imports, collect_trait_imports, gen_function, gen_function_with_mutex,
     has_unresolved_trait_methods,
 };
+pub(crate) use methods::opaque_method_can_delegate;
 pub use methods::{
     gen_constructor, gen_constructor_with_renames, gen_impl_block, gen_impl_block_with_renames, gen_method,
     gen_opaque_constructor, gen_opaque_impl_block, gen_static_method, is_trait_method_name,

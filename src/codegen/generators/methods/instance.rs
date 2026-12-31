@@ -12,6 +12,23 @@ use crate::codegen::type_mapper::TypeMapper;
 use crate::core::ir::{MethodDef, TypeDef, TypeRef};
 use ahash::AHashSet;
 
+/// Whether a method of an opaque type calls the core method with its own parameters.
+pub(crate) fn opaque_method_can_delegate(method: &MethodDef, typ: &TypeDef, mutex_types: &AHashSet<String>) -> bool {
+    let receiver = method.receiver.as_ref();
+    let is_owned_receiver = matches!(receiver, Some(crate::core::ir::ReceiverKind::Owned));
+    let is_ref_mut_receiver = matches!(receiver, Some(crate::core::ir::ReceiverKind::RefMut));
+    let self_needs_mutex = mutex_types.contains(&typ.name);
+    !method.sanitized
+        && (!is_ref_mut_receiver || self_needs_mutex)
+        && (method.trait_source.is_none() || self_needs_mutex)
+        && (!is_owned_receiver || typ.is_clone)
+        && method
+            .params
+            .iter()
+            .all(|p| !p.sanitized && crate::codegen::shared::is_opaque_delegatable_type(&p.ty))
+        && crate::codegen::shared::is_opaque_delegatable_type(&method.return_type)
+}
+
 /// Generate an instance method.
 ///
 /// When `is_opaque` is true, generates delegation to `self.inner` via Arc clone
@@ -133,16 +150,7 @@ pub fn gen_method(
         && !method.returns_ref
         && !method.returns_cow;
 
-    let opaque_can_delegate = is_opaque
-        && !method.sanitized
-        && (!is_ref_mut_receiver || self_needs_mutex)
-        && (!is_trait_method || self_needs_mutex)
-        && (!is_owned_receiver || typ.is_clone)
-        && method
-            .params
-            .iter()
-            .all(|p| !p.sanitized && crate::codegen::shared::is_opaque_delegatable_type(&p.ty))
-        && crate::codegen::shared::is_opaque_delegatable_type(&method.return_type);
+    let opaque_can_delegate = is_opaque && opaque_method_can_delegate(method, typ, mutex_types);
 
     let held_receiver = (self_needs_mutex && !is_owned_receiver).then_some((type_name.as_str(), is_ref_mut_receiver));
     let borrow_locked =

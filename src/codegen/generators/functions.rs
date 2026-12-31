@@ -136,6 +136,11 @@ fn named_core_path_for(name: &str, core_import: &str, cfg: &RustBindingConfig) -
         .unwrap_or_else(|| format!("{core_import}::{name}"))
 }
 
+/// Whether a function that cannot delegate converts its arguments through serde.
+pub(crate) fn takes_serde_path(func: &FunctionDef, opaque_types: &AHashSet<String>, has_serde: bool) -> bool {
+    has_serde && has_named_params(&func.params, opaque_types) && func.error_type.is_some()
+}
+
 /// Generate a free function. Equivalent to `gen_function_with_mutex` with no mutex types.
 pub fn gen_function(
     func: &FunctionDef,
@@ -371,7 +376,7 @@ pub fn gen_function_with_mutex(
     let body = if !can_delegate {
         if let Some(adapter_body) = adapter_bodies.get(&func.name) {
             adapter_body.clone()
-        } else if cfg.has_serde && use_let_bindings && func.error_type.is_some() {
+        } else if takes_serde_path(func, opaque_types, cfg.has_serde) {
             let is_async_pyo3 = func.is_async && cfg.async_pattern == AsyncPattern::Pyo3FutureIntoPy;
             let serde_indent = if is_async_pyo3 { "        " } else { "    " };
             // Argument (de)serialization errors are not the core error type. ~keep

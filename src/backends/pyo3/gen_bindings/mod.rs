@@ -65,6 +65,7 @@ mod host_getters;
 pub(crate) mod managed_runtime;
 pub(in crate::backends::pyo3) mod method_conversions;
 pub mod methods;
+mod mut_params;
 mod mutex;
 #[cfg(test)]
 mod native_delegation_tests;
@@ -516,12 +517,9 @@ impl Backend for ConfiguredPyo3Backend {
                 &methods_cfg
             };
             if typ.is_opaque {
-                crate::codegen::mut_writeback::reject_mut_dto_methods(
-                    typ,
-                    &opaque_types,
-                    &adapter_bodies,
-                    crate::codegen::mut_writeback::is_unwritable_mut_dto_param,
-                )?;
+                mut_params::reject_methods(typ, &opaque_types, &adapter_bodies, &mutex_types, |name| {
+                    capsule_types.contains_key(name)
+                })?;
                 let mut struct_code = generators::gen_opaque_struct(typ, type_cfg);
                 let mut impl_block = generators::gen_opaque_impl_block(
                     typ,
@@ -887,12 +885,7 @@ impl Backend for ConfiguredPyo3Backend {
                 &f.return_type,
                 &opaque_types,
             )?;
-            crate::codegen::mut_writeback::reject_mut_dto_params(
-                &f.name,
-                &f.params,
-                &opaque_types,
-                crate::codegen::mut_writeback::is_unwritable_mut_dto_param,
-            )?;
+            mut_params::reject_function(f, &opaque_types, &adapter_bodies, has_serde)?;
             let bridge_param = crate::backends::pyo3::trait_bridge::find_bridge_param(f, &active_trait_bridges);
             let bridge_field =
                 crate::codegen::generators::trait_bridge::find_bridge_field(f, &api.types, &active_trait_bridges);

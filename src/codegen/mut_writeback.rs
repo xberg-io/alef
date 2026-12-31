@@ -147,11 +147,12 @@ pub fn reject_mut_dto_params(
     params: &[ParamDef],
     opaque_types: &AHashSet<String>,
     rejects: fn(&ParamDef, &AHashSet<String>) -> bool,
+    alternative: &str,
 ) -> anyhow::Result<()> {
     if let Some(param) = params.iter().find(|p| rejects(p, opaque_types)) {
         anyhow::bail!(
             "`{item}` takes a `&mut` parameter (`{}`) that this binding cannot write back. Change the core \
-             signature to take the value by move and return it, or give the item an adapter or exclude it.",
+             signature to take the value by move and return it, or {alternative}.",
             param.name,
         );
     }
@@ -168,7 +169,13 @@ pub fn reject_mut_dto_methods(
     for method in typ.methods.iter().filter(|m| !m.binding_excluded && !m.sanitized) {
         let item = format!("{}.{}", typ.name, method.name);
         if !adapter_bodies.contains_key(&item) {
-            reject_mut_dto_params(&item, &method.params, opaque_types, rejects)?;
+            reject_mut_dto_params(
+                &item,
+                &method.params,
+                opaque_types,
+                rejects,
+                "give the method an adapter",
+            )?;
         }
     }
     Ok(())
