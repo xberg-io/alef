@@ -7,7 +7,7 @@
 //!
 //! `CSharpCodegen::generate` must detect this from the crate's declared trait bridges -- not from
 //! any specific trait or fixture name -- and serialize the whole assembly (`[assembly:
-//! CollectionBehavior(DisableTestParallelization = true)]` in `TestSetup.cs`) whenever a fixture
+//! Xunit.v3.Parallelization(Mode = Xunit.Sdk.ParallelMode.None)]` in `TestSetup.cs`) whenever a fixture
 //! that will actually run identifies a registry-mutating call. A crate with no such fixture must
 //! not pay the cost: the attribute must be absent.
 
@@ -51,7 +51,7 @@ fn assembly_attribute_present(files: &[GeneratedFile]) -> bool {
         .expect("csharp e2e generation must always emit TestSetup.cs");
     test_setup
         .content
-        .contains("[assembly: CollectionBehavior(DisableTestParallelization = true)]")
+        .contains("[assembly: Xunit.v3.Parallelization(Mode = Xunit.Sdk.ParallelMode.None)]")
 }
 
 #[test]

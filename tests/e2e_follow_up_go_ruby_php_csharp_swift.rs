@@ -250,8 +250,9 @@ func ExtractLater(path string) (string, error) { return extract("extract_later",
 
 #[test]
 fn go_runs_the_follow_up_calls_in_order() {
-    // Go has no trait-bridge teardown without the `trait-bridge` tag.
-    for (fixture, expected) in [(DRIVE, DRIVE_CALLS), (STUB, STUB_CALLS)] {
+    // `t.Cleanup` runs last registered first.
+    let stub_calls = format!("{STUB_CALLS}unregister second-backend;unregister test-backend;");
+    for (fixture, expected) in [(DRIVE, DRIVE_CALLS), (STUB, stub_calls.as_str())] {
         let test = test_file("go", fixture, "contract_test.go");
         if !available("GO", "go", &["version"]) {
             return;

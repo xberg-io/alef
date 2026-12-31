@@ -127,6 +127,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   Fields serde or the NAPI DTO never needs are left out, a fieldless enum variant is a default, and NAPI
   duration, char and optional returns type-check. An authored char or duration (milliseconds or
   `{secs, nanos}`) is returned instead of the default.
+- Go, Java, C#, Kotlin Android and Swift E2E trait-bridge stubs return the authored value too, and unregister after
+  a failed assertion (#1403). An authored `0` is no longer replaced by `1`, and the stub is registered under the
+  fixture's backend name. A struct return Java or Swift has no default for now fails the test until the fixture
+  authors it, as does a data enum return in C# and Kotlin Android. Kotlin Android imports the stub interface of
+  every bridge, not only of six fixed names. The Kotlin JVM target still has no test stubs.
+- C#: the `TestSetup.cs` of an e2e suite that registers or clears trait bridges compiles with the pinned xunit 4,
+  which rejects `CollectionBehavior(DisableTestParallelization = true)` as an error.
 - Go, Java, C#, Zig, Swift and Kotlin E2E tests and snippets leave out, with a warning, a call the configured
   features compile out. The Kotlin JVM JNI bridge no longer declares externs for excluded types. Protocol fixtures, and a name an enabled method also has, are kept (#1450).
 - Extraction resolves a `Default` constant imported from another module or a sibling crate, integer arithmetic

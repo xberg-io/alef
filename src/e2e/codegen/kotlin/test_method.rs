@@ -9,6 +9,7 @@
 mod client_options;
 mod inert_refusal;
 mod repeat_follow_up;
+mod teardown;
 use inert_refusal::refuse_inert_example;
 
 use crate::core::config::ResolvedCrateConfig;
@@ -61,7 +62,11 @@ pub(super) fn render_test_method(
             functions,
         )
     };
+    let start = out.len();
     render(out, fixture)?;
+    if kotlin_android_style {
+        teardown::guard(out, start, &teardown::statements(fixture, e2e_config, config));
+    }
     repeat_follow_up::render_step_methods(out, fixture, render)
 }
 

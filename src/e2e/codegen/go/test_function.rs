@@ -314,6 +314,7 @@ pub(super) fn render_test_function_with_facts(
         final_args = arguments;
     }
 
+    setup_lines.extend(super::test_backend::cleanup_lines(args, fixture, config, import_alias));
     for line in &setup_lines {
         let _ = writeln!(out, "\t{line}");
     }

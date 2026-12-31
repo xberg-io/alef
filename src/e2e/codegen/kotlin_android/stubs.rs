@@ -34,14 +34,7 @@ pub(in crate::e2e::codegen) fn emit_test_backend_with_opaque_types(
     // Use the canonical naming helper so both production and e2e emit the same bridge object name.
     let bridge_object = crate::backends::kotlin_android::naming::bridge_object_name(&trait_bridge.trait_name);
 
-    // Prefer the fixture's input "name" field (e.g. "test-extractor") over the
-    // fixture id, which is an internal snake_case identifier, not a backend name.
-    let plugin_name = fixture
-        .input
-        .get("name")
-        .and_then(|v| v.as_str())
-        .unwrap_or(&fixture.id)
-        .to_string();
+    let plugin_name = crate::e2e::codegen::stub_returns::backend_name(fixture);
 
     let defaults = language_defaults("kotlin_android");
     let mapper = KotlinMapper;
@@ -79,12 +72,14 @@ pub(in crate::e2e::codegen) fn emit_test_backend_with_opaque_types(
                 type_imports.insert(name.clone());
             }
         }
-        // Collect return type.
-        if let crate::core::ir::TypeRef::Named(name) = &method.return_type
-            && !KOTLIN_BUILTINS.contains(&name.as_str())
-        {
-            type_imports.insert(name.clone());
-        }
+        // Collect return types, however deeply they are wrapped.
+        let mut named = std::collections::HashSet::new();
+        crate::backends::swift::gen_bindings::trait_bridge::collect_named_types(&method.return_type, &mut named);
+        type_imports.extend(
+            named
+                .into_iter()
+                .filter(|name| !KOTLIN_BUILTINS.contains(&name.as_str())),
+        );
     }
 
     let mut setup = String::new();
@@ -151,22 +146,23 @@ pub(in crate::e2e::codegen) fn emit_test_backend_with_opaque_types(
                 );
             }
         } else {
-            // Try to extract default from fixture.input.backend first.
-            let default_val = super::enum_fixtures::extract_kotlin_android_fixture_default(&method.name, fixture)
-                .unwrap_or_else(|| {
-                    // Fall back to language defaults.
-                    if let crate::core::ir::TypeRef::Named(name) = &method.return_type {
-                        kotlin_android_enum_default(name, enums)
-                            .unwrap_or_else(|| defaults.emit_default(&method.return_type))
-                    } else {
-                        // A stub that reports "zero of everything" is indistinguishable
-                        // from a broken backend, so callers that validate their inputs
-                        // reject it. Use a non-degenerate default for non-boolean
-                        // primitive returns instead of the type's literal zero.
-                        let def = defaults.emit_default(&method.return_type);
-                        if def == "0" { "1".to_string() } else { def }
-                    }
-                });
+            let authored = crate::e2e::codegen::stub_returns::authored(fixture, &method.name);
+            let default_val = match (authored, &method.return_type) {
+                (Some(value), ty) => super::stub_authored::expression(value, ty, &return_type),
+                (None, crate::core::ir::TypeRef::Named(name)) if enums.iter().any(|e| e.name == *name) => {
+                    kotlin_android_enum_default(name, enums).unwrap_or_else(|| {
+                        let message =
+                            crate::e2e::codegen::stub_returns::must_author("kotlin_android", &fixture.id, &method.name);
+                        format!("throw UnsupportedOperationException(\"{message}\")")
+                    })
+                }
+                (None, ty) => {
+                    // A stub that reports "zero of everything" is indistinguishable from a
+                    // broken backend, so callers that validate their inputs reject it.
+                    let def = defaults.emit_default(ty);
+                    if def == "0" { "1".to_string() } else { def }
+                }
+            };
 
             if method.is_async {
                 let _ = writeln!(

@@ -178,7 +178,7 @@ pub(super) fn render_test_setup(
         // classes within an assembly by default, so without this a class that mutates a registry
         // can race a concurrently-scheduled class that reads it, producing intermittent failures
         // that never reproduce when run alone.
-        out.push_str("[assembly: CollectionBehavior(DisableTestParallelization = true)]\n\n");
+        out.push_str("[assembly: Xunit.v3.Parallelization(Mode = Xunit.Sdk.ParallelMode.None)]\n\n");
     } else {
         out.push('\n');
     }

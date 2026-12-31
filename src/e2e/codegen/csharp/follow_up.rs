@@ -77,9 +77,31 @@ pub(super) fn join(main: String, fixture: &Fixture, helpers: Vec<String>, teardo
         let end_of_finally = main.rfind("\n            }\n").map_or(main.len(), |at| at + 1);
         main.insert_str(end_of_finally, &indented(&teardown, 16));
         main.insert_str(end_of_try, &indented(&calls, 16));
-    } else {
+    } else if teardown.is_empty() {
         let end = main.rfind("\n        }").map_or(main.len(), |at| at + 1);
-        main.insert_str(end, &indented(&format!("{calls}{teardown}"), 12));
+        main.insert_str(end, &indented(&calls, 12));
+    } else {
+        // Only a step registered a backend: guard the whole body, so a failed assertion
+        // still unregisters it.
+        let body_start = main.find("\n        {\n").map_or(0, |at| at + "\n        {\n".len());
+        let end = main.rfind("\n        }").map_or(main.len(), |at| at + 1);
+        let guarded: String = main[body_start..end]
+            .lines()
+            .map(|line| {
+                if line.is_empty() {
+                    "\n".to_string()
+                } else {
+                    format!("    {line}\n")
+                }
+            })
+            .collect();
+        let block = format!(
+            "            try\n            {{\n{guarded}{}            }}\n            finally\n            {{\n{}            \
+             }}\n",
+            indented(&calls, 16),
+            indented(&teardown, 16)
+        );
+        main.replace_range(body_start..end, &block);
     }
 
     if helpers.iter().any(|helper| is_async(helper)) {

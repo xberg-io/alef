@@ -121,7 +121,7 @@ pub fn excluded_named_type_bridge_policy(trait_def: &TypeDef, excluded_types: &H
 }
 
 /// Swift protocol return type for a trait method.
-pub(super) fn protocol_method_return_type(
+pub(crate) fn protocol_method_return_type(
     method: &crate::core::ir::MethodDef,
     exclude_types: &HashSet<String>,
     opaque_types: &HashSet<String>,

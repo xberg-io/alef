@@ -98,7 +98,8 @@ fn render_stub(config: &ResolvedCrateConfig, type_defs: &[TypeDef], enums: &[Enu
 }
 
 /// The core regression: a method returning a real, exported enum must keep the enum's own
-/// class name in the stub signature and default to `null` -- not fall through to `String`.
+/// class name in the stub signature and return its first variant -- not fall through to `String`,
+/// nor return a `null` the bridge cannot decode.
 #[test]
 fn enum_returning_method_keeps_its_real_type_not_string() {
     let config = ResolvedCrateConfig {
@@ -129,8 +130,8 @@ fn enum_returning_method_keeps_its_real_type_not_string() {
         "stub must not substitute String for a real, exported enum, got:\n{stub}"
     );
     assert!(
-        stub.contains("return null;"),
-        "a non-excluded Named return still safely defaults to null, got:\n{stub}"
+        stub.contains(r#"JsonUtil.fromJson("\"Baseline\"", "#),
+        "an enum return defaults to its first variant, got:\n{stub}"
     );
 }
 

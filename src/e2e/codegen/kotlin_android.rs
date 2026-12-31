@@ -15,6 +15,7 @@ mod gradle;
 mod gradle_tests;
 mod gradle_wrapper;
 mod project;
+mod stub_authored;
 mod stubs;
 
 pub(crate) use project::{any_call_cfg_gated_out, binding_features};

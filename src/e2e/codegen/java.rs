@@ -376,6 +376,7 @@ mod http;
 mod payload_union_gate;
 mod project;
 mod snippet;
+mod stub_literals;
 mod stubs;
 mod test_file;
 mod test_method;

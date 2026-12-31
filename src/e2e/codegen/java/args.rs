@@ -286,9 +286,12 @@ pub(super) fn build_args_and_setup(
                     trait_bridge,
                     &methods,
                     fixture,
-                    &config.java_package(),
-                    &excluded_named,
-                    &crate::e2e::codegen::recipe::opaque_type_names(type_defs),
+                    &super::stub_literals::StubTypes {
+                        binding_pkg: &config.java_package(),
+                        excluded_types: &excluded_named,
+                        opaque_types: &crate::e2e::codegen::recipe::opaque_type_names(type_defs),
+                        enums,
+                    },
                     class_name,
                 );
                 setup_lines.push(emission.setup_block);
