@@ -16,7 +16,10 @@
 //! Error handling: C callbacks return null-terminated JSON strings; parsing errors are
 //! logged and cause the handler dispatch to return an error JSON response.
 
+use crate::backends::ffi::type_map::is_fieldless;
 use crate::codegen::c_consumer;
+use crate::codegen::conversions::core_enum_path;
+use crate::codegen::naming::pascal_to_snake;
 use crate::core::backend::GeneratedFile;
 use crate::core::config::ResolvedCrateConfig;
 use crate::core::ir::{
@@ -300,10 +303,26 @@ fn conversion_body(bindings: &[FfiParamBinding], add_trailing_blank: bool) -> St
     body
 }
 
+/// A parameter the host passes as a handle, cloned out of the registry.
+fn handle_binding(name: &str, core_path: &str, failure_return: &str) -> FfiParamBinding {
+    FfiParamBinding {
+        decl: format!("{name}: AlefHandle"),
+        conversion: format!(
+            "    let {name} = match with_handle::<{core_path}, _>({name}, Clone::clone) {{\n        \
+             Ok(value) => value,\n        \
+             Err(error) => {{ set_handle_error(&error); return {failure_return}; }}\n    \
+             }};\n"
+        ),
+        arg: name.to_owned(),
+        pointer: false,
+    }
+}
+
 /// Bind a non-callback parameter to its C-ABI form.
 ///
 /// - `String` crosses as `*const c_char` and is rebound to an owned `String`.
-/// - An enum crosses as `i32` discriminant and is reconstructed via `from_i32`.
+/// - A fieldless enum crosses as its `i32` discriminant.
+/// - A data enum crosses as a handle.
 /// - A `Named` type this surface wraps crosses as a `*mut {core}::{name}` opaque pointer and is
 ///   reconstructed (consumed) via `Box::from_raw`.
 /// - Everything else crosses by value via [`typeref_to_rust_ffi_type`].
@@ -328,33 +347,26 @@ fn ffi_param_binding(
             arg: p.name.clone(),
             pointer: true,
         },
-        TypeRef::Named(n) if api.enums.iter().any(|e| e.name == *n) => {
-            let enum_snake = heck::ToSnakeCase::to_snake_case(n.as_str());
-            FfiParamBinding {
-                decl: format!("{}: i32", p.name),
-                conversion: format!(
-                    "    let Some({0}) = {1}::{0}_from_i32({0}) else {{\n        \
-                     set_last_error(ALEF_FFI_INVALID_ARGUMENT_ERROR, \"invalid discriminant for {2}\");\n        \
-                     return {failure_return};\n    \
-                     }};\n",
-                    enum_snake, core_import, n
-                ),
-                arg: enum_snake,
-                pointer: false,
-            }
-        }
-        TypeRef::Named(n) if api.types.iter().any(|t| t.name == *n) => FfiParamBinding {
-            decl: format!("{}: AlefHandle", p.name),
+        TypeRef::Named(n) if api.enums.iter().any(|e| e.name == *n && is_fieldless(e)) => FfiParamBinding {
+            decl: format!("{}: i32", p.name),
             conversion: format!(
-                "    let {0} = match with_handle::<{1}::{2}, _>({0}, Clone::clone) {{\n        \
-                 Ok(value) => value,\n        \
-                 Err(error) => {{ set_handle_error(&error); return {3}; }}\n    \
+                "    let Some({0}) = super::{1}_from_i32_rs({0}) else {{\n        \
+                 set_last_error(ALEF_FFI_INVALID_ARGUMENT_ERROR, \"invalid discriminant for {2}\");\n        \
+                 return {failure_return};\n    \
                  }};\n",
-                p.name, core_import, n, failure_return
+                p.name,
+                pascal_to_snake(n),
+                n
             ),
             arg: p.name.clone(),
             pointer: false,
         },
+        TypeRef::Named(n) if api.types.iter().any(|t| t.name == *n) => {
+            handle_binding(&p.name, &format!("{core_import}::{n}"), failure_return)
+        }
+        TypeRef::Named(n) if let Some(data_enum) = api.enums.iter().find(|e| e.name == *n) => {
+            handle_binding(&p.name, &core_enum_path(data_enum, core_import), failure_return)
+        }
         _ => FfiParamBinding {
             decl: format!("{}: {}", p.name, typeref_to_rust_ffi_type(&p.ty, core_import)),
             conversion: String::new(),

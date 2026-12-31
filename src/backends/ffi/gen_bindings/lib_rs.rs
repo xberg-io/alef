@@ -1,5 +1,6 @@
 use super::legacy_params::LegacyParamEnv;
 use crate::adapters::AdapterBodies;
+use crate::backends::ffi::gen_bindings::enum_params::enum_pointer_params;
 use crate::backends::ffi::gen_bindings::functions::{
     gen_cancellable_free_function, gen_cancellable_method_wrapper, gen_free_function, gen_free_function_len_companion,
     gen_free_function_result_presence_wrapper, gen_method_result_presence_wrapper, gen_method_wrapper,
@@ -589,51 +590,7 @@ pub(super) fn gen_lib_rs(api: &ApiSurface, prefix: &str, config: &ResolvedCrateC
             }
         }
 
-        // `enum_pointer_param` must walk every parameter position an enum can occupy, not just
-        // free functions: `enum_pointer_return` above already does that (functions, methods,
-        // fields), but this set previously covered only `api.functions[].params`. A
-        // data-carrying enum reached solely through a `TypeDef::methods[].params` position (no
-        // free function ever consumed it) got no `_from_json`, even though the C# backend
-        // declares the DllImport for any `has_serde` parameter-position enum regardless of
-        // whether a free function or a method carries it.
-        //
-        // Fieldless `is_copy` enums must stay excluded from this set: they cross the C ABI as a
-        // scalar `int32_t` (`ffi::type_map::scalar_c_abi_named_types`), and the FFI deliberately
-        // gives them `from_i32`/`from_str` instead, never a handle-returning `from_json`. Without
-        // this filter, broadening the scan to method params would resurrect the symbol the C#
-        // fix in scalar_c_abi_named_types's callers (task #48) had to work around: an
-        // `EntryPointNotFoundException`-shaped export that no caller expects. ~keep
-        // A `Copy` enum carrying data is not among them: it is built from JSON like any data enum. ~keep
-        let scalar_named_enums: ahash::AHashSet<String> = crate::backends::ffi::type_map::scalar_c_abi_named_types(api)
-            .intersection(ffi_param_enums)
-            .cloned()
-            .collect();
-        let mut enum_pointer_param: ahash::AHashSet<String> = ahash::AHashSet::new();
-        for func in &api.functions {
-            if ffi_exclude_set.contains(func.name.as_str()) {
-                continue;
-            }
-            for param in &func.params {
-                if let Some(name) = named_type_ref(&param.ty)
-                    && api.enums.iter().any(|e| e.name == name)
-                    && !scalar_named_enums.contains(&name)
-                {
-                    enum_pointer_param.insert(name);
-                }
-            }
-        }
-        for typ in api.types.iter().filter(|t| !t.is_trait) {
-            for method in &typ.methods {
-                for param in &method.params {
-                    if let Some(name) = named_type_ref(&param.ty)
-                        && api.enums.iter().any(|e| e.name == name)
-                        && !scalar_named_enums.contains(&name)
-                    {
-                        enum_pointer_param.insert(name);
-                    }
-                }
-            }
-        }
+        let enum_pointer_param = enum_pointer_params(api, ffi_param_enums, &ffi_exclude_set);
 
         let mut emitted_enum_free: ahash::AHashSet<String> = ahash::AHashSet::new();
         for enum_def in &api.enums {

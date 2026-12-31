@@ -55,6 +55,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- C FFI: a service method with an enum parameter compiles. A fieldless enum is read from its discriminant, a data enum
+  crosses as a handle, and its `_from_json` and `_free` are exported (#1507).
 - C#: a `Copy` struct parameter is declared as an `AlefHandle` with its `FromJson` and `Free` imports, as the C header
   declares it, instead of an `int`. Service API parameters follow the same rule, so a fieldless enum that is not `Copy`
   is an `int` there too (#1490).

@@ -1,6 +1,7 @@
 mod capsule;
 mod components;
 mod duplicate_exports;
+mod enum_params;
 mod field_ownership;
 mod functions;
 mod helpers;
