@@ -576,7 +576,8 @@ pub(super) fn gen_go_file(
         );
     }
 
-    if body.contains("wrapLastError(") {
+    // `service.go` shares the package and calls it for a data enum parameter. ~keep
+    if body.contains("wrapLastError(") || super::service_api::needs_last_error_wrapper(api) {
         body.insert_str(context_helper_at, &format!("{}\n\n", gen_last_error_wrap_helper()));
     }
 

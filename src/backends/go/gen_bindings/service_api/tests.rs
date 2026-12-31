@@ -207,7 +207,11 @@ fn go_service_response_deallocator_compiles_and_runs_when_go_is_available() {
     std::fs::write(directory.path().join("test_crate.h"), GO_ALLOCATOR_HEADER).expect("write allocator header");
     let preamble = crate::backends::go::template_env::render(
         "service_file_preamble.jinja",
-        crate::alef_context! { pkg_name => "binding", ffi_header => "test_crate.h" },
+        crate::alef_context! {
+            pkg_name => "binding",
+            ffi_header => "test_crate.h",
+            imports => ["encoding/json", "errors", "fmt", "net", "sync", "time", "unsafe"],
+        },
     );
     let registry = crate::backends::go::template_env::render("service_handler_registry.jinja", crate::alef_context! {});
     let source = format!("{preamble}\n{registry}\n{GO_ALLOCATOR_CONTROL}");
@@ -442,7 +446,32 @@ fn test_registration_variant_method_exists() {
 
 #[test]
 fn test_start_background_method_exists() {
-    let api = make_fixture_surface();
+    let mut api = make_fixture_surface();
+    let field = |name: &str, ty: TypeRef| crate::core::ir::FieldDef {
+        name: name.to_owned(),
+        ty,
+        optional: true,
+        ..Default::default()
+    };
+    api.types.push(crate::core::ir::TypeDef {
+        name: "ListenOptions".to_owned(),
+        fields: vec![
+            field("host", TypeRef::String),
+            field("port", TypeRef::Primitive(crate::core::ir::PrimitiveType::U16)),
+        ],
+        ..Default::default()
+    });
+    // `StartBackground` calls `Run()` without arguments.
+    api.services[0].entrypoints[0].params.clear();
+    api.services[0].configurators = vec![MethodDef {
+        name: "config".to_owned(),
+        params: vec![ParamDef {
+            name: "options".to_owned(),
+            ty: TypeRef::Named("ListenOptions".to_owned()),
+            ..ParamDef::default()
+        }],
+        ..MethodDef::default()
+    }];
     let config = ResolvedCrateConfig {
         name: "test_crate".to_owned(),
         ..ResolvedCrateConfig::default()
@@ -455,6 +484,20 @@ fn test_start_background_method_exists() {
     assert!(go.contains("func (h *ServerHandle) Stop()"));
     assert!(go.contains("host string, port uint16"));
     assert!(go.contains("*ServerHandle, error"));
+    assert!(go.contains("s.Config(&ListenOptions{Host: &hostPtr, Port: &portPtr})"));
+}
+
+#[test]
+fn test_start_background_needs_a_listen_configurator() {
+    let api = make_fixture_surface();
+    let config = ResolvedCrateConfig {
+        name: "test_crate".to_owned(),
+        ..ResolvedCrateConfig::default()
+    };
+
+    let go = gen_service_go(&api, &config, "binding", "test_crate");
+
+    assert!(!go.contains("StartBackground"));
 }
 
 #[test]

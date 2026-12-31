@@ -14,10 +14,14 @@
 //! All names and signatures are derived from the `ApiSurface` IR — alef is generic.
 
 use crate::backends::go::c_symbols;
+use crate::codegen::naming::go_param_name;
 use crate::core::backend::GeneratedFile;
 use crate::core::config::ResolvedCrateConfig;
 use crate::core::ir::{ApiSurface, HandlerContractDef, RegistrationDef, ServiceDef, TypeRef, WrapperConstructorArg};
 use heck::ToUpperCamelCase;
+pub(super) use params::needs_last_error_wrapper;
+use params::{cgo_cast, enum_param_setup, is_enum};
+use start_background::{gen_start_background_method, start_background_config_type};
 use std::path::PathBuf;
 
 /// Find the `HandlerContractDef` by trait name in the surface.
@@ -86,14 +90,6 @@ fn gen_service_go(api: &ApiSurface, config: &ResolvedCrateConfig, pkg_name: &str
     let mut out = String::new();
     let ffi_header = config.ffi_header_name();
 
-    out.push_str(&crate::backends::go::template_env::render(
-        "service_file_preamble.jinja",
-        crate::alef_context! {
-            pkg_name => pkg_name,
-            ffi_header => ffi_header,
-        },
-    ));
-
     out.push_str("// ──────────────────────────────────────────── Service Definitions ──\n\n");
     for service in &api.services {
         gen_service_c_imports_comment(&mut out, service, api, ffi_prefix);
@@ -107,7 +103,26 @@ fn gen_service_go(api: &ApiSurface, config: &ResolvedCrateConfig, pkg_name: &str
         gen_service_struct(&mut out, service, api, ffi_prefix, api);
     }
 
-    out
+    // Go rejects an unused import, and which of these the body needs depends on the surface. ~keep
+    let imports: Vec<&str> = ["encoding/json", "errors", "fmt", "net", "sync", "time", "unsafe"]
+        .into_iter()
+        .filter(|import| {
+            let package = import.rsplit('/').next().unwrap_or(import);
+            let qualified = format!("{package}.");
+            out.lines()
+                .any(|line| line.split("//").next().is_some_and(|code| code.contains(&qualified)))
+        })
+        .collect();
+    let preamble = crate::backends::go::template_env::render(
+        "service_file_preamble.jinja",
+        crate::alef_context! {
+            pkg_name => pkg_name,
+            ffi_header => ffi_header,
+            imports => imports,
+        },
+    );
+
+    preamble + &out
 }
 
 /// Generate documentation comments for one service's C FFI functions.
@@ -202,15 +217,16 @@ fn typeref_to_c_type(ty: &TypeRef) -> String {
 /// For opaque types and primitives, returns just the expression.
 /// For DTOs in configurators, use service_c_arg_expr_with_marshal instead.
 fn service_c_arg_expr(param_name: &str, ty: &TypeRef, api: &ApiSurface) -> String {
+    if is_enum(ty, api) {
+        return go_param_name(&format!("c_{param_name}"));
+    }
+    let param_name = &go_param_name(param_name);
     match ty {
         TypeRef::String => format!("C.CString({param_name})"),
         TypeRef::Named(type_name) if api.types.iter().any(|t| t.name == *type_name) => {
             format!("{param_name}.ptr")
         }
-        _ => {
-            let c_type = typeref_to_c_type(ty);
-            format!("{c_type}({param_name})")
-        }
+        _ => cgo_cast(param_name, ty),
     }
 }
 
@@ -225,6 +241,10 @@ fn service_c_arg_expr_with_marshal(
     api: &ApiSurface,
     ffi_prefix: &str,
 ) -> (String, String) {
+    if is_enum(ty, api) {
+        return (String::new(), service_c_arg_expr(param_name, ty, api));
+    }
+    let param_name = &go_param_name(param_name);
     match ty {
         TypeRef::String => (String::new(), format!("C.CString({param_name})")),
         TypeRef::Named(type_name) => {
@@ -258,10 +278,7 @@ fn service_c_arg_expr_with_marshal(
                 (String::new(), format!("{param_name}.ptr"))
             }
         }
-        _ => {
-            let c_type = typeref_to_c_type(ty);
-            (String::new(), format!("{c_type}({param_name})"))
-        }
+        _ => (String::new(), cgo_cast(param_name, ty)),
     }
 }
 
@@ -359,7 +376,9 @@ fn gen_service_struct(
         gen_entrypoint_method(out, service, ep, api_surface, ffi_prefix);
     }
 
-    gen_start_background_method(out, service, ffi_prefix);
+    if let Some(config_type) = start_background_config_type(service, api) {
+        gen_start_background_method(out, service, config_type);
+    }
 }
 
 /// Generate a registration method for one registration.
@@ -382,7 +401,7 @@ fn gen_registration_method(
         {
             go_type = format!("*{}", go_type);
         }
-        params.push(format!("{} {}", meta_param.name, go_type));
+        params.push(format!("{} {}", go_param_name(&meta_param.name), go_type));
     }
     let param_sig = params.join(", ");
 
@@ -424,6 +443,12 @@ fn gen_registration_method(
         },
     ));
 
+    out.push_str(&enum_param_setup(
+        reg.metadata_params.iter(),
+        api,
+        ffi_prefix,
+        reg.error_type.is_some().then_some(""),
+    ));
     out.push_str("\tctxID := registerHandler(handler)\n");
 
     out.push_str(&crate::backends::go::template_env::render(
@@ -463,7 +488,7 @@ fn gen_registration_variant(
     let mut params = vec!["handler HandlerFunc".to_owned()];
     for sig_param in &variant.signature_params {
         let go_type = typeref_to_go_type(&sig_param.ty);
-        params.push(format!("{} {}", sig_param.name, go_type));
+        params.push(format!("{} {}", go_param_name(&sig_param.name), go_type));
     }
     let param_sig = params.join(", ");
 
@@ -505,6 +530,20 @@ fn gen_registration_variant(
         },
     ));
 
+    let free_params = variant
+        .wrapper_call
+        .iter()
+        .flat_map(|call| &call.args)
+        .filter_map(|arg| match arg {
+            WrapperConstructorArg::Free { param } => Some(param),
+            _ => None,
+        });
+    out.push_str(&enum_param_setup(
+        free_params,
+        api,
+        ffi_prefix,
+        reg.error_type.is_some().then_some(""),
+    ));
     out.push_str("\tctxID := registerHandler(handler)\n");
 
     out.push_str(&crate::backends::go::template_env::render(
@@ -564,7 +603,7 @@ fn gen_configurator_method(
         } else {
             go_type
         };
-        params.push(format!("{} {}", cfg_param.name, final_type));
+        params.push(format!("{} {}", go_param_name(&cfg_param.name), final_type));
     }
     let param_sig = if params.is_empty() {
         String::new()
@@ -609,9 +648,8 @@ fn gen_configurator_method(
         });
     }
 
-    if !preprocessing.is_empty() {
-        out.push_str(&preprocessing);
-    }
+    out.push_str(&enum_param_setup(cfg.params.iter(), api, ffi_prefix, Some("")));
+    out.push_str(&preprocessing);
 
     out.push_str(&crate::backends::go::template_env::render(
         "service_configurator_call.jinja",
@@ -642,7 +680,7 @@ fn gen_entrypoint_method(
     let mut params = vec![];
     for ep_param in &ep.params {
         let go_type = typeref_to_go_type(&ep_param.ty);
-        params.push(format!("{} {}", ep_param.name, go_type));
+        params.push(format!("{} {}", go_param_name(&ep_param.name), go_type));
     }
     let param_sig = if params.is_empty() {
         String::new()
@@ -689,6 +727,9 @@ fn gen_entrypoint_method(
             closed_return => closed_return,
         },
     ));
+
+    let fail = has_err.then_some(if opaque_return.is_some() { "nil, " } else { "" });
+    out.push_str(&enum_param_setup(ep.params.iter(), api, ffi_prefix, fail));
 
     let capture = if opaque_return.is_some() || has_err {
         "ret := "
@@ -773,20 +814,8 @@ pub fn generate(
     }])
 }
 
-/// Generate a StartBackground convenience method that spawns the service in a goroutine.
-///
-/// This method is useful for e2e harnesses that need the server running in the background
-/// while the test process continues. It blocks until the TCP socket is bound, ensuring
-/// the server is reachable when the call returns.
-fn gen_start_background_method(out: &mut String, service: &ServiceDef, _ffi_prefix: &str) {
-    let service_name = &service.name;
-    out.push_str(&crate::backends::go::template_env::render(
-        "service_start_background.jinja",
-        crate::alef_context! {
-            service_name => service_name,
-        },
-    ));
-}
+mod params;
+mod start_background;
 
 #[cfg(test)]
 mod tests;
