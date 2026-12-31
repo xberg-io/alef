@@ -207,7 +207,7 @@ fn should_marshal_scalar_arguments_as_the_ffi_crate_reads_them() {
         std::env::consts::DLL_SUFFIX
     );
     run(root, Path::new("cc"), &["-shared", "-fPIC", "-o", &library, "demo.c"]);
-    run(root, &dart, &["pub", "get", "--offline"]);
+    run(root, &dart, &["pub", "get"]);
 
     run(root, &dart, &["analyze", "--fatal-warnings", "lib", "main.dart"]);
     assert_eq!(run(root, &dart, &["run", "main.dart"]), EXPECTED);
