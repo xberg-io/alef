@@ -738,7 +738,7 @@ impl Backend for NapiBackend {
                     wire_types.register_enum(e);
                     let to_core = wire_types.js_value_to_core_result_expr(e, "val.0", &core_path);
                     let to_js = wire_types.core_to_js_value_expr(e, "val");
-                    builder.add_item(&inputs::serde_try_from_impl(&binding_name, &core_path, &to_core));
+                    builder.add_item(&inputs::wrapper_try_from_impl(&binding_name, &core_path, &to_core));
                     builder.add_item(&format!(
                         "impl From<{core_path}> for {binding_name} {{\n    \
                              fn from(val: {core_path}) -> Self {{\n        \
@@ -747,7 +747,7 @@ impl Backend for NapiBackend {
                          }}\n"
                     ));
                 } else {
-                    builder.add_item(&inputs::serde_try_from_impl(
+                    builder.add_item(&inputs::wrapper_try_from_impl(
                         &binding_name,
                         &core_path,
                         "serde_json::from_value(val.0)",

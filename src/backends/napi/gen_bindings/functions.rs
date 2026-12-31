@@ -117,26 +117,22 @@ pub(super) fn gen_function(
         }
         boundary_type(mapper, &super::inputs::binding_type(inputs, ty))
     });
+    // A defaultable DTO made optional here is defaulted again before conversion. With no promoted
+    // parameter the named `let` bindings do that themselves.
     let default_coerce_prefix: String = augmented_params
         .iter()
         .zip(func.params.iter())
-        .enumerate()
-        .filter_map(|(idx, (aug, orig))| {
-            if aug.optional && !orig.optional && !crate::codegen::shared::is_promoted_optional(&func.params, idx) {
-                let is_named_non_opaque = matches!(&orig.ty,
-                    TypeRef::Named(n) if !opaque_types.contains(n.as_str())
-                );
-                if is_named_non_opaque && promoted_required.is_empty() {
-                    return None;
-                }
-                let mut_kw = if orig.is_mut { "mut " } else { "" };
-                Some(format!(
-                    "    let {}{} = {}.unwrap_or_default();\n",
-                    mut_kw, orig.name, orig.name
-                ))
-            } else {
-                None
+        .filter(|(aug, orig)| aug.optional && !orig.optional)
+        .filter_map(|(_, orig)| {
+            let is_named_non_opaque = matches!(&orig.ty, TypeRef::Named(n) if !opaque_types.contains(n.as_str()));
+            if is_named_non_opaque && promoted_required.is_empty() {
+                return None;
             }
+            let mut_kw = if orig.is_mut { "mut " } else { "" };
+            Some(format!(
+                "    let {mut_kw}{} = {}.unwrap_or_default();\n",
+                orig.name, orig.name
+            ))
         })
         .collect();
     // A `&mut T` DTO parameter on a unit-returning function (sync or async) cannot write back
@@ -493,7 +489,15 @@ mod tests {
     #[test]
     fn async_runtime_is_installed_into_napi_with_a_widened_stack() {
         let result = gen_async_runtime_init();
-        assert!(result.contains("#[napi_derive::napi(module_exports)]"), "{result}");
+        assert!(
+            !result.contains("#[napi_derive::napi(module_exports)]"),
+            "single slot: {result}"
+        );
+        assert!(
+            result.contains("pub const ALEF_ASYNC_RUNTIME: AlefAsyncRuntime"),
+            "{result}"
+        );
+        assert!(result.contains("alef_init_async_runtime()?;"), "{result}");
         assert!(result.contains("-> napi::Result<()>"), "{result}");
         assert!(result.contains("create_custom_tokio_runtime(runtime)"), "{result}");
         assert!(
@@ -567,6 +571,37 @@ mod tests {
                 "async core futures must be allocated away from Node's central stack:\n{output}"
             );
         }
+    }
+
+    /// A defaultable DTO behind an optional parameter is `Option<JsSettings>` in the signature, so it
+    /// is defaulted before conversion like one ahead of the optional parameter.
+    #[test]
+    fn a_defaultable_dto_behind_an_optional_parameter_is_defaulted_before_conversion() {
+        use crate::core::ir::{FunctionDef, ParamDef, TypeRef};
+
+        let param = |name: &str, ty: TypeRef, optional: bool| ParamDef {
+            name: name.to_owned(),
+            ty,
+            optional,
+            ..ParamDef::default()
+        };
+        let func = FunctionDef {
+            name: "join".to_owned(),
+            rust_path: "sample_core::join".to_owned(),
+            params: vec![
+                param("prefix", TypeRef::String, true),
+                param("name", TypeRef::String, false),
+                param("settings", TypeRef::Named("Settings".to_owned()), false),
+            ],
+            return_type: TypeRef::String,
+            ..FunctionDef::default()
+        };
+
+        let output = gen_probe_function_with_defaults(&func, ["Settings".to_owned()].into_iter().collect());
+
+        let default = output.find("let settings = settings.unwrap_or_default();");
+        let convert = output.find("let settings_core:").expect("DTO conversion");
+        assert!(default.is_some_and(|default| default < convert), "{output}");
     }
 
     #[test]

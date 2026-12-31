@@ -118,6 +118,7 @@ fn enum_variant_contexts(
     enum_def: &EnumDef,
     declared_variants: &[&EnumVariant],
     types: &[crate::core::ir::TypeDef],
+    is_host_enum: bool,
 ) -> Vec<minijinja::Value> {
     declared_variants
         .iter()
@@ -140,6 +141,7 @@ fn enum_variant_contexts(
 
             crate::alef_context! {
                 name => &variant.name,
+                cfg => crate::codegen::cfg_variants::host_variant_cfg(variant, is_host_enum),
                 serde_rename => &variant.serde_rename,
                 fields => &fields,
                 is_tuple => variant.is_tuple,
@@ -169,19 +171,39 @@ pub fn gen_enum_with_module(
         declared_enum_variants(enum_def, is_host_enum, configured_features_set.as_ref());
 
     let has_data = declared_variants.iter().any(|v| !v.fields.is_empty());
-    let first_variant = declared_variants.first().map(|v| v.name.as_str()).unwrap_or("Default");
 
-    // Find the declared variant marked with #[default], or fall back to the first declared
-    // variant -- never a variant this declaration itself dropped as unreachable.
-    let default = declared_variants
+    // The declared variant marked with #[default], or the first declared one -- never a variant
+    // this declaration itself dropped as unreachable. A build without its feature takes the next.
+    let preferred = declared_variants
         .iter()
         .find(|v| v.is_default)
         .or(declared_variants.first());
-    let default_variant = default.map(|v| v.name.as_str()).unwrap_or(first_variant);
+    let candidates: Vec<(&EnumVariant, Option<&str>)> = preferred
+        .into_iter()
+        .chain(
+            declared_variants
+                .iter()
+                .filter(|v| preferred.is_some_and(|preferred| preferred.name != v.name)),
+        )
+        .map(|&variant| {
+            (
+                variant,
+                crate::codegen::cfg_variants::host_variant_cfg(variant, is_host_enum),
+            )
+        })
+        .collect();
+    let defaults: Vec<minijinja::Value> = crate::codegen::cfg_variants::default_cascade(&candidates)
+        .into_iter()
+        .map(|(variant, cfg)| {
+            crate::alef_context! {
+                name => &variant.name,
+                payload => first_variant_default_literal(enum_def, Some(&variant), has_data),
+                cfg => cfg,
+            }
+        })
+        .collect();
 
-    let first_variant_default = first_variant_default_literal(enum_def, default, has_data);
-
-    let variants = enum_variant_contexts(enum_def, &declared_variants, types);
+    let variants = enum_variant_contexts(enum_def, &declared_variants, types, is_host_enum);
 
     let has_sensitive = crate::codegen::generators::enum_has_sensitive_representation(enum_def);
     // The core-to-binding catch-all arm is `Default::default()`, so it needs the impl even when
@@ -207,9 +229,7 @@ pub fn gen_enum_with_module(
             serde_untagged => enum_def.serde_untagged,
             serde_rename_all => &enum_def.serde_rename_all,
             variants => &variants,
-            first_variant => first_variant,
-            default_variant => default_variant,
-            first_variant_default => &first_variant_default,
+            defaults => defaults,
             has_sensitive => has_sensitive,
         },
     );
@@ -380,7 +400,10 @@ fn serde_field_type_with_box(ty: &TypeRef, optional: bool, is_boxed: bool) -> St
 }
 
 /// Template context for one per-variant constructor.
-fn variant_constructor_context(ctor: &crate::codegen::generators::enums::VariantConstructor<'_>) -> minijinja::Value {
+fn variant_constructor_context(
+    ctor: &crate::codegen::generators::enums::VariantConstructor<'_>,
+    cfg: Option<&str>,
+) -> minijinja::Value {
     let params = ctor
         .params
         .iter()
@@ -407,6 +430,7 @@ fn variant_constructor_context(ctor: &crate::codegen::generators::enums::Variant
     crate::alef_context! {
         rust_fn_name => format!("_factory_{}", ctor.snake_name),
         variant_name => ctor.variant_name,
+        cfg => cfg,
         params => params,
         field_inits => field_inits,
     }
@@ -454,7 +478,13 @@ pub fn gen_data_enum_variant_constructors(
         return String::new();
     }
 
-    let rendered: Vec<minijinja::Value> = constructors.iter().map(variant_constructor_context).collect();
+    let rendered: Vec<minijinja::Value> = constructors
+        .iter()
+        .map(|ctor| {
+            let cfg = crate::codegen::cfg_variants::host_variant_cfg_of(enum_def, ctor.variant_name, core_import);
+            variant_constructor_context(ctor, cfg)
+        })
+        .collect();
 
     crate::backends::magnus::template_env::render(
         "enum_variant_constructor.rs.jinja",
@@ -476,7 +506,7 @@ pub fn data_enum_variant_constructor_registrations(
     enum_def: &EnumDef,
     core_import: &str,
     configured_features: Option<&[String]>,
-) -> Vec<(String, String, i32)> {
+) -> Vec<(Option<String>, String, String, i32)> {
     let is_host_enum = is_host_owned_rust_path(core_import, &enum_def.rust_path);
     let configured_features_set: Option<HashSet<&str>> =
         configured_features.map(|features| features.iter().map(String::as_str).collect());
@@ -489,7 +519,9 @@ pub fn data_enum_variant_constructor_registrations(
         .filter(|ctor| declared_names.contains(ctor.variant_name))
         .map(|ctor| {
             let arity = ctor.params.len() as i32;
-            (ctor.snake_name.clone(), format!("_factory_{}", ctor.snake_name), arity)
+            let cfg = crate::codegen::cfg_variants::host_variant_cfg_of(enum_def, ctor.variant_name, core_import);
+            let function = format!("_factory_{}", ctor.snake_name);
+            (cfg.map(str::to_string), ctor.snake_name.clone(), function, arity)
         })
         .collect()
 }

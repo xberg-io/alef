@@ -2,6 +2,9 @@ const assert = require("node:assert");
 const core = require("./index.node");
 
 async function main() {
+  // The consumer's own `module_exports` and the runtime install both take effect.
+  assert.strictEqual(core.ALEF_ASYNC_RUNTIME, true);
+  assert.strictEqual(core.consumerHook, true);
   assert.throws(() => core.join(), /settings|missing required parameter/);
   assert.strictEqual(await core.joinLater(undefined, "a", 1), "a");
   const counter = core.openCounter();

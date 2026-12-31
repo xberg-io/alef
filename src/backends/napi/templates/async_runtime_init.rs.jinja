@@ -1,8 +1,21 @@
 /// napi-rs runs `async fn` exports on its own Tokio runtime with default 2 MiB threads, which a deep
-/// future overflows. This runs while the addon loads, before the runtime starts, and a failure makes
-/// `require` throw. ~keep
-#[napi_derive::napi(module_exports)]
-pub fn alef_init_async_runtime(_exports: napi::bindgen_prelude::Object) -> napi::Result<()> {
+/// future overflows. napi converts exported constants while the addon loads, before it starts that
+/// runtime, so converting this one installs the larger runtime and a failure makes `require` throw.
+/// A constant adds to the module; `#[napi(module_exports)]` is a single slot that a second function
+/// silently takes over. ~keep
+pub struct AlefAsyncRuntime;
+
+impl napi::bindgen_prelude::ToNapiValue for AlefAsyncRuntime {
+    unsafe fn to_napi_value(env: napi::sys::napi_env, _: Self) -> napi::Result<napi::sys::napi_value> {
+        alef_init_async_runtime()?;
+        unsafe { napi::bindgen_prelude::ToNapiValue::to_napi_value(env, true) }
+    }
+}
+
+#[napi_derive::napi(skip_typescript)]
+pub const ALEF_ASYNC_RUNTIME: AlefAsyncRuntime = AlefAsyncRuntime;
+
+fn alef_init_async_runtime() -> napi::Result<()> {
     static INSTALLED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
     const NAPI_RUNTIME_STACK_SIZE_BYTES: usize = 16 * 1024 * 1024;
     // Every environment that loads the addon runs this; the first installed runtime is the one used.

@@ -106,20 +106,25 @@ fn php_gates_the_factory_of_a_feature_gated_data_variant() {
 fn wasm_declares_every_forwarded_variant_its_conversions_name() {
     let code = generate(&WasmBackend, "wasm");
 
-    let declaration = item(&code, "pub enum WasmFormat {");
-    assert!(declaration.contains("Gpu"), "{declaration}");
-    assert!(!declaration.contains("#[cfg"), "{declaration}");
-
-    let into_core = item(&code, "impl From<WasmFormat> for sample::Format {");
-    assert!(into_core.contains("#[cfg(feature = \"gpu\")]"), "{into_core}");
+    // `#[wasm_bindgen]` names every variant it is given, so a gated one reaches it only when compiled.
     assert!(
-        code.contains("#[cfg(not(feature = \"gpu\"))]\n            _ => panic!("),
+        code.contains("#[cfg(feature = \"gpu\")]\nmacro_rules! __alef_WasmFormat_variant_"),
+        "{code}"
+    );
+    assert!(
+        code.contains("#[cfg(not(feature = \"gpu\"))]\nmacro_rules! __alef_WasmFormat_variant_"),
         "{code}"
     );
 
+    let into_core = item(&code, "impl From<WasmFormat> for sample::Format {");
+    assert!(into_core.contains("#[cfg(feature = \"gpu\")]"), "{into_core}");
+    assert!(!code.contains("panic!(\"this binding was built without"), "{code}");
+
     let default = item(&code, "impl Default for WasmFormat {");
     assert!(
-        default.contains("if cfg!(feature = \"gpu\") { Self::Gpu } else { Self::Plain }"),
+        default.contains(
+            "#[cfg(feature = \"gpu\")] let value = Self::Gpu; #[cfg(not(any(feature = \"gpu\")))] let value = Self::Plain;"
+        ),
         "{default}"
     );
 }
@@ -140,11 +145,9 @@ pub fn pick(device: Device) -> Device { device }
 fn wasm_keeps_the_numbers_of_the_default_build_when_a_gated_variant_comes_first() {
     let code = generate_from(GATED_FIRST, &WasmBackend, "wasm", "");
 
-    let declaration = item(&code, "pub enum WasmDevice {");
-    assert!(
-        declaration.contains("Cpu = 0,\n    Npu = 1,\n    Gpu = 2,"),
-        "{declaration}"
-    );
+    for variant in ["Cpu = 0,", "Npu = 1,", "Gpu = 2,"] {
+        assert!(code.contains(variant), "{variant}: {code}");
+    }
 }
 
 #[test]
@@ -154,7 +157,9 @@ fn wasm_gates_a_feature_gated_default_whether_or_not_the_feature_is_configured()
 
         let default = item(&code, "impl Default for WasmDevice {");
         assert!(
-            default.contains("if cfg!(feature = \"gpu\") { Self::Gpu } else { Self::Cpu }"),
+            default.contains(
+                "#[cfg(feature = \"gpu\")] let value = Self::Gpu; #[cfg(not(any(feature = \"gpu\")))] let value = Self::Cpu;"
+            ),
             "{language_config}: {default}"
         );
     }

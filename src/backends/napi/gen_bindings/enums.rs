@@ -535,7 +535,8 @@ pub(super) fn gen_enum(
     }
     lines.push(string_enum_attr);
     lines.push(derives);
-    lines.push(format!("pub enum {prefix}{} {{", enum_def.name));
+    lines.push(format!("pub enum {prefix}{}", enum_def.name));
+    let header = lines.join("\n");
 
     // The SAME authority the conversion arms consult (`codegen::conversions::enum_variant_declaration`)
     // decides which variants this wrapper declares and under what `#[cfg(...)]` guard -- keeping
@@ -553,7 +554,9 @@ pub(super) fn gen_enum(
         })
         .collect();
 
-    for (variant, _) in &declared_variants {
+    let mut variants: Vec<(Option<&str>, String)> = Vec::new();
+    for (variant, cfg) in &declared_variants {
+        let mut lines: Vec<String> = Vec::new();
         let mut variant_doc = String::new();
         let sanitized_variant_doc = crate::codegen::doc_emission::sanitize_rust_idioms(
             &variant.doc,
@@ -564,14 +567,17 @@ pub(super) fn gen_enum(
         if !variant_doc.is_empty() {
             lines.push(variant_doc.trim_end_matches('\n').to_string());
         }
-        // No `#[cfg]` here: the `string_enum` macro names every variant it sees, gated off or not. ~keep
         if let Some(rename) = variant.serde_rename.as_deref() {
             lines.push(format!("    #[napi(value = \"{rename}\")]"));
         }
         lines.push(format!("    {},", variant.name));
+        variants.push((cfg.as_deref(), lines.join("\n")));
     }
 
-    lines.push("}".to_string());
+    let id = format!("{prefix}{}", enum_def.name);
+    let mut lines = vec![crate::codegen::cfg_variants::declare_for_attribute_macro(
+        &id, &header, &variants,
+    )];
 
     if !declared_variants.is_empty() {
         let candidates = default_impl_cfg_cascade(&declared_variants);
@@ -612,28 +618,14 @@ pub(super) fn gen_enum(
 /// own guard once reached, so it terminates the cascade: nothing declared after it can ever be
 /// needed as a fallback. ~keep
 fn default_impl_cfg_cascade(declared_variants: &[(&EnumVariant, Option<String>)]) -> Vec<minijinja::Value> {
-    let mut candidates = Vec::new();
-    let mut prior_cfgs: Vec<String> = Vec::new();
-    for (variant, cfg) in declared_variants {
-        let candidate_cfg = match cfg {
-            None if prior_cfgs.is_empty() => None,
-            None => Some(format!("not(any({}))", prior_cfgs.join(", "))),
-            Some(c) if prior_cfgs.is_empty() => Some(c.clone()),
-            Some(c) => Some(format!("all({c}, not(any({})))", prior_cfgs.join(", "))),
-        };
-        candidates.push(crate::alef_context! {
-            variant_name => variant.name.clone(),
-            cfg => candidate_cfg,
-        });
-        let is_unconditional = cfg.is_none();
-        if let Some(c) = cfg {
-            prior_cfgs.push(c.clone());
-        }
-        if is_unconditional {
-            break;
-        }
-    }
-    candidates
+    let candidates: Vec<(&str, Option<&str>)> = declared_variants
+        .iter()
+        .map(|(variant, cfg)| (variant.name.as_str(), cfg.as_deref()))
+        .collect();
+    crate::codegen::cfg_variants::default_cascade(&candidates)
+        .into_iter()
+        .map(|(variant_name, cfg)| crate::alef_context! { variant_name => variant_name, cfg => cfg })
+        .collect()
 }
 
 /// Generate an untagged data enum as a thin wrapper around `serde_json::Value`.
@@ -646,9 +638,18 @@ fn default_impl_cfg_cascade(declared_variants: &[(&EnumVariant, Option<String>)]
 pub(super) fn gen_untagged_data_enum_as_value_wrapper(enum_def: &EnumDef, prefix: &str) -> String {
     let name = format!("{prefix}{}", enum_def.name);
     format!(
-        "#[derive(Clone, Default, serde::Serialize, serde::Deserialize)]\n\
+        "#[derive(Clone, Default, serde::Deserialize)]\n\
          #[serde(transparent)]\n\
          pub struct {name}(pub serde_json::Value, #[serde(skip)] pub Option<String>);\n\
+         \n\
+         impl serde::Serialize for {name} {{\n    \
+             fn serialize<S: serde::Serializer>(&self, serializer: S) -> std::result::Result<S::Ok, S::Error> {{\n        \
+                 if let Some(reason) = &self.1 {{\n            \
+                     return Err(serde::ser::Error::custom(reason));\n        \
+                 }}\n        \
+                 serde::Serialize::serialize(&self.0, serializer)\n    \
+             }}\n\
+         }}\n\
          \n\
          impl napi::bindgen_prelude::TypeName for {name} {{\n    \
              fn type_name() -> &'static str {{ \"{name}\" }}\n    \

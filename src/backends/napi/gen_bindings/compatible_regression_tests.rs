@@ -213,6 +213,20 @@ fn malformed_adjacent_enum_input_returns_an_error_without_panicking() {
     run_core(fixtures::NAMING, driver);
 }
 
+/// A wrapper whose core value could not be serialized holds `null` and the reason. Every way out of
+/// the wrapper has to report the reason rather than hand on the `null`.
+#[test]
+fn a_wrapper_holding_a_serialization_failure_reports_it_on_every_way_out() {
+    let driver = r#"fn main() {
+        let failed = || JsChoice(serde_json::Value::Null, Some("core value did not serialize".to_owned()));
+        let converted = test_lib::Choice::try_from(failed()).unwrap_err().to_string();
+        assert!(converted.contains("core value did not serialize"), "{converted}");
+        let serialized = serde_json::to_string(&failed()).unwrap_err().to_string();
+        assert!(serialized.contains("core value did not serialize"), "{serialized}");
+    }"#;
+    run_core(fixtures::NAMING, driver);
+}
+
 #[test]
 fn invalid_enum_map_key_returns_an_error_without_panicking() {
     let driver = r#"fn main() {

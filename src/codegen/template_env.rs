@@ -426,6 +426,10 @@ static TEMPLATES: &[(&str, &str)] = &[
         include_str!("templates/generators/enums/pyo3_data_enum.jinja"),
     ),
     (
+        "generators/enums/cfg_variant_chain.jinja",
+        include_str!("templates/generators/enums/cfg_variant_chain.jinja"),
+    ),
+    (
         "generators/enums/pyo3_unit_variant.jinja",
         include_str!("templates/generators/enums/pyo3_unit_variant.jinja"),
     ),

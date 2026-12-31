@@ -569,7 +569,7 @@ fn variant_constructor_registrations_match_generated_constructors() {
     let registrations = data_enum_variant_constructor_registrations(&foreign, "crate", Some(&[]));
     let names: std::collections::BTreeSet<&str> = registrations
         .iter()
-        .map(|(ruby_name, _, _)| ruby_name.as_str())
+        .map(|(_, ruby_name, _, _)| ruby_name.as_str())
         .collect();
 
     assert_eq!(

@@ -94,9 +94,9 @@ fn generate_bindings_declares_host_cfg_variant_when_feature_configured_end_to_en
          (rustwasm/wasm-bindgen#2058), got:\n{declaration}"
     );
     assert!(
-        declaration.contains("Extended"),
+        lib_rs.contains("$($variants)*     Extended = 1,"),
         "the configured variant must reach the generated crate through the real \
-         WasmBackend::generate_bindings path, got:\n{declaration}"
+         WasmBackend::generate_bindings path, got:\n{lib_rs}"
     );
 }
 
@@ -114,8 +114,8 @@ fn generate_bindings_declares_forwarded_host_cfg_variant_when_feature_not_config
          (rustwasm/wasm-bindgen#2058), got:\n{declaration}"
     );
     assert!(
-        declaration.contains("Extended"),
-        "the wrapper forwards the feature, so its `--features` build needs the variant, got:\n{declaration}"
+        lib_rs.contains("$($variants)*     Extended = 1,"),
+        "the wrapper forwards the feature, so its `--features` build needs the variant, got:\n{lib_rs}"
     );
 }
 

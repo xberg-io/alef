@@ -789,7 +789,8 @@ impl Backend for MagnusBackend {
             &streaming_adapters,
         ));
 
-        let content = crate::codegen::mandatory_features::widen_feature_gates(&builder.build(), config, Language::Ruby);
+        let code = crate::codegen::cfg_variants::gate_variant_defaults(builder.build(), &api.enums, &core_import);
+        let content = crate::codegen::mandatory_features::widen_feature_gates(&code, config, Language::Ruby);
 
         let output_dir = resolve_output_dir(
             config.output_paths.get("ruby"),

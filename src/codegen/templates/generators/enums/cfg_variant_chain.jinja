@@ -1,0 +1,25 @@
+macro_rules! __alef_{{ id }}_declare {
+    ($($variants:tt)*) => {
+{{ header }} { $($variants)* }
+    };
+}
+{# Each step names the next one, which is therefore defined before the first call. #}
+{% for step in steps %}
+{% if step.cfg %}
+#[cfg({{ step.cfg }})]
+{% endif %}
+macro_rules! __alef_{{ id }}_variant_{{ step.index }} {
+    ($($variants:tt)*) => {
+        {{ step.next }}! { $($variants)* {{ step.text }} }
+    };
+}
+{% if step.cfg %}
+#[cfg(not({{ step.cfg }}))]
+macro_rules! __alef_{{ id }}_variant_{{ step.index }} {
+    ($($variants:tt)*) => {
+        {{ step.next }}! { $($variants)* }
+    };
+}
+{% endif %}
+{% endfor %}
+__alef_{{ id }}_variant_0! {}

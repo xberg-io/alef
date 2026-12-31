@@ -764,7 +764,6 @@ impl Backend for WasmBackend {
             // its now-provably-dead `_ => Default::default()` catch-all instead of leaving one
             // behind for `cargo clippy -- -D warnings` to trip on. ~keep
             configured_features: Some(enabled_features.as_slice()),
-            declaration_keeps_gated_host_variants: true,
             ..Default::default()
         };
         let convertible = crate::codegen::conversions::convertible_types(api);

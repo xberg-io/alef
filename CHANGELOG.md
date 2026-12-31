@@ -42,6 +42,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **Breaking** (all bindings with an enum): a variant behind a feature the binding is built without is no
+  longer declared, so the host cannot name it (`Mode.Turbo` does not exist) and passing its value raises the
+  host's invalid-value error. It used to be declared and panic when converted (#1444).
 - **Breaking** (Ruby): a method or free function raises `ArgumentError` for `nil` in a required parameter that follows
   an optional one, instead of aborting the call with a panic (#1444).
 - **Breaking** (generated Rust): the async runtime helpers of the Node, PHP, Ruby and Elixir bindings return a
@@ -58,6 +61,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Node: the Tokio runtime is installed through an exported constant, `ALEF_ASYNC_RUNTIME`, instead of
+  `#[napi(module_exports)]`, which napi allows once per addon (#1444).
+- Node: an untagged data enum whose core value fails to serialize reports the error when the wrapper is
+  serialized or converted back, not only when it is returned to JavaScript (#1444).
+- Node: a defaultable DTO parameter that follows an optional one compiles.
+- Elixir: a unit enum can be a map key, a visitor bridge compiles on a function that cannot fail, and an options
+  type without serde is read through its generated mirror.
 - PHP: a service handler is looked up by a token of its own on the thread that registered it, so a handler bridge on
   another ZTS thread, or kept past its service call, fails instead of calling another handler (#1491).
 - Node, PHP, Ruby and Elixir: a failed async runtime start, a poisoned handle lock, an unserializable value and a

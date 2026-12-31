@@ -3,6 +3,7 @@
 //! `%{"mode" => "auto"}`, which neither derive can read.
 
 use super::{field_type_for_rustler, variant_wire_name};
+use crate::codegen::cfg_variants::{cfg_prefix, host_variant_cfg};
 use crate::codegen::naming::{internal_rust_identifier, wire_field_name};
 use crate::core::ir::{EnumDef, EnumVariant, FieldDef, TypeRef};
 use heck::ToSnakeCase;
@@ -12,12 +13,19 @@ pub(super) fn uses_tagged_codec(enum_def: &EnumDef) -> bool {
     enum_def.serde_tag.is_some() && enum_def.serde_content.is_none() && !enum_def.serde_untagged
 }
 
-pub(super) fn gen_tagged_codec(enum_def: &EnumDef, variants: &[&EnumVariant]) -> String {
+pub(super) fn gen_tagged_codec(enum_def: &EnumDef, variants: &[&EnumVariant], is_host_enum: bool) -> String {
     let name = &enum_def.name;
     let tag = enum_def.serde_tag.as_deref().unwrap_or_default();
-    let encode_arms: String = variants.iter().map(|variant| encode_arm(variant)).collect();
+    let gate = |variant: &EnumVariant| cfg_prefix(host_variant_cfg(variant, is_host_enum));
+    let encode_arms: String = variants
+        .iter()
+        .map(|variant| format!("{}{}", gate(variant), encode_arm(variant)))
+        .collect();
     let tag_arms = tag_arms(variants, enum_def);
-    let decode_arms: String = variants.iter().map(|variant| decode_arm(variant, enum_def)).collect();
+    let decode_arms: String = variants
+        .iter()
+        .map(|variant| format!("{}{}", gate(variant), decode_arm(variant, enum_def)))
+        .collect();
     let json_helper = if variants.iter().any(|variant| variant.fields.iter().any(is_json_field)) {
         format!("{JSON_VALUE_HELPER}{JSON_TEXT_HELPER}")
     } else {

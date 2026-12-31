@@ -10,6 +10,7 @@ pub fn {{ func_name }}_with_visitor({{ vis_params_str }}) -> Result<(), String> 
             let visitor_term = visitor_saved.load(env);
             {{ deser_stmts }}
             // Run conversion and return result term to send back to BEAM
+{% if is_fallible %}
             let conversion_result: Result<{{ return_type }}, String> = match {{ core_fn_path }}({{ vis_call_args_str }}) {
                 Ok(val) => {
                     let result: {{ return_type }} = val.into();
@@ -17,6 +18,10 @@ pub fn {{ func_name }}_with_visitor({{ vis_params_str }}) -> Result<(), String> 
                 },
                 Err(e) => Err(e.to_string()),
             };
+{% else %}
+            let result: {{ return_type }} = {{ core_fn_path }}({{ vis_call_args_str }}).into();
+            let conversion_result: Result<{{ return_type }}, String> = Ok(result);
+{% endif %}
             match conversion_result {
                 Ok(result) => {
                     let ok_atom = rustler::types::atom::ok().to_term(env);
