@@ -25,6 +25,11 @@ pub(super) fn gen_module_init(module_name: &str, api: &ApiSurface, config: &Reso
         format!("pub fn {module_name}(m: &Bound<'_, PyModule>) -> PyResult<()> {{"),
     ];
 
+    let reexported = super::public_files::python_reexported_types(config);
+    if !super::natively_accepted_dataclasses(api, &config.dto, &reexported).is_empty() {
+        lines.push("    alef_record_package(m)?;".to_string());
+    }
+
     let has_async = super::managed_runtime::has_async(api);
     let managed_async = has_async && super::managed_runtime::enabled(config);
 

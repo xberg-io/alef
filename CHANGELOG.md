@@ -58,6 +58,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   empty map, and NAPI, Magnus and PHP keep such a map argument intact (#1454).
 - Python: the constructor of a returned struct accepts the public dataclasses of its nested types as
   well as the native classes, and the `.pyi` stub declares both (#1459).
+  The extension finds that package from its own `__name__`.
+- A promoted map parameter of plain values is required and is passed to the core function with the
+  borrow and map kind it declares (#1454).
 - Python: a dataclass field holding a map of dataclasses or enums, including `HashMap<String, Vec<Nested>>`, converts
   to the native class instead of raising `TypeError` (#1415).
 - Python: the accessors of a data enum with a single variant no longer emit an unreachable `_` arm, which failed the

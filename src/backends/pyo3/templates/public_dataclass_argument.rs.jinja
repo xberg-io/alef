@@ -1,3 +1,15 @@
+/// The public package, named from this extension module's own `__name__`.
+static ALEF_PACKAGE: pyo3::sync::PyOnceLock<String> = pyo3::sync::PyOnceLock::new();
+
+fn alef_record_package(module: &pyo3::Bound<'_, pyo3::types::PyModule>) -> pyo3::PyResult<()> {
+    use pyo3::types::{PyModuleMethods as _, PyStringMethods as _};
+    let name = module.name()?;
+    let package = name.to_str()?.rsplit_once('.').map_or("{{ package }}", |(package, _)| package);
+    // Only a second import of the module finds it set, with the same name.
+    let _ = ALEF_PACKAGE.set(module.py(), package.to_owned());
+    Ok(())
+}
+
 /// Extracts a constructor argument after replacing every public dataclass in it with its native
 /// class, so that a class published as native accepts the values the package's own names build.
 fn alef_from_public<'py, T>(value: &pyo3::Bound<'py, pyo3::PyAny>) -> pyo3::PyResult<T>
@@ -30,7 +42,8 @@ fn alef_public_to_native<'py>(
         }
     }
     let class = value.get_type();
-    if class.module()?.to_str()? != "{{ package }}.options" {
+    let package = ALEF_PACKAGE.get(value.py()).map_or("{{ package }}", String::as_str);
+    if class.module()?.to_str()?.strip_suffix(".options") != Some(package) {
         return Ok(value.clone());
     }
     let converter = match class.name()?.to_str()? {
@@ -39,5 +52,5 @@ fn alef_public_to_native<'py>(
 {% endfor %}
         _ => return Ok(value.clone()),
     };
-    value.py().import("{{ package }}.api")?.call_method1(converter, (value,))
+    value.py().import(format!("{package}.api"))?.call_method1(converter, (value,))
 }

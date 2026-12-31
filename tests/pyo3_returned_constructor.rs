@@ -18,6 +18,19 @@ fn the_native_constructor_accepts_public_dataclasses() {
     );
 }
 
+/// The package the module's own `__name__` names, which is not the configured one here.
+#[test]
+fn the_native_constructor_follows_the_installed_package() {
+    pyo3_probe::run_installed(
+        Some("vendor"),
+        "pyo3-namespaced-constructor",
+        "sample",
+        "",
+        include_str!("pyo3_returned_constructor/core.rs"),
+        include_str!("pyo3_returned_constructor/namespaced_probe.py"),
+    );
+}
+
 #[test]
 fn the_stub_of_that_constructor_names_both_classes() {
     let config = toml::from_str::<NewAlefConfig>(

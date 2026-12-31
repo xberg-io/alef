@@ -123,6 +123,42 @@ pub(crate) fn named_map_argument(p: &ParamDef, opaque_types: &AHashSet<String>, 
     })
 }
 
+/// The argument for a map whose values cross as they are: collected into a `BTreeMap` where the
+/// core declares one, borrowed as it declares, and required where the signature promoted it.
+fn plain_map_argument(p: &ParamDef, promoted: bool) -> String {
+    let to_core = |map: String| {
+        if p.map_is_btree {
+            format!("{map}.into_iter().collect::<std::collections::BTreeMap<_, _>>()")
+        } else {
+            map
+        }
+    };
+    if p.optional && !promoted {
+        let mapped = if p.map_is_btree {
+            format!("{}.map(|m| {})", p.name, to_core("m".to_string()))
+        } else {
+            p.name.clone()
+        };
+        match (p.is_ref, p.is_mut) {
+            (_, true) => format!("{mapped}.as_mut()"),
+            (true, false) => format!("{mapped}.as_ref()"),
+            _ => mapped,
+        }
+    } else {
+        let owned = if promoted {
+            format!("{0}.expect(\"'{0}' is required\")", p.name)
+        } else {
+            p.name.clone()
+        };
+        let borrow = match (p.is_ref, p.is_mut) {
+            (_, true) => "&mut ",
+            (true, false) => "&",
+            _ => "",
+        };
+        format!("{borrow}{}", to_core(owned))
+    }
+}
+
 /// The argument for the optional opaque handle `name`, which the binding holds as `inner: Arc<T>`.
 ///
 /// A callee borrowing the value takes `Option<&T>`, and no deref coercion reaches inside an
@@ -312,21 +348,7 @@ fn gen_call_args_vec_inner(params: &[ParamDef], opaque_types: &AHashSet<String>,
                         p.name.clone()
                     }
                 }
-                TypeRef::Map(_, _) => {
-                    if promoted {
-                        format!("{}{}", p.name, unwrap_suffix)
-                    } else if p.is_mut && p.optional {
-                        format!("{}.as_mut()", p.name)
-                    } else if p.is_mut {
-                        format!("&mut {}", p.name)
-                    } else if p.is_ref && p.optional {
-                        format!("{}.as_ref()", p.name)
-                    } else if p.is_ref {
-                        format!("&{}", p.name)
-                    } else {
-                        p.name.clone()
-                    }
-                }
+                TypeRef::Map(_, _) => plain_map_argument(p, promoted),
                 _ => {
                     if promoted {
                         format!("{}{}", p.name, unwrap_suffix)
@@ -620,25 +642,7 @@ fn gen_call_args_with_let_bindings_inner(
                         p.name.clone()
                     }
                 }
-                TypeRef::Map(_, _) => {
-                    let to_btree = |expr: String| {
-                        if p.map_is_btree {
-                            format!("{expr}.into_iter().collect::<std::collections::BTreeMap<_, _>>()")
-                        } else {
-                            expr
-                        }
-                    };
-                    if promoted {
-                        let owned = to_btree(format!("{}.unwrap_or_default()", p.name));
-                        if p.is_ref { format!("&{owned}") } else { owned }
-                    } else if p.is_ref && p.optional {
-                        format!("{}.as_ref()", p.name)
-                    } else if p.is_ref {
-                        format!("&{}", to_btree(p.name.clone()))
-                    } else {
-                        to_btree(p.name.clone())
-                    }
-                }
+                TypeRef::Map(_, _) => plain_map_argument(p, promoted),
                 _ => {
                     if promoted {
                         format!("{}{}", p.name, unwrap_suffix)
@@ -782,6 +786,41 @@ mod tests {
                 ..ParamDef::default()
             },
         ]
+    }
+
+    fn optional_then_required_map(map_is_btree: bool) -> Vec<ParamDef> {
+        vec![
+            ParamDef {
+                name: "limit".to_string(),
+                ty: TypeRef::String,
+                optional: true,
+                ..ParamDef::default()
+            },
+            ParamDef {
+                name: "counts".to_string(),
+                ty: TypeRef::Map(Box::new(TypeRef::String), Box::new(TypeRef::String)),
+                is_ref: true,
+                map_is_btree,
+                ..ParamDef::default()
+            },
+        ]
+    }
+
+    #[test]
+    fn a_promoted_borrowed_map_is_required_on_both_paths() {
+        for (map_is_btree, expected) in [
+            (false, "limit, &counts.expect(\"'counts' is required\")"),
+            (
+                true,
+                "limit, &counts.expect(\"'counts' is required\").into_iter()\
+                 .collect::<std::collections::BTreeMap<_, _>>()",
+            ),
+        ] {
+            let params = optional_then_required_map(map_is_btree);
+
+            assert_eq!(gen_call_args(&params, &AHashSet::new()), expected);
+            assert_eq!(gen_call_args_with_let_bindings(&params, &AHashSet::new()), expected);
+        }
     }
 
     #[test]

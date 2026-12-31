@@ -35,6 +35,19 @@ mod probe {
 /// `config_name` is the `[[crates]]` name, `extra_config` is appended to that table, and the core crate
 /// is always the package `sample-core`.
 pub(crate) fn run(name: &str, config_name: &str, extra_config: &str, core_rs: &str, probe_py: &str) {
+    run_installed(None, name, config_name, extra_config, core_rs, probe_py);
+}
+
+/// Like [`run`], with `namespace` also holding the package: the extension module is imported as
+/// `{namespace}.sample._sample`, and the script may import `{namespace}.sample`.
+pub(crate) fn run_installed(
+    namespace: Option<&str>,
+    name: &str,
+    config_name: &str,
+    extra_config: &str,
+    core_rs: &str,
+    probe_py: &str,
+) {
     let config = toml::from_str::<NewAlefConfig>(&format!(
         "[workspace]\nlanguages=['python']\n[[crates]]\nname='{config_name}'\nsources=[]\n{extra_config}\n[crates.python]\nmodule_name='_sample'\n[crates.python.stubs]\noutput='sample'\n"
     ))
@@ -63,15 +76,32 @@ pub(crate) fn run(name: &str, config_name: &str, extra_config: &str, core_rs: &s
         ),
     );
     let binding = &Pyo3Backend.generate_bindings(&api, &config).unwrap()[0].content;
-    write(root, "py/src/lib.rs", &format!("{binding}\n{PROBE}"));
+    let probe = match namespace {
+        Some(namespace) => PROBE.replace(
+            r#"PyModule::new(py, "_sample")"#,
+            &format!(r#"PyModule::new(py, "{namespace}.sample._sample")"#),
+        ),
+        None => PROBE.to_owned(),
+    };
+    write(root, "py/src/lib.rs", &format!("{binding}\n{probe}"));
     for file in Pyo3Backend.generate_public_api(&api, &config).unwrap() {
         let file_name = file.path.file_name().unwrap().to_str().unwrap().to_string();
         write(root, &format!("public/sample/{file_name}"), &file.content);
+        if let Some(namespace) = namespace {
+            write(root, &format!("public/{namespace}/sample/{file_name}"), &file.content);
+        }
     }
     let prelude = format!(
         "import sys\nsys.modules['sample._sample'] = _sample\nsys.path.insert(0, {:?})\n",
         root.join("public").display().to_string()
     );
+    let prelude = match namespace {
+        Some(namespace) => {
+            write(root, &format!("public/{namespace}/__init__.py"), "");
+            format!("{prelude}sys.modules['{namespace}.sample._sample'] = _sample\n")
+        }
+        None => prelude,
+    };
     write(root, "py/src/probe.py", &format!("{prelude}{probe_py}"));
 
     let target = Path::new(env!("CARGO_MANIFEST_DIR")).join(format!("target/{name}-probe"));

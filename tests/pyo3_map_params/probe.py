@@ -26,3 +26,18 @@ except BaseException as error:  # ~keep A Rust panic is not an Exception.
     assert "'retries' is required" in str(error), error
 else:
     raise AssertionError("an omitted required map was accepted")
+
+counts = {"a": 2, "b": 3}
+assert sample.tally(counts=counts) == 5
+assert sample.tally_ordered(counts=counts) == 5
+assert sample.tally_owned(counts=counts) == 5
+assert sample.tally_maybe(counts) == 5
+assert sample.tally_maybe() == 0
+assert sample.tally_beside(counts=counts, retry=sample.Retry(attempts=1)) == 6
+for omitted in (_sample.tally, _sample.tally_ordered, _sample.tally_owned):
+    try:
+        omitted()
+    except BaseException as error:  # ~keep A Rust panic is not an Exception.
+        assert "'counts' is required" in str(error), error
+    else:
+        raise AssertionError("an omitted required map was accepted")

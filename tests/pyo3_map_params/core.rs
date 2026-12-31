@@ -43,3 +43,23 @@ pub fn count_slow(modes: HashMap<String, Mode>) -> u32 {
 pub fn count_after(limit: Option<u32>, retries: HashMap<String, Retry>) -> u32 {
     sum(retries.values()).min(limit.unwrap_or(u32::MAX))
 }
+
+pub fn tally(limit: Option<u32>, counts: &HashMap<String, u32>) -> u32 {
+    counts.values().sum::<u32>().min(limit.unwrap_or(u32::MAX))
+}
+
+pub fn tally_ordered(limit: Option<u32>, counts: &BTreeMap<String, u32>) -> u32 {
+    counts.values().sum::<u32>().min(limit.unwrap_or(u32::MAX))
+}
+
+pub fn tally_owned(limit: Option<u32>, counts: BTreeMap<String, u32>) -> u32 {
+    counts.into_values().sum::<u32>().min(limit.unwrap_or(u32::MAX))
+}
+
+pub fn tally_maybe(counts: Option<&BTreeMap<String, u32>>) -> u32 {
+    counts.map_or(0, |counts| counts.values().sum())
+}
+
+pub fn tally_beside(limit: Option<u32>, counts: &BTreeMap<String, u32>, retry: Retry) -> u32 {
+    tally_ordered(limit, counts) + retry.attempts
+}
