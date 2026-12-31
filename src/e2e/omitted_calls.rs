@@ -7,6 +7,7 @@ use crate::codegen::borrow_shapes::{covers, omissions};
 use crate::core::config::ResolvedCrateConfig;
 use crate::core::config::e2e::{CallConfig, E2eConfig};
 use crate::core::ir::{ApiSurface, EnumDef, FunctionDef, TypeDef};
+use crate::e2e::codegen::client_factory::{call_client_factory, php_factory};
 
 /// `e2e` with each covered language added to `skip_languages` of the calls its binding cannot make,
 /// which is what every test and snippet renderer already honors.
@@ -34,7 +35,8 @@ pub(crate) fn skip_omitted_calls<'a>(
             let Some(name) = call.core_lookup_name(&key).map(Cow::into_owned) else {
                 continue;
             };
-            if leaves_out(&api, &omitted, &name, call, &key) {
+            // Read from the config as written: what a call inherits is what the renderers see.
+            if leaves_out(&api, &omitted, &name, has_client(e2e, call, &key)) {
                 tracing::warn!(
                     language = %key,
                     function = %name,
@@ -47,20 +49,19 @@ pub(crate) fn skip_omitted_calls<'a>(
     Cow::Owned(narrowed)
 }
 
+/// Whether the renderers of `language` call `call` as a method of a client.
+fn has_client(e2e: &E2eConfig, call: &CallConfig, language: &str) -> bool {
+    if language == "php" {
+        php_factory(e2e, call).is_some_and(|factory| !factory.is_empty())
+    } else {
+        call_client_factory(e2e, call, language).is_some()
+    }
+}
+
 /// Whether the binding of `language` lacks the item `call` names: a free function, or with a client
 /// factory or no such function, a method that every owner of that name leaves out.
-fn leaves_out(
-    api: &ApiSurface,
-    omitted: &[(Option<&str>, &str)],
-    name: &str,
-    call: &CallConfig,
-    language: &str,
-) -> bool {
+fn leaves_out(api: &ApiSurface, omitted: &[(Option<&str>, &str)], name: &str, has_client: bool) -> bool {
     let name = name.rsplit("::").next().unwrap_or_default();
-    let has_client = call
-        .overrides
-        .get(language)
-        .is_some_and(|over| over.client_factory.is_some());
     if !has_client && api.functions.iter().any(|function| function.name == name) {
         return omitted.contains(&(None, name));
     }

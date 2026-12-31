@@ -9,6 +9,9 @@ pub struct Input { pub size: u32 }
 
 pub fn counted(value: &std::rc::Rc<Input>) -> u32 { todo!() }
 pub fn plain(value: u32) -> u32 { todo!() }
+
+pub struct Engine;
+impl Engine { pub fn counted(&self, value: u32) -> u32 { todo!() } }
 ";
 
 fn generated_tests(language: &str) -> String {
@@ -17,6 +20,11 @@ fn generated_tests(language: &str) -> String {
 
 /// `naming` writes how the call table of one item names its function.
 fn generated_tests_naming(language: &str, naming: impl Fn(&str) -> String) -> String {
+    generated_tests_with(language, "", naming)
+}
+
+/// `default_override` is added to the default call's override table of `language`.
+fn generated_tests_with(language: &str, default_override: &str, naming: impl Fn(&str) -> String) -> String {
     let root = tempfile::tempdir().expect("tempdir");
     let source = root.path().join("lib.rs");
     std::fs::write(&source, SOURCE).expect("write source");
@@ -38,6 +46,9 @@ fn generated_tests_naming(language: &str, naming: impl Fn(&str) -> String) -> St
          [crates.e2e]\nfixtures = '{}'\noutput = \"e2e\"\nlanguages = [\"{language}\"]\n[crates.e2e.call]\nfunction = \"plain\"\n",
         fixtures.display()
     );
+    if !default_override.is_empty() {
+        toml.push_str(&format!("[crates.e2e.call.overrides.{language}]\n{default_override}\n"));
+    }
     for name in ["counted", "plain"] {
         toml.push_str(&format!(
             "[crates.e2e.calls.{name}]\n{}\nresult_var = \"result\"\n\
@@ -71,6 +82,28 @@ fn should_find_an_item_named_only_by_a_language_override() {
 
     assert!(python.contains("plain_case"), "{python}");
     assert!(!python.contains("counted_case"), "{python}");
+}
+
+#[test]
+fn should_call_the_method_when_the_client_factory_is_inherited_from_the_default_call() {
+    for (language, factory) in [("python", "client_factory"), ("php", "php_client_factory")] {
+        let inherited = format!("{factory} = \"make_engine\"");
+        let output = generated_tests_with(language, &inherited, |name| format!("function = \"{name}\""));
+
+        assert!(output.to_lowercase().contains("counted"), "{language}: {output}");
+    }
+}
+
+#[test]
+fn should_skip_the_free_function_when_the_call_opts_out_of_the_client_factory() {
+    for (language, factory) in [("python", "client_factory"), ("php", "php_client_factory")] {
+        let inherited = format!("{factory} = \"make_engine\"");
+        let output = generated_tests_with(language, &inherited, |name| {
+            format!("function = \"{name}\"\noverrides.{language}.{factory} = \"\"")
+        });
+
+        assert!(!output.to_lowercase().contains("counted"), "{language}: {output}");
+    }
 }
 
 #[test]
