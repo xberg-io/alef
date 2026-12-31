@@ -17,7 +17,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `Extension::transform_service_api_files` (#1432).
 - `alef test --e2e --coverage` instruments the project's own `e2e` commands for Python (pytest-cov), Ruby (`Coverage`),
   C# (coverlet) and Java (JaCoCo), so these need no `e2e_coverage` command. The report names repository paths. The
-  generated e2e projects depend on `pytest-cov` and `coverlet.collector`: run `alef e2e generate` once (#1297).
+  generated e2e projects depend on `pytest-cov` and `coverlet.collector`: run `alef e2e generate` once. The README
+  section "Binding coverage" shows the `alef.toml` setup (#1297).
 - Python: a unit variant of an enum that also has data variants is a class attribute, such as `Backend.CPU`, and is
   declared in the `.pyi` (#1357). Without `PartialEq` on the Rust enum, `==` is identity comparison, so a variant a
   method or function returns does not equal `Backend.CPU`.
@@ -73,6 +74,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   a borrowed parameter. Whether a call is a client method follows the factory the renderers use (#1412).
 - PHP: a data enum that derives `Serialize` without `Deserialize` is returned as JSON and no longer needs `Debug`
   (#1412).
+- Python: a free function taking an optional DTO that implements `Default` compiles; the generated binding wrapped the
+  value in `Some` twice (#1476).
+- E2e: a `[crates.e2e.call]` without a `module` imports the name each binding is published under, not an empty one,
+  and writes a valid Python `pyproject.toml`. The brew suite runs the binary named after the crate (#1477).
+- Go: the e2e tests type a `json_object` argument without `options_type` from the Rust signature, instead of passing a
+  string (#1478).
+- Go: a module path ending in a keyword, such as `.../go`, takes the package name from the crate name instead of
+  generating `package go` (#1479).
 - Node: generation fails, naming the item, for a method of an opaque type that takes a DTO or a list of DTOs by `&mut`.
   Node and Python: the same for a free function, and Python for an opaque method, that takes a list of DTOs or an
   optional DTO by `&mut`. The generated binding did not compile.

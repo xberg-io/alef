@@ -4,6 +4,7 @@
 //! languages from JSON fixture files. Each project is self-contained with
 //! build files, test files, and local package references.
 
+mod call_module_defaults;
 mod cfg_gate;
 pub mod codegen;
 pub mod config;
@@ -225,6 +226,7 @@ fn generate_e2e_with_extensions(
     extensions: &[Box<dyn crate::Extension>],
     log: &DiagnosticLog,
 ) -> Result<(Vec<GeneratedFile>, Option<anyhow::Error>)> {
+    let e2e_config = &*call_module_defaults::with_default_call_modules(e2e_config, config);
     let projected_errors = crate::codegen::binding_projection::project_errors(api.errors);
     let api = FixtureApi {
         errors: projected_errors.as_ref(),
