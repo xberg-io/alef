@@ -39,7 +39,6 @@ pub(super) fn assembly_has_registry_mutating_fixture(
 }
 
 pub(super) fn render_csproj(
-    pkg_name: &str,
     nuget_package_id: &str,
     pkg_path: &str,
     pkg_version: &str,
@@ -96,7 +95,7 @@ pub(super) fn render_csproj(
             pkg_ref => pkg_ref,
             extras_block => extras_block,
             coverlet_version => coverlet_version,
-            namespace => pkg_name,
+            native_dir => pkg_path.rsplit_once('/').map_or(".", |(directory, _)| directory),
             microsoft_net_test_sdk_version => tv::nuget::MICROSOFT_NET_TEST_SDK,
             xunit_version => tv::nuget::XUNIT,
             xunit_runner_version => tv::nuget::XUNIT_RUNNER_VISUALSTUDIO,
@@ -297,7 +296,6 @@ mod tests {
 
         let output = render_csproj(
             "MyLib",
-            "MyLib",
             "../../packages/csharp/MyLib/MyLib.csproj",
             "0.1.0",
             crate::e2e::config::DependencyMode::Local,
@@ -328,7 +326,6 @@ mod tests {
 
         let output = render_csproj(
             "MyLib",
-            "MyLib",
             "../../packages/csharp/MyLib/MyLib.csproj",
             "0.1.0",
             crate::e2e::config::DependencyMode::Local,
@@ -358,7 +355,6 @@ mod tests {
 
         let output = render_csproj(
             "MyLib",
-            "MyLib",
             "../../packages/csharp/MyLib/MyLib.csproj",
             "0.1.0",
             crate::e2e::config::DependencyMode::Local,
@@ -373,7 +369,6 @@ mod tests {
     #[test]
     fn test_render_csproj_without_extras() {
         let output = render_csproj(
-            "MyLib",
             "MyLib",
             "../../packages/csharp/MyLib/MyLib.csproj",
             "0.1.0",
@@ -433,7 +428,6 @@ mod tests {
         .expect("write sample project");
         let project = render_csproj(
             "Sample",
-            "Sample",
             "../library/Sample.csproj",
             "0.1.0",
             crate::e2e::config::DependencyMode::Local,
@@ -459,7 +453,6 @@ mod tests {
 
         let output = render_csproj(
             "MyLib",
-            "MyLib",
             "../../packages/csharp/MyLib/MyLib.csproj",
             "0.1.0",
             crate::e2e::config::DependencyMode::Local,
@@ -482,7 +475,6 @@ mod tests {
         );
 
         let output = render_csproj(
-            "MyLib",
             "Vendor.MyLib",
             "../../packages/csharp/MyLib/MyLib.csproj",
             "0.1.0",
@@ -508,7 +500,6 @@ mod tests {
         // the package on nuget.org (regression: previously used the project name and hit
         // NU1101 "Unable to find package").
         let output = render_csproj(
-            "MyLib",
             "MyOrg.MyLib",
             "../../packages/csharp/MyLib/MyLib.csproj",
             "1.0.0-rc.26",
@@ -540,7 +531,6 @@ mod tests {
             .insert("Moq".to_string(), ExtraDepSpec::Simple("4.16.0".to_string()));
 
         let output = render_csproj(
-            "MyLib",
             "MyLib",
             "../../packages/csharp/MyLib/MyLib.csproj",
             "0.1.0",
@@ -588,7 +578,7 @@ mod tests {
 
         let render = |mode, extras: Option<&ManifestExtras>| {
             let project = "../../packages/csharp/MyLib/MyLib.csproj";
-            render_csproj("MyLib", "MyLib", project, "0.1.0", mode, extras)
+            render_csproj("MyLib", project, "0.1.0", mode, extras)
         };
         let references = |output: &str| output.matches("Include=\"coverlet.collector\"").count();
         let mut extras = ManifestExtras::default();
@@ -614,7 +604,6 @@ mod tests {
 
         let output1 = render_csproj(
             "MyLib",
-            "MyLib",
             "../../packages/csharp/MyLib/MyLib.csproj",
             "0.1.0",
             crate::e2e::config::DependencyMode::Local,
@@ -622,7 +611,6 @@ mod tests {
         );
 
         let output2 = render_csproj(
-            "MyLib",
             "MyLib",
             "../../packages/csharp/MyLib/MyLib.csproj",
             "0.1.0",
@@ -645,5 +633,21 @@ mod tests {
             output.contains("psi.Environment[\"ALEF_MOCK_ALT_HOST\"] = \"alt-host-from-config.test\""),
             "TestSetup.cs must set ALEF_MOCK_ALT_HOST to the configured alt_host, got: {output}"
         );
+    }
+
+    #[test]
+    fn native_libraries_are_copied_from_beside_the_referenced_project() {
+        let output = render_csproj(
+            "MyLib",
+            "../../packages/csharp/Custom/Custom.csproj",
+            "0.1.0",
+            crate::e2e::config::DependencyMode::Local,
+            None,
+        );
+        assert!(
+            output.contains("Include=\"../../packages/csharp/Custom/runtimes/osx-arm64/native/*\""),
+            "{output}"
+        );
+        assert!(!output.contains("packages/csharp/MyLib/runtimes"), "{output}");
     }
 }

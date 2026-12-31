@@ -143,7 +143,6 @@ impl E2eCodegen for CSharpCodegen {
         files.push(GeneratedFile {
             path: output_base.join(&csproj_name),
             content: render_csproj(
-                &pkg_name,
                 &nuget_package_id,
                 &pkg_path,
                 &pkg_version,

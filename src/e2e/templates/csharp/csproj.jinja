@@ -35,23 +35,23 @@
   </ItemGroup>
 
   <ItemGroup>
-    <None Include="../../packages/csharp/{{ namespace }}/runtimes/osx-arm64/native/*"
+    <None Include="{{ native_dir }}/runtimes/osx-arm64/native/*"
           Condition="$([System.Runtime.InteropServices.RuntimeInformation]::IsOSPlatform($([System.Runtime.InteropServices.OSPlatform]::OSX))) And '$([System.Runtime.InteropServices.RuntimeInformation]::OSArchitecture)' == 'Arm64'"
           CopyToOutputDirectory="PreserveNewest"
           Link="%(Filename)%(Extension)" />
-    <None Include="../../packages/csharp/{{ namespace }}/runtimes/linux-x64/native/*"
+    <None Include="{{ native_dir }}/runtimes/linux-x64/native/*"
           Condition="$([System.Runtime.InteropServices.RuntimeInformation]::IsOSPlatform($([System.Runtime.InteropServices.OSPlatform]::Linux))) And '$([System.Runtime.InteropServices.RuntimeInformation]::OSArchitecture)' == 'X64'"
           CopyToOutputDirectory="PreserveNewest"
           Link="%(Filename)%(Extension)" />
-    <None Include="../../packages/csharp/{{ namespace }}/runtimes/linux-arm64/native/*"
+    <None Include="{{ native_dir }}/runtimes/linux-arm64/native/*"
           Condition="$([System.Runtime.InteropServices.RuntimeInformation]::IsOSPlatform($([System.Runtime.InteropServices.OSPlatform]::Linux))) And '$([System.Runtime.InteropServices.RuntimeInformation]::OSArchitecture)' == 'Arm64'"
           CopyToOutputDirectory="PreserveNewest"
           Link="%(Filename)%(Extension)" />
-    <None Include="../../packages/csharp/{{ namespace }}/runtimes/win-x64/native/*"
+    <None Include="{{ native_dir }}/runtimes/win-x64/native/*"
           Condition="$([System.Runtime.InteropServices.RuntimeInformation]::IsOSPlatform($([System.Runtime.InteropServices.OSPlatform]::Windows))) And '$([System.Runtime.InteropServices.RuntimeInformation]::OSArchitecture)' == 'X64'"
           CopyToOutputDirectory="PreserveNewest"
           Link="%(Filename)%(Extension)" />
-    <None Include="../../packages/csharp/{{ namespace }}/runtimes/win-arm64/native/*"
+    <None Include="{{ native_dir }}/runtimes/win-arm64/native/*"
           Condition="$([System.Runtime.InteropServices.RuntimeInformation]::IsOSPlatform($([System.Runtime.InteropServices.OSPlatform]::Windows))) And '$([System.Runtime.InteropServices.RuntimeInformation]::OSArchitecture)' == 'Arm64'"
           CopyToOutputDirectory="PreserveNewest"
           Link="%(Filename)%(Extension)" />
