@@ -84,8 +84,9 @@ pub(super) fn render_test_case(
     let description = fixture.description.replace('"', "\\\"");
 
     let _ = writeln!(out, "test_that(\"{test_name}: {description}\", {{");
+    let mut calls = String::new();
     let mut teardown = render_call(
-        out,
+        &mut calls,
         fixture,
         e2e_config,
         default_result_is_simple,
@@ -112,19 +113,21 @@ pub(super) fn render_test_case(
         ));
         crate::e2e::codegen::error_path_assertions::emit_runtime(&mut body, &step, "  # ", "r");
         // ~keep `local` gives the step its own variables, inside the same test.
-        let _ = writeln!(out, "  local({{");
+        let _ = writeln!(calls, "  local({{");
         for line in body.lines() {
             let indent = if line.is_empty() { "" } else { "  " };
-            let _ = writeln!(out, "{indent}{line}");
+            let _ = writeln!(calls, "{indent}{line}");
         }
-        let _ = writeln!(out, "  }})");
+        let _ = writeln!(calls, "  }})");
     }
 
-    // Trait-bridge teardown runs after the last call, once per backend.
+    // Trait-bridge teardown, once per backend. `on.exit` runs it after the last call also
+    // when an expectation or a call fails. ~keep
     let mut seen = std::collections::HashSet::new();
     for line in teardown.lines().filter(|line| seen.insert(*line)) {
-        let _ = writeln!(out, "{line}");
+        let _ = writeln!(out, "  on.exit({}, add = TRUE)", line.trim());
     }
+    out.push_str(&calls);
     let _ = writeln!(out, "}})");
 }
 
@@ -219,6 +222,7 @@ fn render_call(
             fixture,
             config,
             type_defs,
+            enums,
             setup_lines: &mut setup_lines,
             teardown_block: &mut teardown_block,
         },

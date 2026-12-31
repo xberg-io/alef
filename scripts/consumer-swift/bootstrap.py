@@ -12,7 +12,7 @@ from receipts import sha
 # Generation formatters, each installed from the mise config that pins it: the consumer's poly, and
 # cargo-sort from the candidate, as xberg's mise.toml pins no cargo-sort. ~keep
 MISE_TOOLS = [
-    ("xberg", "github:Goldziher/poly", "poly"),
+    ("xberg", "github:polylint/polylint", "poly"),
     ("alef", "github:DevinR528/cargo-sort", "cargo-sort"),
 ]
 

@@ -154,7 +154,7 @@ pub(crate) fn rewrap(param: &ParamDef, opaque_types: &AHashSet<String>, plain: S
 }
 
 /// Whether the backend of `language` calls the core crate from Rust with arguments it converts.
-fn covers(language: Language) -> bool {
+pub(crate) fn covers(language: Language) -> bool {
     matches!(
         language,
         Language::Python

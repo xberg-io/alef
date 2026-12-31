@@ -593,27 +593,11 @@ pub fn render_test_file(
             }
         }
 
-        // Collect unregister function names for trait bridge cleanup (Node.js only).
-        if lang == "node" {
-            for fixture in fixtures.iter().filter(|f| !f.is_http_test()) {
-                // Trait-bridge args are declared on the fixture or on its call.
-                let call = e2e_config.resolve_call_for_fixture(
-                    fixture.call.as_deref(),
-                    &fixture.id,
-                    &fixture.resolved_category(),
-                    &fixture.tags,
-                    &fixture.input,
-                );
-                for arg in fixture.resolved_args(call) {
-                    if arg.arg_type == "test_backend"
-                        && let Some(unregister_fn) = arg
-                            .trait_name
-                            .as_deref()
-                            .and_then(|trait_name| node_unregister_name(config, trait_name))
-                        && !imports.contains(&unregister_fn)
-                    {
-                        imports.push(unregister_fn);
-                    }
+        // Collect unregister function names for trait bridge cleanup.
+        for fixture in fixtures.iter().filter(|f| !f.is_http_test()) {
+            for (unregister_fn, _) in registered_backends(fixture, e2e_config, config, lang) {
+                if !imports.contains(&unregister_fn) {
+                    imports.push(unregister_fn);
                 }
             }
         }

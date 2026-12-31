@@ -580,6 +580,7 @@ fn render_data_argument(
     context: GoArgsContext<'_>,
     sink: &mut GoArgSink<'_>,
 ) -> anyhow::Result<()> {
+    let context = with_declared_json_object_type(arg, arg_index, context);
     let GoArgsContext {
         import_alias,
         options_type,
@@ -605,7 +606,9 @@ fn render_data_argument(
     // `options_type`). When none of the three is set the old code fell through to a bare
     // JSON string literal spliced against whatever the parameter really is; the IR knows
     // that name, so it is the last resort rather than nothing. ~keep
-    let json_object_type = json_object_go_type(arg, options_type).or(declared_type_name);
+    // The test-file emitters get a non-list type from `with_declared_json_object_type`; the
+    // element type a list unwraps to is not the type of its null value. ~keep
+    let json_object_type = json_object_go_type(arg, options_type).or(declared_type_name.filter(|_| native_dtos));
     // Spelling a typed Go literal is the native-DTO mode's business. The test-file
     // emitters unmarshal their argument values from JSON instead, so a declared type
     // gives them nothing to render and must not change what they emit. ~keep
@@ -619,6 +622,51 @@ fn render_data_argument(
     };
 
     dispatch_data_argument(arg, val, render_context, context, sink)
+}
+
+/// A `json_object` argument with no hand-authored type takes the one the IR declares for its
+/// parameter, with that parameter's pointer-ness, so it is passed as the struct the binding
+/// expects instead of as a JSON string.
+fn with_declared_json_object_type<'a>(
+    arg: &crate::e2e::config::ArgMapping,
+    arg_index: usize,
+    context: GoArgsContext<'a>,
+) -> GoArgsContext<'a> {
+    let Some((type_name, is_pointer)) =
+        declared_json_object_type(arg, arg_index, context.options_type, context.target, context.type_defs)
+    else {
+        return context;
+    };
+    GoArgsContext {
+        options_type: Some(type_name),
+        options_ptr: is_pointer,
+        ..context
+    }
+}
+
+/// The IR type of a `json_object` argument the config names no type for, and whether the Go
+/// binding takes it by pointer.
+fn declared_json_object_type<'a>(
+    arg: &crate::e2e::config::ArgMapping,
+    arg_index: usize,
+    options_type: Option<&str>,
+    target: crate::e2e::codegen::call_ir::TargetParams<'a>,
+    type_defs: &[crate::core::ir::TypeDef],
+) -> Option<(&'a str, bool)> {
+    if arg.arg_type != "json_object" || json_object_go_type(arg, options_type).is_some() {
+        return None;
+    }
+    let param = target.param_for(&arg.name, arg_index)?;
+    let type_name = super::ir_signature::go_ir_named_type(&param.ty)?;
+    let opaque_names = type_defs
+        .iter()
+        .filter(|type_def| type_def.is_opaque)
+        .map(|type_def| type_def.name.as_str())
+        .collect();
+    Some((
+        type_name,
+        super::ir_signature::go_options_param_is_pointer(param, &opaque_names),
+    ))
 }
 
 /// The rendering arms every `args` entry reaching [`render_data_argument`] falls into, once its

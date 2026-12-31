@@ -25,6 +25,11 @@ pub(super) fn append(
         let helper = format!("follow_up_{}_{fn_name}", index + 1);
         let mut rendered = String::new();
         render_call(&mut rendered, &step)?;
+        let stub = super::test_backend::stub_id(&fixture.id, index + 1);
+        rendered = rendered.replace(
+            &super::test_backend::vtable_name(&fixture.id),
+            &super::test_backend::vtable_name(&stub),
+        );
         let renamed = format!("static void {helper}(void) {{");
         anyhow::ensure!(
             rendered.contains(&declaration),

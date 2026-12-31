@@ -118,6 +118,116 @@ fn zig_json_default_for_type(return_type: &crate::core::ir::TypeRef) -> String {
     }
 }
 
+/// The name the stub registers under: `input.backend.name`, `input.name`, or `test`.
+pub(super) fn backend_name(fixture: &crate::e2e::fixture::Fixture) -> String {
+    fixture
+        .input
+        .get("backend")
+        .and_then(|backend| backend.get("name"))
+        .or_else(|| fixture.input.get("name"))
+        .and_then(|value| value.as_str())
+        .unwrap_or("test")
+        .to_string()
+}
+
+/// The Zig expression for a method whose return the fixture authors, or whose named type needs
+/// the IR to have a default. `None` keeps the type's plain default. ~keep
+fn authored_return(
+    fixture: &crate::e2e::fixture::Fixture,
+    method: &crate::core::ir::MethodDef,
+    ret_ty: &str,
+    (types, enums): (&[crate::core::ir::TypeDef], &[crate::core::ir::EnumDef]),
+) -> Option<String> {
+    use crate::core::ir::TypeRef;
+    use crate::e2e::escape::escape_zig;
+    use serde_json::Value;
+
+    let authored = crate::e2e::codegen::stub_returns::authored(fixture, &method.name);
+    if authored.is_none() && !matches!(method.return_type, TypeRef::Named(_)) {
+        return None;
+    }
+    // A duration returned as itself counts milliseconds on the C ABI; serde's form is only for
+    // the fields of a struct.
+    let bare = match &method.return_type {
+        TypeRef::Optional(inner) => inner.as_ref(),
+        ty => ty,
+    };
+    let value = match authored {
+        Some(value) if *bare == TypeRef::Duration => value.clone(),
+        _ => match crate::e2e::codegen::stub_returns::wire::value(fixture, method, types, enums) {
+            Ok(value) => value,
+            Err(reason) => return Some(format!("@panic(\"{}\")", escape_zig(&reason))),
+        },
+    };
+    Some(match (ret_ty, &value) {
+        (_, Value::Null) => "null".to_string(),
+        ("i32", Value::Bool(flag)) => u8::from(*flag).to_string(),
+        ("bool", Value::Bool(flag)) => flag.to_string(),
+        (ret_ty, value) if ret_ty.ends_with("u8") && ret_ty.contains("const") => {
+            // Text and bytes cross as they are, everything else as JSON text.
+            let as_is = matches!(
+                method.return_type,
+                TypeRef::String | TypeRef::Char | TypeRef::Path | TypeRef::Bytes
+            ) || crate::backends::ffi::trait_bridge::returns_byte_buffer(&method.return_type);
+            let text = match value {
+                Value::String(text) if as_is => text.clone(),
+                other => other.to_string(),
+            };
+            format!("\"{}\"", escape_zig(&text))
+        }
+        (_, value) => value.to_string(),
+    })
+}
+
+/// Declare, at the top of the test function that starts at `start`, the unregistration of every
+/// backend the fixture's calls register, so that it also runs when an expectation fails.
+pub(super) fn insert_unregister_defers(
+    out: &mut String,
+    start: usize,
+    fixture: &crate::e2e::fixture::Fixture,
+    e2e_config: &crate::e2e::config::E2eConfig,
+    config: &crate::core::config::ResolvedCrateConfig,
+    module_name: &str,
+) {
+    let mut defers: Vec<String> = Vec::new();
+    for call_fixture in crate::e2e::codegen::follow_up::with_follow_up_steps(fixture) {
+        let call = e2e_config.resolve_call_for_fixture(
+            call_fixture.call.as_deref(),
+            &call_fixture.id,
+            &call_fixture.resolved_category(),
+            &call_fixture.tags,
+            &call_fixture.input,
+        );
+        for arg in call_fixture.resolved_args(call) {
+            let bridge = config
+                .trait_bridges_for(crate::core::config::Language::Zig)
+                .find(|bridge| Some(&bridge.trait_name) == arg.trait_name.as_ref());
+            if arg.arg_type != "test_backend" || bridge.is_none_or(|bridge| bridge.unregister_fn.is_none()) {
+                continue;
+            }
+            let Some(bridge) = bridge else { continue };
+            let defer = format!(
+                "    defer {module_name}.unregister_{}(\"{}\") catch {{}};\n",
+                bridge.trait_name.to_snake_case(),
+                crate::e2e::escape::escape_zig(&backend_name(&call_fixture))
+            );
+            if !defers.contains(&defer) {
+                defers.push(defer);
+            }
+        }
+    }
+    if defers.is_empty() {
+        return;
+    }
+    let Some(header) = out[start..].find("test \"").map(|at| start + at) else {
+        return;
+    };
+    let Some(body) = out[header..].find('\n').map(|at| header + at + 1) else {
+        return;
+    };
+    out.insert_str(body, &defers.concat());
+}
+
 /// Deterministic name of the `out_error` pointer variable a `test_backend` arg's
 /// stub setup declares in [`emit_test_backend_inner`]. Call-site codegen (the
 /// register-shaped call in `test_file.rs`) needs the exact same name to read the
@@ -137,8 +247,10 @@ pub(super) fn emit_test_backend_with_excluded(
     methods: &[&crate::core::ir::MethodDef],
     fixture: &crate::e2e::fixture::Fixture,
     excluded_types: &std::collections::HashSet<&str>,
+    types: &[crate::core::ir::TypeDef],
+    enums: &[crate::core::ir::EnumDef],
 ) -> TestBackendEmission {
-    emit_test_backend_inner(trait_bridge, methods, fixture, excluded_types)
+    emit_test_backend_inner(trait_bridge, methods, fixture, excluded_types, (types, enums))
 }
 
 /// Emit a Zig test backend stub.
@@ -159,7 +271,7 @@ pub fn emit_test_backend(
     fixture: &crate::e2e::fixture::Fixture,
 ) -> TestBackendEmission {
     let excluded_types = std::collections::HashSet::new();
-    emit_test_backend_inner(trait_bridge, methods, fixture, &excluded_types)
+    emit_test_backend_inner(trait_bridge, methods, fixture, &excluded_types, (&[], &[]))
 }
 
 /// Internal implementation of test backend emission with excluded type handling.
@@ -168,6 +280,7 @@ fn emit_test_backend_inner(
     methods: &[&crate::core::ir::MethodDef],
     fixture: &crate::e2e::fixture::Fixture,
     excluded_types: &std::collections::HashSet<&str>,
+    ir: (&[crate::core::ir::TypeDef], &[crate::core::ir::EnumDef]),
 ) -> TestBackendEmission {
     use crate::codegen::defaults::language_defaults;
     use crate::core::ir::TypeRef;
@@ -178,6 +291,7 @@ fn emit_test_backend_inner(
     let var_name = format!("stub_{id_snake}");
     let vtable_var = format!("vtable_{id_snake}");
     let trait_snake = trait_bridge.trait_name.to_snake_case();
+    let backend_name = crate::e2e::escape::escape_zig(&backend_name(fixture));
 
     let mut setup = String::new();
 
@@ -198,7 +312,7 @@ fn emit_test_backend_inner(
             if method.name == "name" {
                 let _ = writeln!(
                     setup,
-                    "    pub fn {method_snake}() ?[*:0]const u8 {{ return \"test\"; }}"
+                    "    pub fn {method_snake}() ?[*:0]const u8 {{ return \"{backend_name}\"; }}"
                 );
             } else if method.name == "version" {
                 let _ = writeln!(
@@ -267,6 +381,8 @@ fn emit_test_backend_inner(
         };
         let _ = _defaults; // unused but imported for future use
 
+        let default_val = authored_return(fixture, method, &ret_ty, ir).unwrap_or(default_val);
+
         // Build Zig parameter list (self first using @This(), then method params).
         // Zig does not allow using a type name inside its own definition, so use @This().
         let mut params = vec!["_: *@This()".to_string()];
@@ -322,7 +438,7 @@ fn emit_test_backend_inner(
     // `<binding>.register_fn("test", vtable, &stub, @ptrCast(&out_err))`
     // The caller places arg_expr into args_str, which is used as the full argument list
     // of the top-level `{module}.{register_fn}(args_str)` call.
-    let arg_expr = format!("\"test\", {vtable_var}, &{var_name}, @ptrCast(&{out_err_var})");
+    let arg_expr = format!("\"{backend_name}\", {vtable_var}, &{var_name}, @ptrCast(&{out_err_var})");
 
     TestBackendEmission {
         setup_block: setup,

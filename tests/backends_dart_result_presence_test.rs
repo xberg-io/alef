@@ -195,10 +195,14 @@ fn should_free_a_string_parameter_on_the_gates_early_return() {
 
     let generated = render(&surface(vec![func]));
 
+    let body = &generated[generated.find("int? port(").expect("wrapper")..];
+    let early_return = body.find("return null;").expect("the gate returns early");
+    let teardown = body
+        .find("  } finally {\n    calloc.free(nameNative);\n")
+        .expect("the parameter is freed in `finally`");
     assert!(
-        generated.contains("    calloc.free(nameNative);\n    return null;\n"),
-        "the gate returns early, so it must run the teardown the wrapper would have run after \
-         the call; got:\n{generated}"
+        body.find("  try {\n").is_some_and(|try_start| try_start < early_return) && early_return < teardown,
+        "the gate returns early, so it must return from inside the `try` whose `finally` frees; got:\n{generated}"
     );
 }
 

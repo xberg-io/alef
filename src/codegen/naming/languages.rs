@@ -158,16 +158,23 @@ pub fn go_param_name(name: &str) -> String {
 }
 
 /// Derive the Go package name from the last segment of a Go module path (fallback for when
-/// `[go] package_name` is unset; prefer `ResolvedCrateConfig::go_package_name`).
+/// `[go] package_name` is unset; prefer `ResolvedCrateConfig::go_package_name`). Returns
+/// `"binding"` when that segment cannot name a package.
 pub fn go_package_name_from_module(module_path: &str) -> String {
-    // ~keep `split` always yields at least one item, so a plain `next_back().unwrap_or(...)`
-    // never reaches its fallback and an empty module path produced an empty (invalid) Go
-    // package name. Filter empty segments so the fallback is reachable.
     let last = module_path.split('/').rfind(|segment| !segment.is_empty());
-    match last {
-        Some(segment) => segment.replace('-', "").to_lowercase(),
-        None => "binding".to_string(),
-    }
+    last.and_then(go_package_name_candidate)
+        .unwrap_or_else(|| "binding".to_string())
+}
+
+/// The importable Go package name `segment` spells, if any. `package go` (any keyword) does not
+/// compile, and `main` and `init` cannot be imported.
+pub(crate) fn go_package_name_candidate(segment: &str) -> Option<String> {
+    let name = segment.replace('-', "").to_lowercase();
+    let is_identifier = name.starts_with(|c: char| c.is_alphabetic() || c == '_')
+        && name.chars().all(|c| c.is_alphanumeric() || c == '_');
+    let is_reserved =
+        matches!(name.as_str(), "_" | "main" | "init") || crate::core::keywords::GO_KEYWORDS.contains(&name.as_str());
+    (is_identifier && !is_reserved).then_some(name)
 }
 
 /// Derive the Go-exported error type name for a Rust error type: strips a leading

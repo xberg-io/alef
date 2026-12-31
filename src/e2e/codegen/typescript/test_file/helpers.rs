@@ -76,45 +76,51 @@ pub(super) fn ts_method_helper_import(method_name: &str) -> Option<String> {
     }
 }
 
-/// The napi export of the bridge registered for `trait_name`. There is none without
-/// `unregister_fn`.
-pub(in crate::e2e::codegen::typescript::test_file) fn node_unregister_name(
+/// The `(unregister function, backend name)` of each backend `fixture`'s calls register. A
+/// function the WASM build excludes is not exported, so there is nothing to call.
+pub(in crate::e2e::codegen::typescript::test_file) fn registered_backends(
+    fixture: &crate::e2e::fixture::Fixture,
+    e2e_config: &crate::e2e::config::E2eConfig,
     config: &crate::core::config::ResolvedCrateConfig,
-    trait_name: &str,
-) -> Option<String> {
-    config
-        .trait_bridges
-        .iter()
-        .find(|bridge| bridge.trait_name == trait_name)
-        .and_then(|bridge| bridge.unregister_fn.as_deref())
-        .map(crate::codegen::naming::to_node_name)
-}
-
-/// Unregister every stub bridge the setup lines bind, to clean up Rust-side state, then dispose
-/// the JS stub to release its TSFN references.
-pub(in crate::e2e::codegen::typescript::test_file) fn extract_bridge_cleanup(
-    setup_lines: &[String],
-    args: &[ArgMapping],
-    config: &crate::core::config::ResolvedCrateConfig,
-) -> String {
-    let mut cleanup_lines = Vec::new();
-    for arg in args.iter().filter(|arg| arg.arg_type == "test_backend") {
-        let var_name = format!("_bridge_{}", arg.name);
-        let declaration = format!("const {var_name} = ");
-        if !setup_lines.iter().any(|line| line.starts_with(&declaration)) {
-            continue;
+    lang: &str,
+) -> Vec<(String, String)> {
+    let language = if lang == "wasm" {
+        crate::core::config::Language::Wasm
+    } else {
+        crate::core::config::Language::Node
+    };
+    let excluded = |function: &str| {
+        lang == "wasm"
+            && config
+                .wasm
+                .as_ref()
+                .is_some_and(|wasm| wasm.exclude_functions.iter().any(|name| name == function))
+    };
+    let mut backends = Vec::new();
+    for call_fixture in crate::e2e::codegen::follow_up::with_follow_up_steps(fixture) {
+        let call = e2e_config.resolve_call_for_fixture(
+            call_fixture.call.as_deref(),
+            &call_fixture.id,
+            &call_fixture.resolved_category(),
+            &call_fixture.tags,
+            &call_fixture.input,
+        );
+        for arg in call_fixture.resolved_args(call) {
+            let unregister_fn = config
+                .trait_bridges_for(language)
+                .find(|bridge| arg.arg_type == "test_backend" && Some(&bridge.trait_name) == arg.trait_name.as_ref())
+                .and_then(|bridge| bridge.unregister_fn.as_deref())
+                .filter(|function| !excluded(function));
+            if let Some(unregister_fn) = unregister_fn {
+                let name = super::super::extract_backend_name_from_input(&call_fixture.input, &call_fixture.id);
+                let backend = (underscore_camel_case(unregister_fn), name);
+                if !backends.contains(&backend) {
+                    backends.push(backend);
+                }
+            }
         }
-        let unregister = arg
-            .trait_name
-            .as_deref()
-            .and_then(|trait_name| node_unregister_name(config, trait_name));
-        if let Some(unregister) = unregister {
-            // Unregister takes the plugin name, not the bridge object.
-            cleanup_lines.push(format!("await {unregister}({var_name}.name());"));
-        }
-        cleanup_lines.push(format!("await {var_name}.dispose();"));
     }
-    cleanup_lines.join("\n\t\t")
+    backends
 }
 
 /// Check whether any arg at index `idx` or later has a non-null value in `input`.

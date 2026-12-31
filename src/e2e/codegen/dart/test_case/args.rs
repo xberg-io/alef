@@ -16,7 +16,7 @@ use crate::e2e::codegen::scalar_element::{ScalarElement, scalar_element};
 use crate::e2e::config::ArgMapping;
 use crate::e2e::fixture::Fixture;
 
-use super::super::stubs::emit_test_backend;
+use super::super::stubs::{backend_name, emit_typed_test_backend};
 use super::super::values::{dart_scalar_list, escape_dart, mime_from_extension, type_name_to_create_from_json_dart};
 
 /// Read-only context threaded through per-argument Dart e2e call-arg rendering. Every field is
@@ -59,7 +59,7 @@ pub(super) fn build_args_and_setup(setup_lines: &mut Vec<String>, args: &mut Vec
                 continue;
             }
             "test_backend" => {
-                render_test_backend_arg(args, arg_def, ctx);
+                render_test_backend_arg(setup_lines, args, arg_def, ctx);
                 continue;
             }
             _ => {}
@@ -223,7 +223,12 @@ fn render_mock_url_list_arg(
     }
 }
 
-fn render_test_backend_arg(args: &mut Vec<String>, arg_def: &ArgMapping, ctx: &DartArgContext<'_>) {
+fn render_test_backend_arg(
+    setup_lines: &mut Vec<String>,
+    args: &mut Vec<String>,
+    arg_def: &ArgMapping,
+    ctx: &DartArgContext<'_>,
+) {
     let fixture = ctx.fixture;
     let config = ctx.config;
     let type_defs = ctx.type_defs;
@@ -238,7 +243,18 @@ fn render_test_backend_arg(args: &mut Vec<String>, arg_def: &ArgMapping, ctx: &D
             .find(|t| t.name == *trait_name)
             .map(|t| t.methods.iter().collect())
             .unwrap_or_default();
-        let emission = emit_test_backend(trait_bridge, &methods, fixture, enums);
+        let emission = emit_typed_test_backend(trait_bridge, &methods, fixture, type_defs, enums);
+        // The registry is process-global: `addTearDown` unregisters also when the test fails.
+        if !ctx.is_snippet
+            && let Some(unregister_fn) = trait_bridge.unregister_fn.as_deref()
+        {
+            setup_lines.push(format!(
+                "addTearDown(() => {}.{}('{}'));",
+                ctx.bridge_class,
+                heck::ToLowerCamelCase::to_lower_camel_case(unregister_fn),
+                escape_dart(&backend_name(fixture))
+            ));
+        }
         // Dart class definitions are emitted at module-level (before void main)
         // in stubs::collect_test_stub_classes, so we only push the instantiation here.
         args.push(emission.arg_expr);

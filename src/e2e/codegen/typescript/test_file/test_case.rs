@@ -663,12 +663,17 @@ fn render_call(
 
     let timeout_ms = fixture_timeout_ms(fixture);
 
-    // For NAPI (Node.js) trait bridge tests, generate cleanup to dispose bridges
-    let bridge_cleanup = if lang == "node" && has_trait_bridge {
-        extract_bridge_cleanup(&setup_lines, args, config)
+    // The test runs what its steps register, so it unregisters all of it. ~keep
+    let backends = if is_step {
+        Vec::new()
     } else {
-        String::new()
+        registered_backends(fixture, e2e_config, config, lang)
     };
+    let bridge_cleanup = backends
+        .iter()
+        .map(|(unregister, name)| format!("await {unregister}(\"{}\");", escape_js(name)))
+        .collect::<Vec<_>>()
+        .join("\n\t\t\t");
 
     // ~keep The `expects_error` branch of `typescript/test_function.jinja` renders the
     // `rejects` assertion and nothing else, so every other assertion on an error fixture — most

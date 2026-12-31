@@ -1,0 +1,12 @@
+/// Build a native value from `value`; the caller frees the handle.
+int _alefHandle(int Function(Pointer<Utf8>) fromJson, Object? value) {
+  final json = _alefJson(value).toNativeUtf8();
+  try {
+    final handle = fromJson(json);
+    if (handle == 0) _checkError();
+    return handle;
+  } finally {
+    calloc.free(json);
+  }
+}
+

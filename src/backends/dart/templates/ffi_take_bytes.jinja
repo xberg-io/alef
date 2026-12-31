@@ -1,0 +1,10 @@
+
+final void Function(Pointer<Uint8>, int, int) _alefFreeBytes = _lib.lookupFunction<
+    Void Function(Pointer<Uint8>, Size, Size), void Function(Pointer<Uint8>, int, int)>('{{ prefix }}_free_bytes');
+
+/// Copy bytes the library owns, then release them.
+Uint8List _alefTakeBytes(Pointer<Uint8> pointer, int length, int capacity) {
+  final copy = Uint8List.fromList(pointer.asTypedList(length));
+  _alefFreeBytes(pointer, length, capacity);
+  return copy;
+}

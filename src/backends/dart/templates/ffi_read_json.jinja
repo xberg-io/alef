@@ -1,0 +1,11 @@
+
+/// Decode JSON, keeping an integer past the range of `int` exact as a `BigInt`.
+Object? _alefDecode(String text) => jsonDecode(
+      text.replaceAllMapped(RegExp(r'"[^"\\]*(?:\\.[^"\\]*)*"|-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?'), (match) {
+        final token = match[0]!;
+        final wide = !token.startsWith('"') && !token.contains(RegExp('[.eE]')) && int.tryParse(token) == null;
+        return wide ? '"\\u0001$token"' : token;
+      }),
+      reviver: (key, value) =>
+          value is String && value.startsWith('\u0001') ? BigInt.parse(value.substring(1)) : value,
+    );

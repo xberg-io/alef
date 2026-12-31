@@ -1,0 +1,6 @@
+Map<String, Object?> _alefWire{{ name }}({{ name }} value) => <String, Object?>{
+{% for entry in entries %}
+      {{ entry.wire }}: {{ entry.value }},
+{% endfor %}
+    };
+

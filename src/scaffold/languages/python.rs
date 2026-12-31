@@ -413,6 +413,13 @@ pub(crate) fn scaffold_python(api: &ApiSurface, config: &ResolvedCrateConfig) ->
         _ => String::new(),
     };
 
+    let editable_profile_toml = config
+        .python
+        .as_ref()
+        .and_then(|python| python.editable_profile.clone())
+        .map(|profile| format!("editable-profile = {}\n", toml::Value::String(profile)))
+        .unwrap_or_default();
+
     let urls_line = meta
         .configured_repository
         .as_deref()
@@ -477,7 +484,7 @@ dev = {dev_group}
 
 [tool.maturin]
 profile = "release"
-module-name = "{python_package}.{module_name}"
+{editable_profile}module-name = "{python_package}.{module_name}"
 manifest-path = "../../crates/{crate_dir}-py/Cargo.toml"
 # abi3-py311 produces a single wheel per platform that loads on Python 3.11+,
 # avoiding a per-Python-version build matrix.
@@ -555,6 +562,7 @@ open-unpacking = false
         homepage = homepage_toml,
         dependencies = dependencies_toml,
         sdist_include = sdist_include_toml,
+        editable_profile = editable_profile_toml,
         urls_line = urls_line,
         python_package = python_package,
         module_name = module_name,

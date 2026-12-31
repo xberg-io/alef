@@ -83,7 +83,7 @@ impl E2eCodegen for BrewCodegen {
         &self,
         groups: &[FixtureGroup],
         e2e_config: &E2eConfig,
-        _config: &ResolvedCrateConfig,
+        config: &ResolvedCrateConfig,
         _type_defs: &[crate::core::ir::TypeDef],
         _enums: &[crate::core::ir::EnumDef],
         _functions: &[crate::core::ir::FunctionDef],
@@ -101,6 +101,11 @@ impl E2eCodegen for BrewCodegen {
             cli_flags,
             binary_name,
         } = BrewSettings::resolve(e2e_config);
+        let binary_name = if binary_name.is_empty() {
+            config.name.clone()
+        } else {
+            binary_name
+        };
 
         // Filter active groups (non-skipped fixtures).
         let active_groups: Vec<(&FixtureGroup, Vec<&Fixture>)> = groups

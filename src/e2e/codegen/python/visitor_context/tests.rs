@@ -452,6 +452,7 @@ fn python_config_excluding(exclude_types: &[&str]) -> crate::core::config::Pytho
         extra_dependencies: Default::default(),
         pip_dependencies: Vec::new(),
         sdist_include: Vec::new(),
+        editable_profile: None,
         readme: None,
         scaffold_output: None,
         rename_fields: Default::default(),

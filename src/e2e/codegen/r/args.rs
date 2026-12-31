@@ -55,6 +55,7 @@ pub(super) struct RArgsContext<'a> {
     pub(super) fixture: &'a Fixture,
     pub(super) config: &'a ResolvedCrateConfig,
     pub(super) type_defs: &'a [crate::core::ir::TypeDef],
+    pub(super) enums: &'a [crate::core::ir::EnumDef],
     pub(super) setup_lines: &'a mut Vec<String>,
     pub(super) teardown_block: &'a mut String,
 }
@@ -70,6 +71,7 @@ pub(super) fn build_args_string(
         fixture,
         config,
         type_defs,
+        enums,
         setup_lines,
         teardown_block,
     } = context;
@@ -251,8 +253,13 @@ pub(super) fn build_args_string(
                             .find(|t| t.name == *trait_name)
                             .map(|t| t.methods.iter().collect())
                             .unwrap_or_default();
-                        let emission =
-                            crate::e2e::codegen::emit_test_backend("r", trait_bridge, &methods, fixture, &[], "");
+                        let emission = super::stubs::emit_typed_test_backend(
+                            trait_bridge,
+                            &methods,
+                            fixture,
+                            type_defs,
+                            enums,
+                        );
                         // Emit the backend list definition before the call site.
                         if !emission.setup_block.is_empty() {
                             setup_lines.push(emission.setup_block.trim_end().to_string());
@@ -382,6 +389,7 @@ mod tests {
                 fixture: &fixture,
                 config: &config,
                 type_defs: &[],
+                enums: &[],
                 setup_lines: &mut setup_lines,
                 teardown_block: &mut teardown_block,
             },
@@ -439,6 +447,7 @@ mod tests {
                 fixture: &fixture.docs_call_fixture(),
                 config: &config,
                 type_defs: &[],
+                enums: &[],
                 setup_lines: &mut setup_lines,
                 teardown_block: &mut teardown_block,
             },
@@ -492,6 +501,7 @@ mod tests {
                 fixture: &fixture,
                 config: &config,
                 type_defs: &[],
+                enums: &[],
                 setup_lines: &mut setup_lines,
                 teardown_block: &mut teardown_block,
             },
@@ -534,6 +544,7 @@ mod tests {
                 fixture: &fixture,
                 config: &config,
                 type_defs: &[],
+                enums: &[],
                 setup_lines: &mut setup_lines,
                 teardown_block: &mut teardown_block,
             },
@@ -584,6 +595,7 @@ mod tests {
                 fixture: &fixture,
                 config: &config,
                 type_defs: &[],
+                enums: &[],
                 setup_lines: &mut setup_lines,
                 teardown_block: &mut teardown_block,
             },
@@ -641,6 +653,7 @@ mod tests {
                 fixture: &fixture,
                 config: &config,
                 type_defs: &[],
+                enums: &[],
                 setup_lines: &mut setup_lines,
                 teardown_block: &mut teardown_block,
             },
