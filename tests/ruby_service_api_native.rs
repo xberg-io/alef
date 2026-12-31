@@ -1,5 +1,7 @@
 //! Builds the generated Magnus service binding and drives the generated `service.rb` and RBS.
 
+#![cfg(unix)]
+
 #[path = "support/managed_tool.rs"]
 mod managed_tool;
 #[path = "support/mise_task.rs"]
@@ -469,7 +471,7 @@ fn write_fixture(directory: &Path) {
             "[package]\nname = \"sample_core_rb\"\nversion = \"0.1.0\"\nedition = \"2024\"\n\
              [lib]\ncrate-type = [\"cdylib\"]\n[dependencies]\nmagnus = \"{}\"\n\
              rb-sys = {{ version = \"{}\", default-features = false }}\n\
-             serde = {{ version = \"1\", features = [\"derive\"] }}\nserde_json = \"1\"\n\
+             serde_json = \"1\"\n\
              tokio = {{ version = \"1\", features = [\"rt-multi-thread\", \"sync\"] }}\n\
              sample_core = {{ path = \"core\" }}\n[profile.dev]\ndebug = 0\n[workspace]\n",
             alef::core::template_versions::cargo::MAGNUS,
@@ -507,7 +509,6 @@ fn write_fixture(directory: &Path) {
 }
 
 #[test]
-#[cfg(unix)]
 fn generated_ruby_service_registers_routes_and_serves_requests_concurrently() {
     let ruby = managed_tool::executable("ruby");
     let directory = tempfile::tempdir().expect("isolated native fixture dir");

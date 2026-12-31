@@ -9,6 +9,7 @@ use crate::test_support::toolchain;
 
 const C_LIBRARY: &str = r#"
 #include <inttypes.h>
+#include <math.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -26,10 +27,13 @@ char *demo_initial(const char *letter) { return strdup(letter); }
 char *demo_describe(int32_t flag, int32_t maybe_flag, uint32_t small, int8_t tiny, uint64_t wide,
                     uintptr_t size, int64_t big, double ratio, uint64_t wait, const char *letter,
                     const char *note) {
+    char number[32] = "nan";
+    // Any NaN means absent; glibc prints its sign bit, which the FFI crate's `is_nan` ignores. ~keep
+    if (!isnan(ratio)) snprintf(number, sizeof number, "%.1f", ratio);
     char *out = malloc(512);
     snprintf(out, 512,
-             "%d %d %" PRIu32 " %d %" PRIu64 " %" PRIuPTR " %" PRId64 " %.1f %" PRIu64 " %s %s",
-             flag, maybe_flag, small, tiny, wide, size, big, ratio, wait,
+             "%d %d %" PRIu32 " %d %" PRIu64 " %" PRIuPTR " %" PRId64 " %s %" PRIu64 " %s %s",
+             flag, maybe_flag, small, tiny, wide, size, big, number, wait,
              letter ? letter : "-", note ? note : "-");
     return out;
 }

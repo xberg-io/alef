@@ -249,7 +249,7 @@ fn write_fixture(directory: &Path) {
         &format!(
             "[package]\nname = \"sample_core_nif\"\nversion = \"0.1.0\"\nedition = \"2024\"\n\
              [lib]\ncrate-type = [\"cdylib\"]\n[dependencies]\nrustler = \"{}\"\n\
-             serde = {{ version = \"1\", features = [\"derive\"] }}\nserde_json = \"1\"\n\
+             serde_json = \"1\"\n\
              tokio = {{ version = \"1\", features = [\"rt-multi-thread\", \"sync\"] }}\n\
              sample_core = {{ path = \"core\" }}\n[profile.dev]\ndebug = 0\n[workspace]\n",
             alef::core::template_versions::cargo::RUSTLER,
