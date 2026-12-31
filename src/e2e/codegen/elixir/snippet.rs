@@ -18,10 +18,12 @@ pub(super) fn render_snippet_body(
 
 one_shot_snippet_renderer!(pub(super) render_snippet_body_with_ir -> Result<String>, render_in_session);
 
-fn snippet_module(override_config: Option<&CallOverride>, call: &CallConfig) -> String {
+fn snippet_module(override_config: Option<&CallOverride>, call: &CallConfig, base: &CallConfig) -> String {
     let raw_module = override_config
         .and_then(|value| value.module.as_deref())
-        .unwrap_or(&call.module);
+        .or_else(|| Some(call.module.as_str()).filter(|module| !module.is_empty()))
+        .or_else(|| base.overrides.get("elixir").and_then(|value| value.module.as_deref()))
+        .unwrap_or_default();
     if raw_module.contains('.') || raw_module.chars().next().is_some_and(char::is_uppercase) {
         raw_module.to_string()
     } else {
@@ -87,7 +89,7 @@ pub(super) fn render_in_session(
     call = crate::e2e::codegen::select_best_matching_call(call, e2e_config, fixture);
     let recipe = crate::e2e::codegen::recipe::ResolvedE2eCallRecipe::resolve(lang, fixture, call, type_defs);
     let override_config = recipe.override_config;
-    let module = snippet_module(override_config, call);
+    let module = snippet_module(override_config, call, &e2e_config.call);
     let is_streaming =
         crate::e2e::codegen::streaming_assertions::resolve_is_streaming(fixture, call.streaming_enabled());
     let request_type = adapter_request_type(config, call);

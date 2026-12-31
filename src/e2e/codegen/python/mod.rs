@@ -95,7 +95,11 @@ impl super::E2eCodegen for PythonE2eCodegen {
         });
 
         let python_pkg = e2e_config.resolve_package("python");
-        let default_pkg_name = e2e_config.call.module.replace('_', "-");
+        let default_pkg_name = if e2e_config.call.module.is_empty() {
+            crate::scaffold::naming::python_pip_name(config)
+        } else {
+            e2e_config.call.module.replace('_', "-")
+        };
         let pkg_name = python_pkg
             .as_ref()
             .and_then(|p| p.name.as_deref())

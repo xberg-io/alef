@@ -200,9 +200,11 @@ pub(super) fn render_test_function_with_facts(
             type_defs,
             enums,
             native_dtos: false,
-            // The test-file emitter threads no `CallIr`, so every argument keeps exactly the
-            // rendering it had before the `TargetParams` seam existed. ~keep
-            target: crate::e2e::codegen::call_ir::TargetParams::IrAbsent,
+            target: crate::e2e::codegen::call_ir::TargetParams::resolve(
+                call_config,
+                lang,
+                crate::e2e::codegen::call_ir::CallIr { functions, type_defs },
+            ),
         },
     )
     // The only refusal `build_args_and_setup` can raise comes from the native-DTO literal

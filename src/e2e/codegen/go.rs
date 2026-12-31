@@ -77,7 +77,8 @@ impl E2eCodegen for GoCodegen {
             .and_then(|o| o.module.as_ref())
             .cloned()
             .or_else(|| configured_go_module_path.clone())
-            .unwrap_or_else(|| call.module.clone());
+            .or_else(|| Some(call.module.clone()).filter(|module| !module.is_empty()))
+            .unwrap_or_else(|| config.go_module());
         let import_alias = overrides
             .and_then(|o| o.alias.as_ref())
             .cloned()
@@ -854,6 +855,8 @@ use test_function::fixture_has_go_callable;
 mod adapter_flatten_snippet_tests;
 #[cfg(test)]
 mod assertion_wildcard_element_tests;
+#[cfg(test)]
+mod declared_json_object_tests;
 #[cfg(test)]
 mod file_dto_tests;
 #[cfg(test)]

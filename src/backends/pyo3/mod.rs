@@ -15,6 +15,8 @@ mod kwarg_unpack_tests;
 #[cfg(test)]
 mod method_conversion_tests;
 #[cfg(test)]
+mod optional_dto_argument_tests;
+#[cfg(test)]
 mod plain_function_dataclass_return_conversion_tests;
 #[cfg(test)]
 mod plain_function_typed_error_conversion_tests;

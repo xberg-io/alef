@@ -405,6 +405,10 @@ fn go_package_name_from_module_takes_the_last_segment() {
         ("binding", "binding"),
         ("example.invalid/samplecrate", "samplecrate"),
         ("", "binding"),
+        ("github.com/org/covlib/go", "binding"),
+        ("github.com/org/covlib/main", "binding"),
+        ("gopkg.in/yaml.v2", "binding"),
+        ("github.com/org/covlib/v2", "v2"),
     ];
     for (module_path, expected) in cases {
         assert_eq!(

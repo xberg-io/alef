@@ -54,6 +54,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Python: a free function taking an optional DTO that implements `Default` compiles; the generated binding wrapped the
+  value in `Some` twice (#1476).
+- E2e: a `[crates.e2e.call]` without a `module` imports the name each binding is published under, not an empty one,
+  and writes a valid Python `pyproject.toml`. The brew suite runs the binary named after the crate (#1477).
+- Go: the e2e tests type a `json_object` argument without `options_type` from the Rust signature, instead of passing a
+  string (#1478).
+- Go: a module path ending in a keyword, such as `.../go`, takes the package name from the crate name instead of
+  generating `package go` (#1479).
 - Node: generation fails, naming the item, for a method of an opaque type that takes a DTO or a list of DTOs by `&mut`.
   Node and Python: the same for a free function, and Python for an opaque method, that takes a list of DTOs or an
   optional DTO by `&mut`. The generated binding did not compile.

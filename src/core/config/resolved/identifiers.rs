@@ -60,14 +60,22 @@ impl ResolvedCrateConfig {
     /// Get the Go package name (e.g. `"samplecrate"`).
     ///
     /// Returns `[go] package_name` if set, otherwise derives it from the last segment of
-    /// [`Self::go_module`]. This is the single source every Go-targeting generator (the Go
+    /// [`Self::go_module`], or from the crate name when that segment cannot name a package
+    /// (`.../go`). This is the single source every Go-targeting generator (the Go
     /// backend's binding file, the error-type generator, the e2e/docs snippet generator) must
     /// call for the package name, so they can never disagree about it.
     pub fn go_package_name(&self) -> String {
         self.go
             .as_ref()
             .and_then(|g| g.package_name.clone())
-            .unwrap_or_else(|| crate::codegen::naming::go_package_name_from_module(&self.go_module()))
+            .unwrap_or_else(|| {
+                use crate::codegen::naming::languages::go_package_name_candidate;
+                self.go_module()
+                    .split('/')
+                    .rfind(|segment| !segment.is_empty())
+                    .and_then(go_package_name_candidate)
+                    .unwrap_or_else(|| crate::codegen::naming::go_package_name_from_module(&self.name))
+            })
     }
 
     /// Get the Java package name, returning an error when neither `[java].package`
@@ -189,6 +197,24 @@ sources = ["src/lib.rs"]
 repository = "{repo}"
 "#
         ))
+    }
+
+    #[test]
+    fn go_package_name_comes_from_the_crate_when_the_module_ends_in_a_keyword() {
+        let r = resolved_one(
+            r#"
+[workspace]
+languages = ["go"]
+
+[[crates]]
+name = "cov-lib"
+sources = ["src/lib.rs"]
+
+[crates.go]
+module = "github.com/org/cov-lib/packages/go"
+"#,
+        );
+        assert_eq!(r.go_package_name(), "covlib");
     }
 
     #[test]
