@@ -28,6 +28,7 @@ mod excluded_field_type_tests;
 pub(crate) mod extern_block;
 pub(crate) mod feature_gate;
 mod json_bridge;
+pub(crate) mod json_params;
 #[cfg(test)]
 mod lossless_fields_tests;
 #[cfg(test)]

@@ -49,7 +49,10 @@ pub(crate) fn emit_bridge_fn(
     newtypes::validate(f)?;
     borrow_shapes::validate_opaque(f, opaque_type_names)?;
     let opaque_ahash: ahash::AHashSet<String> = opaque_type_names.iter().cloned().collect();
-    mut_writeback::reject_unsupported_writeback(&f.name, &f.params, &f.return_type, &opaque_ahash)?;
+    // A stubbed function never calls the core, so it drops no write. ~keep
+    if !stub_methods.contains(&f.name) {
+        mut_writeback::reject_unsupported_writeback(&f.name, &f.params, &f.return_type, &opaque_ahash)?;
+    }
     let writeback_plan: Option<WritebackPlan> =
         mut_writeback::writeback_param(&f.params, &f.return_type, &opaque_ahash).map(|p| {
             let mirror_name = mut_writeback::writeback_type_name(p)

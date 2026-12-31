@@ -125,7 +125,7 @@ pub(crate) fn map_values_argument(p: &ParamDef, value: &str, promoted: bool) -> 
 
 /// The argument a map parameter bound as `name` passes to the core, where the binding parameter holds
 /// binding values: values the core declares differently are converted, and so is the map itself.
-/// `None` for a parameter that is not a map, and for one no temporary can stand in for.
+/// `None` for a parameter that is not a map. Writes through `&mut` stay in the temporary.
 pub(crate) fn map_argument(p: &ParamDef, name: &str, json_as_text: bool) -> Option<String> {
     if map_holds_named(&p.ty) {
         let mut named = p.clone();
@@ -139,9 +139,6 @@ pub(crate) fn map_argument(p: &ParamDef, name: &str, json_as_text: bool) -> Opti
 /// map with serde: only the container and its keys change.
 pub(crate) fn decoded_map_argument(p: &ParamDef, name: &str, json_as_text: bool) -> Option<String> {
     if !matches!(p.ty, TypeRef::Map(_, _)) || p.sanitized || p.newtype_wrapper.is_some() {
-        return None;
-    }
-    if p.is_mut && rebuilds_map(p, json_as_text) {
         return None;
     }
     let mut named = p.clone();
@@ -892,7 +889,10 @@ mod tests {
         }
         let mut written = map(TypeRef::String, true, false, true);
         written.is_mut = true;
-        assert_eq!(map_argument(&written, "extra", true), None);
+        assert_eq!(
+            map_argument(&written, "extra", true).as_deref(),
+            Some("&mut extra.into_iter().collect()")
+        );
     }
 
     #[test]

@@ -235,6 +235,12 @@ impl Backend for SwiftBackend {
         // same exclusion set and bridgeability predicate `gen_rust_crate` applies. Every
         // emitter below that calls a `RustBridge` symbol or a typed forwarder filters with it.
         let exclude_functions = gen_rust_crate::excluded_function_names(api, config);
+        crate::codegen::mut_writeback::reject::SWIFT.reject_dropped_writes(
+            api,
+            config,
+            |name| exclude_functions.contains(name),
+            |name| exclude_types.contains(name),
+        )?;
         let bridgeability = gen_rust_crate::shims::BridgeabilityFilter::new(
             api,
             &exclude_types,

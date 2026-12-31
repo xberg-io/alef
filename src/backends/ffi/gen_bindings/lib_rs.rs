@@ -24,6 +24,7 @@ use crate::backends::ffi::gen_bindings::types::{
 use crate::backends::ffi::type_map::optional_leaf_needs_presence_signal;
 use crate::codegen::builder::RustFileBuilder;
 use crate::codegen::generators;
+use crate::codegen::mut_writeback::reject::FFI;
 use crate::core::config::{AdapterPattern, Language, ResolvedCrateConfig};
 use crate::core::ir::{ApiSurface, TypeRef};
 use heck::ToPascalCase;
@@ -404,9 +405,15 @@ pub(super) fn gen_lib_rs(api: &ApiSurface, prefix: &str, config: &ResolvedCrateC
             }
         }
 
+        // A wrapper is emitted whatever types its parameters name, so none is excluded here. ~keep
+        let reject_writes = |method| FFI.reject_method(api, config, typ, method, |_| false);
+        let ffi_exclude_methods: ahash::AHashSet<String> = config.exclude.methods.iter().cloned().collect();
         if typ.is_opaque {
             for method in &typ.methods {
-                if is_static_constructor(method, &typ.name) {
+                if is_static_constructor(method, &typ.name)
+                    && !ffi_exclude_methods.contains(&format!("{}.{}", typ.name, method.name))
+                {
+                    reject_writes(method)?;
                     let variants: &[bool] = if method.is_async { &[false, true] } else { &[false] };
                     for &cancellable in variants {
                         builder.add_item(&gen_opaque_static_constructor(
@@ -422,8 +429,6 @@ pub(super) fn gen_lib_rs(api: &ApiSurface, prefix: &str, config: &ResolvedCrateC
                 }
             }
         }
-
-        let ffi_exclude_methods: ahash::AHashSet<String> = config.exclude.methods.iter().cloned().collect();
 
         for method in &typ.methods {
             let method_key = format!("{}.{}", typ.name, method.name);
@@ -445,6 +450,7 @@ pub(super) fn gen_lib_rs(api: &ApiSurface, prefix: &str, config: &ResolvedCrateC
             if should_skip_method_wrapper(method, typ, path_map, &emitted_field_names) {
                 continue;
             }
+            reject_writes(method)?;
 
             let streaming_adapter = config.adapters.iter().find(|a| {
                 matches!(a.pattern, AdapterPattern::Streaming)
@@ -696,7 +702,12 @@ pub(super) fn gen_lib_rs(api: &ApiSurface, prefix: &str, config: &ResolvedCrateC
         .then(|| visitor_wrapped_function(api, &active_trait_bridges, &ffi_exclude_functions))
         .flatten();
     for func in &ffi_functions {
-        if ffi_exclude_functions.contains(&func.name) || wrapped_function == Some(func.name.as_str()) {
+        if ffi_exclude_functions.contains(&func.name) {
+            continue;
+        }
+        let reject_writes = || FFI.reject_function(api, config, func, |_| false);
+        if wrapped_function == Some(func.name.as_str()) {
+            reject_writes()?;
             continue;
         }
         let returns_owned_borrowed_handle = !func.returns_ref
@@ -716,6 +727,7 @@ pub(super) fn gen_lib_rs(api: &ApiSurface, prefix: &str, config: &ResolvedCrateC
         if visitor_callbacks_enabled && func.sanitized && has_trait_bridge_param(func, &active_trait_bridges) {
             continue;
         }
+        reject_writes()?;
         if has_options_field_bridge
             && let Some((options_param, options_type_name)) =
                 options_field_bridge_for_function(func, ffi_options_field_bridges.iter().copied())

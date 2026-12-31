@@ -319,6 +319,12 @@ impl Backend for ZigBackend {
                 .filter(|(_, path)| path.contains('<'))
                 .map(|(name, _)| name.clone()),
         );
+        crate::codegen::mut_writeback::reject::ZIG.reject_dropped_writes(
+            &api,
+            config,
+            |name| exclude_functions.contains(name),
+            |name| exclude_types.contains(name),
+        )?;
 
         let type_is_visible = |name: &str| !exclude_types.contains(name);
         let method_is_visible = |method: &crate::core::ir::MethodDef| {

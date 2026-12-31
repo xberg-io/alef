@@ -523,7 +523,7 @@ fn gen_instance_method(
         && method
             .params
             .iter()
-            .all(|p| !p.sanitized && generators::is_simple_non_opaque_param(&p.ty))
+            .all(|p| !p.sanitized && generators::is_simple_non_opaque_binding_param(p))
         && shared::is_delegatable_return(&method.return_type);
 
     let needs_mut_receiver = method.receiver == Some(ReceiverKind::RefMut);
@@ -545,16 +545,21 @@ fn gen_instance_method(
             format!("alef_magnus_run_without_gvl(move || {core_call})")
         };
         let result_wrap = non_opaque_method_result_wrap(method);
+        let unwrapped =
+            |expr: &str| generators::binding_helpers::apply_return_newtype_unwrap(expr, &method.return_newtype_wrapper);
         if method.error_type.is_some() {
             let ok = super::method_result_wrap::method_bytes_result(method, "result")
-                .unwrap_or_else(|| format!("result{result_wrap}"));
+                .unwrap_or_else(|| format!("{}{result_wrap}", unwrapped("result")));
             format!(
                 "{parameter_conversions}{field_conversions}let result = {core_call}.map_err(alef_magnus_err)?;\n        Ok({ok})"
             )
         } else if let Some(bytes) = super::method_result_wrap::method_bytes_result(method, &format!("({core_call})")) {
             format!("{parameter_conversions}{field_conversions}{bytes}")
         } else {
-            format!("{parameter_conversions}{field_conversions}{core_call}{result_wrap}")
+            format!(
+                "{parameter_conversions}{field_conversions}{}{result_wrap}",
+                unwrapped(&core_call)
+            )
         }
     } else {
         gen_magnus_unimplemented_body(&method.return_type, &method.name, method.error_type.is_some())
@@ -598,7 +603,7 @@ fn gen_async_instance_method(
         && method
             .params
             .iter()
-            .all(|p| !p.sanitized && generators::is_simple_non_opaque_param(&p.ty))
+            .all(|p| !p.sanitized && generators::is_simple_non_opaque_binding_param(p))
         && shared::is_delegatable_return(&method.return_type);
 
     let body = if can_delegate {
@@ -607,8 +612,11 @@ fn gen_async_instance_method(
         let field_conversions =
             generators::gen_lossy_binding_to_core_fields(typ, core_import, false, opaque_types, false, false, &[]);
         let result_wrap = non_opaque_method_result_wrap(method);
-        let ok = super::method_result_wrap::method_bytes_result(method, "result")
-            .unwrap_or_else(|| format!("result{result_wrap}"));
+        let ok = super::method_result_wrap::method_bytes_result(method, "result").unwrap_or_else(|| {
+            let unwrapped =
+                generators::binding_helpers::apply_return_newtype_unwrap("result", &method.return_newtype_wrapper);
+            format!("{unwrapped}{result_wrap}")
+        });
         let result = format!(
             "{parameter_conversions}{field_conversions}let result = alef_magnus_block_on(move || alef_magnus_runtime().block_on(async {{ core_self.{name}({call_args}).await }}))?;\n        ",
             name = method.name

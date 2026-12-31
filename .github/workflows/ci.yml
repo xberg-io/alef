@@ -481,6 +481,14 @@ jobs:
         if: runner.os == 'Linux'
         timeout-minutes: 30
         run: mise run test:run -- --test borrow_shapes_native -- --ignored --skip php --test-threads=1 --nocapture
+      - name: Newtype lists and map parameters compile in every binding
+        if: runner.os == 'Linux'
+        timeout-minutes: 30
+        env:
+          ALEF_BINDING_COMPILE_TARGET_DIR: ${{ github.workspace }}/target/binding-compile
+        run: >-
+          mise run test:run -- --test newtype_params_native --test map_params_native --
+          --ignored --skip php --test-threads=1 --nocapture
       - name: Verify emitted Swift callback policy
         if: runner.os == 'macOS'
         timeout-minutes: 10
@@ -604,6 +612,10 @@ jobs:
           --ignored --exact should_compile_the_php_binding_when_functions_borrow_opaque_handles --nocapture
       - name: Borrowed parameter shapes and unit enum returns compile in the PHP binding
         run: mise run test:run -- --test borrow_shapes_native -- --ignored php --test-threads=1 --nocapture
+      - name: Newtype lists and map parameters compile in the PHP binding
+        run: >-
+          mise run test:run -- --test newtype_params_native --test map_params_native --
+          --ignored php --test-threads=1 --nocapture
       - name: Transparent strings in free functions compile in the PHP binding
         run: mise run test:run -- --test php_transparent_string_native -- --ignored --nocapture
       - name: Generated PHP service API, built with cargo and phpize

@@ -165,7 +165,7 @@ pub(in crate::backends::wasm::gen_bindings) fn wasm_newtype_param_bindings(
                     param.newtype_wrapper.is_none(),
                 )
             };
-            let mutable = if param.is_mut && is_decoded_map(param) {
+            let mutable = if param.is_mut && is_decoded_map(param) && !rebuilds_decoded_map(param) {
                 "mut "
             } else {
                 ""
@@ -224,7 +224,7 @@ fn is_decoded_map(param: &ParamDef) -> bool {
 }
 
 fn rebuilds_decoded_map(param: &ParamDef) -> bool {
-    is_decoded_map(param) && param.map_is_ahash && !param.is_mut && !param.sanitized
+    is_decoded_map(param) && param.map_is_ahash && !param.sanitized
 }
 
 fn decoded_map_call_arg(param: &ParamDef) -> Option<String> {

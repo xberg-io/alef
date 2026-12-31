@@ -45,6 +45,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **Breaking:** generation fails, naming the item, for a `&mut` DTO parameter whose writes the binding would drop.
+  Before, the binding built (or generated code that did not compile) and the core's changes never reached the caller.
+  This covers every method taking a DTO by `&mut`; every free function doing so in the Ruby, wasm, R, Elixir, Kotlin
+  Android, JNI, C# and Zig bindings; and, in every binding, the C ABI included, any list, map, string, path or JSON
+  value by `&mut` (`&mut Vec<_>`, `&mut HashMap<_, _>`, `&mut String`, `&mut PathBuf`, `&mut serde_json::Value`,
+  optional or not). A unit free
+  function with one required `&mut` DTO still returns the updated value in the Python, Node, PHP, Dart, Swift, Go,
+  Java and Kotlin bindings, and C callers still see writes through the handle. Change the core signature to take the
+  value by move and return it, or exclude the item (`[crates.<language>] exclude_functions`,
+  `[crates.exclude] methods`) (#1465, #1474).
 - The TypeScript e2e global setup keeps a preset `MOCK_SERVER_URL` when `SUT_URL` names another server (#1442).
 - Node: the unused second `service.ts` under `packages/node` is no longer written (#1432).
 - Ruby, Elixir and R: without `[crates.output]` or `[workspace.output_template]`, the sources are written into the
@@ -82,6 +92,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   string (#1478).
 - Go: a module path ending in a keyword, such as `.../go`, takes the package name from the crate name instead of
   generating `package go` (#1479).
+- PHP static, async and non-opaque struct methods, and Ruby struct methods and free functions, that return a tuple
+  newtype or a list of them compile (#1469, #1475).
+- Non-opaque struct methods taking a list of strings compile in the Python, Ruby and R bindings instead of emitting
+  `compile_error!`, and in the Swift bindings, which pass it as JSON text (#1469, #1475).
+- Maps of structs or enums, and `AHashMap`s, compile as parameters in the Node, PHP, Elixir, Dart, wasm, JNI, Swift
+  and C bindings (#1464).
 - Node: generation fails, naming the item, for a method of an opaque type that takes a DTO or a list of DTOs by `&mut`.
   Node and Python: the same for a free function, and Python for an opaque method, that takes a list of DTOs or an
   optional DTO by `&mut`. The generated binding did not compile.

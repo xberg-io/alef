@@ -697,6 +697,7 @@ fn generate_jvm(api: &ApiSurface, config: &ResolvedCrateConfig) -> anyhow::Resul
 
     let exclude_functions = effective_kotlin_exclude_functions(config);
     let mut exclude_types = effective_kotlin_exclude_types(config, api);
+    let configured_excluded_types = exclude_types.clone();
 
     let client_type_names: std::collections::HashSet<String> = api
         .types
@@ -764,6 +765,12 @@ fn generate_jvm(api: &ApiSurface, config: &ResolvedCrateConfig) -> anyhow::Resul
         .filter(|t| t.is_opaque)
         .map(|t| t.name.clone())
         .collect();
+    crate::codegen::mut_writeback::reject::KOTLIN.reject_dropped_writes(
+        api,
+        config,
+        |name| exclude_functions.contains(name),
+        |name| configured_excluded_types.contains(name),
+    )?;
     for f in &visible_functions {
         crate::codegen::mut_writeback::reject_unsupported_writeback(
             &f.name,

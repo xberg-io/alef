@@ -171,7 +171,7 @@ fn emit_jni_lib_header(api: &ApiSurface, config: &ResolvedCrateConfig, package: 
     out
 }
 
-fn jni_excluded_functions(config: &ResolvedCrateConfig) -> std::collections::HashSet<&str> {
+pub(super) fn jni_excluded_functions(config: &ResolvedCrateConfig) -> std::collections::HashSet<&str> {
     let mut excluded: std::collections::HashSet<&str> = config
         .kotlin_android
         .as_ref()
@@ -186,7 +186,7 @@ fn jni_excluded_functions(config: &ResolvedCrateConfig) -> std::collections::Has
     excluded
 }
 
-fn jni_excluded_types(config: &ResolvedCrateConfig) -> std::collections::HashSet<&str> {
+pub(super) fn jni_excluded_types(config: &ResolvedCrateConfig) -> std::collections::HashSet<&str> {
     let mut excluded: std::collections::HashSet<&str> = config
         .ffi
         .as_ref()

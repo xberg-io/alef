@@ -517,8 +517,8 @@ pub use binding_helpers::{
     gen_call_args_with_let_bindings_mutex_no_promote, gen_call_args_with_let_bindings_no_promote,
     gen_lossy_binding_to_core_fields, gen_lossy_binding_to_core_fields_mut, gen_named_let_bindings_no_promote,
     gen_named_let_bindings_pub, gen_named_let_bindings_pub_with_paths, gen_named_let_bindings_with_augmented,
-    gen_serde_let_bindings, gen_unimplemented_body, has_named_params, is_simple_non_opaque_param, wrap_return,
-    wrap_return_with_mutex, wrap_return_with_mutex_mapped,
+    gen_serde_let_bindings, gen_unimplemented_body, has_named_params, is_simple_non_opaque_binding_param,
+    is_simple_non_opaque_param, wrap_return, wrap_return_with_mutex, wrap_return_with_mutex_mapped,
 };
 pub(crate) use binding_helpers::{map_values_argument, named_map_argument};
 pub use dto_coercion::{

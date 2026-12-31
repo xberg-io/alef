@@ -310,6 +310,12 @@ impl Backend for CsharpBackend {
         if let Some(ffi) = &config.ffi {
             exclude_functions.extend(ffi.exclude_functions.iter().cloned());
         }
+        crate::codegen::mut_writeback::reject::CSHARP.reject_dropped_writes(
+            api,
+            config,
+            |name| exclude_functions.contains(name),
+            |name| exclude_types.contains(name),
+        )?;
 
         let output_dir = resolve_output_dir(config.output_paths.get("csharp"), &config.name, "packages/csharp/");
 

@@ -139,6 +139,12 @@ pub(super) fn generate_bindings(api: &ApiSurface, config: &ResolvedCrateConfig) 
         .map(|c| c.exclude_types.iter().map(String::as_str).collect())
         .unwrap_or_default();
     exclude_types.extend(binding_excluded_names.iter().map(String::as_str));
+    crate::codegen::mut_writeback::reject::ELIXIR.reject_dropped_writes(
+        api,
+        config,
+        |name| exclude_functions.contains(name),
+        |name| exclude_types.contains(name),
+    )?;
     let cpu_bound_functions: AHashSet<String> = elixir_config
         .map(|c| c.cpu_bound_functions.iter().cloned().collect())
         .unwrap_or_default();
