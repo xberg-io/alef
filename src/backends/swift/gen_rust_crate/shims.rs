@@ -15,7 +15,7 @@ use crate::backends::swift::gen_rust_crate::type_bridge::{
 };
 use crate::backends::swift::naming::swift_rust_shim_ident as swift_ident;
 use crate::codegen::conversions::helpers::{
-    apply_param_newtype_to_core, is_explicit_newtype, is_legacy_scalar_newtype,
+    apply_param_newtype_to_core, is_explicit_newtype, is_legacy_scalar_newtype, is_legacy_text_newtype,
 };
 use crate::codegen::generators::core_bytes_from_owned;
 use crate::core::ir::{CoreWrapper, FunctionDef, TypeRef};
@@ -290,10 +290,11 @@ pub(crate) fn swift_call_arg(
             .replace('-', "_")
     };
 
-    if p.newtype_wrapper
-        .as_deref()
-        .is_some_and(|wrapper| is_explicit_newtype(wrapper) || is_legacy_scalar_newtype(wrapper, &p.ty))
-    {
+    if p.newtype_wrapper.as_deref().is_some_and(|wrapper| {
+        is_explicit_newtype(wrapper)
+            || is_legacy_scalar_newtype(wrapper, &p.ty)
+            || is_legacy_text_newtype(wrapper, &p.ty)
+    }) {
         let binding_expr = if needs_json_bridge(&p.ty) {
             let binding_ty = swift_bridge_rust_type(&p.ty);
             if p.optional {
@@ -312,11 +313,7 @@ pub(crate) fn swift_call_arg(
             let mutability = if p.is_mut { "mut " } else { "" };
             pre_call_bindings.push(format!("    let {mutability}{bound} = {converted};"));
             if p.optional {
-                return if p.is_mut {
-                    format!("{bound}.as_mut()")
-                } else {
-                    format!("{bound}.as_ref()")
-                };
+                return format!("{bound}.{}()", p.optional_borrow());
             }
             return if p.is_mut {
                 format!("&mut {bound}")

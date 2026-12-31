@@ -367,6 +367,9 @@ fn emit_static_opaque_method_body(
         .params
         .iter()
         .map(|p| {
+            if let Some(argument) = bridge_fn::method_newtype_argument(p) {
+                return argument;
+            }
             if let Some(argument) = conversions::duration_call_arg(p).or_else(|| conversions::nested_call_arg(p)) {
                 return argument;
             }
@@ -472,7 +475,8 @@ fn emit_static_opaque_method_body(
 
     let call = format!("{core_type_path}::{method_name}({call_args_str})");
 
-    let wrap_return = build_opaque_return_wrap(&method.return_type, method.returns_ref);
+    let wrap_return = bridge_fn::method_newtype_return(method)
+        .unwrap_or_else(|| build_opaque_return_wrap(&method.return_type, method.returns_ref));
     let has_error = method.error_type.is_some();
 
     emit_opaque_call_return(
@@ -552,6 +556,9 @@ fn emit_opaque_method_body(
         .params
         .iter()
         .map(|p| {
+            if let Some(argument) = bridge_fn::method_newtype_argument(p) {
+                return argument;
+            }
             if let Some(argument) = conversions::duration_call_arg(p).or_else(|| conversions::nested_call_arg(p)) {
                 return argument;
             }
@@ -696,7 +703,8 @@ fn emit_opaque_method_body(
 
     let call = format!("self.inner.{method_name}({})", call_args.join(", "));
 
-    let wrap_return = build_opaque_return_wrap(&method.return_type, method.returns_ref);
+    let wrap_return = bridge_fn::method_newtype_return(method)
+        .unwrap_or_else(|| build_opaque_return_wrap(&method.return_type, method.returns_ref));
 
     emit_opaque_call_return(
         out,

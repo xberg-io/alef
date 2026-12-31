@@ -103,7 +103,7 @@ pub(crate) fn gen_instance_method(
                 format!("{core_call}{PHP_ERR_CONV}?;\n    Ok(Self {{ inner: self.inner.clone() }})")
             } else {
                 let wrap = php_wrap_return(
-                    "result",
+                    &apply_return_newtype_unwrap("result", &method.return_newtype_wrapper),
                     &method.return_type,
                     type_name,
                     opaque_types,
@@ -126,7 +126,7 @@ pub(crate) fn gen_instance_method(
             format!("{core_call};\n    Self {{ inner: self.inner.clone() }}")
         } else {
             php_wrap_return(
-                &core_call,
+                &apply_return_newtype_unwrap(&core_call, &method.return_newtype_wrapper),
                 &method.return_type,
                 type_name,
                 opaque_types,
@@ -177,7 +177,7 @@ pub(crate) fn gen_instance_method(
                 format!("{let_bindings}{core_call}{PHP_ERR_CONV}?;\n    Ok(Self {{ inner: self.inner.clone() }})")
             } else {
                 let wrap = php_wrap_return(
-                    "result",
+                    &apply_return_newtype_unwrap("result", &method.return_newtype_wrapper),
                     &method.return_type,
                     type_name,
                     opaque_types,
@@ -203,7 +203,7 @@ pub(crate) fn gen_instance_method(
             format!(
                 "{let_bindings}{}",
                 php_wrap_return(
-                    &core_call,
+                    &apply_return_newtype_unwrap(&core_call, &method.return_newtype_wrapper),
                     &method.return_type,
                     type_name,
                     opaque_types,

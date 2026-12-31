@@ -204,14 +204,8 @@ pub(in crate::backends::wasm::gen_bindings) fn wasm_newtype_param_bindings(
         }
 
         if param.is_ref
-            && let Some(wrapper) = param.newtype_wrapper.as_deref()
+            && let Some(converted) = super::super::types::types_helpers::apply_param_newtype(param)
         {
-            let converted = super::super::types::types_helpers::apply_newtype_to_core(
-                &param.name,
-                &param.ty,
-                param.optional,
-                wrapper,
-            );
             let mut_kw = if param.is_mut { "mut " } else { "" };
             bindings.push_str(&format!(
                 "let {mut_kw}{name}_newtype = {converted};\n    ",
@@ -328,8 +322,7 @@ pub(in crate::backends::wasm::gen_bindings) fn wasm_call_args(
                 json_call_arg(param)
             } else if param.newtype_wrapper.is_some() && param.is_ref {
                 if param.optional {
-                    let accessor = if param.is_mut { "as_mut" } else { "as_ref" };
-                    format!("{}_newtype.{accessor}()", param.name)
+                    format!("{}_newtype.{}()", param.name, param.optional_borrow())
                 } else if param.is_mut {
                     format!("&mut {}_newtype", param.name)
                 } else {
@@ -378,8 +371,7 @@ pub(super) fn wasm_serde_recovery_call_args(
             }
             if p.newtype_wrapper.is_some() && p.is_ref {
                 return if p.optional {
-                    let accessor = if p.is_mut { "as_mut" } else { "as_ref" };
-                    format!("{}_newtype.{accessor}()", p.name)
+                    format!("{}_newtype.{}()", p.name, p.optional_borrow())
                 } else if p.is_mut {
                     format!("&mut {}_newtype", p.name)
                 } else {

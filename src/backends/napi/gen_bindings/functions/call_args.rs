@@ -16,41 +16,27 @@ fn borrowed_json_call_arg(param: &ParamDef) -> Option<String> {
 }
 
 fn newtype_call_arg(param: &ParamDef) -> Option<String> {
-    let wrapper = param.newtype_wrapper.as_deref()?;
+    param.newtype_wrapper.as_ref()?;
     if param.is_ref {
         return Some(if param.optional {
-            let accessor = if param.is_mut { "as_mut" } else { "as_ref" };
-            format!("{}_newtype.{accessor}()", param.name)
+            format!("{}_newtype.{}()", param.name, param.optional_borrow())
         } else if param.is_mut {
             format!("&mut {}_newtype", param.name)
         } else {
             format!("&{}_newtype", param.name)
         });
     }
-    Some(
-        crate::backends::napi::gen_bindings::transparent_newtypes::apply_to_core(
-            &param.name,
-            &param.ty,
-            param.optional,
-            wrapper,
-        ),
-    )
+    crate::backends::napi::gen_bindings::transparent_newtypes::apply_param_to_core(param)
 }
 
 pub(in crate::backends::napi::gen_bindings) fn napi_newtype_param_bindings(params: &[ParamDef]) -> String {
     params
         .iter()
-        .filter(|param| param.is_ref && param.newtype_wrapper.is_some())
-        .map(|param| {
-            let wrapper = param.newtype_wrapper.as_deref().expect("filtered transparent wrapper");
-            let converted = crate::backends::napi::gen_bindings::transparent_newtypes::apply_to_core(
-                &param.name,
-                &param.ty,
-                param.optional,
-                wrapper,
-            );
+        .filter(|param| param.is_ref)
+        .filter_map(|param| {
+            let converted = crate::backends::napi::gen_bindings::transparent_newtypes::apply_param_to_core(param)?;
             let mut_kw = if param.is_mut { "mut " } else { "" };
-            format!("let {mut_kw}{}_newtype = {converted};\n    ", param.name)
+            Some(format!("let {mut_kw}{}_newtype = {converted};\n    ", param.name))
         })
         .collect()
 }

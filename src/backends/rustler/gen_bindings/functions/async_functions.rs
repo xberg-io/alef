@@ -117,6 +117,12 @@ pub(in crate::backends::rustler::gen_bindings) fn gen_nif_async_function(
             .iter()
             .map(|p| {
                 let argument = (|| {
+                    if p.newtype_wrapper.is_some()
+                        && let Some(argument) =
+                            crate::codegen::generators::binding_helpers::apply_param_newtype_argument(&p.name, p, false)
+                    {
+                        return argument;
+                    }
                     if let TypeRef::Named(n) = &p.ty
                         && default_types.contains(n)
                     {
@@ -290,7 +296,10 @@ pub(in crate::backends::rustler::gen_bindings) fn gen_nif_async_function(
         guard_held_across_await =
             hoist_opaque_argument_locks(&func.params, opaque_types, types_by_name, &mut preamble, &mut core_call);
         let result_wrap = gen_rustler_wrap_return(
-            "result",
+            &crate::codegen::generators::binding_helpers::apply_return_newtype_unwrap(
+                "result",
+                &func.return_newtype_wrapper,
+            ),
             &func.return_type,
             "",
             opaque_types,

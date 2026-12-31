@@ -278,11 +278,9 @@ pub(super) fn resolve_newtypes(surface: &mut ApiSurface) {
         }
         for method in &mut typ.methods {
             for param in &mut method.params {
-                let mut resolved = resolve_typeref(&newtype_map, &mut param.ty, false);
-                resolved.prepend_outer_optional(param.optional);
-                param.newtype_wrapper = resolved.encode();
+                param.newtype_wrapper = function_newtypes::resolve_parameter(&newtype_map, param);
             }
-            method.return_newtype_wrapper = resolve_typeref(&newtype_map, &mut method.return_type, false).encode();
+            method.return_newtype_wrapper = resolve_function_typeref(&newtype_map, &mut method.return_type).encode();
         }
     }
     for func in &mut surface.functions {

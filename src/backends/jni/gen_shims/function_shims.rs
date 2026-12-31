@@ -177,7 +177,7 @@ fn project_function_newtype_param(
         .unmarshal
         .push_str(&format!("    let {binding} = {converted};\n"));
     projection.call_arg = if param.optional {
-        format!("{binding}.as_ref()")
+        format!("{binding}.{}()", param.optional_borrow())
     } else {
         format!("&{binding}")
     };

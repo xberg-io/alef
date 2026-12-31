@@ -436,6 +436,25 @@ pub struct ParamDef {
     pub core_wrapper: CoreWrapper,
 }
 
+impl ParamDef {
+    /// Whether the core parameter borrows a slice, `&[T]` or `Option<&[T]>`, rather than a named
+    /// collection such as `&Vec<T>` or `&HashSet<T>`.
+    pub(crate) fn is_borrowed_slice(&self) -> bool {
+        self.is_ref && self.original_type.as_deref().is_some_and(|ty| ty.contains('['))
+    }
+
+    /// The method that lends an owned `Option` local as this borrowed parameter. `as_ref` on an
+    /// `Option<Vec<T>>` gives `Option<&Vec<T>>`, which is not an `Option<&[T]>`. ~keep
+    pub(crate) fn optional_borrow(&self) -> &'static str {
+        match (self.is_borrowed_slice(), self.is_mut) {
+            (true, false) => "as_deref",
+            (true, true) => "as_deref_mut",
+            (false, false) => "as_ref",
+            (false, true) => "as_mut",
+        }
+    }
+}
+
 impl Default for ParamDef {
     fn default() -> Self {
         Self {

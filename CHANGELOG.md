@@ -53,6 +53,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- A tuple newtype in a list parameter, such as `&[Label]`, `Option<&[Label]>` or `Vec<Label>` on a method, compiles in
+  the Python, Node, Ruby, PHP, wasm, R, Elixir, Dart, C FFI, JNI and Swift bindings (#1468).
 - Bindings generated from a surface read straight from source no longer spell a method's tuple list as a type name, which
   stopped NAPI generation with a parse error (#1467).
 - A fallible method or function that takes a DTO by `&mut` and converts it through serde declares the converted value

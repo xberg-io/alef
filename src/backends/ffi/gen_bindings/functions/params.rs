@@ -89,6 +89,19 @@ fn transparent_newtype_shadow(param: &ParamDef, rs_name: &str, core_import: &str
     format!("    let {rs_name}: {target_type} = {converted};\n")
 }
 
+/// Wrap a decoded text value in its tuple newtype. Scalars are wrapped by their own conversion.
+fn tuple_text_newtype_shadow(param: &ParamDef, rs_name: &str) -> String {
+    if param.optional || !matches!(param.ty, TypeRef::String | TypeRef::Char | TypeRef::Path) {
+        return String::new();
+    }
+    match param.newtype_wrapper.as_deref() {
+        Some(wrapper) if !crate::codegen::conversions::helpers::is_explicit_newtype(wrapper) => {
+            format!("    let {rs_name} = {wrapper}({rs_name});\n")
+        }
+        _ => String::new(),
+    }
+}
+
 pub(in crate::backends::ffi::gen_bindings) fn param_has_explicit_newtype(param: &ParamDef) -> bool {
     param
         .newtype_wrapper
@@ -101,7 +114,7 @@ pub(in crate::backends::ffi::gen_bindings) fn optional_borrowed_param_call_arg(
     rs_name: &str,
 ) -> String {
     if param_has_explicit_newtype(param) {
-        format!("{rs_name}.as_ref()")
+        format!("{rs_name}.{}()", param.optional_borrow())
     } else {
         format!("{rs_name}.as_deref()")
     }
@@ -532,6 +545,7 @@ pub(in crate::backends::ffi::gen_bindings) fn gen_param_conversion_with_enums(
     }
 
     out.push_str(&transparent_newtype_shadow(param, &rs_name, core_import));
+    out.push_str(&tuple_text_newtype_shadow(param, &rs_name));
 
     out
 }
