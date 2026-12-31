@@ -4,6 +4,7 @@
    - method_class: HTTP method as Ruby class name (Get, Post, etc.)
    - path: request path
    - has_body: boolean indicating if request has body
+   - is_raw_body: boolean, true when the body is a string sent as written
    - ruby_body: request body as Ruby literal (if has_body is true)
    - headers: list of objects with 'key_literal' and 'value_literal'
 #}
@@ -14,7 +15,9 @@
       http = Net::HTTP.new(uri.host, uri.port)
       http.use_ssl = uri.scheme == 'https'
       request = Net::HTTP::{{ method_class }}.new(uri.request_uri)
-{% if has_body %}
+{% if is_raw_body %}
+      request.body = {{ ruby_body }}
+{% elif has_body %}
       request.body = {{ ruby_body }}.to_json
       request['Content-Type'] = 'application/json'
 {% endif %}

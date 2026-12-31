@@ -186,8 +186,7 @@ impl client::TestClientRenderer for DartTestClientRenderer {
         // which both set Content-Length automatically. Chunked encoding is valid
         // HTTP/1.1 but some server configurations respond with a connection reset.
         if let Some(body) = ctx.body {
-            let json_str = serde_json::to_string(body).unwrap_or_default();
-            let escaped = escape_dart(&json_str);
+            let escaped = escape_dart(&client::wire_body(body));
             let _ = writeln!(out, "    final bodyBytes = utf8.encode('{escaped}');");
             let _ = writeln!(out, "    ioReq.contentLength = bodyBytes.length;");
             let _ = writeln!(out, "    ioReq.add(bodyBytes);");

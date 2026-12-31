@@ -89,17 +89,7 @@ fn request_path(ctx: &client::CallCtx<'_>) -> String {
 
 fn body_publisher(ctx: &client::CallCtx<'_>) -> String {
     if let Some(body) = ctx.body {
-        // String bodies are sent raw only for form/multipart content types, where the
-        // fixture value is already pre-encoded wire content. Otherwise (JSON, the
-        // default), string bodies must be JSON-encoded like any other value — matching
-        // the Python (`json.dumps`) and Node (`JSON.stringify`) backends — so a plain
-        // string body becomes a quoted JSON string rather than raw, invalid JSON.
-        let is_raw_text_content_type =
-            client::effective_content_type(ctx).is_some_and(client::is_raw_text_content_type);
-        let body_str = match body {
-            serde_json::Value::String(s) if is_raw_text_content_type => s.clone(),
-            other => serde_json::to_string(other).unwrap_or_default(),
-        };
+        let body_str = client::wire_body(body);
         // A full literal expression (see `values::java_string_literal`): quoted, or
         // `+`-chunked when the fixture body is long enough to threaten the JVM's
         // 65535-byte constant cap.
@@ -450,7 +440,7 @@ mod tests {
     }
 
     #[test]
-    fn render_call_json_encodes_string_body_for_default_content_type() {
+    fn render_call_keeps_raw_string_body_for_default_content_type() {
         let headers = BTreeMap::new();
         let cookies = BTreeMap::new();
         let query = BTreeMap::new();
@@ -470,8 +460,8 @@ mod tests {
         JavaTestClientRenderer.render_call(&mut out, &ctx);
 
         assert!(
-            out.contains(r#"ofString("\"not valid json\"")"#),
-            "expected JSON-encoded string body, got: {out}"
+            out.contains(r#"ofString("not valid json")"#),
+            "expected the string body as written, got: {out}"
         );
     }
 

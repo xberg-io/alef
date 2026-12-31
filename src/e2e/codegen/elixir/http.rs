@@ -38,10 +38,7 @@ fn request_header_pairs(ctx: &client::CallCtx<'_>, is_raw_body: bool) -> Vec<Str
         .map(|(k, v)| format!("{{\"{}\", \"{}\"}}", escape_elixir(k), escape_elixir(v)))
         .collect();
 
-    if is_raw_body
-        && !ctx.headers.keys().any(|k| k.eq_ignore_ascii_case("content-type"))
-        && let Some(content_type) = ctx.content_type
-    {
+    if is_raw_body && let Some(content_type) = client::missing_content_type(ctx.headers, ctx.content_type) {
         header_pairs.push(format!("{{\"content-type\", \"{}\"}}", escape_elixir(content_type)));
     }
 
@@ -126,15 +123,9 @@ impl<'a> client::TestClientRenderer for ElixirTestClientRenderer<'a> {
         // "cannot set both :finch and :connect_options" error in 0.5.18+.
         let mut opts: Vec<String> = vec!["finch: AlefE2EFinch".to_string()];
 
-        // Req's `json:` option JSON-encodes the value and sets
-        // `Content-Type: application/json`. For form/multipart bodies the
-        // fixture value is already pre-encoded wire content, so it must go
-        // out as-is via Req's raw `body:` option; otherwise a form/multipart
-        // string body would be sent as a quoted JSON string and rejected.
-        let is_raw_body = ctx.body.is_some_and(|body| {
-            matches!(body, serde_json::Value::String(_))
-                && client::effective_content_type(ctx).is_some_and(client::is_raw_text_content_type)
-        });
+        // Req's `json:` option would quote a string, which already is the payload, so it goes out
+        // through the raw `body:` option.
+        let is_raw_body = ctx.body.is_some_and(serde_json::Value::is_string);
 
         if let Some(body) = ctx.body {
             if is_raw_body {

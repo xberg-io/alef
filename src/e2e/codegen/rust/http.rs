@@ -3,8 +3,7 @@
 use std::collections::BTreeMap;
 use std::fmt::Write as FmtWrite;
 
-use crate::e2e::codegen::client::headers_with_cookies;
-use crate::e2e::codegen::client::http_call::plan_request;
+use crate::e2e::codegen::client::{headers_with_cookies, http_call::plan_request};
 use crate::e2e::escape::{escape_rust, rust_raw_string};
 use crate::e2e::fixture::{CorsConfig, Fixture, HttpExpectedResponse, StaticFilesConfig};
 

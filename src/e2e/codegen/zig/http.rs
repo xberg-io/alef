@@ -81,7 +81,12 @@ impl client::TestClientRenderer for ZigTestClientRenderer {
             "    const url = try std.fmt.bufPrint(&url_buf, \"{{s}}/fixtures/{escaped_fixture_id}\", .{{base_url}});"
         );
 
-        let headers = client::headers_with_cookies(ctx.headers, ctx.cookies);
+        let mut headers = client::headers_with_cookies(ctx.headers, ctx.cookies);
+        if ctx.body.is_some()
+            && let Some(content_type) = client::missing_content_type(ctx.headers, ctx.content_type)
+        {
+            headers.insert("Content-Type".to_string(), content_type.to_string());
+        }
         emit_extra_headers(out, &headers);
 
         let headers_arg = if headers.is_empty() { "&.{}" } else { "&headers" };
@@ -95,8 +100,7 @@ impl client::TestClientRenderer for ZigTestClientRenderer {
 
         // Body
         if let Some(body) = ctx.body {
-            let json_str = serde_json::to_string(body).unwrap_or_default();
-            let escaped = escape_zig(&json_str);
+            let escaped = escape_zig(&client::wire_body(body));
             let _ = writeln!(out, "    const body_bytes: []const u8 = \"{escaped}\";");
         } else if emit_payload {
             let _ = writeln!(out, "    const body_bytes: []const u8 = \"\";");

@@ -79,13 +79,15 @@ impl client::TestClientRenderer for SwiftTestClientRenderer {
 
         // Body
         if let Some(body) = ctx.body {
-            let json_str = serde_json::to_string(body).unwrap_or_default();
-            let escaped_body = escape_swift(&json_str);
+            let escaped_body = escape_swift(&client::wire_body(body));
             let _ = writeln!(out, "        _req.httpBody = \"{escaped_body}\".data(using: .utf8)");
-            let _ = writeln!(
-                out,
-                "        _req.setValue(\"application/json\", forHTTPHeaderField: \"Content-Type\")"
-            );
+            if let Some(content_type) = client::missing_content_type(ctx.headers, ctx.content_type) {
+                let escaped_type = escape_swift(content_type);
+                let _ = writeln!(
+                    out,
+                    "        _req.setValue(\"{escaped_type}\", forHTTPHeaderField: \"Content-Type\")"
+                );
+            }
         }
 
         let _ = writeln!(out, "        var {}: HTTPURLResponse?", ctx.response_var);

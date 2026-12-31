@@ -55,6 +55,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- e2e: every generated HTTP test but Gleam's sends a string `request.body` as written, with the fixture's content type,
+  instead of JSON-quoting it, so plain text, XML and malformed-JSON cases reach the server unchanged. A fixture that
+  meant a JSON string must now write it with its quotes, such as `"\"text\""` (#1485).
 - e2e: the HTTP tests of Node, WASM, Ruby, Swift, Python, Rust and Zig send `request.cookies`, and PHP's cookie no
   longer replaces the request's other headers (#1484).
 - Kotlin, Kotlin Android: a `#[serde(flatten)]` map is `Map<String, Any> = emptyMap()`, no longer nullable with a

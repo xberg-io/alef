@@ -1,6 +1,6 @@
 //! HTTP server test function rendering for Python e2e tests.
 
-use crate::e2e::codegen::client::headers_with_cookies;
+use crate::e2e::codegen::client::{headers_with_cookies, missing_content_type};
 use crate::e2e::escape::{escape_python, sanitize_ident};
 use crate::e2e::fixture::Fixture;
 
@@ -61,11 +61,6 @@ pub(super) fn render_http_test_function(out: &mut String, fixture: &Fixture) {
                 .map(|ct| ct.to_ascii_lowercase())
                 .unwrap_or_default()
         });
-    let is_form_body = content_type_lower
-        .split(';')
-        .next()
-        .map(str::trim)
-        .is_some_and(|t| t.eq_ignore_ascii_case("application/x-www-form-urlencoded"));
     let is_multipart = content_type_lower
         .split(';')
         .next()
@@ -91,10 +86,9 @@ pub(super) fn render_http_test_function(out: &mut String, fixture: &Fixture) {
         String::new()
     };
 
-    // Determine body context. For form-urlencoded payloads the fixture body is a
-    // pre-encoded string literal that must be sent as-is (UTF-8 bytes); for JSON
-    // payloads the body is a structured value that needs to be `json.dumps`'d.
-    // Synthesized multipart bodies are already emitted as bytes literals (b"...").
+    // Determine body context. A string body is the payload and is sent as-is (UTF-8 bytes);
+    // a structured value needs to be `json.dumps`'d. Synthesized multipart bodies are already
+    // emitted as bytes literals (b"...").
     let (has_body, body_py, body_is_string, body_is_bytes_literal) = if let Some(body) = &http.request.body {
         let py_body = json_to_python_literal(body);
         let body_is_string = matches!(body, serde_json::Value::String(_));
@@ -104,6 +98,15 @@ pub(super) fn render_http_test_function(out: &mut String, fixture: &Fixture) {
     } else {
         (false, String::new(), false, false)
     };
+
+    let declared = http.request.content_type.as_deref();
+    let string_content_type = missing_content_type(&http.request.headers, declared).map(|content_type| {
+        if is_multipart && !content_type.contains("boundary=") {
+            "multipart/form-data; boundary=alef-boundary".to_string()
+        } else {
+            escape_python(content_type)
+        }
+    });
 
     // Determine body assertions
     let (has_text_body, text_py) = if let Some(serde_json::Value::String(s)) = &http.expected_response.body {
@@ -202,7 +205,7 @@ pub(super) fn render_http_test_function(out: &mut String, fixture: &Fixture) {
         headers_py => headers_py,
         has_body => has_body,
         body_py => body_py,
-        is_form_body => is_form_body,
+        string_content_type => string_content_type,
         is_multipart => is_multipart,
         body_is_string => body_is_string,
         body_is_bytes_literal => body_is_bytes_literal,

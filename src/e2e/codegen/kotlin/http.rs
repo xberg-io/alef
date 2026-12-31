@@ -88,11 +88,11 @@ impl client::TestClientRenderer for KotlinTestClientRenderer {
         let _ = writeln!(out, "        val uri = java.net.URI.create(\"$baseUrl{encoded_path}\")");
 
         let body_publisher = if let Some(body) = ctx.body {
-            let json = serde_json::to_string(body).unwrap_or_default();
+            let wire = client::wire_body(body);
             // A full literal expression (see `values::kotlin_string_literal`): quoted, or
             // `+`-chunked when the fixture body is long enough to threaten the JVM's
             // 65535-byte constant cap.
-            let literal = super::values::kotlin_string_literal(&json);
+            let literal = super::values::kotlin_string_literal(&wire);
             format!("java.net.http.HttpRequest.BodyPublishers.ofString({literal})")
         } else {
             "java.net.http.HttpRequest.BodyPublishers.noBody()".to_string()
@@ -102,8 +102,9 @@ impl client::TestClientRenderer for KotlinTestClientRenderer {
         let _ = writeln!(out, "            .method(\"{method}\", {body_publisher})");
 
         // Content-Type header when there is a body.
-        if ctx.body.is_some() {
-            let content_type = ctx.content_type.unwrap_or("application/json");
+        if ctx.body.is_some()
+            && let Some(content_type) = client::missing_content_type(ctx.headers, ctx.content_type)
+        {
             let _ = writeln!(out, "            .header(\"Content-Type\", \"{content_type}\")");
         }
 

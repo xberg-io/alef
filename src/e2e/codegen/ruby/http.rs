@@ -49,17 +49,20 @@ impl client::TestClientRenderer for RubyTestClientRenderer {
             .body
             .is_some_and(|b| !matches!(b, serde_json::Value::String(s) if s.is_empty()));
 
-        let ruby_body = if has_body {
-            json_to_ruby(ctx.body.unwrap())
-        } else {
-            String::new()
-        };
+        // A string body already is the payload; only other values are serialized with `to_json`.
+        let is_raw_body = has_body && ctx.body.is_some_and(serde_json::Value::is_string);
+        let ruby_body = ctx.body.filter(|_| has_body).map(json_to_ruby).unwrap_or_default();
 
-        let headers: Vec<minijinja::Value> = client::headers_with_cookies(ctx.headers, ctx.cookies)
+        let mut request_headers = client::headers_with_cookies(ctx.headers, ctx.cookies);
+        if is_raw_body && let Some(content_type) = client::missing_content_type(ctx.headers, ctx.content_type) {
+            request_headers.insert("Content-Type".to_string(), content_type.to_string());
+        }
+
+        let headers: Vec<minijinja::Value> = request_headers
             .iter()
             .filter(|(k, _)| {
-                // Skip Content-Type when already set from the body above.
-                !(has_body && k.to_lowercase() == "content-type")
+                // A serialized body sets its own Content-Type in the template.
+                !(has_body && !is_raw_body && k.to_lowercase() == "content-type")
             })
             .map(|(k, v)| {
                 crate::alef_context! {
@@ -75,6 +78,7 @@ impl client::TestClientRenderer for RubyTestClientRenderer {
                 method_class => method_class,
                 path => ctx.path,
                 has_body => has_body,
+                is_raw_body => is_raw_body,
                 ruby_body => ruby_body,
                 headers => headers,
                 response_var => ctx.response_var,

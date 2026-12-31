@@ -73,18 +73,21 @@ impl client::TestClientRenderer for PhpTestClientRenderer {
         // Build Guzzle options array.
         let mut opts: Vec<String> = Vec::new();
 
+        // Guzzle's `json` option would quote a string, which already is the payload.
+        let is_raw_body = ctx.body.is_some_and(serde_json::Value::is_string);
         if let Some(body) = ctx.body {
+            let option = if is_raw_body { "body" } else { "json" };
             let php_body = super::values::json_to_php(body);
-            opts.push(format!("'json' => {php_body}"));
+            opts.push(format!("'{option}' => {php_body}"));
         }
 
         // Merge explicit headers and content_type hint.
         let mut header_pairs: Vec<String> = Vec::new();
-        if let Some(ct) = ctx.content_type {
-            // Only emit if not already in ctx.headers (avoid duplicate Content-Type).
-            if !ctx.headers.keys().any(|k| k.to_lowercase() == "content-type") {
-                header_pairs.push(format!("\"Content-Type\" => \"{}\"", escape_php(ct)));
-            }
+        // Only Guzzle's `json` option sets a Content-Type by itself.
+        if (is_raw_body || ctx.content_type.is_some())
+            && let Some(ct) = client::missing_content_type(ctx.headers, ctx.content_type)
+        {
+            header_pairs.push(format!("\"Content-Type\" => \"{}\"", escape_php(ct)));
         }
         for (k, v) in &client::headers_with_cookies(ctx.headers, ctx.cookies) {
             header_pairs.push(format!("\"{}\" => \"{}\"", escape_php(k), escape_php(v)));

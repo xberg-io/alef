@@ -18,6 +18,8 @@ use crate::e2e::fixture::{Fixture, HttpExpectedResponse, HttpRequest, Validation
 use std::collections::BTreeMap;
 
 pub mod http_call;
+#[cfg(test)]
+mod request_wire_tests;
 pub mod ws_script;
 
 /// Context for rendering a single TestClient HTTP call.
@@ -98,6 +100,22 @@ pub fn headers_with_cookies(
     }
     value.push_str(&pairs.join("; "));
     merged
+}
+
+/// A fixture's request body as it goes on the wire. A string already is the payload (plain text,
+/// XML, a form or deliberately malformed JSON), so only other values are serialized.
+pub fn wire_body(body: &serde_json::Value) -> String {
+    match body {
+        serde_json::Value::String(text) => text.clone(),
+        other => other.to_string(),
+    }
+}
+
+/// The `Content-Type` a request with a body still has to set: `None` when a request header
+/// declares one.
+pub fn missing_content_type<'a>(headers: &BTreeMap<String, String>, content_type: Option<&'a str>) -> Option<&'a str> {
+    let declared = headers.keys().any(|name| name.eq_ignore_ascii_case("content-type"));
+    (!declared).then(|| content_type.unwrap_or("application/json"))
 }
 
 /// Per-language TestClient test renderer.
