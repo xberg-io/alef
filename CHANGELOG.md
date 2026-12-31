@@ -124,6 +124,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Dart (`ffi` style): the library is loaded by absolute path from `{PREFIX}_LIB_DIR`, the package's
   `lib/src/native/<os>-<arch>/` or the executable's directory when one holds it, since a hardened macOS Dart VM refuses
   a bare name (#1410).
+- NAPI constructors, and opaque methods that pass their arguments through serde, narrow `f32`
+  parameters to the core types, and lend an `Option<&Vec<Dto>>` argument as such.
 - Dart e2e tests pass `dart analyze` with trait-bridge stubs: a numeric vector return is a typed list,
   an optional parameter is nullable, `Uint64List` comes from flutter_rust_bridge and `dart:typed_data` is imported
   only when used. Error field checks compare `u64` and `usize` values as `BigInt`.

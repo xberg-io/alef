@@ -90,4 +90,36 @@ impl Store {
         items.extend(extra);
         items
     }
+
+    /// A borrowed optional `Vec` cannot be lent, so the arguments go through serde.
+    pub fn weighted(
+        &self,
+        extra: HashMap<String, Vec<f32>>,
+        shift: Vec<f32>,
+        bias: f32,
+        batches: Option<&Vec<Weights>>,
+    ) -> Result<HashMap<String, Vec<f32>>, String> {
+        let mut items = self.merged(extra);
+        items.extend(batches.into_iter().flatten().flat_map(|weights| weights.by_name.clone()));
+        for values in items.values_mut() {
+            values.extend(shift.iter().map(|value| value + bias));
+        }
+        Ok(items)
+    }
+}
+
+/// Marked as a variant wrapper by the test, which gives it a JavaScript constructor.
+pub struct Scaler {
+    weights: HashMap<String, Vec<f32>>,
+}
+
+impl Scaler {
+    pub fn new(weights: HashMap<String, Vec<f32>>, bias: f32) -> Self {
+        let shift = |values: Vec<f32>| values.into_iter().map(|value| value + bias).collect();
+        Self { weights: weights.into_iter().map(|(name, values)| (name, shift(values))).collect() }
+    }
+
+    pub fn weights(&self) -> HashMap<String, Vec<f32>> {
+        self.weights.clone()
+    }
 }

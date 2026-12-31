@@ -78,7 +78,15 @@ type = "json_object"
         .output_paths
         .insert("node".into(), root.join("crates/sample-core-node/src"));
     let source = root.join("crates/sample-core/src/lib.rs");
-    let api = alef::extract::extractor::extract(&[&source], "sample_core", "0.1.0", None).expect("public extraction");
+    let mut api =
+        alef::extract::extractor::extract(&[&source], "sample_core", "0.1.0", None).expect("public extraction");
+    let scaler = api
+        .types
+        .iter_mut()
+        .find(|typ| typ.name == "Scaler")
+        .expect("the wrapper type");
+    // Service extraction sets this; it is what makes the backend emit a JavaScript constructor.
+    scaler.is_variant_wrapper = true;
     // The scaffold adds `napi-build` when the crate has a build script.
     write(
         root,
@@ -160,11 +168,20 @@ fn generated_float32_arguments_are_accepted_by_the_addon() {
     );
     std::fs::copy(binding.join(library), binding.join("index.node")).expect("native addon");
     let probe = format!(
-        "const {{ rank, echoWeights, ownedMap, scalarMap, borrowedMap, sortedMap, optionalMap, optionalBorrowedMap, checkedMap, laterMap, Store }} = require('./index.node');\n\
+        "const {{ rank, echoWeights, ownedMap, scalarMap, borrowedMap, sortedMap, optionalMap, optionalBorrowedMap, checkedMap, laterMap, Store, Scaler }} = require('./index.node');\n\
          const weights = {{ byName: {{ a: [0.5] }}, sorted: {{ b: [0.25] }}, rows: {{ c: [[1.5], []] }}, scalars: {{ f: 0.5 }} }};\n\
          console.log(JSON.stringify(rank({argument})));\n\
          console.log(JSON.stringify(echoWeights(weights)));\n\
-         console.log(JSON.stringify(echoWeights({{ ...weights, maybe: {{ d: [2] }} }}).maybe));\n\n"
+         console.log(JSON.stringify(echoWeights({{ ...weights, maybe: {{ d: [2] }} }}).maybe));\n\
+         const map = {{ a: [0.5] }};\n\
+         for (const call of [ownedMap, borrowedMap, sortedMap, optionalMap, checkedMap]) console.log(JSON.stringify(call(map)));\n\
+         console.log(JSON.stringify([scalarMap({{ f: 0.5 }}), optionalBorrowedMap({{ f: 0.25 }})]));\n\
+         const store = Store.open(map);\n\
+         console.log(JSON.stringify([store.items(), store.merged({{ b: [1.5] }}).b]));\n\
+         const extra = {{ b: [1.5] }};\n\
+         console.log(JSON.stringify(store.weighted(extra, Float32Array.from([2]), 0.5, [weights]).b));\n\
+         console.log(JSON.stringify(new Scaler(map, 0.25).weights()));\n\
+         laterMap(map).then((later) => console.log(JSON.stringify(later)));\n"
     );
     write(&binding, Path::new("probe.cjs"), &probe);
     let output = mise_task::mise_run_without_lock(&binding, "probe")
@@ -175,6 +192,16 @@ fn generated_float32_arguments_are_accepted_by_the_addon() {
         String::from_utf8_lossy(&output.stdout),
         "[0,1]\n\
          {\"byName\":{\"a\":[0.5]},\"sorted\":{\"b\":[0.25]},\"rows\":{\"c\":[[1.5],[]]},\"scalars\":{\"f\":0.5}}\n\
-         {\"d\":[2]}\n"
+         {\"d\":[2]}\n\
+         {\"a\":[0.5]}\n\
+         {\"a\":[0.5]}\n\
+         {\"a\":[0.5]}\n\
+         {\"a\":[0.5]}\n\
+         {\"a\":[0.5]}\n\
+         [{\"f\":0.5},{\"f\":0.25}]\n\
+         [{\"a\":[0.5]},[1.5]]\n\
+         [1.5,2.5]\n\
+         {\"a\":[0.75]}\n\
+         {\"a\":[0.5]}\n"
     );
 }
