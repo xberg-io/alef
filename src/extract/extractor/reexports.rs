@@ -116,6 +116,7 @@ fn resolve_external_use(
     // type surface in the other's signatures. ~keep
     let _isolated_result_hints = crate::extract::type_resolver::IsolatedResultHintsGuard::enter();
     super::result_hints::collect_sources(&[canonical.as_path()], canonical.parent())?;
+    let _const_index = super::defaults::install_const_index(&[canonical.as_path()], canonical.parent());
     let _result_source_context = super::helpers::ResultModuleContextGuard::enter(&file.items, "");
     let mut rwa = ahash::AHashSet::new();
     // Scoped to this one extraction of the sibling crate into `ext_surface`: nothing outside

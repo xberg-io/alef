@@ -1,5 +1,6 @@
 //! Cargo.toml generation for Rust e2e test crates.
 
+use crate::core::config::cargo_lints::CARGO_LINTS_BLOCK;
 use crate::core::hash::{self, CommentStyle};
 use crate::core::template_versions as tv;
 
@@ -21,6 +22,8 @@ pub struct CargoTomlInputs<'a> {
     pub needs_serde_json: bool,
     /// At least one fixture is served by the generated mock HTTP server.
     pub needs_mock_server: bool,
+    /// A fixture uses `{{mock_tls_origin}}`, so the mock servers also serve TLS.
+    pub needs_mock_tls: bool,
     /// At least one fixture drives the `axum-test` HTTP integration pattern.
     pub needs_http_tests: bool,
     /// At least one emitted test is `async`, so it needs the tokio test runtime.
@@ -56,6 +59,7 @@ pub fn render_cargo_toml(inputs: &CargoTomlInputs<'_>) -> String {
         crate_path,
         needs_serde_json,
         needs_mock_server,
+        needs_mock_tls,
         needs_http_tests,
         needs_tokio,
         needs_tokio_stream,
@@ -123,6 +127,11 @@ pub fn render_cargo_toml(inputs: &CargoTomlInputs<'_>) -> String {
     if needs_mock_server {
         machete_ignored.push("\"flate2\"");
         machete_ignored.push("\"brotli\"");
+    }
+    let needs_tls = needs_axum && needs_mock_tls;
+    if needs_tls {
+        machete_ignored.push("\"rcgen\"");
+        machete_ignored.push("\"tokio-rustls\"");
     }
     if needs_tokio_stream {
         machete_ignored.push("\"tokio-stream\"");
@@ -235,6 +244,23 @@ pub fn render_cargo_toml(inputs: &CargoTomlInputs<'_>) -> String {
             ));
         }
     }
+    // `ring` on both: it builds without cmake or NASM, unlike the default provider. ~keep
+    if needs_tls {
+        dep_entries.push((
+            "rcgen".to_string(),
+            format!(
+                "rcgen = {{ version = \"{}\", default-features = false, features = [\"crypto\", \"pem\", \"ring\"] }}",
+                tv::cargo::RCGEN
+            ),
+        ));
+        dep_entries.push((
+            "tokio-rustls".to_string(),
+            format!(
+                "tokio-rustls = {{ version = \"{}\", default-features = false, features = [\"ring\", \"tls12\"] }}",
+                tv::cargo::TOKIO_RUSTLS
+            ),
+        ));
+    }
     // Not nested under `needs_axum`: the crate path lands in the test bodies from the streaming
     // collect recipe, which knows nothing about whether a mock server happens to be present. ~keep
     if needs_tokio_stream {
@@ -274,8 +300,10 @@ pub fn render_cargo_toml(inputs: &CargoTomlInputs<'_>) -> String {
     let middle_block = middle_sections.join("\n\n");
     let middle_separator = if middle_block.is_empty() { "" } else { "\n\n" };
 
+    // Several dependencies are declared by test category and only sometimes used, and the
+    // cargo-machete ignore list above does not reach Cargo's own `unused_dependencies` lint. ~keep
     format!(
-        "{header}\n[workspace]\n\n[package]\nname = \"{e2e_name}\"\nversion = \"{pkg_version}\"\nedition = \"2024\"\nlicense = \"MIT\"\npublish = false{middle_separator}{middle_block}\n\n[dependencies]\n{dep_block}\n"
+        "{header}\n[workspace]\n\n[package]\nname = \"{e2e_name}\"\nversion = \"{pkg_version}\"\nedition = \"2024\"\nlicense = \"MIT\"\npublish = false{middle_separator}{middle_block}\n\n[dependencies]\n{dep_block}\n\n{CARGO_LINTS_BLOCK}\n"
     )
 }
 
@@ -339,6 +367,23 @@ mod tests {
     }
 
     #[test]
+    fn render_cargo_toml_allows_the_unused_dependencies_cargo_lint() {
+        let out = render_cargo_toml(&CargoTomlInputs {
+            crate_name: "sample",
+            dep_name: "sample",
+            crate_path: "../sample",
+            needs_mock_server: true,
+            dep_mode: DependencyMode::Local,
+            ..Default::default()
+        });
+        let manifest: toml::Value = toml::from_str(&out).expect("valid emitted manifest");
+        assert_eq!(
+            manifest["lints"]["cargo"]["unused_dependencies"].as_str(),
+            Some("allow")
+        );
+    }
+
+    #[test]
     fn mock_servers_include_stream_dependency_without_streaming_fixtures() {
         for (needs_mock_server, needs_http_tests) in [(true, false), (false, true)] {
             let out = render_cargo_toml(&CargoTomlInputs {
@@ -370,6 +415,7 @@ mod tests {
             crate_path: "../../crates/my-crate",
             needs_serde_json: true,
             needs_mock_server: true,
+            needs_mock_tls: false,
             needs_tokio: true,
             needs_tokio_stream: true,
             dep_mode: DependencyMode::Local,
@@ -405,6 +451,7 @@ mod tests {
             // `needs_serde_json` triggers the machete section; `needs_mock_server` the [[bin]].
             needs_serde_json: true,
             needs_mock_server: true,
+            needs_mock_tls: false,
             needs_tokio: true,
             dep_mode: DependencyMode::Local,
             version: Some("1.2.3"),

@@ -110,7 +110,7 @@ fn alt_host_base_from_env() -> String {
 }
 
 /// RFC 6761 makes `*.localhost` resolve to loopback, and that holds on macOS, glibc
-/// >= 2.36 / systemd-resolved, and Windows 10 1803+ -- but NOT on musl/Alpine or
+/// 2.36 or later, systemd-resolved, and Windows 10 1803+ -- but NOT on musl/Alpine or
 /// minimal containers. Probing here means a subdomain fixture fails with a DNS error
 /// naming the alias on those platforms, instead of an inscrutable 404 from a listener
 /// nothing is actually bound to.

@@ -1,0 +1,35 @@
+import asyncio
+
+
+async def until(condition, what):
+    for _ in range(500):
+        if condition():
+            return
+        await asyncio.sleep(0.01)
+    raise AssertionError(what)
+
+
+async def cancels(name, start):
+    started, stopped = native.scans_started(), native.scans_stopped()
+    task = asyncio.ensure_future(start())
+    await asyncio.sleep(0)
+    await until(lambda: native.scans_started() == started + 1, f"{name}: native work never started")
+    task.cancel()
+    try:
+        await task
+    except asyncio.CancelledError:
+        pass
+    else:
+        raise AssertionError(f"{name}: not cancelled")
+    await until(lambda: native.scans_stopped() == stopped + 1, f"{name}: native work never saw the token")
+
+
+async def main():
+    assert await native.scan("quick") == 5
+    assert not native.finished_scan_cancelled(), "a finished call cancelled its token"
+    await cancels("scan", lambda: native.scan("long"))
+    await cancels("scan_batch", lambda: native.scan_batch(["a", "b"]))
+    print("core cancellation: passed", flush=True)
+
+
+asyncio.run(main())

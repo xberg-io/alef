@@ -1,7 +1,8 @@
 /// Drive `{{ owner_path }}::{{ ep_method }}` from Elixir.
 ///
-/// This NIF is scheduled on the dirty CPU scheduler to avoid blocking
-/// the BEAM scheduler during the (potentially long) run operation.
+/// The entrypoint runs on a thread of its own, so this NIF returns once it has registered the
+/// handlers. The calling process receives `{:alef_service_stopped, run_id, result}` when the
+/// entrypoint completes.
 ///
 /// # Arguments
 ///
@@ -9,10 +10,9 @@
 ///   where `handler` is an Elixir function/closure that accepts request JSON and returns response JSON.
 {% for param in ep_params %}/// - `{{ param }}` — entrypoint parameter
 {% endfor %}///
-/// # Returns
-/// `:ok` or `{:error, reason}` after the entrypoint completes.
-#[rustler::nif(schedule = "DirtyCpu")]
-pub fn {{ fn_name }}({{ param_sig }}) -> NifResult<Atom> {
+/// - `run_id` — tags the completion message
+#[rustler::nif]
+pub fn {{ fn_name }}(env: Env<'_>, {{ param_sig }}) -> NifResult<Atom> {
     // Parse registrations from Elixir term
     let registration_list: Vec<rustler::Term<'_>> = registrations
         .decode::<Vec<rustler::Term<'_>>>()

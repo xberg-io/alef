@@ -46,11 +46,16 @@ fn unsupported_field_attributes(field: &syn::Field, guard_custom_input: bool) ->
         .collect()
 }
 
+/// Whether a struct or enum carries `#[serde(deny_unknown_fields)]`.
+pub(crate) fn has_serde_deny_unknown_fields(attrs: &[syn::Attribute]) -> bool {
+    serde_entries(attrs)
+        .iter()
+        .any(|meta| matches!(meta, syn::Meta::Path(path) if path.is_ident("deny_unknown_fields")))
+}
+
 pub(crate) fn extract_serde_deserialization_policy(item: &syn::ItemStruct) -> SerdeDeserializationPolicy {
     let container = serde_entries(&item.attrs);
-    let deny_unknown_fields = container
-        .iter()
-        .any(|meta| matches!(meta, syn::Meta::Path(path) if path.is_ident("deny_unknown_fields")));
+    let deny_unknown_fields = has_serde_deny_unknown_fields(&item.attrs);
     let field_aliases = extract_field_aliases(item);
     let guard_custom_input = deny_unknown_fields || !field_aliases.is_empty();
     let mut unsupported: BTreeSet<_> = container
@@ -123,7 +128,22 @@ fn is_std_is_empty(value: &syn::Expr) -> bool {
 }
 
 fn extract_field_aliases(item: &syn::ItemStruct) -> BTreeMap<String, Vec<String>> {
-    item.fields
+    field_aliases(&item.fields)
+}
+
+/// The `alias` names of each struct variant's fields, keyed by variant name.
+pub(crate) fn extract_variant_field_aliases(item: &syn::ItemEnum) -> BTreeMap<String, BTreeMap<String, Vec<String>>> {
+    item.variants
+        .iter()
+        .filter_map(|variant| {
+            let aliases = field_aliases(&variant.fields);
+            (!aliases.is_empty()).then(|| (variant.ident.to_string(), aliases))
+        })
+        .collect()
+}
+
+fn field_aliases(fields: &syn::Fields) -> BTreeMap<String, Vec<String>> {
+    fields
         .iter()
         .filter_map(|field| {
             let name = field.ident.as_ref()?.to_string();

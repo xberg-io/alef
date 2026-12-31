@@ -3,8 +3,8 @@
 use crate::core::config::ResolvedCrateConfig;
 use crate::core::ir::ApiSurface;
 
-/// Clears `serde(deny_unknown_fields)` on every listed type, so its Swift DTO is generated like a
-/// permissive serde struct: unknown keys are ignored and custom input codecs (`deserialize_with`,
+/// Clears `serde(deny_unknown_fields)` on every listed type or enum, so its Swift decoder is
+/// generated as for a permissive one: unknown keys are ignored and custom input codecs (`deserialize_with`,
 /// `with`) are no longer a strict-policy error. The Rust type keeps its own policy.
 ///
 /// Entries are checked against the whole extracted API, before feature and exclusion filtering, so
@@ -15,16 +15,24 @@ pub(super) fn apply(mut api: ApiSurface, config: &ResolvedCrateConfig) -> anyhow
         .as_ref()
         .map_or(&[][..], |swift| &swift.lenient_serde_types[..]);
     for name in names {
-        let ty = api
+        let flag = api
             .types
             .iter_mut()
-            .find(|ty| &ty.name == name && ty.serde_deserialization.deny_unknown_fields)
+            .filter(|ty| &ty.name == name)
+            .map(|ty| &mut ty.serde_deserialization.deny_unknown_fields)
+            .chain(
+                api.enums
+                    .iter_mut()
+                    .filter(|item| &item.name == name)
+                    .map(|item| &mut item.serde_deny_unknown_fields),
+            )
+            .find(|strict| **strict)
             .ok_or_else(|| {
                 anyhow::anyhow!(
                     "[crates.swift] lenient_serde_types entry '{name}' names no type with serde(deny_unknown_fields)"
                 )
             })?;
-        ty.serde_deserialization.deny_unknown_fields = false;
+        *flag = false;
     }
     Ok(api)
 }

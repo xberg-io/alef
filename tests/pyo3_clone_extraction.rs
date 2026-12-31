@@ -51,7 +51,7 @@ fn all_cloneable_class_shapes_opt_into_extraction_and_preserve_options() {
     assert_eq!(headers.len(), 4, "{headers:?}");
     for (name, options) in [
         ("Record", vec!["frozen", "from_py_object"]),
-        ("Kind", vec!["eq", "eq_int", "from_py_object"]),
+        ("Kind", vec!["from_py_object"]),
         ("Selection", vec!["frozen", "from_py_object"]),
         ("ConfigHandle", vec!["unsendable", "from_py_object"]),
     ] {
@@ -63,6 +63,8 @@ fn all_cloneable_class_shapes_opt_into_extraction_and_preserve_options() {
             );
         }
     }
+    // `Kind` implements `PartialEq`, so the Rust implementation compares it instead of `eq, eq_int`. ~keep
+    assert_eq!(source.matches("fn __richcmp__").count(), 1);
 }
 
 #[test]

@@ -25,6 +25,7 @@ pub mod service_api;
 mod tests;
 mod type_stubs;
 pub mod types;
+mod variant_names;
 #[cfg(test)]
 mod visitor_interface_tests;
 

@@ -54,6 +54,8 @@ fn field(name: &str) -> FieldDef {
 
 fn enum_def(name: &str, variants: Vec<EnumVariant>) -> EnumDef {
     EnumDef {
+        serde_deny_unknown_fields: false,
+        serde_variant_field_aliases: Default::default(),
         is_non_exhaustive: false,
         name: name.to_string(),
         rust_path: format!("crate::{name}"),

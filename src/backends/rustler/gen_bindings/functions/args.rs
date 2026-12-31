@@ -1,3 +1,4 @@
+use crate::codegen::generators::binding_helpers::map_argument;
 use crate::codegen::generators::core_bytes_from_owned;
 use crate::core::ir::{CoreWrapper, ParamDef, TypeRef};
 use ahash::AHashSet;
@@ -10,13 +11,25 @@ pub(super) fn gen_rustler_method_call_args(
 ) -> String {
     params
         .iter()
-        .map(|p| method_call_arg(p, opaque_types, default_types))
+        .map(|p| {
+            let argument = method_call_arg(p, opaque_types, default_types);
+            crate::codegen::borrow_shapes::rewrap(p, opaque_types, argument)
+        })
         .collect::<Vec<_>>()
         .join(", ")
 }
 
 fn method_call_arg(p: &ParamDef, opaque_types: &AHashSet<String>, default_types: &AHashSet<String>) -> String {
+    if p.newtype_wrapper.is_some()
+        && let Some(argument) =
+            crate::codegen::generators::binding_helpers::apply_param_newtype_argument(&p.name, p, false)
+    {
+        return argument;
+    }
     if let Some(argument) = string_slice_argument(p) {
+        return argument;
+    }
+    if let Some(argument) = map_argument(p, &p.name, true) {
         return argument;
     }
     match &p.ty {

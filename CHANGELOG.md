@@ -9,17 +9,26 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- The generated mock server can serve TLS: a fixture that uses `{{mock_tls_origin}}` gets an `https://127.0.0.1:<port>`
+  sibling of its listener, with a self-signed certificate generated at run time, so a certificate-error fixture needs no
+  public host. Set `ALEF_MOCK_TLS_CERT_OUT` to have the standalone binary write the public certificate, one path per server process. Only projects
+  using the token get the code and the `rcgen` and `tokio-rustls` dependencies (#1377).
+- Extensions can rewrite, add or remove the service API files of each language through
+  `Extension::transform_service_api_files` (#1432).
 - `alef test --e2e --coverage` instruments the project's own `e2e` commands for Python (pytest-cov), Ruby (`Coverage`),
   C# (coverlet) and Java (JaCoCo), so these need no `e2e_coverage` command. The report names repository paths. The
   generated e2e projects depend on `pytest-cov` and `coverlet.collector`: run `alef e2e generate` once (#1297).
 - Python: a unit variant of an enum that also has data variants is a class attribute, such as `Backend.CPU`, and is
   declared in the `.pyi` (#1357). Without `PartialEq` on the Rust enum, `==` is identity comparison, so a variant a
   method or function returns does not equal `Backend.CPU`.
-- Python: a data enum wrapper exposes the enum's public inherent methods, with their stubs (#1358). Not covered:
-  fieldless enums, `async`, `unsafe` and `&mut self` methods, and a method whose Python name a variant accessor or
-  constructor already has. Parameters are limited to scalars, strings, byte and scalar slices, and `Option` or `Vec`
-  of scalars, and none may be named `py`; returns are limited to those, the types with a class, and `Result` with a
-  string, `anyhow` or surface error. A method left out is warned about. `exclude.methods` now applies to enum methods.
+- Python: an enum exposes its public inherent methods, with their stubs, whether or not it has data variants (#1358).
+  `async` methods are awaitable. A `&mut self` method that returns nothing (or `Result<(), E>`) leaves the value alone
+  and returns the changed copy. Parameters may be scalars, strings, byte and scalar slices, `char`, paths, JSON
+  values, scalar maps, enums, opaque types, and structs rebuilt without loss; returns may also be `char`, paths, JSON
+  values and scalar maps. Still left out, with a warning: `unsafe fn`, typed receivers, a parameter named `py`, a
+  `&mut self` method that returns a value, `Duration` and `Box` results, a method whose Python name the class already
+  has, and every method of a fieldless enum whose Python form does not mirror each variant. `exclude.methods` now
+  applies to enum methods.
 - The root `LICENSE*`, `NOTICE*`, `ATTRIBUTIONS.md` and `THIRD_PARTY_LICENSES*` files, and any file listed in the new
   `[package_metadata] notice_files`, are copied into every package directory, listed by the generated manifests and
   added to the `alef publish` archives. Publishable Cargo workspace members receive them too, unless they declare
@@ -27,20 +36,151 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   crate's npm package name. Copies follow the root file;
   a hand-written or hand-edited file at the same path is kept and reported, as is a nested licence file that differs
   from the root one, and `alef adopt` hands a kept copy back to alef. An unconfigured licence falls back to Cargo's `[workspace.package] license` (#1371).
+- Cancelling a call from Python (asyncio), Node (`AbortSignal`) or a C FFI host such as C# or Java can signal the
+  core's own per-call cancellation token, named with its options type and per-call entry points in the new
+  `[crates.core_cancellation]` table (#1389, #1390, #1391).
 
 ### Changed
 
+- The TypeScript e2e global setup keeps a preset `MOCK_SERVER_URL` when `SUT_URL` names another server (#1442).
+- Node: the unused second `service.ts` under `packages/node` is no longer written (#1432).
 - Ruby, Elixir and R: without `[crates.output]` or `[workspace.output_template]`, the sources are written into the
   crate the scaffold creates and the Elixir modules under `lib/`, not into the package root (#1341). Delete the
   files an earlier run left in `packages/ruby`, `packages/elixir`, `packages/r` and `packages/rR`, and any
   hand-written shim that includes one of them, such as `packages/ruby/lib.rs`.
-- Python, Node, Ruby, PHP, Elixir, WebAssembly and R: generation warns with `unsupported_borrow_shape` for a
-  parameter the binding cannot borrow from its own value, whose crate may not compile or whose item may be a stub
-  (#1368): `&[&Struct]`, `Option<&Vec<Struct>>`, `&Option<Struct>`, `&Box<T>`, `&Arc<T>`, `&[Box<T>]` of a struct or
-  enum, and `'static` borrows of structs, enums, string slices or char slices. The output is unchanged.
+- Java: the generated `pom.xml` pins checkstyle 14.6.0, maven-enforcer-plugin 3.8.0 and
+  maven-source-plugin 3.5.0 (#1416).
 
 ### Fixed
 
+- Node: generation fails, naming the item, for a method of an opaque type that takes a DTO or a list of DTOs by `&mut`.
+  Node and Python: the same for a free function, and Python for an opaque method, that takes a list of DTOs or an
+  optional DTO by `&mut`. The generated binding did not compile.
+- A tuple newtype in a list parameter, such as `&[Label]`, `Option<&[Label]>` or `Vec<Label>` on a method, compiles in
+  the Python, Node, Ruby, PHP, wasm, R, Elixir, Dart, C FFI, JNI and Swift bindings (#1468).
+- Bindings generated from a surface read straight from source no longer spell a method's tuple list as a type name, which
+  stopped NAPI generation with a parse error (#1467).
+- A fallible method or function that takes a DTO by `&mut` and converts it through serde declares the converted value
+  `mut`; the generated binding did not compile.
+- The generated Rust e2e crate allows Cargo's `unused_dependencies` lint, so it builds under Rust 1.100 with
+  `build.warnings = "deny"`, as the generated binding crates already do.
+- The MkDocs `poly.toml` scaffold test no longer depends on the process working directory for its licence file.
+- Map parameters, on methods and free functions, required or `Option`, owned or borrowed, compile in the Python, Node,
+  Ruby, PHP, wasm, R, Elixir and Dart bindings: a `BTreeMap` or `AHashMap` is rebuilt from the host's map, a borrowed
+  map is lent, and `serde_json::Value` entries held as strings become JSON strings. PHP takes these as string maps.
+  Ruby, PHP and Elixir import `HashMap` when only a parameter or method uses a map (#1464).
+- Maps of structs or lists of structs compile as parameters in the Elixir, Dart, PHP, wasm and R bindings, and a
+  `&mut HashMap` parameter compiles in every one of these bindings; writes to it do not reach the caller. PHP takes a
+  map of objects as an array. R binds such a free function to JSON text (#1464).
+- PHP map parameters whose values are enums or lists of enums compile, as do Dart map parameters whose values are
+  enums or structs. The R documentation of a map passed as JSON text says so (#1464).
+- Swift services: `config(host:port:)` applies both and throws on failure, a rejected registration throws
+  `ServiceError.registrationFailed`, a `String` registration argument no longer crashes, an unreadable handler reply
+  is an error, and the handler bridge follows `dispatch_extra_params` (#1434).
+- Dart services: a rejected registration is an error, the generated crate no longer imports types of one consumer,
+  and an async `run` no longer panics (#1434).
+- Dart services: a configurator that can fail throws its error instead of ignoring it, so the generated crate also
+  compiles under `-D warnings` (#1434).
+- Dart services: a call on a service that a failed or finished call consumed reports "Service already consumed", not
+  "Service not initialized" (#1434).
+- Swift services: a handler that registers or configures while `run` is calling it gets "service already consumed"
+  instead of aborting the process (#1434).
+- PHP services: `service.rs` compiles and is part of the extension, and the owner class no longer declares the
+  registration and entrypoint methods it cannot implement (#1438).
+- PHP services: configurator values reach the core before the handlers are registered, and a rejected configuration
+  throws from the entrypoint instead of being ignored (#1456).
+- PHP services: a configurator taking an optional borrowed struct or enum compiles (#1456).
+- Zig services: the service module imports every type it names and is reachable from the module root as
+  `service_api` (#1438).
+- PHP: `config.m4` builds and installs a loadable extension with `phpize`, and passes `[crates.php] feature_gate` to
+  cargo (#1441).
+- FFI services: a configurator that changes the service in place (`&mut self`), or that can fail, compiles and
+  reports its error.
+- FFI services: every registration function has a `_with_context_free` form that takes a destructor for `context`,
+  called once when the handler is dropped, also when registration fails. A handler reports why it failed with
+  `<prefix>_service_set_handler_error` before returning null. Every non-zero service return now sets the last error,
+  and a registration on a consumed service no longer returns 0 (#1446).
+- FFI services: `context_free` of a handler that was not registered runs after the service handle is unlocked, so it
+  may call back into the library (#1446).
+- Java: a method of an opaque type that returns a `Vec` or a map, directly or through `Option`, decodes it instead
+  of throwing `unsupported return shape`. A collection of opaque handles is still unsupported (#1406).
+- The generated Rust e2e crate passes `clippy -D warnings`: a doc comment in the mock server no longer trips
+  `doc_lazy_continuation` (#1407).
+- Ruby: the generated package `.rubocop.yml` loads no plugin, since the `Gemfile` beside it lists none, so RuboCop
+  no longer fails on it. `poly lint` consequently no longer applies `RSpec/*` or `Performance/*` cops to the package
+  (#1408).
+- Node: a struct field that is a map with `Vec<f32>` or `f32` values compiles. Its values cross as
+  `Array<number>` and `number`, as the `.d.ts` declares them, not as `Float32Array` (#1411).
+- Node: functions and methods that take or return such a map compile, converting each value between `f64` and `f32`
+  (#1411).
+- Ruby: a `#[non_exhaustive]` tagged data enum gets the `impl Default` its conversion falls back to, so the binding
+  crate compiles (#1448).
+- PHP: free functions that take or return a `transparent_string` type compile (#1449).
+- Elixir: `on_load` no longer registers streaming handles a second time; their `resource_impl` already does.
+- Scaffold: `poly.toml` keeps, or regains, `[engines.rumdl.lang.markdown.format]` when a Markdown file has MkDocs /
+  Zensical admonitions or content tabs, whose indented bodies poly's default formatter flattens (#1447).
+- Python, Ruby and Node/WASM E2E trait-bridge stubs return the value a fixture authors in
+  `input.backend.<method>`, so an assertion can show the backend was called. Node and WASM return structs, enums,
+  lists and optionals in the shape their bridge decodes, and WASM snippets import the enums they name (#1403).
+  Unauthored struct and enum returns now decode too. A stub returning a tagged or data enum, or a struct that
+  needs one or a flattened field, throws until the fixture authors the value, and generation warns.
+  Fields serde or the NAPI DTO never needs are left out, a fieldless enum variant is a default, and NAPI
+  duration, char and optional returns type-check. An authored char or duration (milliseconds or
+  `{secs, nanos}`) is returned instead of the default.
+- Go, Java, C#, Zig, Swift and Kotlin E2E tests and snippets leave out, with a warning, a call the configured
+  features compile out. The Kotlin JVM JNI bridge no longer declares externs for excluded types. Protocol fixtures, and a name an enabled method also has, are kept (#1450).
+- Extraction resolves a `Default` constant imported from another module or a sibling crate, integer arithmetic
+  in a constant, and a constant array turned into a `Vec`. A constant whose `cfg` variants differ stays
+  unresolved, as do another type's associated constant and a shift that loses bits. Modules that glob re-export
+  each other no longer hang extraction, nor leave a constant unresolved depending on what was read first (#1423).
+- Swift: the `Codable` conformance of a data enum reads and writes the fields of an externally tagged struct variant
+  under `rename_all_fields`, and accepts `serde(alias)` names of variant fields (#1455).
+- Kotlin: the fields of a sealed struct variant carry their `serde(rename)` and `rename_all_fields` wire names, as do
+  names such as `kClusters` that Jackson would mangle, and a flattened map is read as extra properties (#1462).
+- Dart (`ffi` style): optional `bool`, numeric, `Duration`, `char` and string arguments, and `bool` arguments, match the
+  C signatures, as do `bool`, `u64`, `Duration` and `char` returns (#1410).
+- Dart (`ffi` style): a package without data classes no longer needs `build_runner` (#1410).
+- Dart (`ffi` style): the library is loaded by absolute path from `{PREFIX}_LIB_DIR`, the package's
+  `lib/src/native/<os>-<arch>/` or the executable's directory when one holds it, since a hardened macOS Dart VM refuses
+  a bare name (#1410).
+- NAPI constructors, and opaque methods that pass their arguments through serde, narrow `f32`
+  parameters to the core types, and lend an `Option<&Vec<Dto>>` argument as such.
+- Dart e2e tests pass `dart analyze` with trait-bridge stubs: a numeric vector return is a typed list,
+  an optional parameter is nullable, `Uint64List` comes from flutter_rust_bridge and `dart:typed_data` is imported
+  only when used. Error field checks compare `u64` and `usize` values as `BigInt`.
+- C#: a documentation snippet defaults a config argument to the type the executable E2E test constructs, not to
+  the default call's `options_type`, which did not compile for a call whose argument names its own type (#1425).
+- C#: a streaming E2E test resolves its config argument's type the same way, rather than constructing the default
+  call's `options_type` (#1425).
+- C#: E2E initializers write a declared scalar field, such as a `String` `model`, as a literal, whatever a
+  `nested_types` or `enum_fields` entry keyed by that field name says, which did not compile (#1427).
+- Python: an `async` method of a dataclass-style struct runs the core method instead of raising
+  `NotImplementedError`, where the binding would delegate the same method if it were not `async` (#1452).
+- Python and other Rust backends: a struct field holding a list of maps of structs compiles (#1453).
+- Python: a function parameter that is a map of structs or enums compiles and accepts the public
+  dataclasses; the shared Rust backends convert the map values into their core types (#1454).
+- A required map of structs after an optional parameter panics when omitted instead of passing an
+  empty map, and NAPI, Magnus and PHP keep such a map argument intact (#1454).
+- Python: the constructor of a returned struct accepts the public dataclasses of its nested types as
+  well as the native classes, and the `.pyi` stub declares both (#1459).
+  The extension finds that package from its own `__name__`.
+- A promoted map parameter of plain values is required and is passed to the core function with the
+  borrow and map kind it declares (#1454).
+- Python and other Rust backends: a map parameter that the core declares as an `AHashMap`, or with
+  `Cow<str>` keys, is collected into that type, without the binding crate depending on `ahash`
+  (#1454).
+- Python: `api.py` imports the extension relative to its package, so a package installed only under
+  a namespace, such as `vendor.sample`, can be imported (#1461).
+- Python: a trait-bridge host receives the public dataclass the package exports, not the native object (#1463).
+- Python: a dataclass field holding a map of dataclasses or enums, including `HashMap<String, Vec<Nested>>`, converts
+  to the native class instead of raising `TypeError` (#1415).
+- Python: the accessors of a data enum with a single variant no longer emit an unreachable `_` arm, which failed the
+  binding crate under `-D warnings` (#1414).
+- Python: value comparisons judge a `#[cfg]`-gated enum variant by `core_import`, not by the configured crate name, so
+  a type holding such an enum of the core crate gets its `==` when the two differ (#1417).
+- Node: a call given an `AbortSignal` no longer overflows the JavaScript thread's stack ("Maximum call stack size
+  exceeded", or a V8 abort) when its arguments are large. The cancellable sibling now holds the export's future on the
+  heap (#1402).
 - Windows: the default R source directory is spelled with forward slashes, so `alef generate` writes the R wrapper
   files to `packages/r/R` again (#1341).
 - Every Rust binding: a `&[char]` parameter is converted from the strings the binding receives, taking the first
@@ -168,8 +308,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Bindings: a refused decode into a type that holds an `alef(sensitive)` field, at any depth, no longer quotes
   the input in the error, panic or log it produces; the message names the type and, for JSON, the line and column. A
   field sanitized from a secret-bearing type counts. Covers `from_json`, parameters, callback replies and C#'s
-  `FromJson` (xberg-io/crawlberg#835). Not covered: Java trait-bridge and return-value decodes, and Kotlin and Kotlin
-  Android Jackson decodes, and `JsonUtil.fromJson` into a container target such as `List` or `Map` (#1376).
+  `FromJson` (xberg-io/crawlberg#835).
 - WebAssembly required tagged-enum fields, R config constructors, Node service handler replies, and Java's
   `JsonUtil.fromJson` and untagged-union `fromJson` no longer quote the input for secret-bearing types; Java also drops
   the parser exception as the cause.
@@ -188,17 +327,134 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   moves to a variant the build has.
 - Every Rust binding: `&[&String]` and `&[&char]` parameters, their `Option` and `&Vec` forms, compile (#1368).
 - PHP: a `&Vec<Struct>` parameter compiles (#1368).
-- PHP: a function returning a unit enum that derives serde no longer requires `Debug` (#1381). Data enums and enums
-  without serde are unchanged.
+- PHP: a function or method returning a unit enum no longer requires `Debug`, and one without serde no longer requires
+  `Serialize` (#1381).
+- PHP: a `&[Enum]` or `Vec<Enum>` parameter compiles; each value is decoded as a single enum parameter is.
+- Python, Node, Ruby, PHP, Elixir, WebAssembly and R: `&[&T]`, `&[Box<T>]`, `&[Arc<T>]`, `&Box<T>`, `&Arc<T>`,
+  `&Option<T>`, `Option<&Vec<T>>` and the `Option` forms of these, where `T` is a struct or enum, compile (#1368).
 - Node, WebAssembly, Elixir, R, Ruby and Python: functions and methods taking `&Struct`, `&[Struct]` or an `Option`
   of either delegate and compile (#1359).
+- FFI: the generated C header can be included from C++: cbindgen runs with `cpp_compat`, so the error enum is no
+  longer redeclared by an `int32_t` typedef and prototypes have C linkage. In C++ `{Prefix}ErrorCode` is an enum type, so
+  assigning the `int32_t` from `{prefix}_last_error_code()` to it needs a cast (#1395).
+- C: the reference docs and fixtures render the real byte-buffer ABI, a `{name}_len` after each byte slice and, for byte
+  results, an `int32_t` status, the `out_ptr`/`out_len`/`out_cap` triple and `{prefix}_free_bytes`. Free functions get a
+  fixture recipe, client methods pass byte slices with their length, and the core signature now decides whether a call
+  returns bytes, ahead of `result_is_bytes` (#1392).
+- Java, Kotlin, Kotlin Android: decode errors for types that hold a secret no longer quote input values, including
+  trait-bridge callbacks, return values, streams and containers (#1376).
+- Python: keyword-named parameters no longer produce syntax errors in `.pyi` and `api.py`, and the reference docs spell
+  them as the stubs do (#1384).
+- C# documentation snippets use the binding's collection element types for DTO fields and arguments, and import
+  `System.Collections.Generic`, `System.Linq` and `System.Text.Json` when only inline arguments need them (#1394).
+- `alef all` validates the Rust call module and function that the generated tests import (#1379).
+- Generated e2e tests and snippets no longer declare `result` twice when a fixture argument is also named `result`
+  (#1387, #1451).
+- Dart e2e tests and snippets pass a typed `config` object by name when the wrapper declares `{T? config}` (#1393).
+- Dart e2e builds `u64` and `usize` lists as `Uint64List` with `BigInt` elements, opaque methods returning `Option` or
+  `Vec` of widened integers convert them, and the Dart API docs show `BigInt` for `u64`.
+- Dart (flutter_rust_bridge style): a constructor extension field of type `u64` or `usize` falls back to its Rust default
+  instead of failing generation.
+- Ruby: the generated e2e and test app `.rubocop.yml` loads no plugin, since the `Gemfile` beside it lists none, so
+  RuboCop no longer fails on it (#1397).
+- C: a call named only by `overrides.c.function` no longer gets an empty result type name, and the FFI prefix of an
+  override naming the export is left out of it (#1404).
+- Node: e2e tests and snippets pass a `Float32Array` for a `Vec<f32>` struct field or parameter instead of a plain
+  array the binding rejects (#1405). Run `alef e2e generate` again.
+- Node: a `Vec` of DTOs with no configured `element_type` is typed from the signature, so its fields are written as
+  the binding declares them (#1405). A fixture key may be spelled as the binding spells it, and a type whose `cfg`
+  fields are not in the IR no longer has unknown keys refused.
+- C: a call named by its prefixed export is looked up in the core signature under its Rust name everywhere, so the
+  status of a fallible `returns_void` call is checked (#1404).
+- Java: a free function returning a map, or an optional map, decodes it instead of returning the native pointer, which
+  did not compile (#1398).
+- Kotlin and Kotlin Android: the `nativeRegister<Trait>` declaration of a trait bridge without `super_trait` takes the
+  `name` its `register` passes (#1399).
+- Dart (flutter_rust_bridge style): the generated Rust crate compiles when trait callbacks, opaque method parameters or
+  map keys carry `usize` or another widened integer. Callback results that are optional, maps or nested are range-checked,
+  and callback `Duration` parameters and results are converted (#1400).
+- Dart (flutter_rust_bridge style): trait callbacks taking or returning a mirrored type inside an option or container
+  compile.
+- Dart (flutter_rust_bridge style): a `Duration` above `i64::MAX` milliseconds saturates instead of wrapping.
+- Go e2e and test apps require testify only when a generated file imports it and spell `go.mod` as
+  `go mod tidy` does. Registry mode now runs `go mod tidy` (with `GOPROXY=direct`), deferring it only when it
+  fails, and the stage cache misses when an unstamped output was edited, so a hand edit to such an e2e or test-app
+  output (a `go.mod`, a `package.json`) is now reverted on the next run; declare the file under
+  `[workspace.ownership] user_owned` to keep it (#1421).
+- Registry-mode `go mod tidy` defers only a version that is not published yet. A checksum failure is fatal, other
+  failures are reported as themselves and are fatal under `--strict`, and a `GOPROXY` you set, `off` included, is
+  left alone. A 404 or 410 from a lookup on any `GOSUMDB` checksum
+  database is not read as unpublished (#1421).
+- `alef e2e generate` and `alef test-apps generate` keep a newer `vitest`, `rollup` or `@types/node` pin from
+  the committed `package.json`, such as one `alef update` raised. A range that cannot be compared, such as
+  `^4 || ^5`, is kept with a warning (#1422).
+- `alef scaffold` formats what it writes, so it and `alef generate` leave the same bytes in shared manifests
+  such as `pyproject.toml`. The files the run wrote are formatted, and so are unchanged files alef owns, which
+  an earlier failed format can have left as rendered (#1419).
+- Formatting no longer names a file to poly beside the directory holding it, which made `poly fmt` fail with
+  "file changed while it was being processed", for example on `.cargo/config.toml` (#1418).
+- `alef update` runs composer at the repository root when it holds `composer.json`, not in the PHP output
+  directory, which has none (#1420).
+- `alef update` with pnpm ends with `pnpm install --no-frozen-lockfile`, so the lockfile no longer records the
+  `up` step's peer overrides, which a frozen install rejected where `autoInstallPeers: true` (#1413).
+- A `transparent_string` type declared in a private module and re-exported by the facade crate is named by its public
+  path, also under `path_mappings`, not by the module that declares it (`cannot find \`secret\` in ...`) (#1429).
+- `alef build --lang swift` builds the swift-bridge crate and materializes its Swift files before it compiles the
+  package, so a regeneration that changed the bridge surface no longer fails before reaching that step (#1431).
+- WebAssembly: the generated e2e suite type-checks. Trait stubs import the enums they name, a field read off a
+  discriminated union is narrowed on its discriminant, a unit enum argument is its member instead of a cast string,
+  and element callbacks are annotated, in Node suites too (#1430).
+- Kotlin Android: no documentation snippet is generated for a call to a function the `features` compile out,
+  which the E2E suite already disables. Both now expand aggregate features as the binding does (#1426).
+- JNI: no `nativeFree<Type>` export is generated for a type `exclude_types` removes, nor for one only a removed
+  function or method returns, matching the Kotlin Android bridge. The desktop Kotlin JNI bridge and client classes
+  drop the same types and the methods that use them, instead of declaring externals with no export (#1424).
+- JNI: an opaque type with a `client_constructors` entry keeps its `nativeNew<Type>` and `nativeFree<Type>` exports
+  when exclusions leave it no instance method, and the Kotlin bridge declares both (#1424).
+- Python: an `async def` service handler runs on an asyncio loop of its own thread, started for the entrypoint call,
+  so it can await; it used to fail with "no running event loop" (#1435).
+- Ruby: the generated `service.rb` takes positional parameters and no longer pastes Rust expressions, so it loads
+  and its verb methods register routes; a registration variant without a wrapper constructor compiles; the module is
+  named after the gem, as the extension's is; and the RBS declares the service class that exists (#1436).
+- Elixir: a request whose handler process exits, is killed or is already gone fails instead of waiting forever, a
+  cancelled request leaves no pending reply, and a service without configured wire types compiles (#1437).
+- Go: no `FromHandle` decoder is generated for a type that `exclude_types` removes, or for a type with a field naming
+  one, so a package excluding a type with a byte field compiles (#1440).
+- Java and Zig: a `serde_json::Value` parameter of a function, method or factory is passed to C as a NUL-terminated
+  copy of its text; Java serializes a value that is not a `String` first. Zig treats a `char` parameter the same way
+  (#1433).
+- Java: the scaffolded `pom.xml` and the Java and Kotlin e2e projects no longer pass `--enable-preview`, so the
+  published jar loads on any JDK from the release it targets on, without the flag (#1445). An existing `pom.xml` is
+  not rewritten unless the scaffold rewrites it: remove the flag there.
+- Kotlin: data-class instance methods, JNI client methods and streaming methods send a `ByteArray` as the integer
+  array Rust reads, not as Base64 (#1439).
 
 ### Changed (BREAKING)
 
+- **Breaking** (every binding): a method with a `&mut` list-of-newtype parameter, such as `&mut Vec<Label>` or
+  `Option<&mut Vec<Label>>`, or one that returns a borrowed list of newtypes, such as `&[Label]`, is now a generation
+  error. A per-language exclude does not lift it: exclude the method for the whole crate with
+  `[crates.exclude] methods = ["Type.method"]`, or for a method of an error type, the type with
+  `[crates.exclude] types` (#1468).
+- **Breaking** (Go): an error is returned as the Go type of the Rust error that raised it, not always as the crate's main
+  error type, so `errors.As` and `errors.Is` work for every declared error (#1443). The FFI crate exports
+  `<prefix>_last_error_type` for this: regenerate and rebuild it together with the Go package.
+- **Breaking** (every binding): a variant's own `serde(rename_all)` cases its field names instead of being read as the
+  variant's name (#1455). Migration: a tag or NAPI tuple property named after the rule now takes the variant name, so
+  regenerate and rename its uses.
+- **Breaking** (Swift): the `Codable` decoder of a data enum with `serde(deny_unknown_fields)` throws for a key the
+  Rust enum rejects instead of dropping it. List the enum in `[crates.swift] lenient_serde_types` to keep ignoring
+  unknown keys (#1455).
+- **Breaking** (Rust API): `EnumDef` gains the public fields `serde_deny_unknown_fields` and
+  `serde_variant_field_aliases` (#1455).
+- **Breaking** (Dart, `ffi` style): an optional integer argument outside the range of its C type, or equal to the value
+  that means absent, throws `RangeError` instead of being truncated (#1410).
+- **Breaking** (PHP): a function or method returning an externally tagged data enum with serde returns its serde JSON, as `Option` and
+  `Vec` returns already did, and needs no `Debug` (#1412).
 - **Breaking** (Rust API): `SerdeDeserializationPolicy` gains the public fields `static_borrow_fields` (#1323),
   `unassignable_fields` (#1325), `opaque_fields` (#1367), and `wrapped_value_fields` (#1325). Migration: end a struct literal with `..Default::default()`.
 - **Breaking** (Rust API): `PackageMetadataConfig` gains the public field `notice_files`, `DocsOnly` gains
-  `value_traits`, and `ValidationCode` gains the variant `UnsupportedBorrowShape`. Migration: end a struct literal with
+  `value_traits` and `gated_value_traits`, and `ValidationCode` gains the variant `UnsupportedBorrowShape`. Migration: end a struct literal with
   `..Default::default()` and add a match arm for the variant.
 - **Breaking** (Node): a tagged-union member declares an `Option` field and a bare `#[serde(default)]` field as
   optional (#1329). A consumer that reads such a key from a returned value now sees `T | undefined` under strict
@@ -209,20 +465,33 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   where it used to reject it: `from_api_str` and the `Vec<String>` setters take it, and passing the value to the core
   panics with a message naming the enum. The numbers of the other variants do not change; the added ones follow them.
   A gated `#[default]` applies only where its feature is compiled in.
-- **Breaking** (Python): a struct or data enum that implements `PartialEq` compares by value, not by identity, and
-  orders when it implements `PartialOrd`; the Rust implementations decide (#1365). Its instances are unhashable
-  unless the type also implements `Hash`, so they can no longer be put in a `set` or used as `dict` keys. Migration:
-  derive `Hash` on the Rust type, or key on `id(value)`. Not covered: fieldless enums, the `@dataclass` options
-  types, and structs that cannot be rebuilt from their wrapper without loss (private or excluded fields,
-  `Duration`, paths, JSON values, `char`, newtypes); a comparison left out is warned about. An `impl` behind a
-  `#[cfg]`, its own or an enclosing module's, is not bound.
+- **Breaking** (Python): a type that implements `PartialEq` compares by value through the Rust implementation, and
+  orders when it implements `PartialOrd` (#1365). This covers structs, data enums, fieldless enums (integers still
+  compare with them) and the `@dataclass` options types. An instance of a struct or data enum class is
+  unhashable unless the type also implements `Hash`, so it can no longer be put in a `set` or used as a `dict` key.
+  Migration: derive `Hash` on the Rust type, or key on `id(value)`. A fieldless enum equals an integer only when the
+  integer is its hash, so of several variants that are equal in Rust only the first one's discriminant matches. A
+  dataclass value that the native constructor rejects compares its fields instead and has no order. A dataclass stays
+  hashable; without `Hash`, every instance of one class hashes alike. An `impl` behind `#[cfg]` is bound under the
+  same gate, except on a dataclass.
+  Not covered, with a warning: structs that cannot be rebuilt from their wrapper without loss (private, excluded or
+  `#[cfg]` fields, `Duration`, paths, JSON values, `char`, newtypes).
 - **Breaking** (Python): the conversion cache of an options value holding a binding object (anything but a scalar or
   a container) matches it by identity, not by equality, so an equal but distinct object is converted again.
 - **Breaking** (PHP): a free function, associated function or method of a non-opaque type returning a unit enum
-  that derives serde returns the serde wire value, as opaque methods and the class constants already did (#1381).
+  that is `Serialize` returns the serde wire value, as opaque methods and the class constants already did (#1381).
   A variant renamed by `serde(rename_all)` or `serde(rename)` reads `"second"` where it read `"Second"`. Migration:
   compare against the class constants. A value serde does not write as a string, through `serde(into)` or a
   `serde(skip)` variant, returns `""`.
+- **Breaking** (Python, Node, Ruby, PHP, Elixir, WebAssembly and R): a function or method with a parameter the binding
+  cannot borrow from its own value is left out of that binding, with an `unsupported_borrow_shape` warning (#1368): a
+  `'static` borrow of a struct, enum, string slice or char slice, `&Rc<T>`, deeper nestings such as `&[&Box<T>]`, and a
+  pointer or `Option` around a type that is not `Clone`; also a borrow of a type with lifetimes that has no
+  static constructor with a parameter named after each field, which did not compile before either. Trait methods are kept. Migration: take `&T`, `&[T]` or
+  `Option` of either, derive `Clone`, or give the item an adapter; remove calls to it from the host code.
+- **Breaking** (Rust API): `ResolvedCrateConfig::trait_bridge_language_surface` now also removes those functions and
+  methods, so it returns `Some` for a surface without trait bridges too. Migration: do not read `Some` as "a bridge
+  field was pruned".
 - **Breaking**: generation fails when no licence can be determined, or when there is no root `LICENSE` file to ship.
   Migration: set `[workspace.package_metadata] license` and commit the licence text.
 - **Breaking**: `alef verify` fails when a package copy differs from the root file, when a manifest omits the licence,
@@ -231,6 +500,51 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Breaking** (C#): projects declare `PackageLicenseExpression` instead of `PackageLicenseFile` for licences
   nuget.org accepts. (R): `DESCRIPTION` uses R's licence names. (Dart, Swift, WebAssembly): generated crates no longer
   default to `MIT`.
+- **Breaking** (Zig): map fields are `std.json.ArrayHashMap(V)`, not `std.StringHashMap(V)`, and a map that serde
+  reads as empty when absent defaults to `.{}`. Migration: read entries through `.map`, and pass an allocator to `put`
+  and `deinit` (#1388).
+- **Breaking** (Python): a parameter named like a keyword (`from`, `class`, `lambda`, ...) takes a trailing underscore in
+  the native signature, stubs and facade, and method stubs and forwarded dataclass methods list parameters in
+  declaration order. Check positional calls through a forwarded dataclass method (#1384).
+- **Breaking** (Rust API): `ResolvedCrateConfig` and `RawCrateConfig` gain the public field `core_cancellation`.
+- **Breaking** (Dart, flutter_rust_bridge style): `usize`, `Option<usize>` and containers of `usize` are `BigInt`,
+  `BigInt?`, `Uint64List` and `BigInt` containers instead of `int` and `Int64List`, so values above `i64::MAX` no longer
+  wrap. Migrate callers as for `u64`. `isize` is unchanged (#1386).
+- **Breaking** (Dart, `dart:ffi` style): `usize` is `BigInt` instead of `int`, so values above `i64::MAX` no longer read
+  as negative. `u64` and `usize` arguments and results now convert between `BigInt` and the C integer, and an argument
+  outside the C type's range throws `RangeError`; before, a `u64` function did not compile in Dart. An optional argument
+  refuses the type's largest value, which C reads as absent. A `usize` or `u64` constructor extension field keeps its
+  default and no longer has a `const` constructor. An optional `usize` or `u64` field starts `null`, whatever its recorded
+  default, and a `usize` field defaulted only by serde is `required` (#1386).
+- **Breaking** (Dart, `dart:ffi` style): an omitted optional number or `bool` argument now compiles and reaches C as
+  absent; passing the value C reads as absent throws `RangeError` (#1410).
+- **Breaking** (Ruby): service handlers run concurrently, each call on a Ruby thread of its own, while the server runs
+  on a separate thread (#1436). At most 64 handlers run at once and 63 more requests
+  wait; further requests fail, including a handler's request to its own service. The threads that poll the server have
+  a 16 MiB stack. The service owner and the entrypoint parameters must be `Send`. An async entrypoint
+  runs on a multi-thread Tokio runtime. A synchronous entrypoint runs outside any runtime, and interrupting the Ruby
+  thread returns without stopping it. Migration: guard state that handlers share. Regenerate the scaffolded
+  `Cargo.toml` dependencies: the glue needs `tokio` with the `rt-multi-thread` and `sync` features.
+- **Breaking** (Elixir): the service run NIF no longer holds a dirty scheduler (#1437). It takes a `run_id`, returns
+  once the handlers are registered, and sends `{:alef_service_stopped, run_id, result}` to the caller; `service.ex`
+  waits for it. A failed entrypoint returns `{:error, message}` where it returned `:error`. The service owner and the
+  entrypoint parameters must be `Send`, also for a synchronous entrypoint. The thread that polls the server has a 16 MiB
+  stack. Migration: code that calls `Native`
+  directly receives that message; match `{:error, _}`. Scaffolded crates need `tokio` with the `sync` feature.
+- **Breaking:** Swift services: `ServiceError.registrationFailed` carries the message, and only the configurators
+  listed in `[[crates.services]]` exist. Dart service registrations throw instead of returning a status (#1434).
+- **Breaking:** generated e2e HTTP tests no longer fall back to a built-in server address. They use `SUT_URL`, else
+  `MOCK_SERVER_URL` (Java also reads the `SUT_URL` and `mockServerUrl` system properties), and fail when none is
+  set. An explicit `SUT_URL` wins in every language. PHP and Java tests now reach the server their harness starts, and
+  the unused Kotlin `SutServerSetup.kt` is no longer generated (#1442).
+- **Breaking:** `[[crates.services]] skip_languages` leaves out the host wrapper files (`App.java`, `Service.php`, `service.ts`,
+  the Zig service module and the like) for that language; the native glue is still generated. It had no effect
+  before (#1432).
+- **Breaking:** PHP: a tagged enum class rejects a tag no variant has when it is deserialized, instead of panicking
+  later or silently using the core default. Elixir: a resource type that cannot be registered fails the NIF load
+  instead of panicking (#1444).
+- **Breaking** (Python): an awaited `async` method or function returning `()` or `Result<(), E>` gives `None`, not an
+  empty tuple (#1409).
 
 ## [1.5.0] - 2026-12-29
 

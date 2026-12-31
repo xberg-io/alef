@@ -9,8 +9,8 @@ pub use constructors::{gen_constructor, gen_constructor_with_renames};
 pub(crate) use impl_blocks::has_field_constructor;
 pub use impl_blocks::{gen_impl_block, gen_impl_block_with_renames};
 pub use instance::gen_method;
+pub(crate) use instance::opaque_method_can_delegate;
 pub use opaque::{gen_opaque_constructor, gen_opaque_impl_block};
-pub(crate) use static_methods::gen_associated_method;
 pub use static_methods::gen_static_method;
 pub use trait_names::is_trait_method_name;
 

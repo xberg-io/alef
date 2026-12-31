@@ -78,10 +78,11 @@ const CALLING_THREAD_LOOKBEHIND_LINES: usize = 12;
 /// that no longer matches anything is a stale widening of what this scan permits, and fails.
 const HOST_OWNED_CALLING_THREADS: &[(&str, &str)] = &[
     (
-        "src/backends/magnus/templates/service_rs_async_entrypoint_call.rs.jinja",
-        "same GVL contract as the magnus free-function path: the runtime is built inside this \
-         file's own `rb_thread_call_without_gvl` callback so that GVL re-acquisition from the \
-         runtime's tasks stays valid. Host-owned thread, host-sized stack.",
+        "src/backends/php/templates/php_service_rust_function.jinja",
+        "PHP values and the handler registry are bound to the request thread, and every handler is \
+         called from the future this runtime drives, so a spawned thread would find no handler. \
+         PHP also rejects calls made from another stack, so `stacker::grow` would break it. \
+         Host-owned thread, host-sized stack.",
     ),
     (
         "src/backends/dart/templates/rust_trait_method_await_plain_spawn_blocking.jinja",
@@ -126,9 +127,9 @@ const MIN_SOURCE_MULTI_THREAD_SITES: usize = 12;
 const MIN_SNAPSHOT_FILES_SCANNED: usize = 50;
 const MIN_SNAPSHOT_MULTI_THREAD_SITES: usize = 10;
 
-/// Below the live current-thread site count (8 at the time of writing: two in the dart trait
-/// bridge, two in the magnus GVL callbacks, four in unrendered dart templates). Deliberately low
-/// enough to survive deleting the unrendered templates, and high enough that a scan which stopped
+/// Below the live current-thread site count (7 at the time of writing: the PHP service, the PyO3
+/// stopped handle, the FFI/JNI export-thread helper and four unrendered dart templates).
+/// Deliberately low enough to survive deleting the unrendered templates, and high enough that a scan which stopped
 /// recognizing the constructor fails instead of passing on an empty match set.
 const MIN_SOURCE_CURRENT_THREAD_SITES: usize = 3;
 

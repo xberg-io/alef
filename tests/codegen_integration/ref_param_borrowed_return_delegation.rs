@@ -293,8 +293,8 @@ fn free_fn_mixed_ref_json_and_map_params_delegate_with_json_str() {
         "optional Json param should be parsed from a String at the call site:\n{result}"
     );
     assert!(
-        result.contains("&context.unwrap_or_default()"),
-        "promoted &Map param should be materialised and borrowed:\n{result}"
+        result.contains("&context.expect(\"'context' is required\").into_iter().collect()"),
+        "promoted &Map param should be required, collected and borrowed:\n{result}"
     );
 }
 
@@ -335,6 +335,6 @@ fn call_args_btree_map_ref_param_collects_into_btreemap() {
     p.map_is_btree = true;
     assert_eq!(
         binding_helpers::gen_call_args_with_let_bindings(std::slice::from_ref(&p), &opaque),
-        "&context.into_iter().collect::<std::collections::BTreeMap<_, _>>()",
+        "&context.into_iter().collect()",
     );
 }

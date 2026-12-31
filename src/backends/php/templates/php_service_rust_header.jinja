@@ -1,0 +1,65 @@
+#![allow(clippy::too_many_arguments, clippy::unused_async, unused_imports, unused_variables, unused_mut)]
+
+use ext_php_rs::builders::ModuleBuilder;
+use ext_php_rs::convert::FromZval;
+use ext_php_rs::prelude::*;
+use ext_php_rs::types::{ZendCallable, ZendClassObject, Zval};
+use ext_php_rs::zend::ExecutorGlobals;
+use std::cell::RefCell;
+use std::sync::Arc;
+
+thread_local! {
+    static PHP_HANDLER_REGISTRY: RefCell<Vec<Zval>> = const { RefCell::new(Vec::new()) };
+}
+
+/// Releases the callables registered during one service call, on every way out of it.
+struct PhpHandlerScope(usize);
+
+impl PhpHandlerScope {
+    fn new() -> Self {
+        Self(PHP_HANDLER_REGISTRY.with_borrow(Vec::len))
+    }
+}
+
+impl Drop for PhpHandlerScope {
+    fn drop(&mut self) {
+        let released = PHP_HANDLER_REGISTRY.with_borrow_mut(|registry| registry.split_off(self.0));
+        drop(released);
+    }
+}
+
+fn register_php_handler(callable: &Zval) -> PhpResult<usize> {
+    if !callable.is_callable() {
+        return Err(PhpException::from_message("the handler is not callable".into()));
+    }
+    Ok(PHP_HANDLER_REGISTRY.with_borrow_mut(|registry| {
+        registry.push(callable.shallow_clone());
+        registry.len() - 1
+    }))
+}
+
+/// The message of the PHP exception a call left pending, which this clears, or the call's error.
+fn php_call_error(error: ext_php_rs::error::Error) -> String {
+    ExecutorGlobals::take_exception()
+        .and_then(|exception| exception.try_call_method("getMessage", vec![]).ok())
+        .and_then(|message| message.string())
+        .unwrap_or_else(|| error.to_string())
+}
+
+/// Call the handler at `index` with the decoded request and return its reply as JSON.
+fn call_php_handler(index: usize, request: &str) -> Result<String, String> {
+    // Cloned out so the handler can use a service itself without the registry being borrowed.
+    let handler = PHP_HANDLER_REGISTRY
+        .with_borrow(|registry| registry.get(index).map(Zval::shallow_clone))
+        .ok_or_else(|| format!("no handler at index {index} on this thread"))?;
+    let decode = ZendCallable::try_from_name("json_decode").map_err(php_call_error)?;
+    let request = decode.try_call(vec![&request, &true]).map_err(php_call_error)?;
+    let handler = ZendCallable::new(&handler).map_err(php_call_error)?;
+    let response = handler.try_call(vec![&request]).map_err(php_call_error)?;
+    let encode = ZendCallable::try_from_name("json_encode").map_err(php_call_error)?;
+    let encoded = encode.try_call(vec![&response]).map_err(php_call_error)?;
+    encoded
+        .string()
+        .ok_or_else(|| "the handler reply cannot be encoded as JSON".to_owned())
+}
+

@@ -33,6 +33,15 @@ impl BuildConfig {
     pub fn depends_on_ffi(&self) -> bool {
         matches!(self.build_dep, BuildDependency::Ffi)
     }
+
+    /// Whether the post-build steps write sources the build tool compiles, so `alef build` must run
+    /// them before it: Swift's package reads the swift-bridge files its cargo step materializes.
+    /// ~keep
+    pub fn post_build_precedes_compile(&self) -> bool {
+        self.post_build
+            .iter()
+            .any(|step| matches!(step, PostBuildStep::MaterializeSwiftBridge { .. }))
+    }
 }
 
 /// In-process post-processor applied to a generated file after external build tools run.

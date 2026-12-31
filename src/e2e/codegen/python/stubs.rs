@@ -63,16 +63,17 @@ pub fn emit_test_backend(
         method_count += emit_plugin_methods(&mut setup, &backend_name);
     }
 
-    // Required methods only.
+    // Required methods, and any the fixture authors a value for.
     for method in methods {
-        if method.has_default_impl {
+        let authored = crate::e2e::codegen::stub_returns::authored(fixture, &method.name);
+        if method.has_default_impl && authored.is_none() {
             continue;
         }
         // Skip Plugin::name if we already emitted it.
         if trait_bridge.super_trait.is_some() && method.name == "name" {
             continue;
         }
-        emit_python_stub_method(&mut setup, method, &*defaults);
+        emit_python_stub_method(&mut setup, method, &*defaults, authored);
         method_count += 1;
     }
 
@@ -142,6 +143,7 @@ fn emit_python_stub_method(
     out: &mut String,
     method: &crate::core::ir::MethodDef,
     defaults: &dyn crate::codegen::defaults::LanguageDefaults,
+    authored: Option<&serde_json::Value>,
 ) {
     use std::fmt::Write as FmtWrite;
 
@@ -168,6 +170,7 @@ fn emit_python_stub_method(
         crate::core::ir::TypeRef::Primitive(_) => "1".to_string(),
         other => defaults.emit_default(other),
     };
+    let default_val = authored.map_or(default_val, super::json::json_to_python_literal);
 
     let async_kw = if method.is_async { "async " } else { "" };
     let _ = writeln!(out, "    {async_kw}def {name}({params_str}):", name = method.name);

@@ -106,10 +106,16 @@ pub(super) fn render_in_session(
     // of its class names come from `dart:typed_data` is answered where that mapping lives.
     // Spot-checking `Uint8List` here missed `Float64List`/`Int64List` — the stub named the
     // class and the snippet never imported its library. ~keep
-    let needs_typed_data = crate::backends::dart::type_map::needs_dart_typed_data(&stub_classes)
-        || statements
-            .iter()
-            .any(|statement| crate::backends::dart::type_map::needs_dart_typed_data(statement));
+    let frb_import = std::iter::once(&stub_classes)
+        .chain(&statements)
+        .any(|code| code.contains("Uint64List"))
+        .then_some(crate::backends::dart::type_map::DART_FRB_GENERALIZED_IMPORT);
+    // flutter_rust_bridge's library re-exports `dart:typed_data`, so importing both leaves one
+    // unused.
+    let needs_typed_data = frb_import.is_none()
+        && std::iter::once(&stub_classes)
+            .chain(&statements)
+            .any(|code| crate::backends::dart::type_map::needs_dart_typed_data(code));
     // Own resolver rather than `presentation::resolve`'s, for the same reason php/snippet.rs
     // does it: `build_resolver` furnishes no per-language representation facts, so a path
     // stepping into a tagged-union variant rendered as `format?.html?` -- a getter a freezed
@@ -138,8 +144,9 @@ pub(super) fn render_in_session(
             statements => statements, needs_json => needs_json,
             needs_io => needs_io,
             needs_typed_data => needs_typed_data,
+            frb_import => frb_import,
             expects_error => expects_error,
-            result_var => call.effective_result_var(),
+            result_var => fixture.result_local(call, "dart"),
             returns_void => call.returns_void,
             stub_classes => stub_classes,
             stream_item => crate::e2e::codegen::presentation::stream_item_binding(fixture, e2e_config, "dart"),

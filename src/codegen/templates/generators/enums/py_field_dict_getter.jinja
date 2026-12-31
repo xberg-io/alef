@@ -12,8 +12,5 @@
                 Ok(Some(payload))
             }
 {% endif %}
-{% if open %}
-            _ => Ok(None),
-{% endif %}
-        }
+{{ catch_all }}        }
     }

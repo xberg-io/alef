@@ -80,14 +80,7 @@ pub fn emit_test_backend(
         let method_name = method.name.to_lower_camel_case();
 
         // Build typed parameter list using DartMapper for concrete type names.
-        let params: Vec<String> = method
-            .params
-            .iter()
-            .map(|p| {
-                let param_type = map_dart_type_with_fallback(&mapper, &p.ty);
-                format!("{} {}", param_type, p.name.to_lower_camel_case())
-            })
-            .collect();
+        let params: Vec<String> = method.params.iter().map(|p| stub_param(&mapper, p)).collect();
         let params_str = params.join(", ");
 
         let return_type = map_dart_type_with_fallback(&mapper, &method.return_type);
@@ -144,14 +137,7 @@ pub fn emit_test_backend(
         .collect();
     for (i, method) in emitted_methods.iter().enumerate() {
         let method_name = method.name.to_lower_camel_case();
-        let typed_params: Vec<String> = method
-            .params
-            .iter()
-            .map(|p| {
-                let ty = map_dart_type_with_fallback(&mapper, &p.ty);
-                format!("{} {}", ty, p.name.to_lower_camel_case())
-            })
-            .collect();
+        let typed_params: Vec<String> = method.params.iter().map(|p| stub_param(&mapper, p)).collect();
         let typed_params_str = typed_params.join(", ");
         let param_names: Vec<String> = method.params.iter().map(|p| p.name.to_lower_camel_case()).collect();
         let arg_pass = param_names.join(", ");
@@ -237,6 +223,15 @@ pub(super) fn collect_test_stub_classes(
     }
 }
 
+/// A `Type name` parameter declaration, nullable where the binding interface declares it so.
+fn stub_param(mapper: &crate::backends::dart::type_map::DartMapper, param: &crate::core::ir::ParamDef) -> String {
+    use heck::ToLowerCamelCase;
+
+    let base = map_dart_type_with_fallback(mapper, &param.ty);
+    let nullable = if param.optional { "?" } else { "" };
+    format!("{base}{nullable} {}", param.name.to_lower_camel_case())
+}
+
 /// Map a Dart type, with an explicit bridge carrier for internal-only types.
 /// Internal named types use a generated `<TypeName>Bridge` carrier so tests preserve
 /// the Rust trait contract instead of substituting a public DTO.
@@ -273,11 +268,9 @@ pub(super) fn emit_dart_default_for_type(
         {
             return "[]".to_string(); // Dart infers as List<Float64List>
         }
-        // Vec<f32>/Vec<f64> maps to Float64List in Dart — needs typed constructor for default
-        if let TypeRef::Primitive(crate::core::ir::PrimitiveType::F32 | crate::core::ir::PrimitiveType::F64) =
-            inner.as_ref()
-        {
-            return "Float64List.fromList([])".to_string();
+        // A numeric vector is a typed list in Dart, which a `[]` literal cannot initialise.
+        if let Some(typed) = crate::backends::dart::type_map::dart_typed_list_for(inner) {
+            return format!("{typed}.fromList([])");
         }
     }
     // When return type is Optional<Float64List>, unwrap and return Float64List.fromList([])

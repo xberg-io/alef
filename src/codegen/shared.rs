@@ -37,6 +37,34 @@ fn unwrap_or_else_default(binding_name: &str, field_name: &str, default_val: &st
     format!("{binding_name}: {field_name}.unwrap_or_else(|| {default_val})")
 }
 
+/// Split a comma-joined call-argument list on top-level commas only, ignoring commas nested inside
+/// angle brackets (`<...>`), parentheses or square brackets. A naive `split(',')` would break an
+/// argument such as `x.into_iter().collect::<BTreeMap<_, _>>()` into pieces at the inner comma.
+pub(crate) fn split_top_level_commas(args: &str) -> Vec<&str> {
+    let mut out = Vec::new();
+    let mut depth: i32 = 0;
+    let mut start = 0usize;
+    let mut previous = ' ';
+    for (idx, ch) in args.char_indices() {
+        match ch {
+            '>' if matches!(previous, '-' | '=') => {}
+            '<' | '(' | '[' => depth += 1,
+            '>' | ')' | ']' => depth -= 1,
+            ',' if depth == 0 => {
+                out.push(args[start..idx].trim());
+                start = idx + 1;
+            }
+            _ => {}
+        }
+        previous = ch;
+    }
+    let tail = args[start..].trim();
+    if !tail.is_empty() || !out.is_empty() {
+        out.push(tail);
+    }
+    out
+}
+
 /// Recursively replace `Named(n)` references where `n` is excluded from the binding's public surface
 /// (e.g. `InternalDocument`) with `TypeRef::Json`. An excluded type is never emitted as a binding
 /// declaration, so a trait-bridge interface/stub method referencing it would be an undefined name;
@@ -196,7 +224,7 @@ pub fn can_auto_delegate_function(func: &crate::core::ir::FunctionDef, opaque_ty
         && func.params.iter().all(|p| {
             !p.sanitized
                 && is_delegatable_param_with_slices(&p.ty, opaque_types)
-                && (!is_named_ref_param(p, opaque_types) || crate::codegen::str_slices::is_str_slice(p))
+                && (!is_named_ref_param(p, opaque_types) || is_lent_in_call(p))
         })
         && is_delegatable_return(&func.return_type)
 }
@@ -214,7 +242,7 @@ pub fn can_auto_delegate(method: &MethodDef, opaque_types: &AHashSet<String>) ->
         && method.params.iter().all(|p| {
             !p.sanitized
                 && is_delegatable_param_with_slices(&p.ty, opaque_types)
-                && (!is_named_ref_param(p, opaque_types) || crate::codegen::str_slices::is_str_slice(p))
+                && (!is_named_ref_param(p, opaque_types) || is_lent_in_call(p))
         })
         && is_delegatable_return(&method.return_type)
 }
@@ -237,6 +265,14 @@ pub fn can_auto_delegate_with_named_let_bindings(method: &MethodDef, opaque_type
             .iter()
             .all(|p| !p.sanitized && is_delegatable_param_with_slices(&p.ty, opaque_types))
         && is_delegatable_return(&method.return_type)
+}
+
+/// Whether the call argument itself lends this borrowed parameter: a string slice, or newtypes
+/// built from the strings the binding receives.
+pub(crate) fn is_lent_in_call(p: &crate::core::ir::ParamDef) -> bool {
+    let newtype_strings = p.newtype_wrapper.is_some()
+        && matches!(&p.ty, TypeRef::Vec(inner) if matches!(inner.as_ref(), TypeRef::String | TypeRef::Char));
+    newtype_strings || crate::codegen::str_slices::is_str_slice(p)
 }
 
 /// A Named param with is_ref=true needs a let-binding (can't inline .into() + borrow).
@@ -967,3 +1003,27 @@ fn config_constructor_parts_inner(
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+mod split_tests {
+    use super::split_top_level_commas;
+
+    #[test]
+    fn split_ignores_commas_nested_in_angle_brackets() {
+        let args = "&preset_core, custom_schema, &context.into_iter().collect::<std::collections::BTreeMap<_, _>>()";
+        assert_eq!(
+            split_top_level_commas(args),
+            vec![
+                "&preset_core",
+                "custom_schema",
+                "&context.into_iter().collect::<std::collections::BTreeMap<_, _>>()",
+            ],
+        );
+    }
+
+    #[test]
+    fn split_handles_simple_and_empty_arglists() {
+        assert_eq!(split_top_level_commas("a, b, c"), vec!["a", "b", "c"]);
+        assert!(split_top_level_commas("").is_empty());
+    }
+}

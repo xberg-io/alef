@@ -73,6 +73,9 @@ fn emit_jni_type_shims(out: &mut String, params: JniTypeShimsParams) {
         package,
         bridge,
     } = params;
+    // The surface the Kotlin bridges declare their externals from, so both sides agree. ~keep
+    let excluded_names = excluded_types.iter().map(|name| (*name).to_string()).collect();
+    let api = &crate::backends::kotlin_android::api_without_excluded_types(api, &excluded_names);
     let client_types = jni_client_types(api, config, excluded_types);
     emit_jni_client_type_shims(
         out,
@@ -358,7 +361,9 @@ fn jni_client_types<'a>(
                     .methods
                     .iter()
                     .any(|method| !method.sanitized && !method.is_static)
-                    || streaming_owners.contains(type_def.name.as_str()))
+                    || streaming_owners.contains(type_def.name.as_str())
+                    // The Bridge declares `nativeNew<Type>` whatever methods are left. ~keep
+                    || config.client_constructors.contains_key(&type_def.name))
         })
         .collect()
 }

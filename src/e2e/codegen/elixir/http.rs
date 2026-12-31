@@ -163,8 +163,9 @@ impl<'a> client::TestClientRenderer for ElixirTestClientRenderer<'a> {
         }
 
         let fixture_id = escape_elixir(self.fixture_id);
-        // Use SUT_URL if available (server-pattern), else fall back to mock_server_url() (mock-pattern)
-        let sut_url_expr = "System.get_env(\"SUT_URL\") || mock_server_url()";
+        // SUT_URL names the server under test (server-pattern), MOCK_SERVER_URL the mock (mock-pattern).
+        let sut_url_expr = "System.get_env(\"SUT_URL\") || System.get_env(\"MOCK_SERVER_URL\") || \
+                            raise(\"SUT_URL is not set: start the server under test or export its address\")";
         let url_expr = format!("({sut_url_expr}) <> \"/fixtures/{fixture_id}\"");
 
         if REQ_CONVENIENCE_METHODS.contains(&method.as_str()) {

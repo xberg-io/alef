@@ -6,10 +6,13 @@
 //! through `values::` so every existing call site (`csharp_object_initializer`) keeps calling
 //! these by their bare names.
 
+use crate::backends::csharp::type_map::csharp_type_for_dto_field;
+use crate::codegen::naming::csharp_type_name;
+use crate::core::ir::{PrimitiveType, TypeRef};
 use crate::e2e::codegen::scalar_element::{ScalarElement, scalar_element};
 use crate::e2e::escape::escape_csharp;
 
-use super::{json_to_csharp, render_collection_literal};
+use super::{ByteWire, json_to_csharp, render_collection_literal};
 
 /// The C# spelling of a numeric or boolean element hint (`backends::csharp::type_map`). Strings
 /// and `f32` keep their own arms in [`json_array_to_csharp_list`].
@@ -120,85 +123,76 @@ pub(crate) fn resolve_csharp_field_type_from_struct(
     }
 }
 
-/// Resolve the C# element type of a collection-typed struct field (`Vec<T>` / `Bytes` /
-/// `Option<...>` of either), for array-valued fields inside an object initializer.
+/// Render a JSON array or object as the C# collection the binding declares for `ty`, at any depth.
 ///
-/// `resolve_csharp_field_type_from_struct` only unwraps `Named`/`Json` at the top
-/// level, so it returns `None` for any `Vec<_>` field — which is exactly the field
-/// shape an array-valued JSON property has. Without this, `csharp_object_initializer`
-/// had no way to learn a collection field's real element type and hardcoded
-/// `List<string>` for every array, silently corrupting genuinely-typed collections
-/// (`List<Message>`, `List<RerankDocument>`, ...) into unusable string lists. The `Bytes`
-/// arm (`Vec<u8>` in Rust, not IR-wrapped in `Vec`) closes the same gap for a `byte[]`
-/// field: an empty fixture value used to fall through to that same `List<string>`
-/// default and get spliced into a `byte[]`-typed property — CS0029. ~keep
-pub(crate) fn resolve_csharp_field_element_type_from_struct(
-    struct_name: &str,
-    field_key: &str,
-    type_defs: &[crate::core::ir::TypeDef],
-) -> Option<String> {
-    let struct_def = type_defs.iter().find(|td| td.name == struct_name)?;
-    let field = struct_def.fields.iter().find(|f| f.name == field_key)?;
-    let ty = match &field.ty {
-        crate::core::ir::TypeRef::Optional(inner) => inner.as_ref(),
+/// `None` when `ty` is not a collection (after unwrapping `Option`) or `value` does not have the
+/// matching JSON shape, so the caller keeps its own lowering. `ElementType` hint strings cannot
+/// carry nesting or primitives, which is why struct fields are rendered from the `TypeRef`. ~keep
+pub(crate) fn render_typed_collection(value: &serde_json::Value, ty: &TypeRef, wire: ByteWire<'_>) -> Option<String> {
+    let ty = match ty {
+        TypeRef::Optional(inner) => inner.as_ref(),
         other => other,
     };
-    match ty {
-        crate::core::ir::TypeRef::Bytes => Some("u8".to_string()),
-        crate::core::ir::TypeRef::Vec(inner) => match inner.as_ref() {
-            crate::core::ir::TypeRef::Named(name) => Some(name.clone()),
-            crate::core::ir::TypeRef::Json => Some("JsonElement".to_string()),
-            _ => None,
-        },
+    match (ty, value) {
+        (TypeRef::Bytes, serde_json::Value::Array(items)) => Some(json_array_to_csharp_list(items, Some("u8"))),
+        (TypeRef::Vec(inner), serde_json::Value::Array(items)) => {
+            let items = items.iter().map(|item| render_element(item, inner, wire)).collect();
+            let prefix = format!("new {}()", csharp_type_for_dto_field(ty));
+            Some(render_collection_literal(&prefix, items))
+        }
+        (TypeRef::Map(_, inner), serde_json::Value::Object(entries)) => {
+            let items = entries
+                .iter()
+                .map(|(key, item)| format!("[\"{}\"] = {}", escape_csharp(key), render_element(item, inner, wire)))
+                .collect();
+            let prefix = format!("new {}()", csharp_type_for_dto_field(ty));
+            Some(render_collection_literal(&prefix, items))
+        }
         _ => None,
     }
+}
+
+fn render_element(value: &serde_json::Value, ty: &TypeRef, wire: ByteWire<'_>) -> String {
+    if value.is_null() {
+        return "null".to_string();
+    }
+    if let Some(collection) = render_typed_collection(value, ty, wire) {
+        return collection;
+    }
+    match ty {
+        TypeRef::Optional(inner) => render_element(value, inner, wire),
+        TypeRef::Primitive(PrimitiveType::F32) => format!("(float){}", json_to_csharp(value)),
+        TypeRef::Named(name) => deserialize_expression(&wire.named(value, name), &csharp_type_name(name)),
+        TypeRef::Json => deserialize_expression(value, "JsonElement"),
+        _ => json_to_csharp(value),
+    }
+}
+
+fn deserialize_expression(value: &serde_json::Value, csharp_type: &str) -> String {
+    let json = serde_json::to_string(value).unwrap_or_default();
+    format!(
+        "JsonSerializer.Deserialize<{csharp_type}>(\"{}\", ConfigOptions)!",
+        escape_csharp(&json)
+    )
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::core::ir::{FieldDef, TypeDef, TypeRef};
 
-    fn struct_with_bytes_field(optional: bool) -> Vec<TypeDef> {
-        let ty = if optional {
-            TypeRef::Optional(Box::new(TypeRef::Bytes))
-        } else {
-            TypeRef::Bytes
+    /// Regression for CS0029: an empty `Vec<u8>` struct field, optional or not, is a `byte[]`.
+    #[test]
+    fn a_bytes_field_renders_a_byte_array() {
+        let wire = ByteWire {
+            type_defs: &[],
+            enums: &[],
         };
-        vec![TypeDef {
-            name: "SampleConfig".to_string(),
-            fields: vec![FieldDef {
-                name: "payload".to_string(),
-                ty,
-                ..FieldDef::default()
-            }],
-            ..TypeDef::default()
-        }]
-    }
-
-    /// Regression for the CS0029 this closes: an empty `Vec<u8>` struct field must resolve to
-    /// the `"u8"` element type, not fall through to `None` (which `json_array_to_csharp_list`
-    /// renders as an untyped `List<string>` -- incompatible with a `byte[]`-typed property).
-    #[test]
-    fn a_bytes_struct_field_resolves_the_u8_element_type() {
-        let type_defs = struct_with_bytes_field(false);
-
-        assert_eq!(
-            resolve_csharp_field_element_type_from_struct("SampleConfig", "payload", &type_defs),
-            Some("u8".to_string())
-        );
-    }
-
-    /// The same field wrapped in `Option<Vec<u8>>` must resolve identically -- an optional byte
-    /// field is still a byte field once a fixture supplies a value for it at all.
-    #[test]
-    fn an_optional_bytes_struct_field_also_resolves_the_u8_element_type() {
-        let type_defs = struct_with_bytes_field(true);
-
-        assert_eq!(
-            resolve_csharp_field_element_type_from_struct("SampleConfig", "payload", &type_defs),
-            Some("u8".to_string())
-        );
+        for ty in [TypeRef::Bytes, TypeRef::Optional(Box::new(TypeRef::Bytes))] {
+            assert_eq!(
+                render_typed_collection(&serde_json::json!([]), &ty, wire),
+                Some("new byte[] {  }".to_string())
+            );
+        }
     }
 
     /// An empty `"u8"`-typed array must render `new byte[] { }`, a valid explicitly-typed empty

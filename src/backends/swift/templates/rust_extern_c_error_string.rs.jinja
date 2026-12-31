@@ -1,0 +1,7 @@
+/// A message the Swift caller releases with `free`.
+fn swift_error_string(message: &str) -> *mut std::ffi::c_char {
+    let message = std::ffi::CString::new(message.replace('\0', " ")).unwrap_or_default();
+    // SAFETY: `message` is a valid null-terminated string.
+    unsafe { libc::strdup(message.as_ptr()) }
+}
+

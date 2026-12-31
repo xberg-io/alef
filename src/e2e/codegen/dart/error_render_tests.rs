@@ -156,3 +156,35 @@ fn excluded_errors_report_unrendered_assertions_instead_of_assuming_a_typed_clas
     assert_eq!(crate::e2e::codegen::take_skip_records().len(), 1);
     assert_eq!(output, render(&unauthorized_fixture(), &[]));
 }
+
+/// The binding mirrors `u64` and `usize` as `BigInt`, which never equals an `int` literal.
+#[test]
+fn wide_integer_error_values_are_compared_as_big_integers() {
+    let mut error = api_error();
+    error.methods[0].return_type = TypeRef::Primitive(PrimitiveType::Usize);
+    error.variants[0].is_unit = false;
+    error.variants[0].fields.push(crate::core::ir::FieldDef {
+        name: "retry_after".into(),
+        ty: TypeRef::Primitive(PrimitiveType::U64),
+        optional: true,
+        ..Default::default()
+    });
+    let mut fixture = unauthorized_fixture();
+    fixture.assertions.push(Assertion {
+        assertion_type: "equals".into(),
+        field: Some("error.retry_after".into()),
+        value: Some(serde_json::json!(30)),
+        ..Default::default()
+    });
+
+    let output = render(&fixture, &[error]);
+
+    assert!(
+        output.contains(".having((e) => e.retryAfter, 'retry_after', BigInt.parse('30'))"),
+        "{output}"
+    );
+    assert!(
+        output.contains("expect(await (caughtError as ApiError).statusCode(), equals(BigInt.parse('401')));"),
+        "{output}"
+    );
+}

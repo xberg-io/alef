@@ -424,6 +424,7 @@ pub(super) fn render_snippet_body(context: SnippetContext<'_>) -> anyhow::Result
     {
         return super::trait_bridge_snippet::render(fixture, header, prefix, config, type_defs);
     }
+    let ir_call = super::with_unprefixed_core_name(call, config, ir);
     // What the core IR says about `call`'s target parameters, if anything -- shared by
     // both the void-call fallback below and `render_test_function_impl`'s legacy-call
     // path, since both eventually ask `build_args_string_c` to render an `args` list
@@ -444,7 +445,7 @@ pub(super) fn render_snippet_body(context: SnippetContext<'_>) -> anyhow::Result
     let target_params = if crate::e2e::codegen::recipe::trait_bridge_derived_c_identity(config, fixture).is_some() {
         TargetParams::Known(&[])
     } else {
-        TargetParams::resolve(call, "c", ir)
+        TargetParams::resolve(&ir_call, "c", ir)
     };
     // Computed before the `returns_void` branch (not just the non-void path below it) so a
     // void-configured fixture's `error`/`not_error` declaration is not silently discarded --
@@ -508,11 +509,11 @@ pub(super) fn render_snippet_body(context: SnippetContext<'_>) -> anyhow::Result
         // export name above): a `Result<(), E>` free function/method is fallible at the C ABI
         // even though this fixture is configured `returns_void`, and discarding that status is
         // the defect `void_call_status` exists to close. ~keep
-        let is_fallible_void = super::void_call_status::is_fallible(call, ir);
+        let is_fallible_void = super::void_call_status::is_fallible(&ir_call, ir);
         let call_line = super::void_call_status::render_call_line(
             &info.function_name,
             &args,
-            call.effective_result_var(),
+            fixture.result_local(call, "c"),
             expects_error,
             is_fallible_void,
         );
@@ -541,7 +542,7 @@ pub(super) fn render_snippet_body(context: SnippetContext<'_>) -> anyhow::Result
         }
         if !expects_error {
             let lines = body.lines().map(str::to_string).collect();
-            body = guard_handles(lines, call.effective_result_var(), false).join("\n");
+            body = guard_handles(lines, fixture.result_local(call, "c"), false).join("\n");
         }
         return Ok(crate::e2e::template_env::render(
             "c/snippet_body.jinja",
@@ -557,7 +558,7 @@ pub(super) fn render_snippet_body(context: SnippetContext<'_>) -> anyhow::Result
         info.c_engine_factory.as_deref(),
         info.streaming,
     )?;
-    let result_var = call.effective_result_var();
+    let result_var = fixture.result_local(call, "c");
     let mut call_fixture = fixture.clone();
     if !expects_error {
         call_fixture.assertions.clear();
@@ -605,7 +606,9 @@ pub(super) fn render_snippet_body(context: SnippetContext<'_>) -> anyhow::Result
     // A status-code export reports failure as a NON-zero return, so the outcome that
     // contradicts an `expects_error` fixture is `== 0`; every handle/pointer shape reports
     // failure as null, so theirs is `!= 0`. ~keep
-    let unexpected_success_condition = if info.result_type_name.returns_status_code() {
+    let returns_status =
+        info.result_type_name.returns_status_code() || (info.result_is_bytes && info.raw_c_result_type.is_none());
+    let unexpected_success_condition = if returns_status {
         format!("{result_var} == 0")
     } else {
         format!("{result_var} != 0")
@@ -614,8 +617,9 @@ pub(super) fn render_snippet_body(context: SnippetContext<'_>) -> anyhow::Result
         &function,
         result_var,
         expects_error,
-        // A null result of an `Option` return is an answer, not a failure. ~keep
-        !info.result_is_option,
+        // A null result of an `Option` return is an answer, not a failure; a byte-buffer
+        // export reports an absent value with status 0, so its status is always checked. ~keep
+        !info.result_is_option || info.result_is_bytes,
         &fixture.id,
         &unexpected_success_condition,
     )?;
@@ -919,6 +923,36 @@ pub(super) fn render_test_function_impl(
             result_type_name.require()?,
             factory,
             &client_owner_type,
+            expects_error,
+            errors,
+            documentation_snippet,
+        );
+        return Ok(());
+    }
+
+    // The same byte-buffer shape without a client: a free function.
+    if result_is_bytes && client_factory.is_none() && raw_c_result_type.is_none() {
+        let mut call_args = build_free_call_args(
+            out,
+            fixture,
+            prefix,
+            &handle_ty,
+            args,
+            options_type_name,
+            documentation_snippet,
+            target_params,
+            enums,
+            config,
+            type_defs,
+        );
+        call_args.exprs.extend(extra_args.iter().cloned());
+        super::byte_buffer::render_free_function(
+            out,
+            fixture,
+            prefix,
+            function_name,
+            result_var,
+            &call_args,
             expects_error,
             errors,
             documentation_snippet,
@@ -1305,67 +1339,25 @@ pub(super) fn render_test_function_impl(
     // Raw C result type path: functions returning a primitive C type (char*, int32_t,
     // uintptr_t) rather than an opaque handle pointer.
     if let Some(raw_type) = raw_c_result_type {
-        // Build argument string. Void-arg functions pass nothing.
-        let mut arg_setup: Vec<String> = Vec::new();
-        let mut arg_cleanup: Vec<String> = Vec::new();
-        // Only a resolved signature says which `json_object` args are handles. ~keep
-        let (typed_arg_handles, typed_arg_cleanup) = if target_params.known().is_some() {
-            build_json_object_arg_handles(
-                out,
-                fixture,
-                prefix,
-                &handle_ty,
-                args,
-                options_type_name,
-                documentation_snippet,
-                target_params,
-                enums,
-                config,
-                type_defs,
-            )
-        } else {
-            Default::default()
-        };
-        let args_str = if args.is_empty() {
-            String::new()
-        } else {
-            let optional_sentinel = |index: usize, arg: &crate::e2e::config::ArgMapping| {
-                resolve_optional_sentinel(target_params, enums, &arg.name, index, &arg.arg_type).to_string()
-            };
-            let mut parts: Vec<String> = Vec::new();
-            for (index, arg) in args.iter().enumerate() {
-                let val = fixture.resolve_field_opt(&arg.field);
-                // ~keep A `bytes` arg fills TWO C parameters -- `(const uint8_t *ptr, uintptr_t
-                // len)` -- mirroring the FFI generator's own `TypeRef::Bytes` -> `{name},
-                // {name}_len` convention (`backends/ffi/gen_bindings/types.rs`). Every other
-                // backend already special-cases `arg_type == "bytes"`; this path never did, so it
-                // fell through to `json_to_c`, which rendered the fixture's file-path string as a
-                // single bare C string literal and never emitted the length argument at all. ~keep
-                if arg.arg_type == "bytes" {
-                    let rendered = super::bytes_arg::render_bytes_arg(&arg.name, val, documentation_snippet);
-                    arg_setup.extend(rendered.setup);
-                    arg_cleanup.extend(rendered.cleanup);
-                    parts.push(rendered.ptr_expr);
-                    parts.push(rendered.len_expr);
-                    continue;
-                }
-                if let Some(handle) = typed_arg_handles.get(&arg.name) {
-                    parts.push(handle.clone());
-                    continue;
-                }
-                if let Some(discriminant) = val.and_then(|v| enum_argument(target_params, enums, arg, index, v)) {
-                    parts.push(discriminant);
-                    continue;
-                }
-                match val {
-                    None if arg.optional => parts.push(optional_sentinel(index, arg)),
-                    None => {}
-                    Some(v) if v.is_null() && arg.optional => parts.push(optional_sentinel(index, arg)),
-                    Some(v) => parts.push(json_to_c(v)),
-                }
-            }
-            parts.join(", ")
-        };
+        let FreeCallArgs {
+            setup: arg_setup,
+            exprs,
+            cleanup: arg_cleanup,
+            handles: typed_arg_cleanup,
+        } = build_free_call_args(
+            out,
+            fixture,
+            prefix,
+            &handle_ty,
+            args,
+            options_type_name,
+            documentation_snippet,
+            target_params,
+            enums,
+            config,
+            type_defs,
+        );
+        let args_str = exprs.join(", ");
 
         for line in &arg_setup {
             let _ = writeln!(out, "    {line}");
@@ -2052,7 +2044,92 @@ fn build_json_object_arg_handles(
     (typed_arg_handles, typed_arg_cleanup)
 }
 
-fn render_typed_arg_cleanup(out: &mut String, prefix: &str, handles: &[(String, String)]) {
+/// A free function's arguments rendered for the call.
+pub(super) struct FreeCallArgs {
+    /// Lines that fill the buffers `exprs` names, not yet indented.
+    pub(super) setup: Vec<String>,
+    /// The argument expressions, in the export's parameter order.
+    pub(super) exprs: Vec<String>,
+    /// Lines that release those buffers once the call has read them, not yet indented.
+    pub(super) cleanup: Vec<String>,
+    /// The `(variable, type)` handles built for `json_object` arguments.
+    pub(super) handles: Vec<(String, String)>,
+}
+
+/// Build the arguments of a free-function call, writing the handles they need into `out`.
+#[allow(clippy::too_many_arguments)]
+fn build_free_call_args(
+    out: &mut String,
+    fixture: &Fixture,
+    prefix: &str,
+    handle_ty: &str,
+    args: &[crate::e2e::config::ArgMapping],
+    options_type_name: &str,
+    documentation_snippet: bool,
+    target_params: TargetParams<'_>,
+    enums: &[crate::core::ir::EnumDef],
+    config: &ResolvedCrateConfig,
+    type_defs: &[crate::core::ir::TypeDef],
+) -> FreeCallArgs {
+    // Only a resolved signature says which `json_object` args are handles. ~keep
+    let (typed_arg_handles, handles) = if target_params.known().is_some() {
+        build_json_object_arg_handles(
+            out,
+            fixture,
+            prefix,
+            handle_ty,
+            args,
+            options_type_name,
+            documentation_snippet,
+            target_params,
+            enums,
+            config,
+            type_defs,
+        )
+    } else {
+        Default::default()
+    };
+    let optional_sentinel = |index: usize, arg: &crate::e2e::config::ArgMapping| {
+        resolve_optional_sentinel(target_params, enums, &arg.name, index, &arg.arg_type).to_string()
+    };
+    let mut call_args = FreeCallArgs {
+        setup: Vec::new(),
+        exprs: Vec::new(),
+        cleanup: Vec::new(),
+        handles,
+    };
+    for (index, arg) in args.iter().enumerate() {
+        let val = fixture.resolve_field_opt(&arg.field);
+        // ~keep A `bytes` arg fills TWO C parameters -- `(const uint8_t *ptr, uintptr_t len)`
+        // -- mirroring the FFI generator's own `TypeRef::Bytes` -> `{name}, {name}_len`
+        // convention (`backends/ffi/gen_bindings/types.rs`). Rendered by `json_to_c` it would be
+        // the fixture's file-path string as one bare C string literal, with no length.
+        if arg.arg_type == "bytes" {
+            let rendered = super::bytes_arg::render_bytes_arg(&arg.name, val, documentation_snippet);
+            call_args.setup.extend(rendered.setup);
+            call_args.cleanup.extend(rendered.cleanup);
+            call_args.exprs.extend([rendered.ptr_expr, rendered.len_expr]);
+            continue;
+        }
+        if let Some(handle) = typed_arg_handles.get(&arg.name) {
+            call_args.exprs.push(handle.clone());
+            continue;
+        }
+        if let Some(discriminant) = val.and_then(|v| enum_argument(target_params, enums, arg, index, v)) {
+            call_args.exprs.push(discriminant);
+            continue;
+        }
+        match val {
+            None if arg.optional => call_args.exprs.push(optional_sentinel(index, arg)),
+            None => {}
+            Some(v) if v.is_null() && arg.optional => call_args.exprs.push(optional_sentinel(index, arg)),
+            Some(v) => call_args.exprs.push(json_to_c(v)),
+        }
+    }
+    call_args
+}
+
+pub(super) fn render_typed_arg_cleanup(out: &mut String, prefix: &str, handles: &[(String, String)]) {
     for (handle, type_snake) in handles {
         out.push_str(&crate::e2e::template_env::render(
             "c/typed_handle_free.jinja",

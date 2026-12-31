@@ -6,7 +6,7 @@
         init?(intValue: Int) { nil }
     }
 
-    public init(from decoder: Decoder) throws {
+{{ strict_members }}    public init(from decoder: Decoder) throws {
         if let single = try? decoder.singleValueContainer(), let raw = try? single.decode(String.self) {
             switch raw {
 {{ unit_decode }}            default:

@@ -227,6 +227,14 @@ pub mod cargo {
     // renovate: datasource=crate depName=brotli
     pub const BROTLI: &str = "9";
 
+    /// Certificate generation and TLS for the generated mock server, emitted only for projects whose
+    /// fixtures use `{{mock_tls_origin}}`. ~keep
+    // renovate: datasource=crate depName=rcgen
+    pub const RCGEN: &str = "0.14";
+
+    // renovate: datasource=crate depName=tokio-rustls
+    pub const TOKIO_RUSTLS: &str = "0.26";
+
     // renovate: datasource=crate depName=tower-http
     pub const TOWER_HTTP: &str = "0.7";
 
@@ -391,7 +399,7 @@ pub mod maven {
     pub const MAVEN_CHECKSTYLE_PLUGIN: &str = "3.6.0";
 
     // renovate: datasource=maven depName=org.apache.maven.plugins:maven-source-plugin
-    pub const MAVEN_SOURCE_PLUGIN: &str = "3.4.0";
+    pub const MAVEN_SOURCE_PLUGIN: &str = "3.5.0";
 
     // renovate: datasource=maven depName=org.apache.maven.plugins:maven-javadoc-plugin
     pub const MAVEN_JAVADOC_PLUGIN: &str = "3.12.0";
@@ -424,13 +432,13 @@ pub mod maven {
     pub const VERSIONS_MAVEN_PLUGIN: &str = "2.26.0";
 
     // renovate: datasource=maven depName=org.apache.maven.plugins:maven-enforcer-plugin
-    pub const MAVEN_ENFORCER_PLUGIN: &str = "3.7.0";
+    pub const MAVEN_ENFORCER_PLUGIN: &str = "3.8.0";
 
     // renovate: datasource=maven depName=org.jacoco:jacoco-maven-plugin
     pub const JACOCO_MAVEN_PLUGIN: &str = "0.8.16";
 
     // renovate: datasource=maven depName=com.puppycrawl.tools:checkstyle
-    pub const CHECKSTYLE: &str = "14.5.0";
+    pub const CHECKSTYLE: &str = "14.6.0";
 
     // renovate: datasource=maven depName=org.jspecify:jspecify
     pub const JSPECIFY: &str = "1.0.1";

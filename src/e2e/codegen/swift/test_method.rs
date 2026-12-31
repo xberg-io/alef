@@ -100,7 +100,7 @@ pub(super) fn render_test_method(
     let client_factory: Option<&str> = call_overrides
         .and_then(|o| o.client_factory.as_deref())
         .or(global_client_factory);
-    let result_var = call_config.effective_result_var();
+    let result_var = fixture.result_local(call_config, "swift");
     let recipe = crate::e2e::codegen::recipe::ResolvedE2eCallRecipe::resolve(lang, fixture, call_config, type_defs)
         .with_functions(functions);
     let target_params = recipe.target_params(lang);

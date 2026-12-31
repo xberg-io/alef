@@ -29,11 +29,17 @@ fn emit_trait_bridge_jni_external_funs(
         if bridge.register_fn.is_some() {
             let native_name = format!("nativeRegister{trait_pascal}");
             if !emitted_native_names.contains(&native_name) {
+                // Without a super-trait there is no `name()` to ask, so the host passes it. ~keep
+                let name_param = if bridge.super_trait.is_none() {
+                    ", name: String"
+                } else {
+                    ""
+                };
                 out.push('\n');
                 push_jni_external_fun(
                     out,
                     &native_name,
-                    &format!("impl: {dispatcher_fqn}"),
+                    &format!("impl: {dispatcher_fqn}{name_param}"),
                     None,
                     Some(exception_class),
                 );

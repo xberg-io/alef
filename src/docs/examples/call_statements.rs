@@ -1,6 +1,7 @@
 use super::{c_result_declaration, render_go_call_statement};
 use crate::core::config::Language;
 use crate::core::ir::TypeRef;
+use heck::ToSnakeCase;
 
 pub(super) fn render_call_statement(
     call: &str,
@@ -23,6 +24,9 @@ pub(super) fn render_call_statement(
         }
         Language::Go => render_go_call_statement(call, returns_value, fallible),
         Language::Java => bind_expression(call, returns_value, "var result = ", ";"),
+        Language::Ffi | Language::C | Language::Jni if return_type.returns_bytes_out_params() => {
+            render_c_bytes_call(call, ffi_prefix)
+        }
         Language::Ffi | Language::C | Language::Jni => {
             let prefix = if returns_value {
                 format!("{} = ", c_result_declaration(return_type, lang, ffi_prefix))
@@ -37,6 +41,19 @@ pub(super) fn render_call_statement(
         Language::Swift | Language::Zig => render_try_call(call, returns_value, fallible, lang),
         Language::Gleam => bind_expression(call, returns_value, "let result = ", ""),
     }
+}
+
+/// A byte-buffer export returns a status and writes the buffer through three out-pointers, which
+/// the matching `_free_bytes` takes back.
+fn render_c_bytes_call(call: &str, ffi_prefix: &str) -> String {
+    let open_call = call.strip_suffix(')').unwrap_or(call);
+    let separator = if open_call.ends_with('(') { "" } else { ", " };
+    let free_bytes = crate::codegen::c_consumer::free_bytes_symbol(&ffi_prefix.to_snake_case());
+    format!(
+        "uint8_t *out_ptr = NULL;\nuintptr_t out_len = 0;\nuintptr_t out_cap = 0;\n\
+         int32_t status = {open_call}{separator}&out_ptr, &out_len, &out_cap);\n\
+         if (status == 0) {{\n    {free_bytes}(out_ptr, out_len, out_cap);\n}}"
+    )
 }
 
 fn bind_expression(expression: &str, returns_value: bool, binding: &str, terminator: &str) -> String {

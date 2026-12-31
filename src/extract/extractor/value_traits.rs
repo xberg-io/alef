@@ -1,6 +1,8 @@
-//! Records which source types implement the comparison traits.
+//! Records which source types implement the comparison traits and `serde::Serialize`.
 
-use super::helpers::{build_rust_path, extract_binding_exclusion_reason, is_pub, is_test_gated};
+use super::helpers::{
+    build_rust_path, extract_binding_exclusion_reason, extract_cfg_condition, has_derive, is_pub, is_test_gated,
+};
 use crate::core::ir::{ApiSurface, ValueTrait};
 
 fn value_trait(name: &str) -> Option<ValueTrait> {
@@ -8,14 +10,16 @@ fn value_trait(name: &str) -> Option<ValueTrait> {
         "PartialEq" => Some(ValueTrait::PartialEq),
         "PartialOrd" => Some(ValueTrait::PartialOrd),
         "Hash" => Some(ValueTrait::Hash),
+        "Serialize" => Some(ValueTrait::Serialize),
         _ => None,
     }
 }
 
 /// The traits of the unconditional `#[derive(..)]` attributes. A `cfg_attr` derive is left out: the
-/// binding cannot call a comparison the build may not have. ~keep
+/// binding cannot call a comparison the build may not have. `Serialize` counts either way, as
+/// `has_serde` does. ~keep
 pub(super) fn derived(attrs: &[syn::Attribute]) -> Vec<ValueTrait> {
-    attrs
+    let mut traits: Vec<ValueTrait> = attrs
         .iter()
         .filter(|attr| attr.path().is_ident("derive"))
         .filter_map(|attr| {
@@ -24,16 +28,43 @@ pub(super) fn derived(attrs: &[syn::Attribute]) -> Vec<ValueTrait> {
         })
         .flat_map(IntoIterator::into_iter)
         .filter_map(|path| value_trait(&path.segments.last()?.ident.to_string()))
-        .collect()
+        .collect();
+    if has_derive(attrs, "Serialize") && !traits.contains(&ValueTrait::Serialize) {
+        traits.push(ValueTrait::Serialize);
+    }
+    traits
 }
 
-/// The type and trait of an ungated `impl Trait for Type` comparing a type with itself.
+/// The traits a `#[cfg_attr(predicate, derive(..))]` adds, each with its predicate.
+pub(super) fn derived_when(attrs: &[syn::Attribute]) -> Vec<(ValueTrait, String)> {
+    let mut found = Vec::new();
+    for attr in attrs.iter().filter(|attr| attr.path().is_ident("cfg_attr")) {
+        let Ok(parts) =
+            attr.parse_args_with(syn::punctuated::Punctuated::<syn::Meta, syn::token::Comma>::parse_terminated)
+        else {
+            continue;
+        };
+        let mut parts = parts.into_iter();
+        let Some(predicate) = parts.next() else {
+            continue;
+        };
+        let predicate = quote::ToTokens::to_token_stream(&predicate).to_string();
+        for list in parts.filter_map(|meta| match meta {
+            syn::Meta::List(list) if list.path.is_ident("derive") => Some(list),
+            _ => None,
+        }) {
+            let derived = derived(&[syn::parse_quote!(#[#list])]);
+            found.extend(derived.into_iter().map(|implemented| (implemented, predicate.clone())));
+        }
+    }
+    found
+}
+
+/// The type and trait of an `impl Trait for Type` comparing a type with itself. A `#[cfg]` on it is
+/// the caller's to honor.
 pub(super) fn implemented(item: &syn::ItemImpl) -> Option<(String, ValueTrait)> {
-    let gated = item
-        .attrs
-        .iter()
-        .any(|attr| attr.path().is_ident("cfg") || attr.path().is_ident("cfg_attr"));
-    if gated || extract_binding_exclusion_reason(&item.attrs).is_some() || !item.generics.params.is_empty() {
+    let conditional = item.attrs.iter().any(|attr| attr.path().is_ident("cfg_attr"));
+    if conditional || extract_binding_exclusion_reason(&item.attrs).is_some() || !item.generics.params.is_empty() {
         return None;
     }
     let (trait_path, _) = item.trait_.as_ref()?;
@@ -74,7 +105,7 @@ pub(super) fn record(items: &[syn::Item], crate_name: &str, module_path: &str, s
             syn::Item::Enum(item) if is_pub(&item.vis) && !is_test_gated(&item.attrs) => {
                 add(&item.ident.to_string(), derived(&item.attrs));
             }
-            syn::Item::Impl(item) if !is_test_gated(&item.attrs) => {
+            syn::Item::Impl(item) if !is_test_gated(&item.attrs) && extract_cfg_condition(&item.attrs).is_none() => {
                 if let Some((name, implemented_trait)) = implemented(item)
                     && !private.contains(&name)
                 {
@@ -116,6 +147,16 @@ mod tests {
                 ),
             ]
         );
+    }
+
+    #[test]
+    fn records_serialize_however_it_is_implemented() {
+        let source = "#[cfg_attr(feature = \"serde\", derive(serde::Serialize))] pub struct A; \
+                      #[derive(Serialize)] pub struct B; pub struct C; impl serde::Serialize for C {} \
+                      #[derive(serde::Deserialize)] pub struct D;";
+
+        let serialize = |name: &str| (format!("lib::{name}"), vec![ValueTrait::Serialize]);
+        assert_eq!(recorded(source), [serialize("A"), serialize("B"), serialize("C")]);
     }
 
     #[test]

@@ -44,7 +44,8 @@ pub(crate) fn prepare_with(root: &Path, extra: &str, extra_config: &str) -> (Api
     write(
         &root.join("crates/sample-core/Cargo.toml"),
         "[package]\nname = \"sample-core\"\nversion = \"0.1.0\"\nedition = \"2024\"\n\
-         [dependencies]\nserde = { version = \"1\", features = [\"derive\"] }\nthiserror = \"2\"\ntokio = { version = \"1\", features = [\"time\"] }\n",
+         [dependencies]\nserde = { version = \"1\", features = [\"derive\"] }\nserde_json = \"1\"\nthiserror = \"2\"\ntokio = { version = \"1\", features = [\"time\"] }\n\
+         [lints.rust]\nunexpected_cfgs = { level = \"warn\", check-cfg = ['cfg(alef)'] }\n",
     );
     let api = alef::extract::extractor::extract(&[source.as_path()], "sample_core", "0.1.0", None).expect("extracts");
     let base = r#"

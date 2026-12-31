@@ -142,11 +142,11 @@ fn emit_unsupported_instance_param(out: &mut String, method: &MethodDef, symbols
 fn instance_method_needs_arena(method: &MethodDef, is_bytes_result: bool) -> bool {
     is_bytes_result
         || method.params.iter().any(|param| match &param.ty {
-            TypeRef::String | TypeRef::Char | TypeRef::Path | TypeRef::Named(_) => true,
+            TypeRef::String | TypeRef::Char | TypeRef::Path | TypeRef::Json | TypeRef::Named(_) => true,
             TypeRef::Optional(inner)
                 if matches!(
                     inner.as_ref(),
-                    TypeRef::String | TypeRef::Char | TypeRef::Path | TypeRef::Named(_)
+                    TypeRef::String | TypeRef::Char | TypeRef::Path | TypeRef::Json | TypeRef::Named(_)
                 ) =>
             {
                 true
@@ -222,7 +222,10 @@ fn marshal_instance_param(
             emit_string_param(out, "stream_method_string_param.jinja", &c_name, &param_name);
             Some(c_name)
         }
-        TypeRef::Json => Some(param_name),
+        TypeRef::Json => {
+            marshal_json(out, &c_name, &param_name, "STREAM_MAPPER");
+            Some(c_name)
+        }
         TypeRef::Path => {
             emit_path_param(out, "marshal_path.jinja", &c_name, &param_name);
             Some(c_name)
@@ -231,7 +234,10 @@ fn marshal_instance_param(
             emit_string_param(out, "stream_method_optional_string_param.jinja", &c_name, &param_name);
             Some(c_name)
         }
-        TypeRef::Optional(inner) if matches!(inner.as_ref(), TypeRef::Json) => Some(param_name),
+        TypeRef::Optional(inner) if matches!(inner.as_ref(), TypeRef::Json) => {
+            marshal_json(out, &c_name, &param_name, "STREAM_MAPPER");
+            Some(c_name)
+        }
         TypeRef::Optional(inner) if matches!(inner.as_ref(), TypeRef::Path) => {
             emit_path_param(out, "marshal_optional_path.jinja", &c_name, &param_name);
             Some(c_name)
@@ -413,6 +419,8 @@ fn emit_instance_result(out: &mut String, context: &ResultMarshalling<'_>) {
         emit_primitive_result(out, context);
     } else if matches!(symbols.dispatch_return, TypeRef::Unit) {
         emit_unit_result(out, context);
+    } else if is_decodable_collection(&symbols.dispatch_return, context.opaque_type_names) {
+        emit_collection_result(out, context);
     } else {
         emit_unsupported_return(out, context);
     }
@@ -509,29 +517,34 @@ fn emit_json_named_result(out: &mut String, return_type_name: &str, context: &Re
 }
 
 fn named_return_expressions(return_type_name: &str, optional: bool) -> (String, String) {
+    let token = format!("{return_type_name}.class");
+    let read =
+        crate::backends::java::gen_bindings::helpers::read_json("STREAM_MAPPER", "json", &token, return_type_name);
     if optional {
         return (
             "java.util.Optional.empty()".to_owned(),
-            format!("return java.util.Optional.of(STREAM_MAPPER.readValue(json, {return_type_name}.class));"),
+            format!("return java.util.Optional.of({read});"),
         );
     }
-    (
-        "null".to_owned(),
-        format!("return STREAM_MAPPER.readValue(json, {return_type_name}.class);"),
-    )
+    ("null".to_owned(), format!("return {read};"))
 }
 
 fn emit_string_result(out: &mut String, context: &ResultMarshalling<'_>) {
+    let value_expr = if matches!(context.symbols.dispatch_return, TypeRef::Path) {
+        "java.nio.file.Path.of(result)"
+    } else {
+        "result"
+    };
+    emit_owned_string_result(out, context, value_expr);
+}
+
+/// Copy the returned native string, free it and return `value_expr`, which reads it as `result`.
+fn emit_owned_string_result(out: &mut String, context: &ResultMarshalling<'_>, value_expr: &str) {
     let symbols = context.symbols;
     let template = if symbols.is_optional_return {
         "stream_method_optional_string_result.jinja"
     } else {
         "stream_method_string_result.jinja"
-    };
-    let value_expr = if matches!(symbols.dispatch_return, TypeRef::Path) {
-        "java.nio.file.Path.of(result)"
-    } else {
-        "result"
     };
     out.push_str(&crate::backends::java::template_env::render(
         template,
@@ -543,6 +556,24 @@ fn emit_string_result(out: &mut String, context: &ResultMarshalling<'_>) {
             value_expr,
         },
     ));
+}
+
+/// A list or map whose elements Jackson can build: a handle has no JSON form.
+fn is_decodable_collection(ty: &TypeRef, opaque_type_names: &AHashSet<String>) -> bool {
+    matches!(ty, TypeRef::Vec(_) | TypeRef::Map(_, _))
+        && !opaque_type_names.iter().any(|name| ty.references_named(name))
+}
+
+/// A list or map crosses the C ABI as an owned JSON string.
+fn emit_collection_result(out: &mut String, context: &ResultMarshalling<'_>) {
+    let ty = &context.symbols.dispatch_return;
+    let token = format!(
+        "new com.fasterxml.jackson.core.type.TypeReference<{}>() {{ }}",
+        java_boxed_type(ty)
+    );
+    let elements = crate::codegen::secret_errors::named_in(ty);
+    let read = crate::backends::java::gen_bindings::helpers::read_json("STREAM_MAPPER", "result", &token, &elements);
+    emit_owned_string_result(out, context, &read);
 }
 
 fn emit_primitive_result(out: &mut String, context: &ResultMarshalling<'_>) {

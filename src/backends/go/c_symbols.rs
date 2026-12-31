@@ -96,6 +96,10 @@ pub(crate) fn last_error_variant_symbol(ffi_prefix: &str) -> String {
     c_consumer::last_error_variant_symbol(ffi_prefix)
 }
 
+pub(crate) fn last_error_type_symbol(ffi_prefix: &str) -> String {
+    c_consumer::last_error_type_symbol(ffi_prefix)
+}
+
 /// Cgo call target for reading one captured error-method value of the last error.
 pub(crate) fn last_error_field_symbol(ffi_prefix: &str, method_name: &str) -> String {
     c_consumer::last_error_field_symbol(ffi_prefix, method_name)

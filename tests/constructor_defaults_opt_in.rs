@@ -200,14 +200,28 @@ fn should_reject_an_extension_default_dart_has_no_constant_for() {
         ("Vec<std::time::Duration>", "frb"),
         ("Vec<u8>", "frb"),
         ("Vec<u8>", "ffi"),
-        ("u64", "frb"),
-        ("u64", "ffi"),
     ] {
         let error = extension(ty, style).expect_err(ty).to_string();
         assert!(error.contains("Response.added"), "{ty} {style}: {error}");
     }
     for (ty, style) in [("Vec<String>", "frb"), ("Vec<bool>", "frb"), ("Vec<u32>", "ffi")] {
         assert!(extension(ty, style).is_ok(), "{ty} {style}");
+    }
+    // A `BigInt` has no constant, so the `dart:ffi` class falls back in its constructor instead.
+    for ty in ["u64", "usize"] {
+        let source = extension(ty, "ffi").expect(ty);
+        assert!(source.contains("added = added ?? BigInt.zero"), "{ty}: {source}");
+    }
+}
+
+#[test]
+fn should_fall_back_to_big_int_zero_for_a_wide_integer_extension_default() {
+    for ty in ["u64", "usize"] {
+        let source = extension(ty, "frb").expect(ty);
+
+        // The bridge crate marks the fallback; the constructor rewrite after FRB codegen applies it. ~keep
+        let marker = r#"alef-field-fallback: ["Response","added","BigInt.zero"]"#;
+        assert!(source.contains(marker), "{ty}: {source}");
     }
 }
 

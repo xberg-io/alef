@@ -21,6 +21,7 @@ pub(super) mod inputs;
 mod integer_validation_tests;
 mod locked_handles;
 pub mod methods;
+mod mut_params;
 #[cfg(test)]
 mod native_wrapper_regression_tests;
 mod options_field_patch;
@@ -359,6 +360,7 @@ impl Backend for NapiBackend {
                 let mut unserved = typ.clone();
                 let served = service_api::service_method_names(api, &typ.name);
                 unserved.methods.retain(|method| !served.contains(method.name.as_str()));
+                mut_params::reject_methods(&unserved, &opaque_types, &adapter_bodies, &capsule_type_names)?;
                 builder.add_item(&types::gen_opaque_struct_methods(
                     &unserved,
                     &mapper,
@@ -503,6 +505,7 @@ impl Backend for NapiBackend {
             if func.sanitized && bridge_param.is_none() && options_field_bridge.is_none() {
                 continue;
             }
+            mut_params::reject_function(func, &opaque_types)?;
             if let Some((param_idx, bridge_cfg)) = options_field_bridge {
                 let item = crate::backends::napi::trait_bridge::gen_options_field_bridge_function(
                     api,
@@ -922,6 +925,9 @@ impl Backend for NapiBackend {
         let serves_async = api.services.iter().any(|service| !service.entrypoints.is_empty());
         cancellation::append_exports(&mut content, &config.adapters, &config.node_type_prefix(), serves_async)?;
         static_members::make_configurable(&mut content)?;
+        crate::codegen::core_cancellation::apply(&mut content, &api.functions, config, |name| {
+            exclude_functions.contains(name)
+        })?;
         let output_dir = resolve_output_dir(config.output_paths.get("node"), &config.name, "crates/{name}-node/src/");
         Ok(vec![GeneratedFile {
             path: PathBuf::from(&output_dir).join("lib.rs"),

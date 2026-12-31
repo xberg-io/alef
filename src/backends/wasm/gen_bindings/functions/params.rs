@@ -152,13 +152,19 @@ pub(in crate::backends::wasm::gen_bindings) fn wasm_newtype_param_bindings(
         let is_jsvalue_container =
             matches!(param.ty, TypeRef::Vec(_) | TypeRef::Map(_, _) | TypeRef::Optional(_)) && contains_jsvalue;
         if contains_jsvalue && (param.newtype_wrapper.is_some() || is_jsvalue_container) {
-            let core_ty = decoded_core_type_str(
-                &param.ty,
-                core_import,
-                source_crate_remaps,
-                type_paths,
-                param.newtype_wrapper.is_none(),
-            );
+            // The binding crate can neither name nor deserialize an `AHashMap`, so the map is
+            // decoded into a `HashMap` and the call argument collects it. ~keep
+            let core_ty = if rebuilds_decoded_map(param) {
+                "std::collections::HashMap<String, _>".to_string()
+            } else {
+                decoded_core_type_str(
+                    &param.ty,
+                    core_import,
+                    source_crate_remaps,
+                    type_paths,
+                    param.newtype_wrapper.is_none(),
+                )
+            };
             let mutable = if param.is_mut && is_decoded_map(param) {
                 "mut "
             } else {
@@ -198,14 +204,8 @@ pub(in crate::backends::wasm::gen_bindings) fn wasm_newtype_param_bindings(
         }
 
         if param.is_ref
-            && let Some(wrapper) = param.newtype_wrapper.as_deref()
+            && let Some(converted) = super::super::types::types_helpers::apply_param_newtype(param)
         {
-            let converted = super::super::types::types_helpers::apply_newtype_to_core(
-                &param.name,
-                &param.ty,
-                param.optional,
-                wrapper,
-            );
             let mut_kw = if param.is_mut { "mut " } else { "" };
             bindings.push_str(&format!(
                 "let {mut_kw}{name}_newtype = {converted};\n    ",
@@ -223,9 +223,19 @@ fn is_decoded_map(param: &ParamDef) -> bool {
         && param.core_wrapper == crate::core::ir::CoreWrapper::None
 }
 
+fn rebuilds_decoded_map(param: &ParamDef) -> bool {
+    is_decoded_map(param) && param.map_is_ahash && !param.is_mut && !param.sanitized
+}
+
 fn decoded_map_call_arg(param: &ParamDef) -> Option<String> {
     if !is_decoded_map(param) {
         return None;
+    }
+    if rebuilds_decoded_map(param)
+        && let Some(argument) =
+            crate::codegen::generators::binding_helpers::decoded_map_argument(param, &param.name, false)
+    {
+        return Some(argument);
     }
     Some(if param.is_ref && param.optional {
         let accessor = if param.is_mut { "as_mut" } else { "as_ref" };
@@ -305,15 +315,14 @@ pub(in crate::backends::wasm::gen_bindings) fn wasm_call_args(
                 && let Some(argument) =
                     crate::codegen::str_slices::borrowed_dto_argument(param, &param.name, opaque_types)
             {
-                argument
+                crate::codegen::borrow_shapes::rewrap(param, opaque_types, argument)
             } else if let Some(argument) = decoded_map_call_arg(param) {
                 argument
             } else if is_unwrapped_json(param) {
                 json_call_arg(param)
             } else if param.newtype_wrapper.is_some() && param.is_ref {
                 if param.optional {
-                    let accessor = if param.is_mut { "as_mut" } else { "as_ref" };
-                    format!("{}_newtype.{accessor}()", param.name)
+                    format!("{}_newtype.{}()", param.name, param.optional_borrow())
                 } else if param.is_mut {
                     format!("&mut {}_newtype", param.name)
                 } else {
@@ -362,8 +371,7 @@ pub(super) fn wasm_serde_recovery_call_args(
             }
             if p.newtype_wrapper.is_some() && p.is_ref {
                 return if p.optional {
-                    let accessor = if p.is_mut { "as_mut" } else { "as_ref" };
-                    format!("{}_newtype.{accessor}()", p.name)
+                    format!("{}_newtype.{}()", p.name, p.optional_borrow())
                 } else if p.is_mut {
                     format!("&mut {}_newtype", p.name)
                 } else {

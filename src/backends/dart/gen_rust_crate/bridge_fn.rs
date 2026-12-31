@@ -8,6 +8,7 @@ mod boxed_trait;
 mod newtypes;
 #[path = "bridge_fn/unsigned_checks.rs"]
 mod unsigned_checks;
+use crate::codegen::generators::binding_helpers::map_argument;
 use unsigned_checks::{append_unsigned_field_checks, dto_parameter_shape, unsigned_primitive};
 
 use crate::codegen::mut_writeback;
@@ -180,19 +181,8 @@ pub(crate) fn emit_bridge_fn(
                 && p.newtype_wrapper.is_none()
                 && super::conversions::nested_call_arg(p).is_none()
             {
-                if p.map_is_ahash && p.map_key_is_cow {
-                    let bound_name = format!("__{}_ahash", p.name);
-                    pre_call_bindings.push(format!(
-                        "    let {bound_name} = {}.map(|m| m.into_iter().map(|(k, v)| (std::borrow::Cow::Owned(k), serde_json::Value::String(v))).collect::<ahash::AHashMap<std::borrow::Cow<'static, str>, serde_json::Value>>());",
-                        p.name
-                    ));
-                    return if p.optional && p.is_ref {
-                        format!("{bound_name}.as_ref()")
-                    } else if p.is_ref {
-                        format!("{bound_name}.as_ref().unwrap()")
-                    } else {
-                        bound_name
-                    };
+                if let Some(argument) = map_argument(p, &p.name, true) {
+                    return argument;
                 }
                 if p.map_is_btree {
                     let bound_name = format!("__{}_btree", p.name);
@@ -326,6 +316,20 @@ fn frb_rust_type_mirror_inner(ty: &TypeRef) -> String {
 /// For Named types with sanitized fields (e.g. a config DTO with `Option<String>`
 /// in the mirror but different-sized types in core),
 /// we use `SourceT::from(name)` instead to avoid UB from layout mismatches.
+/// The argument for a method parameter whose newtype was resolved away, and the closure that unwraps
+/// a method's newtype return.
+pub(super) fn method_newtype_argument(param: &ParamDef) -> Option<String> {
+    param.newtype_wrapper.as_ref()?;
+    borrow_shapes::classify(param).ok()?;
+    Some(newtypes::argument(param, false))
+}
+
+pub(super) fn method_newtype_return(method: &crate::core::ir::MethodDef) -> Option<String> {
+    let wrapper = method.return_newtype_wrapper.as_deref()?;
+    let result = newtypes::result("v", &method.return_type, wrapper, method.returns_ref);
+    Some(format!("|v| {result}"))
+}
+
 fn dart_call_arg_with_mirror_transmute(
     p: &ParamDef,
     source_crate_name: &str,
@@ -762,12 +766,12 @@ fn build_primitive_result_cast(ty: &TypeRef, returns_ref: bool) -> String {
             }
         }
         TypeRef::Path => ".display().to_string()".to_string(),
-        TypeRef::Duration => ".as_millis() as i64".to_string(),
+        TypeRef::Duration => ".as_millis().try_into().unwrap_or(i64::MAX)".to_string(),
         TypeRef::Optional(inner) if matches!(inner.as_ref(), TypeRef::Duration) => {
-            ".map(|d| d.as_millis() as i64)".to_string()
+            ".map(|d| d.as_millis().try_into().unwrap_or(i64::MAX))".to_string()
         }
         TypeRef::Optional(inner) if matches!(inner.as_ref(), TypeRef::Vec(element) if matches!(element.as_ref(), TypeRef::Duration)) => {
-            ".map(|v| v.iter().map(|d| d.as_millis() as i64).collect::<Vec<_>>())".to_string()
+            ".map(|v| v.iter().map(|d| d.as_millis().try_into().unwrap_or(i64::MAX)).collect::<Vec<_>>())".to_string()
         }
         TypeRef::String | TypeRef::Char => ".to_string()".to_string(),
         TypeRef::Optional(inner)
@@ -791,7 +795,9 @@ fn build_primitive_result_cast(ty: &TypeRef, returns_ref: bool) -> String {
                 TypeRef::Path => {
                     format!(".{iter_method}().map(|p| p.to_string_lossy().into_owned()).collect::<Vec<_>>()")
                 }
-                TypeRef::Duration => format!(".{iter_method}().map(|d| d.as_millis() as i64).collect::<Vec<_>>()"),
+                TypeRef::Duration => format!(
+                    ".{iter_method}().map(|d| d.as_millis().try_into().unwrap_or(i64::MAX)).collect::<Vec<_>>()"
+                ),
                 TypeRef::String | TypeRef::Char => {
                     format!(".{iter_method}().map(|s| s.to_string()).collect::<Vec<_>>()")
                 }

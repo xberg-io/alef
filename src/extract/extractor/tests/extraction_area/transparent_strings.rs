@@ -712,3 +712,40 @@ fn borrowed_returns_and_mutable_parameters_retain_wrapper_validation_metadata() 
     assert!(mutate.params[0].is_mut);
     assert!(mutate.params[0].newtype_wrapper.is_some());
 }
+
+#[test]
+fn should_name_a_reexported_string_wrapper_by_its_public_path() {
+    let surface = extract_from_source(
+        r#"
+        mod secret {
+            #[derive(Clone)]
+            #[cfg_attr(alef, alef(transparent_string(from = "from", into = "into_inner")))]
+            pub struct Credential(String);
+
+            impl Credential {
+                pub fn from(value: String) -> Self { Self(value) }
+                pub fn into_inner(self) -> String { self.0 }
+            }
+        }
+        pub use secret::Credential;
+
+        pub struct Credentials {
+            pub token: Credential,
+        }
+
+        pub fn echo(value: Credential) -> Credential { value }
+        "#,
+    );
+
+    let expected = [("test_crate::Credential", vec![])];
+    let field = &surface
+        .types
+        .iter()
+        .find(|typ| typ.name == "Credentials")
+        .expect("Credentials")
+        .fields[0];
+    assert_conversion_paths(field.newtype_wrapper.as_deref().expect("field metadata"), &expected);
+    let function = surface.functions.iter().find(|func| func.name == "echo").expect("echo");
+    assert_conversion_paths(function.params[0].newtype_wrapper.as_deref().expect("param"), &expected);
+    assert_conversion_paths(function.return_newtype_wrapper.as_deref().expect("return"), &expected);
+}

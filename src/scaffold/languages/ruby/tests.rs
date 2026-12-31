@@ -672,6 +672,35 @@ fn ruby_linting_and_formatting_are_left_to_polys_rbcop() {
     assert!(config.get("Layout").is_none(), "Layout must not be disabled");
 }
 
+/// The `Gemfile` lists no plugin, so RuboCop fails on a config that loads one, or that names a cop
+/// department only a plugin defines (#1408).
+#[test]
+fn should_load_no_rubocop_plugin_in_the_package_config() {
+    const CORE_DEPARTMENTS: [&str; 6] = ["Layout", "Lint", "Metrics", "Naming", "Security", "Style"];
+    let files = scaffold_ruby(&ApiSurface::default(), &minimal_config()).expect("scaffold");
+    let rubocop_yml = files
+        .iter()
+        .find(|file| file.path.ends_with(".rubocop.yml"))
+        .expect("a .rubocop.yml must be emitted");
+    let config: serde_json::Value = serde_saphyr::from_str(&rubocop_yml.content).expect("valid YAML");
+
+    let unknown: Vec<&String> = config
+        .as_object()
+        .expect("a mapping")
+        .keys()
+        .filter(|key| *key != "AllCops")
+        .filter(|key| {
+            let department = key.split_once('/').map(|(department, _)| department);
+            !department.is_some_and(|department| CORE_DEPARTMENTS.contains(&department))
+        })
+        .collect();
+    assert!(
+        unknown.is_empty(),
+        "needs a plugin: {unknown:?}\n{}",
+        rubocop_yml.content
+    );
+}
+
 /// Defense in depth: even after the `Style/SelectByRegexp` fix, a *future* RuboCop cop could
 /// flag something else in the alef-owned gemspec or Rakefile, and the consumer would again have
 /// no file to hand-edit around it (both carry `generated_header: true`, so `alef build`

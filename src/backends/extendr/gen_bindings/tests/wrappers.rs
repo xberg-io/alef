@@ -815,6 +815,8 @@ fn extendr_wrappers_emits_roxygen_block_for_flat_data_enum_with_variant_fields()
         types: vec![],
         functions: vec![],
         enums: vec![EnumDef {
+            serde_deny_unknown_fields: false,
+            serde_variant_field_aliases: Default::default(),
             is_non_exhaustive: false,
             name: "Payload".to_string(),
             rust_path: "test_lib::Payload".to_string(),
@@ -898,5 +900,94 @@ fn extendr_wrappers_emits_roxygen_block_for_flat_data_enum_with_variant_fields()
     assert!(
         content.contains("Payload <- new.env(parent = emptyenv())"),
         "enum class env must still be emitted:\n{content}"
+    );
+}
+
+#[test]
+fn extendr_wrappers_documents_a_map_of_structs_as_a_json_string() {
+    let backend = ExtendrBackend;
+    let config = make_config();
+    let api = ApiSurface {
+        docs_only: Default::default(),
+        unresolved_modules: Vec::new(),
+        crate_name: "test_lib".to_string(),
+        version: "0.1.0".to_string(),
+        types: vec![],
+        functions: vec![FunctionDef {
+            name: "render".to_string(),
+            rust_path: "test_lib::render".to_string(),
+            original_rust_path: String::new(),
+            params: vec![
+                ParamDef {
+                    name: "items".to_string(),
+                    ty: TypeRef::Map(Box::new(TypeRef::String), Box::new(TypeRef::Named("Item".to_string()))),
+                    optional: false,
+                    default: None,
+                    sanitized: false,
+                    typed_default: None,
+                    is_ref: false,
+                    is_mut: false,
+                    newtype_wrapper: None,
+                    original_type: None,
+                    map_is_ahash: false,
+                    map_key_is_cow: false,
+                    vec_inner_is_ref: false,
+                    map_is_btree: false,
+                    core_wrapper: crate::core::ir::CoreWrapper::None,
+                },
+                ParamDef {
+                    name: "extra".to_string(),
+                    ty: TypeRef::Map(Box::new(TypeRef::String), Box::new(TypeRef::Named("Item".to_string()))),
+                    optional: true,
+                    default: None,
+                    sanitized: false,
+                    typed_default: None,
+                    is_ref: false,
+                    is_mut: false,
+                    newtype_wrapper: None,
+                    original_type: None,
+                    map_is_ahash: false,
+                    map_key_is_cow: false,
+                    vec_inner_is_ref: false,
+                    map_is_btree: false,
+                    core_wrapper: crate::core::ir::CoreWrapper::None,
+                },
+            ],
+            return_type: TypeRef::String,
+            original_return_type: None,
+            is_async: false,
+            error_type: None,
+            doc: String::new(),
+            cfg: None,
+            sanitized: false,
+            return_sanitized: false,
+            returns_ref: false,
+            returns_cow: false,
+            return_newtype_wrapper: None,
+            binding_excluded: false,
+            binding_exclusion_reason: None,
+            version: Default::default(),
+        }],
+        enums: vec![],
+        errors: vec![],
+        excluded_type_paths: ::std::collections::BTreeMap::new(),
+        excluded_trait_names: ::std::collections::HashSet::new(),
+        services: vec![],
+        handler_contracts: vec![],
+        unsupported_public_items: Vec::new(),
+    };
+    let files = backend.generate_public_api(&api, &config).unwrap();
+    let wrappers = files
+        .iter()
+        .find(|f| f.path.to_string_lossy().ends_with("extendr-wrappers.R"))
+        .expect("extendr-wrappers.R must be generated");
+    let content = &wrappers.content;
+    assert!(
+        content.contains("#' @param items JSON string encoding a named list.\n"),
+        "a map of structs is passed as JSON text:\n{content}"
+    );
+    assert!(
+        content.contains("#' @param extra Optional JSON string encoding a named list. Defaults to NULL.\n"),
+        "an optional one is documented as optional:\n{content}"
     );
 }

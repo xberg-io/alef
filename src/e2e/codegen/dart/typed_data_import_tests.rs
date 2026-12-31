@@ -173,3 +173,19 @@ fn bridged_typed_list_method_still_requires_dart_typed_data() {
         emission.type_imports
     );
 }
+
+/// `Uint64List` is flutter_rust_bridge's class, not the `dart:typed_data` one of the same name, so a
+/// stub that only spells the type must still import it.
+#[test]
+fn a_stub_spelling_a_wide_integer_vector_imports_the_bridge_list() {
+    let body = render_register_snippet(method_returning(
+        "identifiers",
+        TypeRef::Vec(Box::new(TypeRef::Primitive(PrimitiveType::Usize))),
+    ));
+
+    assert!(body.contains("Future<Uint64List> identifiers()"), "{body}");
+    assert!(
+        body.contains("import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';"),
+        "{body}"
+    );
+}

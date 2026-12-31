@@ -5,6 +5,8 @@ mod file_rendering;
 mod helpers;
 mod test_function;
 
+pub(crate) use helpers::{resolve_function_name_for_call, resolve_module_for_call};
+
 #[cfg(test)]
 mod tests;
 #[cfg(test)]

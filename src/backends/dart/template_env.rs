@@ -903,6 +903,14 @@ static TEMPLATES: &[(&str, &str)] = &[
         include_str!("templates/ffi_wrapper_fn_open.jinja"),
     ),
     (
+        "ffi_argument_check.jinja",
+        include_str!("templates/ffi_argument_check.jinja"),
+    ),
+    (
+        "ffi_library_path.jinja",
+        include_str!("templates/ffi_library_path.jinja"),
+    ),
+    (
         "ffi_param_alloc_string.jinja",
         include_str!("templates/ffi_param_alloc_string.jinja"),
     ),
@@ -989,6 +997,10 @@ static TEMPLATES: &[(&str, &str)] = &[
     (
         "dart_ffi_bytes_converter.jinja",
         include_str!("templates/dart_ffi_bytes_converter.jinja"),
+    ),
+    (
+        "dart_ffi_unsigned_argument.jinja",
+        include_str!("templates/dart_ffi_unsigned_argument.jinja"),
     ),
     (
         "dart_library_resolver_io.jinja",

@@ -253,6 +253,8 @@ mod tests {
 
     fn make_enum(name: &str, rust_path: &str) -> EnumDef {
         EnumDef {
+            serde_deny_unknown_fields: false,
+            serde_variant_field_aliases: Default::default(),
             is_non_exhaustive: false,
             name: name.to_string(),
             rust_path: rust_path.to_string(),

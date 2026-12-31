@@ -218,7 +218,7 @@ int main(void) {
 "#;
 
 #[test]
-fn should_compile_and_run_a_c_consumer_that_uses_the_renamed_header_types() {
+fn should_compile_and_run_c_and_cxx_consumers_that_use_the_renamed_header_types() {
     let directory = tempfile::tempdir().expect("tempdir");
     let fixture = ffi_fixture::Fixture::new(directory.path(), CORE, DEPENDENCIES, ALEF_TOML);
     fixture.generate(Language::Ffi, &FfiBackend);
@@ -265,6 +265,13 @@ fn should_compile_and_run_a_c_consumer_that_uses_the_renamed_header_types() {
 
     let file_name = header_path.file_name().expect("header name").to_string_lossy();
     let printed = ffi_fixture::run_c_consumer(
+        &fixture,
+        &library_dir,
+        "sample_core_ffi",
+        &CONSUMER.replace("HEADER", &file_name),
+    );
+    assert_eq!(printed, "0 7 7 7\n");
+    let printed = ffi_fixture::run_cxx_consumer(
         &fixture,
         &library_dir,
         "sample_core_ffi",

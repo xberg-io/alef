@@ -9,6 +9,7 @@ mod enum_methods;
 mod forwarded_method_tests;
 pub(crate) mod gen_bindings;
 mod gen_stubs;
+mod keyword_params;
 #[cfg(test)]
 mod kwarg_unpack_tests;
 #[cfg(test)]

@@ -1,0 +1,76 @@
+/// The asyncio loop that runs `async def` handlers for one entrypoint call, on its own
+/// thread: the calling thread is blocked in the Rust server until the entrypoint returns.
+struct AlefEventLoop {
+    event_loop: Py<PyAny>,
+    thread: Py<PyAny>,
+    stop: Py<PyAny>,
+}
+
+impl AlefEventLoop {
+    const SOURCE: &'static std::ffi::CStr = cr#"
+import asyncio
+import threading
+
+# Seconds that stopping the loop waits for work that does not finish.
+_GRACE = 5
+
+
+async def _settle(tasks):
+    if tasks:
+        await asyncio.wait(tasks, timeout=_GRACE)
+
+
+def _serve(loop):
+    asyncio.set_event_loop(loop)
+    try:
+        loop.run_forever()
+    finally:
+        try:
+            tasks = asyncio.all_tasks(loop)
+            for task in tasks:
+                task.cancel()
+            loop.run_until_complete(_settle(tasks))
+            loop.run_until_complete(_settle([loop.create_task(loop.shutdown_asyncgens())]))
+        finally:
+            loop.close()
+
+
+def start():
+    loop = asyncio.new_event_loop()
+    thread = threading.Thread(target=_serve, args=(loop,), name="alef-event-loop", daemon=True)
+    thread.start()
+    return loop, thread
+
+
+def stop(loop, thread):
+    loop.call_soon_threadsafe(loop.stop)
+    # The thread is a daemon: one that a blocking call holds is left behind.
+    thread.join(_GRACE * 3)
+"#;
+
+    fn start(py: Python<'_>) -> PyResult<Self> {
+        let module = pyo3::types::PyModule::from_code(py, Self::SOURCE, c"alef_event_loop.py", c"alef_event_loop")?;
+        let (event_loop, thread) = module.getattr("start")?.call0()?.extract::<(Py<PyAny>, Py<PyAny>)>()?;
+        let stop = module.getattr("stop")?.unbind();
+        Ok(Self {
+            event_loop,
+            thread,
+            stop,
+        })
+    }
+
+    fn task_locals(&self, py: Python<'_>) -> pyo3_async_runtimes::TaskLocals {
+        pyo3_async_runtimes::TaskLocals::new(self.event_loop.bind(py).clone())
+    }
+}
+
+impl Drop for AlefEventLoop {
+    fn drop(&mut self) {
+        Python::attach(|py| {
+            if let Err(error) = self.stop.call1(py, (&self.event_loop, &self.thread)) {
+                error.write_unraisable(py, None);
+            }
+        });
+    }
+}
+

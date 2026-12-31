@@ -177,6 +177,7 @@ pub struct ResolvedCrateConfig {
     pub trait_bridges: Vec<TraitBridgeConfig>,
     pub services: Vec<ServiceConfig>,
     pub handler_contracts: Vec<HandlerContractConfig>,
+    pub core_cancellation: Option<crate::core::config::CoreCancellationConfig>,
     pub scaffold: Option<ScaffoldConfig>,
     pub package_metadata: Option<PackageMetadataConfig>,
     pub readme: Option<ReadmeConfig>,
@@ -274,12 +275,35 @@ impl ResolvedCrateConfig {
         crate::core::validation::trait_bridge_carrier_diagnostics(api, self.all_trait_bridges())
     }
 
+    /// `api` for the host wrappers of `language`, without the services whose `skip_languages`
+    /// names it. `None` when no service is skipped. The native glue is generated from the whole
+    /// surface, because the bindings declare and register it.
+    pub(crate) fn service_wrapper_surface(
+        &self,
+        api: &crate::core::ir::ApiSurface,
+        language: Language,
+    ) -> Option<crate::core::ir::ApiSurface> {
+        let language = language.to_string();
+        let skipped = |service: &crate::core::ir::ServiceDef| {
+            self.services
+                .iter()
+                .any(|config| config.owner_type == service.name && config.skip_languages.contains(&language))
+        };
+        api.services.iter().any(skipped).then(|| {
+            let mut wrappers = api.clone();
+            wrappers.services.retain(|service| !skipped(service));
+            wrappers
+        })
+    }
+
     pub fn trait_bridge_language_surface(
         &self,
         api: &crate::core::ir::ApiSurface,
         language: Language,
     ) -> Option<crate::core::ir::ApiSurface> {
-        crate::codegen::generators::trait_bridge::language_surface(api, self.all_trait_bridges(), language)
+        let pruned =
+            crate::codegen::generators::trait_bridge::language_surface(api, self.all_trait_bridges(), language);
+        crate::codegen::borrow_shapes::omit_unlendable(pruned.as_ref().unwrap_or(api), self, language).or(pruned)
     }
 
     pub fn replace_trait_bridges(&mut self, bridges: Vec<TraitBridgeConfig>) {

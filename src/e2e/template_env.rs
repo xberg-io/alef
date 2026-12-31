@@ -235,6 +235,10 @@ static TEMPLATES: &[(&str, &str)] = &[
         include_str!("templates/rust/mock_server_fixture.rs.jinja"),
     ),
     (
+        "rust/mock_server_tls.rs.jinja",
+        include_str!("templates/rust/mock_server_tls.rs.jinja"),
+    ),
+    (
         "rust/mock_request_helper.rs.jinja",
         include_str!("templates/rust/mock_request_helper.rs.jinja"),
     ),

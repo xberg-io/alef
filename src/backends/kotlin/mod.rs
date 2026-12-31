@@ -22,7 +22,9 @@ pub use gen_bindings::{
     emit_type_pub_with_enum_defaults_and_sealed_classes, enum_uses_declarative_polymorphism_pub, escape_kotlin_ident,
     kotlin_field_name_with_type, kotlin_type_str_pub, to_lower_camel, to_lower_camel_unescaped, to_pascal_case,
 };
-pub(crate) use gen_bindings::{default_constructible_type_names, duration_millis_jackson_module, kotlin_field_default};
+pub(crate) use gen_bindings::{
+    byte_array_jackson_module, default_constructible_type_names, duration_millis_jackson_module, kotlin_field_default,
+};
 
 pub use gen_bindings::jni_emitter::{
     emit_jni_bridge_object, emit_jni_client_class, emit_streaming_jni_external_funs, handle_only_type_names,
@@ -30,3 +32,5 @@ pub use gen_bindings::jni_emitter::{
 };
 
 pub use gen_bindings::literal_normalizer;
+
+pub(crate) use gen_bindings::redacted_decode;

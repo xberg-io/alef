@@ -11,6 +11,8 @@ pub fn {{ fn_name }}({{ fn_param_sig }}) -> magnus::error::Result<()> {
 
     let ruby = Ruby::get().expect("function! macro callbacks run on a Ruby thread");
 
+    let (alef_outbox, alef_inbox) = std::sync::mpsc::channel::<AlefMessage>();
+
     let regs_array = RArray::try_convert(registrations)
         .map_err(|e| magnus::Error::new(ruby.exception_type_error(), e.to_string()))?;
 

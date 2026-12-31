@@ -56,7 +56,7 @@ use crate::backends::kotlin_android::naming::package_path;
 /// Collect all type names excluded for the `kotlin_android` language from both
 /// the per-language `[crates.kotlin_android].exclude_types` list and the shared
 /// `[crates.ffi].exclude_types` list (mirroring the Java backend pattern).
-fn effective_exclude_types(config: &ResolvedCrateConfig) -> HashSet<String> {
+pub(crate) fn effective_exclude_types(config: &ResolvedCrateConfig) -> HashSet<String> {
     let mut exclude_types: HashSet<String> = config
         .ffi
         .as_ref()
@@ -88,7 +88,7 @@ fn signature_references_excluded_type(
 
 /// Build a filtered copy of `api` with all excluded types (and any
 /// fields / methods / functions that reference them) removed.
-fn api_without_excluded_types(api: &ApiSurface, exclude_types: &HashSet<String>) -> ApiSurface {
+pub(crate) fn api_without_excluded_types(api: &ApiSurface, exclude_types: &HashSet<String>) -> ApiSurface {
     let mut filtered = api.clone();
     filtered.types.retain(|typ| !exclude_types.contains(&typ.name));
     for typ in &mut filtered.types {
@@ -156,6 +156,7 @@ impl Backend for KotlinAndroidBackend {
     fn generate_bindings(&self, api: &ApiSurface, config: &ResolvedCrateConfig) -> anyhow::Result<Vec<GeneratedFile>> {
         // Order the IR once, before anything reads it: every emission loop below concatenates
         // api.types/enums/functions/errors into a single generated file in Vec order. ~keep
+        let _secrets = crate::codegen::secret_errors::record_secret_bearing_types(api);
         let sorted_api = crate::backends::ir_order::with_sorted_items(api).with_private_accessor_fields();
         let api = &sorted_api;
         let config = config.clone().with_kotlin_ffi_style(KotlinFfiStyle::Jni);

@@ -635,3 +635,34 @@ fn language_cache_misses_when_a_self_consistent_file_is_swapped_in() {
         "a different but self-consistent stamped file must be a miss"
     );
 }
+
+/// An unmarked output carries no stamp, so its content is what shows an edit (alef#1421).
+#[test]
+fn editing_an_unmarked_output_misses_the_stage_cache() {
+    let tmp = tempfile::tempdir().expect("tempdir");
+    let _cwd = crate::test_support::CwdGuard::enter(tmp.path());
+    let manifest = tmp.path().join("test_apps/go/go.mod");
+    std::fs::create_dir_all(manifest.parent().expect("parent")).expect("create dir");
+    std::fs::write(&manifest, "module sample\n").expect("write manifest");
+    let files = vec![crate::core::backend::GeneratedFile {
+        path: std::path::PathBuf::from("test_apps/go/go.mod"),
+        content: "module sample\n".to_string(),
+        generated_header: false,
+    }];
+    let hash = test_key("stage");
+    let other = tmp.path().join("test_apps/go/smoke_test.go");
+    std::fs::write(&other, "package sample\n").expect("write second output");
+    write_stage_hash("sample-crate", "test-apps-all", hash.as_str(), &[other]).expect("record stage");
+    write_stage_seeds("sample-crate", "test-apps-all", &files, tmp.path()).expect("record seeds");
+    assert!(
+        is_stage_cached("sample-crate", "test-apps-all", &hash),
+        "untouched output"
+    );
+
+    std::fs::write(&manifest, "module sample\n\nrequire example.com/x v1.0.0\n").expect("edit manifest");
+
+    assert!(
+        !is_stage_cached("sample-crate", "test-apps-all", &hash),
+        "edited output"
+    );
+}

@@ -25,7 +25,10 @@ void checkEnvelope(Envelope value, String expected, bool absent) {
   for (final leaf in leaves) {
     require(leaf.wide is BigInt && leaf.wide.toString() == expected, 'native wide field');
     require(absent ? leaf.optionalWide == null : leaf.optionalWide is BigInt && leaf.optionalWide?.toString() == expected, 'native optional wide field');
-    require(leaf.signed == -1 && leaf.narrow == 17 && leaf.word == 23, 'native non-u64 fields');
+    require(leaf.word.toString() == expected, 'native usize field');
+    require(absent ? leaf.optionalWord == null : leaf.optionalWord?.toString() == expected, 'native optional usize field');
+    require(leaf.words.length == 1 && leaf.words.first.toString() == expected, 'native usize list field');
+    require(leaf.signed == -1 && leaf.narrow == 17, 'native signed and narrow fields');
   }
 }
 
@@ -35,7 +38,21 @@ Future<void> main(List<String> args) async {
     require(args.length == 1, 'one actual native library path required');
     await RustLib.init(externalLibrary: ExternalLibrary.open(args.single)).timeout(const Duration(seconds: 10));
 @@CASES@@
-    require(completed == 15, 'exactly fifteen emitted calls must complete');
+    final widest = (BigInt.one << 64) - BigInt.one;
+    final store = await raw.openStore(sizes: Uint64List.fromList([widest, BigInt.one]));
+    require(await store.count() == BigInt.two, 'opaque usize result');
+    require(await store.first() == widest, 'opaque optional usize result');
+    require((await store.all()).first == widest, 'opaque usize list result');
+    final named = await raw.echoNamed(values: {'widest': widest});
+    require(named['widest'] == widest, 'usize map round trip');
+    Object? rejected;
+    try {
+      await WideCodecProbeBridge.echoUsize(BigInt.one << 64);
+    } catch (error) {
+      rejected = error;
+    }
+    require(rejected.toString().contains('value'), 'an oversized usize names its argument: $rejected');
+    require(completed == 20, 'exactly twenty emitted calls must complete');
     stdout.writeln('caller_cases=$completed');
   } finally {
     watchdog.cancel();

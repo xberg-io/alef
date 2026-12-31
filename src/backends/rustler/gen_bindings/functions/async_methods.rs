@@ -190,7 +190,10 @@ pub(in crate::backends::rustler::gen_bindings) fn gen_nif_async_method(
             "serde_json::to_string(&result).map_err(|e| e.to_string())?".to_string()
         } else {
             gen_rustler_wrap_return(
-                "result",
+                &crate::codegen::generators::binding_helpers::apply_return_newtype_unwrap(
+                    "result",
+                    &method.return_newtype_wrapper,
+                ),
                 &method.return_type,
                 struct_name,
                 opaque_types,

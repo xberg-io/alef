@@ -17,7 +17,8 @@ impl<'de> serde::Deserialize<'de> for {{ enum_name }} {
             ..Default::default()
         };
         match tag.as_str() {
-{{ arms }}            _ => {}
+{{ arms }}            {{ known_tags }} => {}
+            _ => return Err(D::Error::custom("unrecognised {{ tag_field }} of {{ enum_name }}")),
         }
         Ok(value)
     }

@@ -190,18 +190,23 @@ pub struct DocsOnly {
     /// Modules a `pub use module::*` outside a hidden module publishes. ~keep
     #[serde(skip)]
     pub published_modules: std::collections::BTreeSet<String>,
-    /// Comparison traits each type or enum implements unconditionally, by Rust path. The one entry
-    /// bindings do read: the PyO3 backend exposes them as Python comparisons. ~keep
+    /// Traits of each type or enum, by Rust path. The one entry bindings do read: the PyO3 backend
+    /// exposes the unconditional comparisons, and the PHP backend asks which enums are `Serialize`. ~keep
     #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
     pub value_traits: std::collections::BTreeMap<String, std::collections::BTreeSet<ValueTrait>>,
+    /// Comparison traits only some builds have, each with the `#[cfg]` predicate it sits behind.
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub gated_value_traits: std::collections::BTreeMap<String, std::collections::BTreeMap<ValueTrait, String>>,
 }
 
-/// A comparison trait a source type implements.
+/// A trait a source type implements that changes what a binding emits.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 pub enum ValueTrait {
     PartialEq,
     PartialOrd,
     Hash,
+    /// `serde::Serialize`, derived under any `cfg_attr` or implemented by hand.
+    Serialize,
 }
 
 impl DocsOnly {
@@ -210,6 +215,7 @@ impl DocsOnly {
             && self.hidden_names.is_empty()
             && self.hidden_fields.is_empty()
             && self.value_traits.is_empty()
+            && self.gated_value_traits.is_empty()
     }
 
     /// Records `method` for the type at `owner_path` unless a method of that name is already recorded.
@@ -239,6 +245,9 @@ impl DocsOnly {
         self.published_names.extend(other.published_names);
         for (owner_path, traits) in other.value_traits {
             self.value_traits.entry(owner_path).or_default().extend(traits);
+        }
+        for (owner_path, traits) in other.gated_value_traits {
+            self.gated_value_traits.entry(owner_path).or_default().extend(traits);
         }
     }
 }

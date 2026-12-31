@@ -309,6 +309,12 @@ pub fn collect_cfg_gates(api: &ApiSurface) -> BTreeSet<String> {
     for func in &api.functions {
         insert_cfg(&mut out, &func.cfg);
     }
+    // The PyO3 backend gates a comparison the way its trait is gated. ~keep
+    for (rust_path, gated) in &api.docs_only.gated_value_traits {
+        if is_host(rust_path) {
+            out.extend(gated.values().cloned());
+        }
+    }
     for service in &api.services {
         if !is_host(&service.rust_path) {
             continue;

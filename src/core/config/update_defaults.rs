@@ -12,6 +12,9 @@ fn ruby_update_command(output_dir: &str) -> String {
     )
 }
 
+/// `--no-frozen-lockfile` because pnpm freezes the lockfile by default in CI.
+const PNPM_RESTORE_SETTINGS: &str = "pnpm install --no-frozen-lockfile";
+
 /// The shell variable name `maven_version_rules_assignment` computes the optional
 /// `-Dmaven.version.rules=…` flag into, and `MAVEN_VERSION_RULES_REF` reads back -- the two must
 /// name the same variable. Namespaced so it cannot collide with a variable the user's own shell
@@ -121,9 +124,13 @@ pub fn default_update_config(lang: Language, output_dir: &str, ctx: &LangContext
                     // silently jumps pnpm majors rewrites every lockfile in the repo as a side
                     // effect. Refreshing the package manager belongs in `upgrade`, which is the
                     // plan that already opts into latest-everything. ~keep
+                    // The overrides are recorded in `pnpm-lock.yaml`, which a frozen install then
+                    // rejects where the workspace sets `autoInstallPeers: true`, so every plan
+                    // ends by resolving again under the workspace's own settings (alef#1413). ~keep
                     vec![
                         "pnpm up -r --config.auto-install-peers=false --config.dedupe-peer-dependents=false"
                             .to_string(),
+                        PNPM_RESTORE_SETTINGS.to_string(),
                     ],
                     // `pnpm self-update` replaces `corepack use pnpm@latest`: it rewrites the
                     // `packageManager` field and installs that version, which is what corepack
@@ -136,6 +143,7 @@ pub fn default_update_config(lang: Language, output_dir: &str, ctx: &LangContext
                             .to_string(),
                         "pnpm up --latest -w --config.auto-install-peers=false --config.dedupe-peer-dependents=false"
                             .to_string(),
+                        PNPM_RESTORE_SETTINGS.to_string(),
                     ],
                 ),
             };
@@ -155,14 +163,19 @@ pub fn default_update_config(lang: Language, output_dir: &str, ctx: &LangContext
                 upgrade: Some(StringOrVec::Single(command)),
             }
         }
-        Language::Php => UpdateConfig {
-            precondition: Some(require_tool("composer")),
-            before: None,
-            update: Some(StringOrVec::Single(format!("cd {output_dir} && composer update"))),
-            upgrade: Some(StringOrVec::Single(format!(
-                "cd {output_dir} && composer update --with-all-dependencies"
-            ))),
-        },
+        Language::Php => {
+            // The scaffold writes `composer.json` at the repository root; `output_dir` is often the
+            // binding crate's source directory, which has none (alef#1420). ~keep
+            let enter = format!("[ -f composer.json ] || cd {output_dir}");
+            UpdateConfig {
+                precondition: Some(require_tool("composer")),
+                before: None,
+                update: Some(StringOrVec::Single(format!("{enter} && composer update"))),
+                upgrade: Some(StringOrVec::Single(format!(
+                    "{enter} && composer update --with-all-dependencies"
+                ))),
+            }
+        }
         Language::Go => UpdateConfig {
             precondition: Some(require_tool("go")),
             before: None,
@@ -465,6 +478,10 @@ mod tests {
         }
     }
 
+    /// The `up` overrides are recorded in `pnpm-lock.yaml`, which a later frozen install rejects
+    /// in a workspace that sets `autoInstallPeers: true` (alef#1413).
+    const PNPM_RESTORE: &str = "pnpm install --no-frozen-lockfile";
+
     #[test]
     fn pnpm_latest_updates_children_and_root_in_separate_guarded_steps() {
         let guards = "--config.auto-install-peers=false --config.dedupe-peer-dependents=false";
@@ -476,12 +493,13 @@ mod tests {
                     "pnpm self-update".to_string(),
                     format!("pnpm up --latest -r {guards}"),
                     format!("pnpm up --latest -w {guards}"),
+                    PNPM_RESTORE.to_string(),
                 ],
                 "{language:?} must update workspace children and root"
             );
             assert_eq!(
                 config.update.unwrap().commands(),
-                [format!("pnpm up -r {guards}")],
+                [format!("pnpm up -r {guards}"), PNPM_RESTORE.to_string()],
                 "conservative updates must retain their current package manager"
             );
         }
@@ -686,6 +704,54 @@ mod tests {
             "precondition should search for project file, got: {pre}"
         );
         assert!(pre.contains("dotnet"), "precondition should still require dotnet CLI");
+    }
+
+    /// Runs the PHP update command through a real `sh` against a stand-in `composer` that records
+    /// its working directory (alef#1420).
+    #[cfg(unix)]
+    fn composer_working_dirs(root: &std::path::Path, output_dir: &str) -> Vec<String> {
+        let config = cfg(Language::Php, output_dir);
+        let mut dirs = Vec::new();
+        for commands in [config.update, config.upgrade] {
+            for command in commands.expect("php command").commands() {
+                let script = format!("composer() {{ pwd -P; }}; {command}");
+                let output = std::process::Command::new("sh")
+                    .args(["-c", &script])
+                    .current_dir(root)
+                    .output()
+                    .expect("shell should start");
+                assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+                dirs.push(String::from_utf8_lossy(&output.stdout).trim().to_string());
+            }
+        }
+        dirs
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn php_update_runs_composer_beside_the_root_composer_json() {
+        let root = tempfile::tempdir().expect("tempdir");
+        let base = root.path().canonicalize().expect("canonical root");
+        std::fs::create_dir_all(base.join("crates/sample-php/src")).expect("source dir");
+        std::fs::write(base.join("composer.json"), "{}\n").expect("root manifest");
+
+        let dirs = composer_working_dirs(&base, "crates/sample-php/src");
+
+        let expected = base.to_string_lossy().into_owned();
+        assert_eq!(dirs, [expected.clone(), expected]);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn php_update_uses_the_package_directory_without_a_root_composer_json() {
+        let root = tempfile::tempdir().expect("tempdir");
+        let base = root.path().canonicalize().expect("canonical root");
+        std::fs::create_dir_all(base.join("packages/php")).expect("package dir");
+
+        let dirs = composer_working_dirs(&base, "packages/php");
+
+        let expected = base.join("packages/php").to_string_lossy().into_owned();
+        assert_eq!(dirs, [expected.clone(), expected]);
     }
 
     #[test]

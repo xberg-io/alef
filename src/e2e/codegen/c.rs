@@ -14,6 +14,7 @@ use crate::e2e::field_access::FieldResolver;
 use crate::e2e::fixture::{Fixture, FixtureGroup};
 use anyhow::Result;
 use heck::{ToPascalCase, ToSnakeCase};
+use std::borrow::Cow;
 use std::collections::{HashMap, HashSet};
 use std::fmt::Write as FmtWrite;
 use std::path::PathBuf;
@@ -448,7 +449,7 @@ fn render_c_snippet(
         e2e_config.effective_fields_array(call),
         e2e_config.effective_fields_method_calls(call),
     )
-    .with_list_result(call, "c", ir)
+    .with_list_result(&with_unprefixed_core_name(call, config, ir), "c", ir)
     .with_ir_fields(ir_reachable_fields, ir_known_excluded_fields, ir_optional_fields);
     test_function::render_snippet_body(test_function::SnippetContext {
         fixture,
@@ -469,6 +470,34 @@ fn effective_c_prefix(call: &CallConfig, config: &ResolvedCrateConfig) -> String
         .get("c")
         .and_then(|value| value.prefix.clone())
         .unwrap_or_else(|| config.ffi_prefix())
+}
+
+/// `call` as every IR lookup must see it: a blank base `function` filled in from an override that
+/// names the C export is keyed by the Rust name, without the FFI prefix. A core name may itself
+/// start with the prefix, so it is stripped only when the IR declares the stripped name and not
+/// the whole one.
+fn with_unprefixed_core_name<'a>(
+    call: &'a CallConfig,
+    config: &ResolvedCrateConfig,
+    ir: CallIr<'_>,
+) -> Cow<'a, CallConfig> {
+    let prefix = format!("{}_", effective_c_prefix(call, config));
+    let declares = |name: &str| {
+        let mut methods = ir.type_defs.iter().flat_map(|definition| &definition.methods);
+        ir.functions.iter().any(|function| function.name == name) || methods.any(|method| method.name == name)
+    };
+    let unprefixed = call
+        .core_lookup_name("c")
+        .filter(|name| call.named_base().is_none() && !declares(name))
+        .and_then(|name| name.strip_prefix(&prefix).map(str::to_string))
+        .filter(|name| declares(name));
+    match unprefixed {
+        Some(function) => Cow::Owned(CallConfig {
+            function,
+            ..call.clone()
+        }),
+        None => Cow::Borrowed(call),
+    }
 }
 
 fn effective_c_header(call: &CallConfig, config: &ResolvedCrateConfig) -> String {
@@ -547,15 +576,17 @@ fn resolve_call_info(
         .or_else(|| return_shape::resolve_raw_c_result_type(call, lang, ir));
     let c_free_fn = overrides.and_then(|o| o.c_free_fn.clone());
     let c_engine_factory = overrides.and_then(|o| o.c_engine_factory.clone());
-    let result_is_option = overrides
-        .and_then(|o| if o.result_is_option { Some(true) } else { None })
-        .unwrap_or(call.result_is_option);
+    let result_is_option = configured_result_is_option(call, lang);
     let returns_void = call.returns_void;
-    // result_is_bytes is read from either the call-level config (preferred —
-    // the byte-buffer FFI shape is identical across languages that use the
-    // same FFI crate) or the per-language override (back-compat with the
-    // pattern used by Java / PHP / etc.).
-    let result_is_bytes = call.result_is_bytes || overrides.is_some_and(|o| o.result_is_bytes);
+    // The header follows the core signature, so it decides wherever it resolves; `result_is_bytes`
+    // (call-level or per-language) covers a call the IR does not name. ~keep
+    let declared = call.core_lookup_name(lang).and_then(|name| ir.signature(&name));
+    let result_is_bytes = declared.as_ref().map_or_else(
+        || call.effective_result_is_bytes(lang),
+        |signature| signature.return_type.returns_bytes_out_params(),
+    );
+    let result_is_option =
+        result_is_option || declared.is_some_and(|signature| is_optional_bytes(signature.return_type));
     let extra_args = overrides.map(|o| o.extra_args.clone()).unwrap_or_default();
     let mut args = call.args.clone();
     // `ir` is the Rust core's IR, so this lookup wants the Rust identity and must NOT
@@ -593,6 +624,54 @@ fn resolve_call_info(
         result_is_bytes,
         streaming: call.streaming_enabled(),
         extra_args,
+    }
+}
+
+fn configured_result_is_option(call: &CallConfig, lang: &str) -> bool {
+    call.result_is_option || call.overrides.get(lang).is_some_and(|o| o.result_is_option)
+}
+
+fn is_optional_bytes(return_type: &crate::core::ir::TypeRef) -> bool {
+    matches!(return_type, crate::core::ir::TypeRef::Optional(_)) && return_type.returns_bytes_out_params()
+}
+
+/// Re-read the byte-buffer shape of a client call from the method on the client's own type.
+///
+/// [`CallIr::signature`] matches by name alone and prefers a free function, which is a different
+/// export from `{prefix}_default_client_{name}` when the two share a name. ~keep
+fn apply_client_method_shape(
+    info: &mut ResolvedCallInfo,
+    call: &CallConfig,
+    lang: &str,
+    config: &ResolvedCrateConfig,
+    ir: CallIr<'_>,
+) {
+    if info.client_factory.is_none() {
+        return;
+    }
+    let Some(owner) = streaming::resolve_c_client_owner_type(config, ir.type_defs, &info.function_name) else {
+        return;
+    };
+    let Some(name) = call.core_lookup_name(lang) else {
+        return;
+    };
+    let Some(method) = ir
+        .type_defs
+        .iter()
+        .filter(|type_def| type_def.name == owner)
+        .flat_map(|type_def| &type_def.methods)
+        .find(|method| method.name == name)
+    else {
+        return;
+    };
+    info.result_is_bytes = method.return_type.returns_bytes_out_params();
+    // Replaces what a same-named free function said, rather than adding to it. ~keep
+    info.result_is_option = configured_result_is_option(call, lang) || is_optional_bytes(&method.return_type);
+    if info.result_is_bytes && matches!(info.result_type_name, ResultTypeName::Unresolvable { .. }) {
+        info.result_type_name = ResultTypeName::Unverified {
+            name: name.to_pascal_case(),
+            basis: UnverifiedBasis::DeclaredNonStruct,
+        };
     }
 }
 
@@ -835,7 +914,7 @@ fn unresolved_result_type_name(
     ir: CallIr<'_>,
     trait_bridge_registry_identity: Option<&str>,
 ) -> ResultTypeName {
-    let result_type = call.function.to_pascal_case();
+    let result_type = call.core_lookup_name(lang).unwrap_or_default().to_pascal_case();
     // Checked BEFORE `ir.is_absent()`, unlike the other two arms: a registry export is matched
     // against `[[crates.trait_bridges]]` config, which is available whether or not any IR is,
     // so an absent IR tells us strictly less about this call than the config already does.
@@ -879,7 +958,7 @@ fn unresolved_result_type_name(
             basis: UnverifiedBasis::IrAbsent,
         };
     }
-    if call_declares_non_struct_result(call, lang) {
+    if call_declares_non_struct_result(call, lang) || super::call_ir::call_returns_bytes(call, lang, ir) {
         tracing::debug!(
             call = %call.function,
             language = %lang,
@@ -955,6 +1034,8 @@ fn resolve_fixture_call_info(
         &fixture.tags,
         &fixture.input,
     );
+    let call = with_unprefixed_core_name(call, config, ir);
+    let call = call.as_ref();
 
     // `trait_bridge_derived_c_identity` derives the C ABI symbol the FFI backend
     // actually generates for a trait-bridge registry operation, rather than trusting
@@ -1039,6 +1120,8 @@ fn resolve_fixture_call_info(
         info.c_engine_factory = Some(factory.clone());
     }
 
+    apply_client_method_shape(&mut info, call, lang, config, ir);
+
     info
 }
 
@@ -1065,6 +1148,9 @@ fn c_visitor_fixture_has_typed_call(fixture: &Fixture, e2e_config: &E2eConfig, i
 mod allocation_check_tests;
 mod assertion_mock_capture;
 mod assertions;
+mod byte_buffer;
+#[cfg(test)]
+mod byte_result_precedence_tests;
 mod bytes_arg;
 #[cfg(test)]
 mod bytes_len_arg_regression_tests;
@@ -1212,7 +1298,8 @@ fn call_renderer<'a>(
         // pass above declared (no config entry at all) is also recognized as enum-shaped here. ~keep
         effective_fields_enum.extend(enum_fields_from_ir(&effective_fields_c_types, enums));
 
-        let per_call_field_resolver = call_field_resolver::build(e2e_config, fixture_call, lang, ir, enums);
+        let ir_call = with_unprefixed_core_name(fixture_call, config, ir);
+        let per_call_field_resolver = call_field_resolver::build(e2e_config, &ir_call, lang, ir, enums);
         let field_resolver = &per_call_field_resolver;
 
         // Which `result_fields`/`fields` collections govern THIS fixture's call, by the
@@ -1234,7 +1321,7 @@ fn call_renderer<'a>(
         let target_params = if crate::e2e::codegen::recipe::trait_bridge_derived_c_identity(config, fixture).is_some() {
             TargetParams::Known(&[])
         } else {
-            TargetParams::resolve(fixture_call, lang, ir)
+            TargetParams::resolve(&ir_call, lang, ir)
         };
         render_test_function_impl(
             out,

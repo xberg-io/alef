@@ -7,6 +7,7 @@ pub mod cargo_lints;
 pub mod clean_defaults;
 pub mod component;
 pub mod component_executable;
+pub mod core_cancellation;
 pub mod derive;
 pub mod dto;
 pub mod e2e;
@@ -46,6 +47,7 @@ pub use component::{
     ComponentProducerLanguage, ComponentProvidesConfig,
 };
 pub use component_executable::ComponentExecutableConfig;
+pub use core_cancellation::CoreCancellationConfig;
 pub use derive::{derive_go_module_from_repo, derive_repo_org, derive_reverse_dns_package};
 pub use dto::{
     CsharpDtoStyle, DtoConfig, ElixirDtoStyle, GoDtoStyle, JavaBuilderMode, JavaDtoConfig, JavaDtoStyle, NodeDtoStyle,

@@ -324,7 +324,7 @@ impl<'a> FieldDefaults<'a> {
 }
 
 /// `BigInt` has no constant form; a value past the web's exact integers is parsed from text.
-fn big_int(value: i64) -> String {
+pub(super) fn big_int(value: i64) -> String {
     if value.unsigned_abs() <= MAX_WEB_INTEGER {
         format!("BigInt.from({value})")
     } else {
@@ -350,7 +350,7 @@ pub(super) fn typed_list_item(item: &DefaultValue) -> Option<String> {
 pub(super) fn typed_list_name(element: &TypeRef) -> Option<&'static str> {
     match element {
         TypeRef::Primitive(PrimitiveType::F32 | PrimitiveType::F64) => Some("Float64List"),
-        TypeRef::Primitive(PrimitiveType::U64) => Some("Uint64List"),
+        TypeRef::Primitive(PrimitiveType::U64 | PrimitiveType::Usize) => Some("Uint64List"),
         TypeRef::Primitive(PrimitiveType::Bool) => None,
         TypeRef::Primitive(_) | TypeRef::Duration => Some("Int64List"),
         _ => None,

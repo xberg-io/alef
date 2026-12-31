@@ -435,10 +435,13 @@ pub(crate) fn gen_flat_data_enum(enum_def: &EnumDef, mapper: &PhpMapper, php_nam
             derive_deserialize => !inline_payload,
         },
     ));
+    // serde writes a variant marked `untagged` without a tag, so any string can then be its own. ~keep
+    let checks_tag = !external && !inline_payload && !enum_def.variants.iter().any(|v| v.serde_untagged);
     out.push_str(&crate::backends::php::template_env::render(
         tag_template,
         crate::alef_context! {
             tag_field => tag_field,
+            known_tag => checks_tag.then(|| format!("{}::known_tag", enum_def.name)),
         },
     ));
 
@@ -468,6 +471,21 @@ pub(crate) fn gen_flat_data_enum(enum_def: &EnumDef, mapper: &PhpMapper, php_nam
     }
     if inline_payload {
         out.push_str(&gen_inline_payload_deserialize(enum_def));
+    }
+    if checks_tag {
+        out.push_str(&crate::backends::php::template_env::render(
+            "php_flat_enum_known_tag.jinja",
+            crate::alef_context! {
+                enum_name => &enum_def.name,
+                tag_field => tag_field,
+                tags => enum_def
+                    .variants
+                    .iter()
+                    .map(|variant| format!("{:?}", variant_tag_value(variant, enum_def)))
+                    .collect::<Vec<_>>()
+                    .join(" | "),
+            },
+        ));
     }
     out
 }
@@ -503,8 +521,10 @@ pub(crate) fn has_inline_newtype_payloads(enum_def: &EnumDef) -> bool {
 pub(crate) fn gen_inline_payload_deserialize(enum_def: &EnumDef) -> String {
     let tag_field = crate::codegen::serde_enum_repr::tagged_object_tag_key(enum_def);
     let mut arms = String::new();
+    let mut known_tags = vec!["\"\"".to_string()];
     for variant in &enum_def.variants {
         if variant.fields.is_empty() {
+            known_tags.push(format!("{:?}", variant_tag_value(variant, enum_def)));
             continue;
         }
         let tag = variant_tag_value(variant, enum_def);
@@ -519,6 +539,7 @@ pub(crate) fn gen_inline_payload_deserialize(enum_def: &EnumDef) -> String {
             enum_name => &enum_def.name,
             tag_field => tag_field,
             arms => &arms,
+            known_tags => known_tags.join(" | "),
         },
     )
 }
@@ -854,7 +875,8 @@ pub(crate) fn gen_flat_data_enum_variant_constructors(
                 ctor.params.iter().filter(|p| inline(p).is_none()).cloned().collect();
             let let_bindings =
                 gen_php_named_let_bindings(&let_binding_params, opaque_types, enum_names, core_import, None);
-            let arg_exprs = gen_php_call_args_with_let_bindings_vec(&ctor.params, opaque_types, &mutex_types);
+            let arg_exprs =
+                gen_php_call_args_with_let_bindings_vec(&ctor.params, opaque_types, enum_names, &mutex_types);
             let field_inits: Vec<String> = ctor
                 .params
                 .iter()

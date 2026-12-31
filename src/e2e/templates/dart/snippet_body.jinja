@@ -4,6 +4,8 @@
 {% endif %}
 {% if needs_typed_data %}import 'dart:typed_data';
 {% endif %}
+{% if frb_import %}import '{{ frb_import }}';
+{% endif %}
 import 'package:{{ package }}/{{ module }}.dart';
 {% if import_rust_lib %}import 'package:{{ package }}/src/{{ bridge_module }}/frb_generated.dart' show RustLib;
 {% endif %}{% if stub_classes %}

@@ -24,6 +24,10 @@ pub(super) fn emit_callback_registration_file(api: &ApiSurface, base: &Path) -> 
     body.push_str("// swift-bridge only parses src/lib.rs, so this file is invisible to it.\n\n");
     body.push_str("#![allow(unused_variables, unreachable_code, unreachable_patterns)]\n\n");
     body.push_str("use super::*;\n\n");
+    body.push_str(&crate::backends::swift::template_env::render(
+        "rust_extern_c_error_string.rs.jinja",
+        crate::alef_context! {},
+    ));
     for func_block in &extern_callbacks {
         body.push_str(func_block);
         body.push('\n');

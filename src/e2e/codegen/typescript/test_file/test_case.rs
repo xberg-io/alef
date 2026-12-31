@@ -206,7 +206,7 @@ fn render_call(
     let streaming_item_type =
         crate::e2e::codegen::recipe::streaming_item_type(call_config, &config.adapters, &adapter_lookup_names);
     let streaming_item_enum = streaming_item_type.and_then(|name| enums.iter().find(|enum_def| enum_def.name == name));
-    let result_var = call_config.effective_result_var();
+    let result_var = fixture.result_local(call_config, "node");
     // A per-language `async` override is an explicit, trusted answer -- honor it verbatim
     // even against a disagreeing IR, the same way every other per-language override in this
     // file wins over a derived default. Absent that, `call_config.r#async` is a plain `bool`

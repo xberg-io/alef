@@ -1,9 +1,7 @@
 use super::scan_args_defaults::{
     gen_scan_args_prologue_with_defaults, last_param_is_default_struct, needs_variadic_arity,
 };
-use super::serde_bindings::{
-    magnus_ahash_pre_call_bindings, magnus_call_args_with_ahash, magnus_serde_let_bindings, magnus_serde_recoverable,
-};
+use super::serde_bindings::{magnus_serde_let_bindings, magnus_serde_recoverable};
 use super::sync_wrappers::gen_magnus_unimplemented_body;
 use crate::backends::magnus::type_map::MagnusMapper;
 use crate::codegen::generators;
@@ -133,9 +131,6 @@ pub(in crate::backends::magnus::gen_bindings) fn gen_async_function(
         }
     }
 
-    let ahash_bindings = magnus_ahash_pre_call_bindings(&func.params);
-    deser_lines.extend(ahash_bindings);
-
     let scan_args_prologue = if variadic {
         format!(
             "{}\n    ",
@@ -152,12 +147,11 @@ pub(in crate::backends::magnus::gen_bindings) fn gen_async_function(
     };
 
     let body = if can_delegate || serde_recoverable || needs_vec_named_let_binding {
-        let base_call_args = if serde_recoverable || needs_vec_named_let_binding {
+        let call_args = if serde_recoverable || needs_vec_named_let_binding {
             generators::gen_call_args_with_let_bindings_json_str(&func.params, opaque_types)
         } else {
             generators::gen_call_args(&func.params, opaque_types)
         };
-        let call_args = magnus_call_args_with_ahash(&func.params, opaque_types, &base_call_args);
         let core_fn_path = {
             let path = func.rust_path.replace('-', "_");
             if path.starts_with(core_import) {

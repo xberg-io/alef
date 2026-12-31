@@ -560,7 +560,7 @@ fn language_string_map_type(lang: Language) -> &'static str {
         Language::Swift => "[String: String]",
         Language::Dart => "Map<String, String>",
         Language::Gleam => "Dict(String, String)",
-        Language::Zig => "std.StringHashMap([]const u8)",
+        Language::Zig => "std.json.ArrayHashMap([]const u8)",
         Language::Rust => "BTreeMap<String, String>",
     }
 }

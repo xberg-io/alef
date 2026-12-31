@@ -14,6 +14,7 @@ mod json;
 mod not_error_sibling_assertion_tests;
 #[cfg(test)]
 mod npmrc_marker_tests;
+mod stub_authored;
 pub(crate) mod test_file;
 #[cfg(test)]
 mod undeclared_key_refusal_tests;
@@ -22,6 +23,7 @@ mod visitors;
 mod wasm_trait_bridge_stub_tests;
 
 use crate::e2e::config::E2eConfig;
+use crate::scaffold::version_floor;
 
 use crate::core::backend::GeneratedFile;
 use crate::core::config::ResolvedCrateConfig;
@@ -109,25 +111,28 @@ impl E2eCodegen for TypeScriptCodegen {
             file_input_scan.fixture_uses_test_documents(f, cc)
         });
 
+        // `harness_extras` deps support the alef-generated e2e harness code under
+        // `e2e/{lang}/tests/` (Local dep mode). Registry mode emits the published-package
+        // test_apps at `test_apps/{lang}/` whose tests only import the under-test package
+        // and never need harness-specific dev deps. Injecting harness_extras here drags
+        // unused native deps (e.g. upstream `tree-sitter`) into pnpm install, which can
+        // break on newer Node SDKs that the unrelated native build doesn't support yet.
+        let extras = match e2e_config.dep_mode {
+            crate::e2e::config::DependencyMode::Local => e2e_config.harness_extras.get(self.language_name()),
+            crate::e2e::config::DependencyMode::Registry => None,
+        };
+        let package_json_path = output_base.join("package.json");
+        let package_json = render_package_json(
+            &pkg_name,
+            &pkg_path,
+            &pkg_version,
+            e2e_config.dep_mode,
+            has_http_fixtures,
+            extras,
+        );
         files.push(GeneratedFile {
-            path: output_base.join("package.json"),
-            content: render_package_json(
-                &pkg_name,
-                &pkg_path,
-                &pkg_version,
-                e2e_config.dep_mode,
-                has_http_fixtures,
-                // `harness_extras` deps support the alef-generated e2e harness code under
-                // `e2e/{lang}/tests/` (Local dep mode). Registry mode emits the published-package
-                // test_apps at `test_apps/{lang}/` whose tests only import the under-test package
-                // and never need harness-specific dev deps. Injecting harness_extras here drags
-                // unused native deps (e.g. upstream `tree-sitter`) into pnpm install, which can
-                // break on newer Node SDKs that the unrelated native build doesn't support yet.
-                match e2e_config.dep_mode {
-                    crate::e2e::config::DependencyMode::Local => e2e_config.harness_extras.get(self.language_name()),
-                    crate::e2e::config::DependencyMode::Registry => None,
-                },
-            ),
+            content: version_floor::floor_e2e_package_json(&package_json, config, &package_json_path, extras),
+            path: package_json_path,
             generated_header: false,
         });
 
@@ -382,6 +387,7 @@ pub fn emit_test_backend(
     methods: &[&crate::core::ir::MethodDef],
     fixture: &Fixture,
     enums: &[crate::core::ir::EnumDef],
+    type_defs: &[crate::core::ir::TypeDef],
     wasm_type_prefix: &str,
 ) -> super::TestBackendEmission {
     use crate::codegen::defaults::language_defaults;
@@ -430,8 +436,11 @@ pub fn emit_test_backend(
             method,
             &*defaults,
             backend_input,
-            enums,
-            wasm_type_prefix,
+            &stub_authored::Bridge {
+                enums,
+                types: type_defs,
+                wasm_type_prefix,
+            },
             &mut type_imports,
         );
     }
@@ -466,10 +475,10 @@ fn emit_ts_stub_method(
     method: &crate::core::ir::MethodDef,
     defaults: &dyn crate::codegen::defaults::LanguageDefaults,
     backend_input: Option<&serde_json::Map<String, serde_json::Value>>,
-    enums: &[crate::core::ir::EnumDef],
-    wasm_type_prefix: &str,
+    bridge: &stub_authored::Bridge<'_>,
     type_imports: &mut Vec<String>,
 ) {
+    let (enums, wasm_type_prefix) = (bridge.enums, bridge.wasm_type_prefix);
     use crate::e2e::escape::escape_js;
     use std::fmt::Write as FmtWrite;
 
@@ -568,17 +577,37 @@ fn emit_ts_stub_method(
         other => defaults.emit_default(other),
     };
     let return_type = ts_stub_return_type(&method.return_type, enums, wasm_type_prefix);
+    if let Some(name) = stub_authored::named_leaf(&method.return_type) {
+        let prefixed_name = format!("{wasm_type_prefix}{name}");
+        if !type_imports.contains(&prefixed_name) {
+            type_imports.push(prefixed_name);
+        }
+    }
+    let authored = fixture_backend_value(backend_input, &method.name)
+        .and_then(|value| bridge.authored(value, &method.return_type, &return_type));
+    let body = match authored
+        .map(Ok)
+        .or_else(|| bridge.default(&method.return_type, &return_type))
+        .unwrap_or(Ok(default_val))
+    {
+        Ok(value) => format!("return {value};"),
+        Err(reason) => {
+            let message = format!("author input.backend.{}: {reason}", method.name);
+            tracing::warn!("a TypeScript stub throws until the fixture does so: {message}");
+            format!("throw new Error(\"{}\");", escape_js(&message))
+        }
+    };
 
     if method.is_async {
         let _ = writeln!(
             out,
-            "  async {name}({params_str}): Promise<{return_type}> {{ return {default_val}; }}",
+            "  async {name}({params_str}): Promise<{return_type}> {{ {body} }}",
             name = to_camel_case(&method.name)
         );
     } else {
         let _ = writeln!(
             out,
-            "  {name}({params_str}): {return_type} {{ return {default_val}; }}",
+            "  {name}({params_str}): {return_type} {{ {body} }}",
             name = to_camel_case(&method.name)
         );
     }
@@ -602,6 +631,8 @@ fn ts_stub_return_type(
         crate::core::ir::TypeRef::Unit => "void".to_string(),
         crate::core::ir::TypeRef::Primitive(crate::core::ir::PrimitiveType::Bool) => "boolean".to_string(),
         crate::core::ir::TypeRef::Primitive(_) => "number".to_string(),
+        // The NAPI declarations spell a duration as a number; WASM hands it over as JSON text. ~keep
+        crate::core::ir::TypeRef::Duration if wasm_type_prefix.is_empty() => "number".to_string(),
         // Duck-typed trait-bridge stubs must declare a TS return type matching the
         // real napi-rs interface (e.g. `EmbeddingBackend.embed(): Promise<Array<
         // Array<number>>>`). The stub body already emits `[]` for list-typed

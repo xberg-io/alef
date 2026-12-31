@@ -723,7 +723,28 @@ pub(super) fn emit_converters(
             }
             let accessor = field_access(&field.name);
 
-            let final_accessor = if let Some(inner_named) = match &field.ty {
+            let map_converted = super::map_fields::holds_map(&field.ty)
+                .then(|| {
+                    let names = super::map_fields::NativeNames {
+                        dataclasses: default_types,
+                        enums: enum_names,
+                        data_enums: data_enum_names,
+                    };
+                    names.convert(&field.ty, &accessor, 0)
+                })
+                .flatten();
+
+            let final_accessor = if let Some(converted) = map_converted {
+                // A `None` stays `None`: it is what an `Option` parameter takes, and what leaves a
+                // defaulted parameter out of the call below. ~keep
+                let may_be_none = field.optional
+                    || ((defers_to_rust_default(field) || typ.has_default) && field_defaults.admits_none(field));
+                if may_be_none && !matches!(field.ty, TypeRef::Optional(_)) {
+                    format!("None if {accessor} is None else ({converted})")
+                } else {
+                    converted
+                }
+            } else if let Some(inner_named) = match &field.ty {
                 TypeRef::Named(n) => Some(n.as_str()),
                 TypeRef::Optional(inner) => {
                     if let TypeRef::Named(n) = inner.as_ref() {

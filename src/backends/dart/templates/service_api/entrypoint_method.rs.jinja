@@ -4,8 +4,13 @@
         {{ param.name }}: {{ param.rust_type }},
 {%- endfor %}
     ) -> Result<{{ return_type }}, String> {
+{%- if is_async %}
+        // `blocking_lock` panics on a Tokio worker, which is where this future runs.
+        let mut guard = self.inner.lock().await;
+{%- else %}
         let mut guard = self.inner.blocking_lock();
-        let inner = guard.take().ok_or_else(|| "Service not initialized".to_string())?;
+{%- endif %}
+        let inner = guard.take().ok_or_else(|| "Service already consumed".to_string())?;
         drop(guard);
 
         {%- if is_async %}

@@ -211,15 +211,17 @@ impl E2eCodegen for WasmCodegen {
 
         // Generate package.json — adds vitest + rollup dev deps so that the test
         // suite can import the wasm-pack nodejs CJS bundle by package name.
+        let package_json_path = output_base.join("package.json");
+        let extras = e2e_config.harness_extras.get("wasm");
+        let package_json = render_package_json(&pkg_name, &pkg_path, &pkg_version, e2e_config.dep_mode, extras);
         files.push(GeneratedFile {
-            path: output_base.join("package.json"),
-            content: render_package_json(
-                &pkg_name,
-                &pkg_path,
-                &pkg_version,
-                e2e_config.dep_mode,
-                e2e_config.harness_extras.get("wasm"),
+            content: crate::scaffold::version_floor::floor_e2e_package_json(
+                &package_json,
+                config,
+                &package_json_path,
+                extras,
             ),
+            path: package_json_path,
             generated_header: false,
         });
 

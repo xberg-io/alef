@@ -6,10 +6,10 @@
 use super::helpers::{extract_cfg_condition, is_pub, is_test_gated};
 use super::paths::module_children_dir;
 use super::reexports::combine_cfg;
-use super::value_traits::{derived, implemented};
+use super::value_traits::{derived, derived_when, implemented};
 use crate::core::ir::{ApiSurface, ValueTrait};
 use ahash::{AHashMap, AHashSet};
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
 /// Where an item was found: the module path from the crate root and the gates on the way.
@@ -24,6 +24,7 @@ struct Declaration {
     modules: Vec<String>,
     public: bool,
     derived: Vec<ValueTrait>,
+    derived_when: Vec<(ValueTrait, String)>,
 }
 
 struct Implementation {
@@ -106,6 +107,7 @@ impl Scan {
                 modules: site.modules.clone(),
                 public: is_pub(vis),
                 derived: derived(attrs),
+                derived_when: derived_when(attrs),
             });
     }
 
@@ -116,13 +118,14 @@ impl Scan {
         let Some(segment) = self_ty.path.segments.last() else {
             return;
         };
-        let found = Implementation {
+        let mut found = Implementation {
             name: segment.ident.to_string(),
             local: self_ty.path.segments.len() == 1,
             site: site.clone(),
         };
         if item.trait_.is_some() {
             if let Some((_, implemented_trait)) = implemented(item) {
+                found.site.cfg = combine_cfg(extract_cfg_condition(&item.attrs), &found.site.cfg);
                 self.comparisons.push((found, implemented_trait));
             }
             return;
@@ -174,26 +177,45 @@ impl Scan {
                 continue;
             };
             let mut traits: BTreeSet<ValueTrait> = target.derived.iter().copied().collect();
+            let mut gates: BTreeMap<ValueTrait, BTreeSet<String>> = BTreeMap::new();
+            for (implemented_trait, gate) in &target.derived_when {
+                gates.entry(*implemented_trait).or_default().insert(gate.clone());
+            }
             for (found, implemented_trait) in self.comparisons.iter().filter(|(f, _)| f.name == name) {
                 match self.belongs_to(found, target) {
-                    Some(true) if found.site.cfg.is_none() => {
-                        traits.insert(*implemented_trait);
-                    }
-                    Some(false) => {}
-                    reason => tracing::warn!(
-                        "{implemented_trait:?} of `{rust_path}` is not bound: {}",
-                        if reason.is_some() {
-                            "its module is behind `#[cfg]`"
-                        } else {
-                            "several types share its name"
+                    Some(true) => match &found.site.cfg {
+                        None => {
+                            traits.insert(*implemented_trait);
                         }
+                        Some(gate) => {
+                            gates.entry(*implemented_trait).or_default().insert(gate.clone());
+                        }
+                    },
+                    Some(false) => {}
+                    None => tracing::warn!(
+                        "{implemented_trait:?} of `{rust_path}` is not bound: several types share its name"
                     ),
                 }
             }
             let recorded = &mut surface.docs_only.value_traits;
             recorded.retain(|path, _| !(path.starts_with(&prefix) && short_name(path) == name));
+            let gated: BTreeMap<ValueTrait, String> = gates
+                .into_iter()
+                .filter(|(implemented_trait, _)| !traits.contains(implemented_trait))
+                .map(|(implemented_trait, gates)| {
+                    let gates: Vec<String> = gates.into_iter().collect();
+                    let gate = match gates.as_slice() {
+                        [only] => only.clone(),
+                        several => format!("any ({})", several.join(", ")),
+                    };
+                    (implemented_trait, gate)
+                })
+                .collect();
             if !traits.is_empty() {
                 recorded.insert(rust_path.clone(), traits);
+            }
+            if !gated.is_empty() {
+                surface.docs_only.gated_value_traits.insert(rust_path.clone(), gated);
             }
         }
     }

@@ -146,7 +146,7 @@ pub(crate) fn scaffold_elixir_cargo(
     if has_trait_bridges {
         dep_lines.push(format!("tracing = \"{}\"", versions.get("cargo:tracing")));
     }
-    if has_async || has_trait_bridges || has_streaming {
+    if has_async || has_trait_bridges || has_streaming || !api.services.is_empty() {
         dep_lines.push(format!(
             "tokio = {{ version = \"{}\", features = [\"rt-multi-thread\", \"sync\"] }}",
             versions.get("cargo:tokio")

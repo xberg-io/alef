@@ -47,6 +47,8 @@ fn scaffold_with_extensions(
             api, config,
         )?);
     }
+    let base_dir = config_path.parent().unwrap_or_else(|| Path::new(""));
+    crate::scaffold::keep_mkdocs_markdown_formatter(&mut files, base_dir);
     let env = crate::core::template_env::TemplateEnv::new();
     for ext in extensions {
         let raw = crate::core::extension::read_extension_config(config_path, ext.name())
@@ -74,6 +76,10 @@ mod binding_projection_tests;
 #[cfg(test)]
 #[path = "scaffold_components_only_tests.rs"]
 mod components_only_tests;
+
+#[cfg(test)]
+#[path = "scaffold_mkdocs_tests.rs"]
+mod mkdocs_tests;
 
 /// Generate README files for given languages.
 pub fn readme(
@@ -373,6 +379,15 @@ pub fn write_scaffold_files_report(
                 pages.note(&full_path, &normalized, existing_text.as_deref());
                 apply_shebang_chmod(&full_path, &normalized)?;
                 debug!("  unchanged: {}", full_path.display());
+                if !mirror
+                    && !declared.matches(base_dir, &full_path)
+                    && (existing_text
+                        .as_deref()
+                        .is_some_and(crate::core::hash::content_has_alef_marker)
+                        || super::write::is_owned_by_ownership_record(base_dir, &full_path))
+                {
+                    report.unchanged_owned_paths.insert(full_path.clone());
+                }
                 // Deliberately records nothing. Byte-equality with this run's output is not
                 // evidence of authorship — it is exactly the coincidence the founding
                 // incident (`e2e/go/helpers_test.go`) turned on — so recording here is the

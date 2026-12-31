@@ -331,6 +331,23 @@ Cancelling an async call aborts the Rust future:
 - Java: pass a `NativeCancellationToken` and call `cancel()` from another thread; the call throws
   `OperationCancelledException`. `CompletableFuture.cancel()` alone does not stop the Rust work.
 
+Dropping a future does not stop blocking work the core already started. A core with its own token and a
+per-call entry point names them, and every host cancellation above then also cancels that token (Python,
+Node and the C FFI with the hosts built on it):
+
+```toml
+[crates.core_cancellation]
+token = "my_crate::CancellationToken" # Default, Clone, cancel()
+options = "my_crate::CallOptions" # Default
+attach = "with_cancel" # the default: CallOptions::with_cancel(token) -> CallOptions
+
+[crates.core_cancellation.functions]
+process = "my_crate::process_with_options" # same parameters as `process`, then &CallOptions
+```
+
+Only exported async free functions. The per-call entry point is skipped from extraction
+(`#[cfg_attr(alef, alef(skip))]`) and exists under every `cfg` the function does.
+
 ## Debugging
 
 Missing type or function:

@@ -198,7 +198,7 @@ pub(in crate::backends::napi::gen_bindings) fn gen_opaque_instance_method(
 
     let has_named_ref_param = method.params.iter().any(|p| {
         crate::codegen::shared::is_named_ref_param_pub(p, opaque_types)
-            && !crate::codegen::str_slices::is_str_slice(p)
+            && !crate::codegen::shared::is_lent_in_call(p)
             && !crate::codegen::str_slices::is_borrowed_dto(p, opaque_types)
     });
     let opaque_can_delegate = !method.sanitized
@@ -266,6 +266,7 @@ pub(in crate::backends::napi::gen_bindings) fn gen_opaque_instance_method(
             } else {
                 generators::gen_call_args_with_let_bindings_mutex(&method.params, opaque_types, mutex_types)
             };
+            let serde_call_args = napi_apply_primitive_casts_to_call_args(&serde_call_args, &method.params);
             let core_call = if has_mut_methods && method.is_async {
                 serde_bindings.push_str("let inner = self.inner.clone();\n        ");
                 make_async_core_call(&method.name).replace(&format!("({call_args})"), &format!("({serde_call_args})"))

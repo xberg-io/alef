@@ -1,0 +1,12 @@
+
+impl {{ enum_name }} {
+    /// Reject a tag no variant has. An empty one is the unset state `Default` serializes.
+    fn known_tag<'de, D: serde::Deserializer<'de>>(deserializer: D) -> Result<String, D::Error> {
+        let tag = <String as serde::Deserialize>::deserialize(deserializer)?;
+        if matches!(tag.as_str(), "" | {{ tags }}) {
+            Ok(tag)
+        } else {
+            Err(serde::de::Error::custom("unrecognised {{ tag_field }} of {{ enum_name }}"))
+        }
+    }
+}

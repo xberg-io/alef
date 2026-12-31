@@ -102,6 +102,15 @@ pub(crate) const RUBY: ToolchainGate = ToolchainGate {
     require_env: "ALEF_REQUIRE_RUBY",
 };
 
+/// The Dart SDK, needed by the fixture that runs generated `dart:ffi` bindings against a C library.
+pub(crate) const DART: ToolchainGate = ToolchainGate {
+    name: "dart",
+    binary: "dart",
+    version_arg: "--version",
+    probe: CapabilityProbe::VersionOnly,
+    require_env: "ALEF_REQUIRE_DART",
+};
+
 /// The `wasm-bindgen` CLI, needed by the fixture that reads the JS glue wasm-bindgen emits for
 /// alef's generated wasm crate.
 ///

@@ -3,4 +3,6 @@
 
 use std::pin::Pin;
 use flutter_rust_bridge::{frb, DartFnFuture};
-use crate::{ServerConfig, RouteBuilder};
+{% if imports %}
+use crate::{ {%- for name in imports %}{{ name }}{% if not loop.last %}, {% endif %}{% endfor -%} };
+{%- endif %}

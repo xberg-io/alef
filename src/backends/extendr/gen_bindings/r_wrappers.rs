@@ -1,3 +1,4 @@
+use super::json_bridge::is_json_map;
 use crate::codegen::doc_emission::{parse_arguments_bullets, parse_rustdoc_sections};
 use crate::core::config::TraitBridgeConfig;
 use crate::core::ir::{ApiSurface, EnumDef, ParamDef, TypeDef, TypeRef};
@@ -174,6 +175,12 @@ pub(super) fn r_roxygen_block(func_name: &str, doc: &str, params: &[ParamDef], r
             if !desc.trim_end().ends_with('.') {
                 block.push('.');
             }
+        } else if is_json_map(param) {
+            block.push_str(if param.optional {
+                "Optional JSON string encoding a named list. Defaults to NULL."
+            } else {
+                "JSON string encoding a named list."
+            });
         } else {
             block.push_str(&r_type_description(&param.ty));
         }

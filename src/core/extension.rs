@@ -107,6 +107,24 @@ pub trait Extension: Send + Sync {
         Ok(())
     }
 
+    /// Transform the service API file list for one language.
+    ///
+    /// Runs over the files of [`crate::core::backend::Backend::generate_service_api`], which
+    /// [`Extension::transform_emitted_files`] does not see: the host wrappers and the native
+    /// glue. Use it to rewrite, add or remove them. Rewrites must be idempotent.
+    ///
+    /// Default: no-op.
+    fn transform_service_api_files(
+        &self,
+        _api: &ApiSurface,
+        _cfg: &ExtensionConfig,
+        _language: Language,
+        _files: &mut Vec<GeneratedFile>,
+        _env: &TemplateEnv,
+    ) -> Result<()> {
+        Ok(())
+    }
+
     /// Transform the scaffold-pass file list for one language before it is written.
     ///
     /// Runs during scaffold generation, once per resolved language, over the

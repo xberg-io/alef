@@ -241,7 +241,7 @@ fn method_newtype_call_arg(out: &mut String, param: &ParamDef, rust_name: &str, 
     let binding = format!("{rust_name}_newtype");
     out.push_str(&format!("    let {binding} = {converted};\n"));
     if param.optional {
-        format!("{binding}.as_ref()")
+        format!("{binding}.{}()", param.optional_borrow())
     } else {
         format!("&{binding}")
     }

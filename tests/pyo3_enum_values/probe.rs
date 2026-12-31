@@ -10,6 +10,7 @@ mod enum_values {
             _sample(&module).unwrap();
             let globals = pyo3::types::PyDict::new(py);
             globals.set_item("_sample", &module).unwrap();
+            globals.set_item("EXTRA", cfg!(feature = "extra")).unwrap();
             let script = std::ffi::CString::new(include_str!("probe.py")).unwrap();
             py.run(&script, Some(&globals), None).unwrap();
         });

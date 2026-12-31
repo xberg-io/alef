@@ -4,7 +4,7 @@ use call_statements::render_call_statement;
 
 use crate::core::config::Language;
 use crate::core::ir::{ApiSurface, FunctionDef, MethodDef, ParamDef, PrimitiveType, TypeRef};
-use crate::docs::naming::{func_name, lang_code_fence, method_name, type_name};
+use crate::docs::naming::{func_name, lang_code_fence, method_name, param_name, type_name};
 use crate::docs::template_env;
 use crate::docs::type_mapping::doc_type;
 use heck::{ToLowerCamelCase, ToSnakeCase};
@@ -310,7 +310,7 @@ fn render_args_with_api(
             let value = sample_param_value(param, lang, ffi_prefix, api);
             match lang {
                 Language::Ruby if param.optional => format!("{}: {value}", param.name.to_snake_case()),
-                Language::Python if param.optional => format!("{}={value}", param.name.to_snake_case()),
+                Language::Python if param.optional => format!("{}={value}", param_name(&param.name, lang)),
                 Language::Dart if crate::docs::param_lowering::dart_param_is_optional(param, api) => {
                     format!("{}: {value}", param.name.to_lower_camel_case())
                 }
@@ -469,7 +469,8 @@ fn sample_bytes_value(lang: Language) -> String {
         Language::Elixir => "<<100, 97, 116, 97>>".to_string(),
         Language::R => "charToRaw(\"data\")".to_string(),
         Language::Rust => "b\"data\"".to_string(),
-        Language::Ffi | Language::C | Language::Jni => "(const uint8_t *)\"data\"".to_string(),
+        // The slice crosses as a pointer and a length.
+        Language::Ffi | Language::C | Language::Jni => "(const uint8_t *)\"data\", 4".to_string(),
         Language::Kotlin | Language::KotlinAndroid => "\"data\".toByteArray()".to_string(),
         Language::Swift => "Data(\"data\".utf8)".to_string(),
         Language::Dart => "Uint8List.fromList([100, 97, 116, 97])".to_string(),

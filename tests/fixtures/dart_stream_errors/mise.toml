@@ -4,6 +4,7 @@ lockfile_platforms = ["linux-x64", "linux-arm64", "macos-arm64", "windows-x64"]
 task.run_auto_install = false
 
 [tools]
+"cargo:flutter_rust_bridge_codegen" = "2.13.0"
 dart = "3.13.7"
 
 [tasks.sdk]

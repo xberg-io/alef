@@ -9,7 +9,7 @@
                     {{ bridge_name }}.{{ jni_next }}(streamHandle)
                 }
                 if (chunkJson == null) break
-                val chunk = mapper.readValue(chunkJson, {{ item_type }}::class.java)
+                val chunk = {{ read }}
                 send(chunk)
             }
             close()

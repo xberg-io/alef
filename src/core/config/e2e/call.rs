@@ -1,6 +1,6 @@
 use super::SelectWhen;
 use super::defaults::*;
-use heck::ToSnakeCase;
+use heck::{ToLowerCamelCase, ToSnakeCase};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use std::borrow::Cow;
@@ -275,6 +275,29 @@ impl CallConfig {
         }
     }
 
+    /// [`Self::effective_result_var`], renamed when one of `args` already takes that name for a
+    /// local and `language` rejects declaring it twice.
+    pub(crate) fn result_var_avoiding(&self, args: &[ArgMapping], language: &str) -> &str {
+        let configured = self.effective_result_var();
+        // These rebind a local legally, and the Rust emitter also reads `field == result_var` as
+        // "the whole return value", so their names stay as configured. ~keep
+        let shadows = matches!(
+            language,
+            "rust" | "python" | "ruby" | "php" | "php_ext" | "elixir" | "gleam" | "r"
+        );
+        let taken = |candidate: &str| {
+            let candidate = candidate.to_lower_camel_case();
+            args.iter().any(|arg| arg.name.to_lower_camel_case() == candidate)
+        };
+        if shadows || !taken(configured) {
+            return configured;
+        }
+        ["outcome", "returned", "produced"]
+            .into_iter()
+            .find(|candidate| !taken(candidate))
+            .unwrap_or(configured)
+    }
+
     /// Whether this call's result is a scalar/collection value rather than a struct with
     /// member accessors, for `language`.
     ///
@@ -321,6 +344,12 @@ impl CallConfig {
             .or_else(|| (!self.function.trim().is_empty()).then_some(self.function.as_str()))
     }
 
+    /// The base `function`, when it names anything.
+    pub(crate) fn named_base(&self) -> Option<&str> {
+        let base = self.function.trim();
+        (!base.is_empty()).then_some(base)
+    }
+
     /// The name to match this call against tables keyed by the Rust core's own function
     /// names: `[[crates.adapters]]` (`AdapterConfig::name`) and the IR `FunctionDef` list.
     ///
@@ -336,8 +365,7 @@ impl CallConfig {
     /// as "no match" rather than looking up `""`, which silently matches nothing and lets
     /// downstream naming derive types from the empty string.
     pub fn core_lookup_name(&self, language: &str) -> Option<Cow<'_, str>> {
-        let base = self.function.trim();
-        if !base.is_empty() {
+        if let Some(base) = self.named_base() {
             return Some(Cow::Borrowed(base));
         }
         self.effective_function(language)

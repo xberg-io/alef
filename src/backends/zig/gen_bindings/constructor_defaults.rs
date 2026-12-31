@@ -41,6 +41,7 @@ pub(super) fn render(ty: &TypeRef, value: &DefaultValue, enums: &[crate::core::i
                 TypeRef::Primitive(_) | TypeRef::Duration => "0",
                 TypeRef::String | TypeRef::Path => "\"\"",
                 TypeRef::Vec(_) | TypeRef::Bytes => "&.{}",
+                TypeRef::Map(_, _) => ".{}",
                 TypeRef::Optional(_) => "null",
                 _ => return None,
             }

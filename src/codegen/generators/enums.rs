@@ -7,6 +7,7 @@ use crate::core::ir::{EnumDef, EnumVariant, TypeRef};
 use ahash::AHashSet;
 use std::collections::HashSet;
 
+mod catch_all;
 mod field_getter;
 mod payload_names;
 pub(crate) use field_getter::has_field_dict_getter;
@@ -496,18 +497,27 @@ fn gen_pyo3_enum_variant_constructors_content(
             }
         };
         let needs_coercion = ctor.params.iter().any(|p| is_coercible(&p.ty));
-        let params_str = function_params(&ctor.params, &map_fn);
+        // Python cannot spell a keyword, so the argument is renamed; the core field keeps its name.
+        let py_params: Vec<_> = ctor
+            .params
+            .iter()
+            .map(|p| crate::core::ir::ParamDef {
+                name: crate::core::keywords::python_ident(&p.name),
+                ..p.clone()
+            })
+            .collect();
+        let params_str = function_params(&py_params, &map_fn);
         let params_str = if needs_coercion {
             format!("py: Python<'_>, {params_str}")
         } else {
             params_str
         };
 
-        let field_inits: Vec<String> = ctor
-            .params
+        let field_inits: Vec<String> = py_params
             .iter()
+            .zip(&ctor.params)
             .enumerate()
-            .map(|(idx, p)| {
+            .map(|(idx, (p, field))| {
                 let promoted = is_promoted_optional(&ctor.params, idx);
                 let coerced = coercible_payload(&p.ty, coercible_dto_names)
                     .map(|(dto, shape)| coercible_field_init(&p.name, dto, shape, p.optional, promoted));
@@ -515,7 +525,7 @@ fn gen_pyo3_enum_variant_constructors_content(
                 if ctor.is_tuple {
                     expr
                 } else {
-                    crate::codegen::field_init::struct_field_init(&p.name, &expr)
+                    crate::codegen::field_init::struct_field_init(&field.name, &expr)
                 }
             })
             .collect();
@@ -539,7 +549,7 @@ fn gen_pyo3_enum_variant_constructors_content(
 
         let has_optional = ctor.params.iter().any(|p| p.optional);
         let signature_defaults = if has_optional {
-            function_sig_defaults(&ctor.params)
+            function_sig_defaults(&py_params)
         } else {
             String::new()
         };
@@ -892,7 +902,7 @@ pub(crate) fn write_pyo3_variant_accessors(
                     },
                 ));
             }
-            out.push_str("            _ => None,\n");
+            out.push_str(&catch_all::arm(enum_def, variant, is_host_enum, "None"));
             out.push_str("        }\n");
             out.push_str("    }\n");
             continue;
@@ -1054,7 +1064,7 @@ fn write_pyo3_untagged_variant_accessor(
             },
         ));
     }
-    out.push_str("            _ => Ok(None),\n");
+    out.push_str(&catch_all::arm(enum_def, variant, is_host_enum, "Ok(None)"));
     out.push_str("        }\n");
     out.push_str("    }\n");
 }

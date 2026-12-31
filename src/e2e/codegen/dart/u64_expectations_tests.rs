@@ -110,18 +110,30 @@ fn should_compare_whole_u64_results_as_bigints_with_or_without_simple_override()
 }
 
 #[test]
-fn should_preserve_plain_int_expectations_for_usize_and_signed_results() {
-    for (function, value) in [("word", 23), ("signed", -1)] {
-        let source = emitted(function, true, assertion("equals", None, value.into()));
-        expect_line(&source, &format!("expect(result, equals({value}));"));
-        assert!(!source.contains("BigInt."), "{source}");
-    }
+fn should_preserve_plain_int_expectations_for_signed_results() {
+    let source = emitted("signed", true, assertion("equals", None, (-1).into()));
+    expect_line(&source, "expect(result, equals(-1));");
+    assert!(!source.contains("BigInt."), "{source}");
+}
+
+#[test]
+fn should_compare_usize_results_and_payload_fields_as_bigints() {
+    let source = emitted("word", true, assertion("equals", None, u64::MAX.into()));
+    expect_line(&source, "expect(result, equals(BigInt.parse('18446744073709551615')));");
+    let source = emitted(
+        "stats",
+        false,
+        assertion("equals", Some("format.stats.word"), 23.into()),
+    );
+    expect_line(
+        &source,
+        "expect((result.format as Format_Stats).field0.word, equals(BigInt.parse('23')));",
+    );
 }
 
 #[test]
 fn should_preserve_plain_int_payload_expectations_and_collection_counts() {
     for (field, kind, expression, matcher, value) in [
-        ("format.stats.word", "equals", "word", "equals", 23),
         ("format.stats.signed", "equals", "signed", "equals", -1),
         ("format.stats.counts", "count_equals", "counts.length", "equals", 2),
         ("format.stats.counts.length", "equals", "counts.length", "equals", 2),
@@ -189,21 +201,15 @@ fn should_compare_indexed_variant_list_u64_fields_as_bigints() {
 }
 
 #[test]
-fn should_preserve_indexed_variant_list_int_fields_and_collection_counts() {
-    for (field, kind, expression, value) in [
-        ("entries[0].body.payload.segments[0].word", "equals", "[0].word", 23),
-        ("entries[0].body.payload.segments", "count_equals", ".length", 2),
-    ] {
-        let source = emitted("stats", false, assertion(kind, Some(field), value.into()));
-        expect_lines(
-            &source,
-            &[
-                "expect(result.entries[0].body.payload, isA<Payload_Segments>());",
-                &format!(
-                    "expect((result.entries[0].body.payload as Payload_Segments).field0{expression}, equals({value}));"
-                ),
-            ],
-        );
-        assert!(!source.contains("BigInt."), "{source}");
-    }
+fn should_preserve_indexed_variant_list_collection_counts_as_ints() {
+    let field = Some("entries[0].body.payload.segments");
+    let source = emitted("stats", false, assertion("count_equals", field, 2.into()));
+    expect_lines(
+        &source,
+        &[
+            "expect(result.entries[0].body.payload, isA<Payload_Segments>());",
+            "expect((result.entries[0].body.payload as Payload_Segments).field0.length, equals(2));",
+        ],
+    );
+    assert!(!source.contains("BigInt."), "{source}");
 }

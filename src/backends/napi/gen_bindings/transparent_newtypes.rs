@@ -5,8 +5,8 @@
 use crate::backends::napi::type_map::validated_integer_wrapper;
 use crate::codegen::conversions::ConversionConfig;
 use crate::core::ir::{
-    FieldDef, NewtypeContainer, NewtypeConversion, NewtypeWrapper, NewtypeWrapperMetadata, PrimitiveType, TypeDef,
-    TypeRef,
+    FieldDef, NewtypeContainer, NewtypeConversion, NewtypeWrapper, NewtypeWrapperMetadata, ParamDef, PrimitiveType,
+    TypeDef, TypeRef,
 };
 use ahash::AHashSet;
 
@@ -35,6 +35,14 @@ pub(super) fn apply_to_core(expression: &str, ty: &TypeRef, optional: bool, wrap
         return format!("({expression}).map({constructor})");
     }
     crate::codegen::conversions::helpers::apply_field_newtype_to_core(expression, ty, optional, wrapper)
+}
+
+pub(super) fn apply_param_to_core(param: &ParamDef) -> Option<String> {
+    let wrapper = param.newtype_wrapper.as_deref()?;
+    if let Some(constructor) = root_optional_transparent_constructor(wrapper) {
+        return Some(format!("({}).map({constructor})", param.name));
+    }
+    crate::codegen::conversions::helpers::apply_param_newtype_to_core(&param.name, param)
 }
 
 fn root_optional_transparent_constructor(wrapper: &str) -> Option<String> {

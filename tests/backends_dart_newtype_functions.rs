@@ -273,7 +273,7 @@ fn dart_newtype_source_and_generated_functions_typecheck_and_execute_together() 
 }
 
 #[test]
-fn function_container_metadata_keeps_wire_types_and_legacy_field_method_policy() {
+fn container_metadata_keeps_wire_types_on_functions_and_methods_and_legacy_fields() {
     use alef::core::ir::{NewtypeContainer, NewtypeWrapper, PrimitiveType, TypeRef};
     let directory = tempfile::tempdir().unwrap();
     let source = directory.path().join("lib.rs");
@@ -322,8 +322,20 @@ fn function_container_metadata_keeps_wire_types_and_legacy_field_method_policy()
     }
     let holder = api.types.iter().find(|ty| ty.name == "Holder").unwrap();
     assert_eq!(holder.fields[0].newtype_wrapper.as_deref(), Some("sample::Wide"));
-    assert!(holder.methods[0].params[0].newtype_wrapper.is_none());
-    assert!(holder.methods[0].return_newtype_wrapper.is_none());
+    for metadata in [
+        &holder.methods[0].params[0].newtype_wrapper,
+        &holder.methods[0].return_newtype_wrapper,
+    ] {
+        let paths = NewtypeWrapper::decode(metadata.as_deref().expect("method container metadata")).unwrap();
+        assert_eq!(
+            paths
+                .explicit_paths()
+                .iter()
+                .map(|p| p.containers.clone())
+                .collect::<Vec<_>>(),
+            vec![vec![NewtypeContainer::Vec]]
+        );
+    }
 }
 
 #[test]

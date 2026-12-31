@@ -35,6 +35,7 @@ mod capsule_methods;
 mod cfg_fields;
 #[cfg(test)]
 mod cfg_variant_e2e_tests;
+mod enum_method_body;
 mod value_members;
 
 /// The interpreter the generated Python is exercised with: `PYO3_PYTHON` when the environment
@@ -49,6 +50,7 @@ pub(crate) fn probe_python() -> String {
 mod components;
 mod config;
 mod configured;
+use crate::backends::pyo3::keyword_params::rename_keyword_parameters;
 use crate::backends::pyo3::trait_bridge::scoped_context::lazy_readers;
 use crate::codegen::private_accessors::{with_private_accessor_fields_except, with_private_accessor_methods};
 use configured::ConfiguredPyo3Backend;
@@ -63,6 +65,7 @@ mod host_getters;
 pub(crate) mod managed_runtime;
 pub(in crate::backends::pyo3) mod method_conversions;
 pub mod methods;
+mod mut_params;
 mod mutex;
 #[cfg(test)]
 mod native_delegation_tests;
@@ -81,7 +84,7 @@ mod support_items;
 mod tests;
 mod transparent_strings;
 pub mod types;
-pub(in crate::backends::pyo3) use types::type_has_from_json;
+pub(in crate::backends::pyo3) use types::{natively_accepted_dataclasses, type_has_from_json};
 // pub(crate): e2e::codegen::python calls `crate_has_serde` to mirror the pyo3 backend's
 // crate-level serde detection, and `options_dataclass_type_names`/`options_return_dataclass_names`
 // to know which type names `__init__.py` exports as the `options.py` dataclass (fields and forwarded instance methods, no static helpers) rather
@@ -134,6 +137,7 @@ impl Backend for ConfiguredPyo3Backend {
         // wrapper, so two same-named entries would otherwise produce duplicate `#[pyfunction]`
         self.validate_host_aliases(api, config)?;
         let sorted_api = crate::backends::ir_order::with_sorted_items(api).with_deduped_functions();
+        let sorted_api = rename_keyword_parameters(&sorted_api);
         let deduped_api = with_private_accessor_fields_except(&sorted_api, lazy_readers(config));
         let api = &deduped_api;
         let active_trait_bridges: Vec<crate::core::config::TraitBridgeConfig> = config
@@ -208,11 +212,12 @@ impl Backend for ConfiguredPyo3Backend {
                 .functions
                 .iter()
                 .any(|f| f.is_async && !f.sanitized && f.error_type.is_some())
-                || api.types.iter().any(|t| {
-                    t.methods
-                        .iter()
-                        .any(|m| m.is_async && !m.sanitized && m.error_type.is_some())
-                });
+                || api
+                    .types
+                    .iter()
+                    .flat_map(|t| &t.methods)
+                    .chain(api.enums.iter().flat_map(|e| &e.methods))
+                    .any(|m| m.is_async && !m.sanitized && m.error_type.is_some());
             if has_async_error {
                 builder.add_import("pyo3::exceptions::PyRuntimeError");
             }
@@ -309,7 +314,29 @@ impl Backend for ConfiguredPyo3Backend {
             }
         }
 
-        let type_ref_is_map = |ty: &crate::core::ir::TypeRef| matches!(ty, crate::core::ir::TypeRef::Map(_, _));
+        let public_dataclasses =
+            natively_accepted_dataclasses(api, &config.dto, &public_files::python_reexported_types(config));
+        if !public_dataclasses.is_empty() || !active_trait_bridges.is_empty() {
+            builder.add_item(&crate::backends::pyo3::template_env::render(
+                "package_record.rs.jinja",
+                crate::alef_context! { package => public_files::python_package_name(config) },
+            ));
+        }
+        if !public_dataclasses.is_empty() {
+            let dataclasses: Vec<_> = public_dataclasses
+                .iter()
+                .map(|name| minijinja::context! { name => name, snake => heck::ToSnakeCase::to_snake_case(name.as_str()) })
+                .collect();
+            builder.add_item(&crate::backends::pyo3::template_env::render(
+                "public_dataclass_argument.rs.jinja",
+                crate::alef_context! {
+                    package => public_files::python_package_name(config),
+                    dataclasses => dataclasses,
+                },
+            ));
+        }
+
+        let type_ref_is_map = functions::holds_map;
         let has_maps = api.types.iter().any(|t| {
             t.fields.iter().any(|f| type_ref_is_map(&f.ty))
                 || t.methods
@@ -490,6 +517,9 @@ impl Backend for ConfiguredPyo3Backend {
                 &methods_cfg
             };
             if typ.is_opaque {
+                mut_params::reject_methods(typ, &opaque_types, &adapter_bodies, &mutex_types, |name| {
+                    capsule_types.contains_key(name)
+                })?;
                 let mut struct_code = generators::gen_opaque_struct(typ, type_cfg);
                 let mut impl_block = generators::gen_opaque_impl_block(
                     typ,
@@ -683,6 +713,7 @@ impl Backend for ConfiguredPyo3Backend {
                     &active_trait_bridges,
                     type_cfg.never_skip_cfg_field_names,
                     api,
+                    &public_dataclasses,
                 );
                 if constructors::has_field_constructor_beside_new(typ, api, config) {
                     let mut fields_only = typ.clone();
@@ -704,6 +735,7 @@ impl Backend for ConfiguredPyo3Backend {
                         &active_trait_bridges,
                         type_cfg.never_skip_cfg_field_names,
                         api,
+                        &public_dataclasses,
                     );
                     impl_block = constructors::add_beside_static_new(&impl_block, &block);
                 }
@@ -805,6 +837,15 @@ impl Backend for ConfiguredPyo3Backend {
 
         for e in &api.enums {
             value_members::warn_unbound_enum_members(e, api, config);
+            let env = value_members::MethodEnv {
+                api,
+                config,
+                mapper: &mapper,
+                cfg: &methods_cfg,
+                opaque_types: &opaque_types,
+                mutex_types: &mutex_types,
+            };
+            let core_path = crate::codegen::conversions::core_enum_path(e, &core_import);
             if generators::enum_has_data_variants(e) {
                 // Emit a `#[staticmethod]` constructor for each data-carrying struct variant
                 // magic `type="..."` string. The `#[new]` dict/kwargs/string constructor stays as-is
@@ -821,22 +862,14 @@ impl Backend for ConfiguredPyo3Backend {
                 // in `default_required_types`) but the core `impl Default` is `#[alef(skip)]`'d
                 let needs_default = default_required_types.contains(e.name.as_str())
                     && !data_enum_code.contains(&format!("impl Default for {}", e.name));
-                let env = value_members::MethodEnv {
-                    api,
-                    config,
-                    mapper: &mapper,
-                    cfg: &methods_cfg,
-                    opaque_types: &opaque_types,
-                    mutex_types: &mutex_types,
-                };
-                let core_path = crate::codegen::conversions::core_enum_path(e, &core_import);
                 let data_enum_code = value_members::add_enum_members(data_enum_code, e, &core_path, &env);
                 builder.add_item(&data_enum_code);
                 if needs_default {
                     builder.add_item(&opaque_helpers::emit_inner_default_impl(&e.name));
                 }
             } else {
-                builder.add_item(&generators::gen_enum(e, &cfg, Some(enabled_features.as_slice())));
+                let code = generators::gen_enum(e, &cfg, Some(enabled_features.as_slice()));
+                builder.add_item(&value_members::add_enum_members(code, e, &core_path, &env));
             }
         }
         for f in &api.functions {
@@ -852,6 +885,7 @@ impl Backend for ConfiguredPyo3Backend {
                 &f.return_type,
                 &opaque_types,
             )?;
+            mut_params::reject_function(f, &opaque_types, &adapter_bodies, has_serde)?;
             let bridge_param = crate::backends::pyo3::trait_bridge::find_bridge_param(f, &active_trait_bridges);
             let bridge_field =
                 crate::codegen::generators::trait_bridge::find_bridge_field(f, &api.types, &active_trait_bridges);
@@ -967,7 +1001,7 @@ impl Backend for ConfiguredPyo3Backend {
             builder.add_item(&crate::backends::pyo3::template_env::render(
                 "trait_bridge/options_from_native_helper.jinja",
                 crate::alef_context! {
-                    options_module => format!("{}.options", config.python_module_name()),
+                    package => public_files::python_package_name(config),
                     py_to_json_helper => crate::codegen::generators::dto_coercion::PYO3_PY_TO_JSON_HELPER,
                 },
             ));
@@ -1033,6 +1067,7 @@ impl Backend for ConfiguredPyo3Backend {
                 })
                 .map(|typ| typ.name.clone()),
         );
+        input_types.extend(crate::backends::pyo3::enum_methods::conversion_inputs(api, config));
         crate::codegen::conversions::close_over_field_types(api, &mut input_types);
         let py_field_renames = cfg_fields::py_field_renames(api, config);
         let pyo3_conversion_cfg = crate::codegen::conversions::ConversionConfig {
@@ -1153,6 +1188,9 @@ impl Backend for ConfiguredPyo3Backend {
             managed_runtime::apply(&mut content, config);
             content.push_str(&managed_runtime::support(config));
         }
+        crate::codegen::core_cancellation::apply(&mut content, &api.functions, config, |name| {
+            py_exclude_functions.contains(name)
+        })?;
 
         Ok(vec![GeneratedFile {
             path: PathBuf::from(&output_dir).join("lib.rs"),
@@ -1169,6 +1207,7 @@ impl Backend for ConfiguredPyo3Backend {
         let _class_names = crate::codegen::error_gen::reserve_python_class_names(config, &api.types, &api.enums);
         // Rust binding does — Python has no `#[cfg]`, so two same-named defs in the `.pyi`
         let sorted_api = crate::backends::ir_order::with_sorted_items(api).with_deduped_functions();
+        let sorted_api = rename_keyword_parameters(&sorted_api);
         let deduped_api = with_private_accessor_methods(&sorted_api, lazy_readers(config));
         public_files::generate_type_stubs(&deduped_api, config)
     }
@@ -1181,6 +1220,7 @@ impl Backend for ConfiguredPyo3Backend {
         let _secrets = crate::codegen::secret_errors::record_secret_bearing_types(api);
         let _class_names = crate::codegen::error_gen::reserve_python_class_names(config, &api.types, &api.enums);
         let sorted_api = crate::backends::ir_order::with_sorted_items(api).with_deduped_functions();
+        let sorted_api = rename_keyword_parameters(&sorted_api);
         let deduped_api = with_private_accessor_methods(&sorted_api, lazy_readers(config));
         public_files::generate_public_api(&deduped_api, config)
     }
@@ -1191,7 +1231,8 @@ impl Backend for ConfiguredPyo3Backend {
         config: &ResolvedCrateConfig,
     ) -> anyhow::Result<Vec<GeneratedFile>> {
         let _secrets = crate::codegen::secret_errors::record_secret_bearing_types(api);
-        let mut files = service_api::generate(&crate::backends::ir_order::with_sorted_items(api), config)?;
+        let sorted_api = crate::backends::ir_order::with_sorted_items(api);
+        let mut files = service_api::generate(&rename_keyword_parameters(&sorted_api), config)?;
         if managed_runtime::has_async(api) {
             for file in files
                 .iter_mut()

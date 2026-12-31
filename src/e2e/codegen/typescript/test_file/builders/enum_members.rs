@@ -170,3 +170,32 @@ pub(in crate::e2e::codegen::typescript::test_file) fn node_enum_string_literal(
     let member = declared_enum_member_for_prefixed(enum_name, enums, "", wire_value);
     enum_member_reference(enum_name, member.as_deref(), referenced_enums)
 }
+
+/// `WasmRole.Document` for a bare wire value passed where wasm-bindgen declares a numeric enum: a
+/// string cast to it does not type-check. `None` for any enum that takes its raw serde value.
+///
+/// An undeclared value in a fixture that expects an error is the point of the fixture, so it is
+/// cast rather than refused. ~keep
+pub(in crate::e2e::codegen::typescript::test_file) fn wasm_unit_enum_member(
+    enum_type: &str,
+    enums: &[EnumDef],
+    wire_value: &str,
+    wasm_type_prefix: &str,
+    referenced_enums: &mut std::collections::BTreeSet<String>,
+    expects_error: bool,
+) -> Option<String> {
+    let name = enum_type.strip_prefix(wasm_type_prefix).unwrap_or(enum_type);
+    let unit_only = enums.iter().any(|definition| {
+        definition.name == name && definition.variants.iter().all(|variant| variant.fields.is_empty())
+    });
+    if !unit_only || wasm_enum_bridged_as_raw_value(enum_type, enums, wasm_type_prefix, &[]) {
+        return None;
+    }
+    if expects_error && declared_enum_member(name, enums, wire_value).is_none() {
+        referenced_enums.insert(enum_type.to_string());
+        let wire = serde_json::to_string(wire_value).expect("enum wire values serialize as JSON strings");
+        return Some(format!("{wire} as unknown as {enum_type}"));
+    }
+    let member = declared_enum_member_for_prefixed(enum_type, enums, wasm_type_prefix, wire_value);
+    Some(enum_member_reference(enum_type, member.as_deref(), referenced_enums))
+}

@@ -71,6 +71,24 @@ fn object_has_enum_valued_field(
     })
 }
 
+/// The DTO `ty` lists, directly or through `Option`.
+fn list_item_dto<'a>(ty: &'a TypeRef, type_defs: &[TypeDef]) -> Option<&'a str> {
+    let ty = match ty {
+        TypeRef::Optional(inner) => inner,
+        other => other,
+    };
+    let TypeRef::Vec(item) = ty else {
+        return None;
+    };
+    match item.as_ref() {
+        TypeRef::Named(name) => type_defs
+            .iter()
+            .any(|definition| definition.name == *name)
+            .then_some(name.as_str()),
+        _ => None,
+    }
+}
+
 #[allow(clippy::too_many_arguments)]
 pub(in crate::e2e::codegen::typescript::test_file) fn build_args_and_setup(
     input: &serde_json::Value,
@@ -225,13 +243,13 @@ pub(in crate::e2e::codegen::typescript::test_file) fn build_args_and_setup(
                     .find(|t| t.name == *trait_name)
                     .map(|t| t.methods.iter().collect())
                     .unwrap_or_default();
-                let emission = crate::e2e::codegen::emit_test_backend(
-                    lang,
+                let emission = crate::e2e::codegen::typescript::emit_test_backend(
                     trait_bridge,
                     &methods,
                     fixture,
                     enums,
-                    wasm_type_prefix,
+                    type_defs,
+                    if lang == "wasm" { wasm_type_prefix } else { "" },
                 );
                 setup_lines.push(emission.setup_block);
                 // Assign the bridge to a variable for NAPI cleanup
@@ -418,7 +436,13 @@ pub(in crate::e2e::codegen::typescript::test_file) fn build_args_and_setup(
                 parts.push(default_val);
             }
             Some(v) => {
-                if arg.arg_type == "bytes" {
+                if lang == "node"
+                    && let Some(literal) = target
+                        .named_or_aligned_param(&arg.name, idx, args.len())
+                        .and_then(|param| node_float32_literal(v, &param.ty))
+                {
+                    parts.push(literal);
+                } else if arg.arg_type == "bytes" {
                     // For bytes type, if value is a string path, read the file
                     if let Some(path) = v.as_str() {
                         let var_name = format!("_{}_content", sanitize_ident(&arg.name));
@@ -472,6 +496,12 @@ pub(in crate::e2e::codegen::typescript::test_file) fn build_args_and_setup(
                         let is_known_element_type = element_type.as_deref().is_some_and(|name| {
                             type_defs.iter().any(|t| t.name == name) || enums.iter().any(|e| e.name == name)
                         });
+                        // With no configured `element_type`, a node `Vec<Dto>` parameter is typed
+                        // from the signature: its float vectors are typed arrays. ~keep
+                        let declared_item = target
+                            .named_or_aligned_param(&arg.name, idx, args.len())
+                            .filter(|_| lang == "node")
+                            .and_then(|param| list_item_dto(&param.ty, type_defs));
                         let array_literal = if (lang == "node" || lang == "wasm")
                             && let Some(element_type) = element_type.filter(|_| is_known_element_type)
                         {
@@ -511,6 +541,24 @@ pub(in crate::e2e::codegen::typescript::test_file) fn build_args_and_setup(
                                         },
                                     ),
                                     None => json_to_js(item),
+                                })
+                                .collect();
+                            format!("[{}]", items.join(", "))
+                        } else if let Some(item_type) = declared_item {
+                            let items: Vec<String> = v
+                                .as_array()
+                                .expect("checked is_array above")
+                                .iter()
+                                .map(|item| {
+                                    node_typed_value_expression(
+                                        item,
+                                        item_type,
+                                        enum_fields,
+                                        bigint_fields,
+                                        type_defs,
+                                        enums,
+                                        &mut *referenced_enums,
+                                    )
                                 })
                                 .collect();
                             format!("[{}]", items.join(", "))
@@ -632,6 +680,20 @@ pub(in crate::e2e::codegen::typescript::test_file) fn build_args_and_setup(
                             } else {
                                 parts.push(ts_code);
                             }
+                        } else if lang == "wasm"
+                            && let Some(member) = v.as_str().and_then(|wire| {
+                                let expects_error = fixture.assertions.iter().any(|a| a.assertion_type == "error");
+                                wasm_unit_enum_member(
+                                    &opts_type,
+                                    enums,
+                                    wire,
+                                    wasm_type_prefix,
+                                    referenced_enums,
+                                    expects_error,
+                                )
+                            })
+                        {
+                            parts.push(member);
                         } else {
                             parts.push(format!("{} as {opts_type}", json_to_js_camel(v)));
                         }

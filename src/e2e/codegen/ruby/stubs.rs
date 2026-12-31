@@ -72,8 +72,12 @@ pub fn emit_test_backend(
         let _ = writeln!(setup, "  def version = '1.0.0'");
     }
 
-    // Emit stubs for all required methods (skip those with default implementations).
-    for method in methods.iter().filter(|m| !m.has_default_impl) {
+    // Emit stubs for all required methods, and any the fixture authors a value for.
+    for method in methods {
+        let authored = crate::e2e::codegen::stub_returns::authored(fixture, &method.name);
+        if method.has_default_impl && authored.is_none() {
+            continue;
+        }
         let ruby_name = method.name.to_snake_case();
         // Build a parameter list: positional param names only (Ruby is duck-typed).
         let params: Vec<String> = method.params.iter().map(|p| sanitize_ident(&p.name)).collect();
@@ -88,6 +92,14 @@ pub fn emit_test_backend(
             TypeRef::Primitive(PrimitiveType::Bool) => "false".to_string(),
             TypeRef::Primitive(_) => "1".to_string(),
             other => defaults.emit_default(other),
+        };
+        // A Named value crosses the bridge as JSON text, as the `'{}'` default does. ~keep
+        let default_val = match (authored, &method.return_type) {
+            (Some(value), TypeRef::Named(_)) if !value.is_string() => {
+                crate::e2e::escape::ruby_string_literal(&value.to_string())
+            }
+            (Some(value), _) => super::values::json_to_ruby(value),
+            (None, _) => default_val,
         };
         if param_str.is_empty() {
             let _ = writeln!(setup, "  def {ruby_name} = {default_val}");

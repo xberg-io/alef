@@ -49,6 +49,18 @@ pub(in crate::backends::wasm::gen_bindings) fn apply_newtype_to_core(
     crate::codegen::conversions::helpers::apply_field_newtype_to_core(expression, ty, optional, wrapper)
 }
 
+pub(in crate::backends::wasm::gen_bindings) fn apply_param_newtype(
+    param: &crate::core::ir::ParamDef,
+) -> Option<String> {
+    let wrapper = param.newtype_wrapper.as_deref()?;
+    if (param.optional || matches!(param.ty, TypeRef::Optional(_)))
+        && let Some(constructor) = root_optional_transparent_constructor(wrapper)
+    {
+        return Some(format!("({}).map({constructor})", param.name));
+    }
+    crate::codegen::conversions::helpers::apply_param_newtype_to_core(&param.name, param)
+}
+
 pub(in crate::backends::wasm::gen_bindings) fn root_optional_transparent_constructor(wrapper: &str) -> Option<String> {
     let crate::core::ir::NewtypeWrapper::Explicit(paths) = crate::core::ir::NewtypeWrapper::decode(wrapper).ok()?
     else {

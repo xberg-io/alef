@@ -436,6 +436,25 @@ pub struct ParamDef {
     pub core_wrapper: CoreWrapper,
 }
 
+impl ParamDef {
+    /// Whether the core parameter borrows a slice, `&[T]` or `Option<&[T]>`, rather than a named
+    /// collection such as `&Vec<T>` or `&HashSet<T>`.
+    pub(crate) fn is_borrowed_slice(&self) -> bool {
+        self.is_ref && self.original_type.as_deref().is_some_and(|ty| ty.contains('['))
+    }
+
+    /// The method that lends an owned `Option` local as this borrowed parameter. `as_ref` on an
+    /// `Option<Vec<T>>` gives `Option<&Vec<T>>`, which is not an `Option<&[T]>`. ~keep
+    pub(crate) fn optional_borrow(&self) -> &'static str {
+        match (self.is_borrowed_slice(), self.is_mut) {
+            (true, false) => "as_deref",
+            (true, true) => "as_deref_mut",
+            (false, false) => "as_ref",
+            (false, true) => "as_mut",
+        }
+    }
+}
+
 impl Default for ParamDef {
     fn default() -> Self {
         Self {
@@ -515,6 +534,15 @@ pub struct EnumDef {
     /// this container rule; see `crate::codegen::naming::wire_field_name`. ~keep
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub rename_all_fields: Option<String>,
+    /// True when the enum carries `#[serde(deny_unknown_fields)]`. serde then rejects a key no
+    /// field declares, except beside an internally tagged unit or newtype variant. ~keep
+    #[serde(default)]
+    pub serde_deny_unknown_fields: bool,
+    /// `#[serde(alias = "...")]` names of struct variant fields, keyed by Rust variant name and
+    /// then Rust field name. Input only: encoding keeps the field's wire name.
+    #[serde(default)]
+    pub serde_variant_field_aliases:
+        std::collections::BTreeMap<String, std::collections::BTreeMap<String, Vec<String>>>,
     /// True when source metadata explicitly excludes this enum from generated
     /// polyglot binding surfaces (via `#[cfg_attr(alef, alef(skip))]` or `#[doc(hidden)]`).
     #[serde(default)]

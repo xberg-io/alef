@@ -1,0 +1,22 @@
+    private static func __alefDecode<T: Decodable>(_ type: T.Type, in decoder: Decoder, names: [String]) throws -> T {
+        let fields = try decoder.container(keyedBy: __AlefStrictKey.self)
+        return try fields.decode(type, forKey: try __alefPresentKey(in: fields, names))
+    }
+
+    private static func __alefDecodeIfPresent<T: Decodable>(
+        _ type: T.Type, in decoder: Decoder, names: [String]
+    ) throws -> T? {
+        let fields = try decoder.container(keyedBy: __AlefStrictKey.self)
+        return try fields.decodeIfPresent(type, forKey: try __alefPresentKey(in: fields, names))
+    }
+
+    private static func __alefPresentKey(
+        in fields: KeyedDecodingContainer<__AlefStrictKey>, _ names: [String]
+    ) throws -> __AlefStrictKey {
+        let keys = names.compactMap { __AlefStrictKey(stringValue: $0) }
+        let present = keys.filter { fields.contains($0) }
+        if present.count > 1 {
+            throw DecodingError.dataCorruptedError(forKey: present[1], in: fields, debugDescription: "Duplicate field")
+        }
+        return present.first ?? keys[0]
+    }

@@ -120,6 +120,19 @@ impl E2eCodegen for RustE2eCodegen {
             .flat_map(|g| g.fixtures.iter())
             .any(|f| !rust_skips(f, e2e_config) && f.http.is_some());
 
+        // The standalone server loads every fixture on disk, including those `exclude_categories`
+        // and the registry category filter leave out of `groups`, so both are consulted. ~keep
+        let fixtures_dir = std::path::Path::new(&e2e_config.fixtures);
+        let on_disk = if fixtures_dir.is_dir() {
+            crate::e2e::fixture::load_fixtures(fixtures_dir)?
+        } else {
+            Vec::new()
+        };
+        let needs_mock_tls = crate::e2e::fixture::origin_tokens::any_uses_tls_origin(
+            groups.iter().flat_map(|g| g.fixtures.iter()).chain(&on_disk),
+            fixtures_dir,
+        );
+
         // Check if any http fixture uses CORS or static-files middleware (needs tower-http).
         let needs_tower_http = groups
             .iter()
@@ -212,6 +225,7 @@ impl E2eCodegen for RustE2eCodegen {
                 crate_path: &crate_path,
                 needs_serde_json,
                 needs_mock_server,
+                needs_mock_tls,
                 needs_http_tests,
                 needs_tokio,
                 needs_tokio_stream,
@@ -228,7 +242,7 @@ impl E2eCodegen for RustE2eCodegen {
         if needs_mock_server {
             files.push(GeneratedFile {
                 path: output_base.join("tests").join("mock_server.rs"),
-                content: render_mock_server_module(),
+                content: mock_server::render_mock_server_module_with(needs_mock_tls),
                 generated_header: true,
             });
         }
@@ -251,7 +265,7 @@ impl E2eCodegen for RustE2eCodegen {
         if needs_mock_server || needs_http_tests {
             files.push(GeneratedFile {
                 path: output_base.join("src").join("main.rs"),
-                content: render_mock_server_binary(),
+                content: mock_server::render_mock_server_binary_with(needs_mock_tls),
                 generated_header: true,
             });
         }

@@ -94,9 +94,18 @@ fn zig_null_default(field_type: &str) -> String {
     }
 }
 
+fn zig_variant_field_default(field: &crate::core::ir::FieldDef, field_type: &str) -> String {
+    if matches!(field.ty, TypeRef::Map(_, _)) && !field.optional && field.has_bare_serde_default() {
+        " = .{}".to_string()
+    } else {
+        zig_null_default(field_type)
+    }
+}
+
 fn zig_field_default(owner: &TypeDef, field: &crate::core::ir::FieldDef, enums: &[EnumDef]) -> String {
     zig_enum_field_default(field, enums)
         .or_else(|| zig_serde_default(owner, field, enums))
+        .or_else(|| zig_empty_map_default(owner, field))
         .map_or_else(String::new, |value| format!(" = {value}"))
 }
 
@@ -128,6 +137,16 @@ fn zig_serde_default(owner: &TypeDef, field: &crate::core::ir::FieldDef, enums: 
         OmittedDefault::Call(_) => return None,
     };
     super::constructor_defaults::render(&field.ty, value, enums)
+}
+
+/// `.{}` for a map serde reads as empty when its key is absent.
+///
+/// [`zig_serde_default`] leaves a struct with `Default` alone, but serde still accepts an omitted
+/// map there, and a map is often dropped from the wire by `skip_serializing_if`. ~keep
+fn zig_empty_map_default(owner: &TypeDef, field: &crate::core::ir::FieldDef) -> Option<String> {
+    let filled_by_container = owner.serde_container_default && matches!(field.typed_default, Some(DefaultValue::Empty));
+    let is_map = matches!(field.ty, TypeRef::Map(_, _));
+    (is_map && !field.optional && (field.has_bare_serde_default() || filled_by_container)).then(|| ".{}".to_string())
 }
 
 /// Resolve a Zig struct member identifier, applying `[crates.zig] rename_fields` before casing.
@@ -214,7 +233,7 @@ pub(crate) fn emit_enum(en: &EnumDef, out: &mut String) {
                         "enum_variant_struct_field.jinja",
                         crate::alef_context! {
                             field_name => name,
-                            field_default => zig_null_default(&ty_str),
+                            field_default => zig_variant_field_default(f, &ty_str),
                             field_type => ty_str,
                         },
                     ));

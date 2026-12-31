@@ -70,6 +70,8 @@ fn enum_return_api() -> ApiSurface {
             version: Default::default(),
         }],
         enums: vec![EnumDef {
+            serde_deny_unknown_fields: false,
+            serde_variant_field_aliases: Default::default(),
             is_non_exhaustive: false,
             name: "Color".to_string(),
             rust_path: "my_lib::Color".to_string(),
@@ -364,6 +366,8 @@ fn test_cbindgen_toml_honors_ffi_exclude_types() {
         version: Default::default(),
     });
     api.enums.push(EnumDef {
+        serde_deny_unknown_fields: false,
+        serde_variant_field_aliases: Default::default(),
         is_non_exhaustive: false,
         name: "HiddenStatus".to_string(),
         rust_path: "my_lib::internal::HiddenStatus".to_string(),

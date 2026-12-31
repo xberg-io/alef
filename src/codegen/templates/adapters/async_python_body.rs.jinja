@@ -3,7 +3,7 @@ let inner = self.inner.clone();
     {{ binding }}
 {% endfor %}
     pyo3_async_runtimes::tokio::future_into_py(py, async move {
-        let result = {{ core_call }}.await
+        {% if not is_unit %}let result = {% endif %}{{ core_call }}.await
             {{ err_mapper }}?;
         {{ ok_expr }}
     })

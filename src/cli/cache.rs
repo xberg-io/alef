@@ -1,8 +1,6 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use crate::core::backend::GeneratedFile;
-
 mod maintenance;
 mod ownership;
 mod toml_merge;
@@ -183,10 +181,11 @@ pub fn write_ir_cache(crate_name: &str, api: &crate::core::ir::ApiSurface, cache
 
 pub(crate) use crate::cli::cache_identity::with_wasm32_names;
 pub use crate::cli::cache_identity::{CacheKey, compute_ir_key, compute_lang_hash, compute_stage_hash};
+pub use crate::cli::cache_outputs::write_stage_seeds;
 pub(crate) use crate::cli::cache_outputs::{outputs_exist, seeds_exist, stamped_outputs_agree_with_disk};
 
 /// Per-crate hashes directory: `.alef/<crate>/hashes/`.
-fn hashes_dir(crate_name: &str) -> PathBuf {
+pub(crate) fn hashes_dir(crate_name: &str) -> PathBuf {
     ir_cache_dir(crate_name).join("hashes")
 }
 
@@ -846,31 +845,6 @@ pub fn is_stage_cached(crate_name: &str, stage: &str, stage_hash: &CacheKey) -> 
     }
 }
 
-/// Record the unmarked, create-once files a stage emitted, so that deleting one misses the cache.
-///
-/// Kept apart from the output manifest, whose paths alef formats, stamps and sweeps.
-pub fn write_stage_seeds(
-    crate_name: &str,
-    stage: &str,
-    files: &[GeneratedFile],
-    base_dir: &Path,
-) -> anyhow::Result<()> {
-    let seeds: Vec<PathBuf> = files
-        .iter()
-        .filter(|file| !file.carries_alef_marker())
-        .map(|file| base_dir.join(&file.path))
-        .filter(|path| path.exists())
-        .collect();
-    let record = hashes_dir(crate_name).join(format!("{stage}.seeds"));
-    if seeds.is_empty() {
-        if record.exists() {
-            fs::remove_file(record)?;
-        }
-        return Ok(());
-    }
-    write_manifest(&record, &seeds)
-}
-
 /// Read the manifest of output paths previously written for the given stage.
 ///
 /// Returns an empty `Vec` when the manifest does not exist (either the stage
@@ -947,7 +921,7 @@ fn recorded_stamps_match_disk(record_path: &Path) -> bool {
 }
 
 /// Write a manifest of output file paths (one per line).
-fn write_manifest(manifest_path: &Path, output_paths: &[PathBuf]) -> anyhow::Result<()> {
+pub(crate) fn write_manifest(manifest_path: &Path, output_paths: &[PathBuf]) -> anyhow::Result<()> {
     let mut paths: Vec<_> = output_paths.iter().map(|p| p.to_string_lossy()).collect();
     paths.sort_unstable();
     paths.dedup();

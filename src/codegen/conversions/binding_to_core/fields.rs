@@ -2,7 +2,8 @@ use crate::codegen::checked_int::checked_r_number_expr;
 use crate::codegen::conversions::ConversionConfig;
 use crate::codegen::conversions::config::WasmCamelRecasedEnum;
 use crate::codegen::conversions::helpers::{
-    core_prim_str, is_f32_vec, is_tuple_type_name, is_vec_of_named, needs_f64_cast, needs_i32_cast, needs_i64_cast,
+    core_prim_str, f32_map_conversion, is_f32_vec, is_tuple_type_name, is_vec_of_named, map_holds_named,
+    needs_f64_cast, needs_i32_cast, needs_i64_cast,
 };
 use crate::codegen::json_wire_types::in_pipeline_expr;
 use crate::core::ir::{PrimitiveType, TypeRef};
@@ -233,6 +234,17 @@ pub fn field_conversion_to_core(name: &str, ty: &TypeRef, optional: bool) -> Str
             }
             TypeRef::Named(type_name) if is_tuple_type_name(type_name) => {
                 format!("{name}: val.{name}")
+            }
+            map @ TypeRef::Map(..) if map_holds_named(map) => {
+                // One element converts exactly as a map field of the same type does. ~keep
+                let element = field_conversion_to_core("item", map, false)
+                    .replacen("item: ", "", 1)
+                    .replacen("val.item", "item", 1);
+                if optional {
+                    format!("{name}: val.{name}.map(|v| v.into_iter().map(|item| {element}).collect())")
+                } else {
+                    format!("{name}: val.{name}.into_iter().map(|item| {element}).collect()")
+                }
             }
             TypeRef::Named(_) => {
                 if optional {
@@ -620,6 +632,11 @@ pub fn field_conversion_to_core_cfg(name: &str, ty: &TypeRef, optional: bool, co
         && !config.vec_f32_as_float32_array
     {
         return field_conversion_to_core(name, ty, optional);
+    }
+    if config.cast_f32_to_f64
+        && let Some(conversion) = f32_map_conversion(name, ty, optional, "f32")
+    {
+        return conversion;
     }
     match ty {
         TypeRef::Bytes if config.bytes_fields_are_owned_vec => {

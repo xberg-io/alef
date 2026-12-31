@@ -4,33 +4,12 @@ AllCops:
   TargetRubyVersion: {{ target_ruby_version }}
   SuggestExtensions: false
 
-plugins:
-  - rubocop-rspec
-
 # --- Justified suppressions for generated test code ---
 
 # Generated tests are verbose by nature (setup + multiple assertions).
 Metrics:
   Enabled: false
 Layout/LineLength:
-  Enabled: false
-
-# Generated tests use multiple assertions per example for thorough verification.
-RSpec/MultipleExpectations:
-  Enabled: false
-RSpec/ExampleLength:
-  Enabled: false
-
-# Generated tests describe categories as strings, not classes.
-RSpec/DescribeClass:
-  Enabled: false
-
-# Fixture-driven tests may produce identical assertion bodies for different inputs.
-RSpec/RepeatedExample:
-  Enabled: false
-
-# Error-handling tests use bare raise_error (exception type not known at generation time).
-RSpec/UnspecifiedException:
   Enabled: false
 
 # Assertions compare against the fixture's literal bound, zero included.

@@ -23,7 +23,8 @@
 {%- set headers_used = header_assertions | length > 0 -%}
 def test_{{ fn_name }}() -> None:
     """{{ description }}"""
-    base = os.environ.get("SUT_URL", "http://127.0.0.1:8000")
+    base = os.environ.get("SUT_URL") or os.environ.get("MOCK_SERVER_URL")
+    assert base, "SUT_URL is not set: start the server under test or export its address"
     url = f"{base}{{ path }}"
     _headers = {{ headers_py }}
 {% if has_body %}

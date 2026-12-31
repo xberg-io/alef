@@ -29,6 +29,7 @@ pub use formatting::{
 };
 pub use generator::{BridgeOutput, TraitBridgeGenerator, gen_bridge_all};
 pub(crate) use host_params::{optional_scalar_trait_params, optional_scalar_trait_type};
+pub(crate) use lookup::is_native_marshalled_type;
 pub use lookup::{
     BridgeFieldMatch, OptionsFieldBridgeSite, active_bridge_trait_def, bridge_covers_function, bridge_handle_path,
     bridge_register_symbol, bridge_targets_language, bridge_wrapper_name, find_bridge_field, find_bridge_param,

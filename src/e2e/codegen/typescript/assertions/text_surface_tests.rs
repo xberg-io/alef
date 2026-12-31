@@ -101,7 +101,7 @@ fn contains_on(field_path: &str, value: &str) -> Assertion {
 fn a_string_expectation_against_a_numeric_collection_leaves_the_text_surface() {
     let out = render(&contains_on("codes", "42"));
     assert_eq!(
-        out, "    expect(result.codes.some((item) => String(item) === \"42\")).toBe(true);\n",
+        out, "    expect(result.codes.some((item: unknown) => String(item) === \"42\")).toBe(true);\n",
         "got: {out}"
     );
     assert!(!out.contains("_alefE2eItemTexts"), "text surface survived: {out}");
@@ -116,7 +116,7 @@ fn a_string_collection_keeps_the_text_surface() {
     let out = render(&contains_on("warnings", "deprecated"));
     assert_eq!(
         out,
-        "    expect(result.warnings.some((item) => _alefE2eItemTexts(item).some((text) => text.includes(\"deprecated\")))).toBe(true);\n",
+        "    expect(result.warnings.some((item: unknown) => _alefE2eItemTexts(item).some((text) => text.includes(\"deprecated\")))).toBe(true);\n",
         "got: {out}"
     );
 }
@@ -140,7 +140,7 @@ fn not_contains_on_a_numeric_collection_uses_the_same_equality_predicate() {
     };
     let out = render(&assertion);
     assert_eq!(
-        out, "    expect(result.codes.some((item) => String(item) === \"42\")).toBe(false);\n",
+        out, "    expect(result.codes.some((item: unknown) => String(item) === \"42\")).toBe(false);\n",
         "got: {out}"
     );
 }
@@ -160,8 +160,8 @@ fn contains_all_on_a_numeric_collection_uses_the_equality_predicate_for_every_va
     assert_eq!(
         out,
         concat!(
-            "    expect(result.codes.some((item) => String(item) === \"42\")).toBe(true);\n",
-            "    expect(result.codes.some((item) => String(item) === \"7\")).toBe(true);\n",
+            "    expect(result.codes.some((item: unknown) => String(item) === \"42\")).toBe(true);\n",
+            "    expect(result.codes.some((item: unknown) => String(item) === \"7\")).toBe(true);\n",
         ),
         "got: {out}"
     );
@@ -180,7 +180,8 @@ fn contains_any_on_a_numeric_collection_uses_the_equality_predicate() {
     };
     let out = render(&assertion);
     assert_eq!(
-        out, "    expect([\"42\", \"7\"].some((v) => result.codes.some((item) => String(item) === v))).toBe(true);\n",
+        out,
+        "    expect([\"42\", \"7\"].some((v) => result.codes.some((item: unknown) => String(item) === v))).toBe(true);\n",
         "got: {out}"
     );
 }

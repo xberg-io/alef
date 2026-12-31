@@ -67,13 +67,7 @@ pub(super) fn render_in_session(
     if is_async && !function_name.ends_with("Async") {
         function_name.push_str("Async");
     }
-    let options_type = recipe.options_type.or_else(|| {
-        e2e_config
-            .call
-            .overrides
-            .get("csharp")
-            .and_then(|value| value.options_type.as_deref())
-    });
+    let options_type = super::effective_options_type(e2e_config, call, &recipe);
     let options_via = overrides
         .and_then(|value| value.options_via.as_deref())
         .filter(|value| *value != "from_json");
@@ -183,15 +177,23 @@ pub(super) fn render_in_session(
         .iter()
         .any(|assertion| assertion.assertion_type == "error");
     let api_key_var = FixtureEnv::api_key_var_or_default(fixture.env.as_ref());
-    let needs_json = setup_lines.iter().any(|line| line.contains("JsonSerializer")) || args.contains("JsonSerializer");
+    // Arguments are inline expressions and visitor classes are separate declarations, so an import
+    // can be needed by any of the three.
+    let mentions = |needle: &str| {
+        setup_lines
+            .iter()
+            .chain(&visitor_declarations)
+            .chain([&args])
+            .any(|code| code.contains(needle))
+    };
+    let needs_json = mentions("JsonSerializer") || mentions("JsonElement");
     let needs_system = expects_error
         || !returns_void
         || client_factory.is_some()
         || setup_lines.iter().any(|line| line.contains("Environment."));
-    let needs_collections = setup_lines
-        .iter()
-        .any(|line| line.contains("List<") || line.contains("Dictionary<"));
-    let result_var = call.effective_result_var();
+    let needs_collections = mentions("List<") || mentions("Dictionary<");
+    let needs_linq = mentions(".Select(");
+    let result_var = fixture.result_local(call, "csharp");
     // Supplying our own resolver rather than letting `presentation::resolve` build one, exactly
     // as php/snippet.rs does: `build_resolver` furnishes no per-language representation facts,
     // so a path that steps into a tagged-union variant had no way to render as anything but a
@@ -233,6 +235,7 @@ pub(super) fn render_in_session(
             needs_json => needs_json,
             needs_system => needs_system,
             needs_collections => needs_collections,
+            needs_linq => needs_linq,
             fixture_id => fixture.id,
             api_key_var => api_key_var,
             expects_error => expects_error,
@@ -1026,3 +1029,8 @@ mod optional_iterate_tests;
 #[cfg(test)]
 #[path = "snippet/streaming_request_tests.rs"]
 mod streaming_request_tests;
+
+// Split out to keep this file under the 1,000-line cap (`file-modularization`). ~keep
+#[cfg(test)]
+#[path = "snippet/collection_tests.rs"]
+mod collection_tests;

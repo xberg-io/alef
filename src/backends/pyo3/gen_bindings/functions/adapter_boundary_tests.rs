@@ -55,7 +55,6 @@ fn render(api: &ApiSurface, adapter: &AdapterConfig) -> (String, String) {
     let api_py = gen_api_py(
         api,
         "_internal_bindings",
-        "sample_pkg",
         &[],
         &DtoConfig::default(),
         &HashMap::new(),
@@ -67,6 +66,7 @@ fn render(api: &ApiSurface, adapter: &AdapterConfig) -> (String, String) {
     );
     let options_py = crate::backends::pyo3::gen_bindings::types::gen_options_py(
         api,
+        "test_lib",
         "_internal_bindings",
         &DtoConfig::default(),
         &[],

@@ -24,11 +24,11 @@ fn enum_variants_methods_and_comparisons_work_from_python() {
     write(
         root,
         "sample-core/Cargo.toml",
-        "[package]\nname='sample-core'\nversion='0.0.0'\nedition='2024'\n[features]\nextra=[]\n[dependencies]\nserde={version='1',features=['derive']}\n",
+        "[package]\nname='sample-core'\nversion='0.0.0'\nedition='2024'\n[features]\nextra=[]\n[dependencies]\nserde={version='1',features=['derive']}\nserde_json='1'\n",
     );
     write(root, "sample-core/src/lib.rs", include_str!("pyo3_enum_values/core.rs"));
     let source = root.join("sample-core/src/lib.rs");
-    let api = alef::extract::extractor::extract(&[source.as_path()], "sample-core", "0.0.0", None).unwrap();
+    let api = alef::extract::extractor::extract(&[source.as_path()], "sample_core", "0.0.0", None).unwrap();
 
     let stubs = &Pyo3Backend.generate_type_stubs(&api, &config).unwrap()[0].content;
     for declaration in [
@@ -47,7 +47,7 @@ fn enum_variants_methods_and_comparisons_work_from_python() {
     write(
         root,
         "sample-py/Cargo.toml",
-        "[package]\nname='enum-values-probe'\nversion='0.0.0'\nedition='2024'\n[dependencies]\nsample-core={path='../sample-core'}\npyo3={version='0.30',features=['auto-initialize']}\nserde={version='1',features=['derive']}\nserde_json='1'\n[features]\nextra=['sample-core/extra']\n",
+        "[package]\nname='enum-values-probe'\nversion='0.0.0'\nedition='2024'\n[dependencies]\nsample-core={path='../sample-core'}\npyo3={version='0.30',features=['auto-initialize']}\nserde={version='1',features=['derive']}\nserde_json='1'\ntokio={version='1',features=['rt-multi-thread']}\npyo3-async-runtimes={version='0.30',features=['tokio-runtime']}\n[features]\nextra=['sample-core/extra']\n",
     );
     let binding = &Pyo3Backend.generate_bindings(&api, &config).unwrap()[0].content;
     write(
@@ -55,15 +55,33 @@ fn enum_variants_methods_and_comparisons_work_from_python() {
         "sample-py/src/lib.rs",
         &format!("{binding}\n{}", include_str!("pyo3_enum_values/probe.rs")),
     );
+    // The public package, imported over the probe module, shows what a caller sees. ~keep
+    for file in Pyo3Backend.generate_public_api(&api, &config).unwrap() {
+        let name = file.path.file_name().unwrap().to_str().unwrap().to_string();
+        write(root, &format!("public/sample/{name}"), &file.content);
+    }
+    // Python reads a backslash in the literal as an escape, and takes `/` on Windows too. ~keep
+    let public = root.join("public").display().to_string().replace('\\', "/");
     write(
         root,
         "sample-py/src/probe.py",
-        include_str!("pyo3_enum_values/probe.py"),
+        &include_str!("pyo3_enum_values/probe.py").replace("__PUBLIC__", &public),
     );
     let target = Path::new(env!("CARGO_MANIFEST_DIR")).join("target/pyo3-enum-values-probe");
     for args in [
         vec!["clippy", "--quiet", "--lib", "--", "-D", "warnings"],
         vec!["test", "--quiet", "--lib"],
+        vec![
+            "clippy",
+            "--quiet",
+            "--lib",
+            "--features",
+            "extra",
+            "--",
+            "-D",
+            "warnings",
+        ],
+        vec!["test", "--quiet", "--lib", "--features", "extra"],
     ] {
         let mut command = Command::new("cargo");
         python_native::configure_python(&mut command);

@@ -50,16 +50,16 @@ pub(super) fn stream_transport(item_type: &str, config: &ResolvedCrateConfig) ->
 
 #[test]
 fn usize_stream_codec_matches_public_scalar_binding() {
-    assert_stream_type_matches_public_binding("usize", "int");
+    assert_stream_type_matches_public_binding("usize", "BigInt");
 }
 
 #[test]
 fn usize_stream_codec_matches_public_nested_binding() {
     for (rust, dart) in [
-        ("Option<usize>", "int?"),
-        ("Vec<Option<usize>>", "List<int?>"),
-        ("HashMap<usize, Option<usize>>", "Map<int, int?>"),
-        ("HashMap<usize, u64>", "Map<int, BigInt>"),
+        ("Option<usize>", "BigInt?"),
+        ("Vec<Option<usize>>", "List<BigInt?>"),
+        ("HashMap<usize, Option<usize>>", "Map<BigInt, BigInt?>"),
+        ("HashMap<usize, u64>", "Map<BigInt, BigInt>"),
     ] {
         assert_stream_type_matches_public_binding(rust, dart);
     }
@@ -68,9 +68,9 @@ fn usize_stream_codec_matches_public_nested_binding() {
 #[test]
 fn usize_stream_codec_matches_public_vector_binding() {
     for (rust, dart) in [
-        ("Vec<usize>", "Int64List"),
-        ("Option<Vec<usize>>", "Int64List?"),
-        ("Vec<Vec<usize>>", "List<Int64List>"),
+        ("Vec<usize>", "Uint64List"),
+        ("Option<Vec<usize>>", "Uint64List?"),
+        ("Vec<Vec<usize>>", "List<Uint64List>"),
     ] {
         assert_stream_type_matches_public_binding(rust, dart);
     }

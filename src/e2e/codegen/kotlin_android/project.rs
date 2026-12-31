@@ -29,7 +29,7 @@ struct ExcludedFixtureEntry {
 }
 
 /// [`function_cfg_gated_out`] over the fixture's own call and each of its `follow_up` calls.
-fn any_call_cfg_gated_out(
+pub(crate) fn any_call_cfg_gated_out(
     fixture: &Fixture,
     lang: &str,
     e2e_config: &E2eConfig,
@@ -38,6 +38,12 @@ fn any_call_cfg_gated_out(
 ) -> Option<String> {
     let gated = |call: &Fixture| function_cfg_gated_out(call, lang, e2e_config, functions, enabled_features);
     gated(fixture).or_else(|| fixture.follow_up_fixtures().find_map(|step| gated(&step)))
+}
+
+/// The feature set that decides which gated functions the Android binding declares: the same
+/// expansion `backends::kotlin_android` filters the binding surface with.
+pub(crate) fn binding_features(config: &ResolvedCrateConfig) -> Vec<String> {
+    crate::codegen::cfg::enabled_features_for_language(config, Language::KotlinAndroid)
 }
 
 /// True when `fixture`'s resolved call names a free function the core IR declares with a
@@ -70,12 +76,13 @@ fn function_cfg_gated_out(
         &fixture.input,
     );
     let lookup_name = call_config.core_lookup_name(lang)?;
-    let function = functions.iter().find(|f| f.name == lookup_name)?;
-    let cfg = function.cfg.as_deref()?;
-    if cfg_feature_satisfied(Some(cfg), enabled_features) {
+    // A name can have several `cfg` variants, and the binding keeps whichever one is satisfied. ~keep
+    let mut definitions = functions.iter().filter(|f| f.name == lookup_name).peekable();
+    let cfg = definitions.peek()?.cfg.clone();
+    if definitions.any(|f| cfg_feature_satisfied(f.cfg.as_deref(), enabled_features)) {
         None
     } else {
-        Some(cfg.to_string())
+        cfg
     }
 }
 
@@ -249,11 +256,8 @@ pub(super) fn generate(
             .iter()
             .any(|name| name == VISITOR_EXCLUDE_FUNCTION_NAME)
     });
-    let enabled_features: HashSet<&str> = config
-        .features_for_language(Language::KotlinAndroid)
-        .iter()
-        .map(String::as_str)
-        .collect();
+    let features = binding_features(config);
+    let enabled_features: HashSet<&str> = features.iter().map(String::as_str).collect();
     let mut excluded_entries: Vec<ExcludedFixtureEntry> = Vec::new();
     for fixture in groups.iter().flat_map(|group| group.fixtures.iter()) {
         if fixture.visitor.is_some() && visitor_is_excluded {

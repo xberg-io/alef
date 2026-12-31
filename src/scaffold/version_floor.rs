@@ -32,6 +32,7 @@
 
 use crate::core::backend::GeneratedFile;
 use crate::core::config::ResolvedCrateConfig;
+use crate::core::config::manifest_extras::ManifestExtras;
 use std::path::{Path, PathBuf};
 
 /// Dependency tables a Cargo manifest may declare, at the document root and again beneath
@@ -68,6 +69,58 @@ pub(crate) fn floor_manifest(rendered: &str, config: &ResolvedCrateConfig, relat
         return rendered.to_string();
     };
     floor_against_exempting(rendered, &existing, &explicitly_pinned_crates(config))
+}
+
+/// The tool dependencies the e2e `package.json` templates pin from `template_versions`. The package
+/// under test is not one: its version follows the config, downwards too.
+const E2E_NODE_TOOLS: [&str; 3] = ["@types/node", "rollup", "vitest"];
+
+/// The floor for a generated e2e or test-app `package.json`, so that `generate` keeps the tool
+/// versions `alef update` raised and the lockfile still matches (alef#1422). `pinned` names the
+/// dependencies the config sets through `harness_extras`, which win.
+pub(crate) fn floor_e2e_package_json(
+    rendered: &str,
+    config: &ResolvedCrateConfig,
+    relative_path: &Path,
+    pinned: Option<&ManifestExtras>,
+) -> String {
+    let existing = manifest_base_dir(config)
+        .and_then(|base_dir| std::fs::read_to_string(base_dir.join(relative_path)).ok())
+        .and_then(|text| serde_json::from_str::<serde_json::Value>(&text).ok());
+    let (Some(existing), Ok(generated)) = (existing, serde_json::from_str::<serde_json::Value>(rendered)) else {
+        return rendered.to_string();
+    };
+    let mut floored = rendered.to_string();
+    for name in E2E_NODE_TOOLS {
+        if pinned
+            .is_some_and(|extras| extras.dev_dependencies.contains_key(name) || extras.dependencies.contains_key(name))
+        {
+            continue;
+        }
+        let committed = existing["devDependencies"][name].as_str();
+        let emitted = generated["devDependencies"][name].as_str();
+        let (Some(committed), Some(emitted)) = (committed, emitted) else {
+            continue;
+        };
+        let keep = match requirement_floor(committed) {
+            Some(committed) => requirement_floor(emitted).is_some_and(|emitted| committed > emitted),
+            // An npm range Cargo's grammar cannot order, such as `^4 || ^5`. ~keep
+            None => {
+                tracing::warn!(
+                    "{}: keeping `{name}` at `{committed}`, which cannot be compared with `{emitted}`",
+                    relative_path.display()
+                );
+                true
+            }
+        };
+        if keep {
+            floored = floored.replace(
+                &format!("\"{name}\": \"{emitted}\""),
+                &format!("\"{name}\": {}", serde_json::Value::from(committed)),
+            );
+        }
+    }
+    floored
 }
 
 /// Crate names this crate's config pins explicitly through

@@ -121,3 +121,86 @@ fn a_named_calls_type_is_imported_where_the_language_imports_types() {
     }
     assert!(missing.is_empty(), "{}", missing.join("\n"));
 }
+
+/// GH#1425: a documentation snippet constructs the type the executable test constructs.
+#[test]
+fn a_snippet_and_a_test_construct_the_type_the_named_calls_argument_names() {
+    let type_defs: Vec<_> = ["GlobalConfig", "ChunkClassificationConfig"]
+        .into_iter()
+        .map(|name| crate::core::ir::TypeDef {
+            name: name.to_string(),
+            has_default: true,
+            ..Default::default()
+        })
+        .collect();
+    let fixture = serde_json::json!({
+        "id": "classify_without_config",
+        "description": "Classifying without a config",
+        "call": "classify_chunks",
+        "input": {},
+        "assertions": [{"type": "not_error"}]
+    });
+    let parsed: crate::core::config::NewAlefConfig = toml::from_str(&config("csharp")).expect("config parses");
+    let e2e = parsed.crates[0].e2e.clone().expect("e2e config");
+    let resolved = parsed.resolve().expect("config resolves").remove(0);
+
+    let snippet = codegen("csharp")
+        .render_snippet_body_with_functions(
+            &serde_json::from_value(fixture.clone()).expect("fixture parses"),
+            &e2e,
+            &resolved,
+            &type_defs,
+            &[],
+            &[],
+            &[],
+        )
+        .expect("snippet renders");
+    let test = generate_from_toml(
+        codegen("csharp").as_ref(),
+        &config("csharp"),
+        &[fixture],
+        &type_defs,
+        &[],
+    );
+
+    for out in [snippet, test] {
+        assert!(out.contains("ClassifyChunks(new ChunkClassificationConfig())"), "{out}");
+    }
+}
+
+/// The streaming renderer is a separate path and must resolve the argument's type the same way.
+#[test]
+fn a_streaming_test_constructs_the_type_the_named_calls_argument_names() {
+    let config = config("csharp")
+        + r#"
+[crates.e2e.calls.watch_chunks]
+function = "watch_chunks"
+module = "Sample"
+result_var = "result"
+streaming = { enabled = true, item_type = "Event" }
+args = [{ name = "config", field = "input.config", type = "json_object", element_type = "ChunkClassificationConfig" }]
+"#;
+    let type_defs: Vec<_> = ["GlobalConfig", "ChunkClassificationConfig"]
+        .into_iter()
+        .map(|name| crate::core::ir::TypeDef {
+            name: name.to_string(),
+            has_default: true,
+            ..Default::default()
+        })
+        .collect();
+    let fixture = serde_json::json!({
+        "id": "watch_without_config",
+        "description": "Watching without a config",
+        "call": "watch_chunks",
+        "input": {},
+        "assertions": [{"type": "not_error"}]
+    });
+
+    let out = generate_from_toml(codegen("csharp").as_ref(), &config, &[fixture], &type_defs, &[]);
+
+    assert!(out.contains("await foreach"), "not the streaming renderer:\n{out}");
+    assert!(
+        out.contains("WatchChunksAsync(new ChunkClassificationConfig())"),
+        "{out}"
+    );
+}

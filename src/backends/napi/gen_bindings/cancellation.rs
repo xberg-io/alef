@@ -76,7 +76,7 @@ pub(super) fn append_service_exports(source: &mut String) -> anyhow::Result<()> 
     if siblings.is_empty() {
         return Ok(());
     }
-    source.push_str("\nuse crate::{AlefCancellation, alef_cancellable};\n");
+    source.push_str("\nuse crate::{AlefCancellation, alef_boxed, alef_cancellable};\n");
     for item in siblings {
         source.push('\n');
         source.push_str(&item);
@@ -215,7 +215,7 @@ fn sibling(
     Ok(Some(format!(
         "{cfg}#[allow(clippy::missing_errors_doc)]\n#[napi(js_name = \"{SIBLING_PREFIX}{js_name}\")]\n\
          pub async {unsafety}fn __alef_cancellable_{name}({}) -> {return_type} {{\n\
-         alef_cancellable(alef_cancellation.clone(), async move {{ {work} }}).await\n}}\n",
+         alef_cancellable(alef_cancellation.clone(), alef_boxed(move || async move {{ {work} }})).await\n}}\n",
         params.join(", ")
     )))
 }

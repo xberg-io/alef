@@ -16,6 +16,7 @@ struct FfiErrorFieldCapture {
 
 #[derive(serde::Serialize)]
 struct FfiErrorCodeImpl {
+    name: String,
     error_path: String,
     variants: Vec<FfiErrorVariantCode>,
     fields: Vec<FfiErrorFieldCapture>,
@@ -118,6 +119,7 @@ fn ffi_error_code_impl(error: &ErrorDef, core_import: &str, last_error_fields: &
         })
         .collect();
     FfiErrorCodeImpl {
+        name: error.name.clone(),
         error_path,
         variants,
         fields,

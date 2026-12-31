@@ -136,6 +136,11 @@ fn named_core_path_for(name: &str, core_import: &str, cfg: &RustBindingConfig) -
         .unwrap_or_else(|| format!("{core_import}::{name}"))
 }
 
+/// Whether a function that cannot delegate converts its arguments through serde.
+pub(crate) fn takes_serde_path(func: &FunctionDef, opaque_types: &AHashSet<String>, has_serde: bool) -> bool {
+    has_serde && has_named_params(&func.params, opaque_types) && func.error_type.is_some()
+}
+
 /// Generate a free function. Equivalent to `gen_function_with_mutex` with no mutex types.
 pub fn gen_function(
     func: &FunctionDef,
@@ -371,7 +376,7 @@ pub fn gen_function_with_mutex(
     let body = if !can_delegate {
         if let Some(adapter_body) = adapter_bodies.get(&func.name) {
             adapter_body.clone()
-        } else if cfg.has_serde && use_let_bindings && func.error_type.is_some() {
+        } else if takes_serde_path(func, opaque_types, cfg.has_serde) {
             let is_async_pyo3 = func.is_async && cfg.async_pattern == AsyncPattern::Pyo3FutureIntoPy;
             let serde_indent = if is_async_pyo3 { "        " } else { "    " };
             // Argument (de)serialization errors are not the core error type. ~keep
@@ -435,7 +440,10 @@ pub fn gen_function_with_mutex(
                 let wrapped = wrap_return("result");
                 let core_await = format!("{core_call}.await\n            {serde_err_conv}?");
                 let inner_body = if is_unit {
-                    format!("{bytes_bindings}{serde_bindings}{core_await};\n            Ok(())")
+                    format!(
+                        "{bytes_bindings}{serde_bindings}{core_await};\n            Ok({})",
+                        super::binding_helpers::PYO3_ASYNC_UNIT
+                    )
                 } else {
                     if wrapped.contains(".into()") || wrapped.contains("::from(") || wrapped.contains("Into::into") {
                         format!(
@@ -576,18 +584,18 @@ pub fn gen_function_with_mutex(
                 )
             } else {
                 let is_unit = matches!(func.return_type, TypeRef::Unit);
-                let result_handling = if func.error_type.is_some() {
-                    format!(
-                        "let result = {core_call}.await\n            \
-                         {serde_err_conv}?;"
-                    )
-                } else if is_unit {
-                    format!("{core_call}.await;")
+                let awaited = if func.error_type.is_some() {
+                    format!("{core_call}.await\n            {serde_err_conv}?")
                 } else {
-                    format!("let result = {core_call}.await;")
+                    format!("{core_call}.await")
                 };
-                let (ok_expr, extra_binding) = if is_unit && func.error_type.is_none() {
-                    ("()".to_string(), String::new())
+                let result_handling = if is_unit {
+                    format!("{awaited};")
+                } else {
+                    format!("let result = {awaited};")
+                };
+                let (ok_expr, extra_binding) = if is_unit {
+                    (super::binding_helpers::PYO3_ASYNC_UNIT.to_string(), String::new())
                 } else if return_wrap.contains(".into()") || return_wrap.contains("::from(") {
                     let wrapped_var = "wrapped_result";
                     let binding = if let Some(ret_type) = Some(&return_type) {

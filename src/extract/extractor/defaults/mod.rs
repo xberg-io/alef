@@ -4,21 +4,38 @@ use ahash::AHashMap;
 use quote::ToTokens;
 use syn;
 
+mod const_index;
+mod folding;
 mod function_default;
 mod mutation;
 mod struct_literal;
 
+#[cfg(test)]
+pub(crate) use const_index::collect_literal_consts;
+
+pub(crate) use const_index::{install as install_const_index, module_consts};
+use folding::{converted_list, fold_binary, is_collection};
 pub(crate) use function_default::{FreeFunctionIndex, collect_free_functions, fold_constant_default_functions};
 use struct_literal::struct_expr_defaults;
+
+/// The `const` values an initializer can name, looked up by the path it is written with.
+pub(crate) trait ConstLookup {
+    fn lookup(&self, path: &str) -> Option<DefaultValue>;
+}
+
+impl ConstLookup for AHashMap<String, DefaultValue> {
+    fn lookup(&self, path: &str) -> Option<DefaultValue> {
+        self.get(path).cloned()
+    }
+}
 
 /// Every associated function of every inherent `impl` block in one module, keyed by
 /// `(type name, function name)`.
 ///
 /// Exists so [`extract_default_values`] can follow a `fn default()` that delegates to one of
-/// its own constructors instead of spelling a struct literal. Scoped to a single module for
-/// the same reason [`collect_literal_consts`] is: `impl Default` and the `fn new` it calls sit
-/// next to each other in the overwhelmingly common case, and resolving a constructor from
-/// another module would need a crate-wide index. ~keep
+/// its own constructors instead of spelling a struct literal. Scoped to a single module:
+/// `impl Default` and the `fn new` it calls sit next to each other in the overwhelmingly common
+/// case. ~keep
 pub(crate) type ConstructorIndex<'a> = AHashMap<(String, String), &'a syn::ImplItemFn>;
 
 /// How many `Self::a() -> Self::b() -> ...` hops [`extract_default_values`] will follow.
@@ -51,14 +68,13 @@ const MAX_DELEGATION_DEPTH: usize = 4;
 /// [`DefaultValue::Unresolved`] and `cli::pipeline::generate::validation`, which refuses to
 /// generate rather than guess. ~keep
 ///
-/// `literal_consts` resolves a field initializer that references a sibling
-/// `const NAME: T = <literal>;` declared in the same module (e.g. `NAME`, `NAME.to_string()`,
-/// or `Type::NAME`) to that constant's actual value. See [`collect_literal_consts`].
+/// `literal_consts` resolves a field initializer that references a constant
+/// (e.g. `NAME`, `NAME.to_string()`, or `Type::NAME`) to its value. See [`const_index`].
 pub(crate) fn extract_default_values(
     item: &syn::ItemImpl,
     self_type: &str,
     fields: &mut [FieldDef],
-    literal_consts: &AHashMap<String, DefaultValue>,
+    literal_consts: &dyn ConstLookup,
     constructors: &ConstructorIndex<'_>,
     binding_excluded: bool,
 ) {
@@ -170,61 +186,22 @@ pub(crate) fn collect_constructors(items: &[syn::Item]) -> ConstructorIndex<'_> 
     index
 }
 
+/// An empty array is the type's zero; otherwise every element has to carry a value.
+fn list_value(values: Vec<DefaultValue>) -> Option<DefaultValue> {
+    if values.is_empty() {
+        return Some(DefaultValue::Empty);
+    }
+    values
+        .iter()
+        .all(carries_value)
+        .then_some(DefaultValue::ListLiteral(values))
+}
+
 fn path_type_name(ty: &syn::Type) -> Option<String> {
     match ty {
         syn::Type::Path(path) => path.path.segments.last().map(|segment| segment.ident.to_string()),
         _ => None,
     }
-}
-
-/// Collects every literal-valued `const` visible to an `impl Default` in the same module, so
-/// [`extract_default_values`] can resolve a field initializer that references one instead of
-/// collapsing it to `DefaultValue::Empty`.
-///
-/// Both module-level `const NAME: T = <literal>;` (keyed by the bare identifier) and associated
-/// consts of inherent `impl` blocks (keyed `Type::NAME`) are collected. The associated-const key
-/// carries the owning type because two types in one module may each declare `const DEFAULT`, and
-/// a bare `Self` key would let one silently answer for the other. ~keep
-///
-/// Every literal kind is collected, not only `&str`. `max_pages_ceiling: DEFAULT_MAX_PAGES`
-/// against `const DEFAULT_MAX_PAGES: usize = 500;` is the dominant shape of unreadable field
-/// default in the consumer crates, and a numeric const is exactly as readable as a string one —
-/// alef was rendering `0` for several of these, underneath a doc comment quoting the real value.
-/// A const whose initializer is not a literal (`Duration::from_secs(5)`, a `concat!`) stays out:
-/// evaluating it would be interpretation, not reading. ~keep
-///
-/// Deliberately scoped to the items of a single module/file: `impl Default` and
-/// the const it references are the overwhelmingly common shape (`refresh.rs`'s
-/// `DEFAULT_CATALOG_URL` alongside `CatalogRefreshConfig`'s `impl Default`), and
-/// resolving a `use`-imported const from another module would need a full
-/// crate-wide const index. ~keep
-pub(crate) fn collect_literal_consts(items: &[syn::Item]) -> AHashMap<String, DefaultValue> {
-    let mut consts = AHashMap::new();
-    for item in items {
-        match item {
-            syn::Item::Const(item_const) => {
-                if let Some(value) = const_literal_value(&item_const.expr) {
-                    consts.insert(item_const.ident.to_string(), value);
-                }
-            }
-            // Trait impls are skipped for the same reason [`collect_constructors`] skips them,
-            // and a `#[cfg(test)]` impl is not part of the binding surface. ~keep
-            syn::Item::Impl(item_impl) if item_impl.trait_.is_none() && !is_test_gated(&item_impl.attrs) => {
-                let Some(type_name) = path_type_name(&item_impl.self_ty) else {
-                    continue;
-                };
-                for impl_item in &item_impl.items {
-                    if let syn::ImplItem::Const(assoc_const) = impl_item
-                        && let Some(value) = const_literal_value(&assoc_const.expr)
-                    {
-                        consts.insert(format!("{type_name}::{}", assoc_const.ident), value);
-                    }
-                }
-            }
-            _ => {}
-        }
-    }
-    consts
 }
 
 /// The value of a `const NAME: T = <literal>;`, or `None` for any other const initializer.
@@ -275,7 +252,7 @@ struct EvalScope<'a> {
     /// The type whose `impl Default` is being read, so `Self::NAME` can be resolved against the
     /// `Type::NAME`-keyed associated consts in `literal_consts`. ~keep
     self_type: &'a str,
-    literal_consts: &'a AHashMap<String, DefaultValue>,
+    literal_consts: &'a dyn ConstLookup,
     /// Declared type per field name, used only to decide whether a two-segment path initializer
     /// can be an enum variant. Empty while reading a constructor body on behalf of a delegating
     /// `fn default()` would be wrong, so it is carried across `with_params` unchanged. ~keep
@@ -286,7 +263,7 @@ struct EvalScope<'a> {
 impl<'a> EvalScope<'a> {
     fn new(
         self_type: &'a str,
-        literal_consts: &'a AHashMap<String, DefaultValue>,
+        literal_consts: &'a dyn ConstLookup,
         field_types: &'a AHashMap<String, TypeRef>,
     ) -> Self {
         Self {
@@ -307,10 +284,10 @@ impl<'a> EvalScope<'a> {
     }
 
     /// Resolves `Owner::NAME` (and `Self::NAME`, against the type being read) to the value of an
-    /// associated literal const declared in the same module.
+    /// associated const.
     fn associated_const(&self, owner: &str, name: &str) -> Option<DefaultValue> {
         let owner = if owner == "Self" { self.self_type } else { owner };
-        self.literal_consts.get(&format!("{owner}::{name}")).cloned()
+        self.literal_consts.lookup(&format!("{owner}::{name}"))
     }
 }
 
@@ -576,8 +553,8 @@ fn unreadable(expr: &syn::Expr) -> DefaultValue {
 ///
 /// `Named` is admitted rather than checked against an enum index because the enum is frequently
 /// declared in a different module from the `impl Default` that names one of its variants, and
-/// this pass is module-scoped by construction (see [`collect_literal_consts`]). Every non-`Named`
-/// type is refused, which is where the fabrication lived.
+/// this pass has no enum index. Every non-`Named` type is refused, which is where the
+/// fabrication lived.
 ///
 /// `None` means the expression is not in a field position — a constructor argument being bound
 /// by [`follow_delegation`], where no declared type is in reach — and keeps the prior reading. ~keep
@@ -610,8 +587,8 @@ fn admits_enum_variant(field_ty: Option<&TypeRef>) -> bool {
 ///   `StructVariant("Variant", [(a, ..), (b, ..)])`
 /// - `CONST_NAME.to_string()` / `.to_owned()` / `.into()`, or a bare `CONST_NAME`,
 ///   where `CONST_NAME` resolves via `scope.literal_consts` → the constant's value
-/// - `Self::CONST_NAME` / `Type::CONST_NAME`, where the associated literal const is declared in
-///   the same module → the constant's value
+/// - `Self::CONST_NAME` / `Type::CONST_NAME` / `module::CONST_NAME` → the constant's value
+/// - an array constant converted into a collection (`NAMES.to_vec()`) → `ListLiteral`
 /// - a bare constructor parameter, or `param.to_string()` / `.to_owned()` / `.into()`, where
 ///   `param` is bound in `scope.params` → the value the delegation passed for it
 /// - Anything else → [`DefaultValue::Unresolved`]
@@ -663,45 +640,21 @@ fn expr_to_default_value(expr: &syn::Expr, scope: &EvalScope<'_>, field_ty: Opti
         syn::Expr::Binary(bin) => {
             let lhs = expr_to_default_value(&bin.left, scope, field_ty);
             let rhs = expr_to_default_value(&bin.right, scope, field_ty);
-            match (lhs, rhs) {
-                (DefaultValue::IntLiteral(a), DefaultValue::IntLiteral(b)) => match bin.op {
-                    syn::BinOp::Add(_) => a
-                        .checked_add(b)
-                        .map(DefaultValue::IntLiteral)
-                        .unwrap_or_else(|| unreadable(expr)),
-                    syn::BinOp::Sub(_) => a
-                        .checked_sub(b)
-                        .map(DefaultValue::IntLiteral)
-                        .unwrap_or_else(|| unreadable(expr)),
-                    syn::BinOp::Mul(_) => a
-                        .checked_mul(b)
-                        .map(DefaultValue::IntLiteral)
-                        .unwrap_or_else(|| unreadable(expr)),
-                    syn::BinOp::Div(_) if b != 0 => DefaultValue::IntLiteral(a / b),
-                    syn::BinOp::Rem(_) if b != 0 => DefaultValue::IntLiteral(a % b),
-                    syn::BinOp::Shl(_) if (0..63).contains(&b) => a
-                        .checked_shl(b as u32)
-                        .map(DefaultValue::IntLiteral)
-                        .unwrap_or_else(|| unreadable(expr)),
-                    syn::BinOp::Shr(_) if (0..63).contains(&b) => DefaultValue::IntLiteral(a >> (b as u32)),
-                    syn::BinOp::BitOr(_) => DefaultValue::IntLiteral(a | b),
-                    syn::BinOp::BitAnd(_) => DefaultValue::IntLiteral(a & b),
-                    syn::BinOp::BitXor(_) => DefaultValue::IntLiteral(a ^ b),
-                    _ => unreadable(expr),
-                },
-                (DefaultValue::FloatLiteral(a), DefaultValue::FloatLiteral(b)) => match bin.op {
-                    syn::BinOp::Add(_) => DefaultValue::FloatLiteral(a + b),
-                    syn::BinOp::Sub(_) => DefaultValue::FloatLiteral(a - b),
-                    syn::BinOp::Mul(_) => DefaultValue::FloatLiteral(a * b),
-                    syn::BinOp::Div(_) if b != 0.0 => DefaultValue::FloatLiteral(a / b),
-                    _ => unreadable(expr),
-                },
-                _ => unreadable(expr),
-            }
+            fold_binary(&bin.op, lhs, rhs).unwrap_or_else(|| unreadable(expr))
         }
 
         syn::Expr::MethodCall(mc) => {
             let method_name = mc.method.to_string();
+            let builds_list = match method_name.as_str() {
+                "to_vec" => true,
+                // Collecting strings into a `String` would concatenate them. ~keep
+                "collect" => is_collection(field_ty),
+                "into" | "to_owned" => matches!(*mc.receiver, syn::Expr::MethodCall(_)),
+                _ => false,
+            };
+            if builds_list && let Some(list) = converted_list(expr, scope) {
+                return list;
+            }
             match method_name.as_str() {
                 "to_string" | "to_owned" | "into" => {
                     if let syn::Expr::Lit(lit) = &*mc.receiver
@@ -936,14 +889,13 @@ fn expr_to_default_value(expr: &syn::Expr, scope: &EvalScope<'_>, field_ty: Opti
     }
 }
 
-/// Resolves a path expression against the scope: a bound constructor parameter first, then a
-/// module-level string constant, then — for a two-segment path — an associated `&str` const of
-/// the named type.
+/// Resolves a path expression against the scope: a bound constructor parameter first, then the
+/// constant the path names.
 ///
 /// Parameters win because they are the narrower binding — inside a constructor body an
 /// identifier that shadows a module const refers to the parameter. ~keep
 ///
-/// The two-segment case has to live here rather than only in the `Expr::Path` arm of
+/// The multi-segment case has to live here rather than only in the `Expr::Path` arm of
 /// [`expr_to_default_value`], because `Self::DEFAULT_MODEL.to_string()` reaches the extractor as
 /// a *method call* whose receiver is the path, and the method-call arm resolves its receiver
 /// through this function. ~keep
@@ -953,14 +905,15 @@ fn resolve_ident(expr: &syn::Expr, scope: &EvalScope<'_>) -> Option<DefaultValue
     };
     let segments: Vec<String> = path.path.segments.iter().map(|s| s.ident.to_string()).collect();
     match segments.as_slice() {
-        [ident] => {
-            if let Some(value) = scope.params.get(ident) {
-                return Some(value.clone());
-            }
-            scope.literal_consts.get(ident).cloned()
-        }
-        [.., owner, name] => scope.associated_const(owner, name),
+        [ident] => scope
+            .params
+            .get(ident)
+            .cloned()
+            .or_else(|| scope.literal_consts.lookup(ident)),
+        [owner, name] => scope.associated_const(owner, name),
         [] => None,
+        // Only the whole path says which type is meant; a local one may merely share its name. ~keep
+        _ => scope.literal_consts.lookup(&segments.join("::")),
     }
 }
 

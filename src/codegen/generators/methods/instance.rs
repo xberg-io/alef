@@ -12,6 +12,23 @@ use crate::codegen::type_mapper::TypeMapper;
 use crate::core::ir::{MethodDef, TypeDef, TypeRef};
 use ahash::AHashSet;
 
+/// Whether a method of an opaque type calls the core method with its own parameters.
+pub(crate) fn opaque_method_can_delegate(method: &MethodDef, typ: &TypeDef, mutex_types: &AHashSet<String>) -> bool {
+    let receiver = method.receiver.as_ref();
+    let is_owned_receiver = matches!(receiver, Some(crate::core::ir::ReceiverKind::Owned));
+    let is_ref_mut_receiver = matches!(receiver, Some(crate::core::ir::ReceiverKind::RefMut));
+    let self_needs_mutex = mutex_types.contains(&typ.name);
+    !method.sanitized
+        && (!is_ref_mut_receiver || self_needs_mutex)
+        && (method.trait_source.is_none() || self_needs_mutex)
+        && (!is_owned_receiver || typ.is_clone)
+        && method
+            .params
+            .iter()
+            .all(|p| !p.sanitized && crate::codegen::shared::is_opaque_delegatable_type(&p.ty))
+        && crate::codegen::shared::is_opaque_delegatable_type(&method.return_type)
+}
+
 /// Generate an instance method.
 ///
 /// When `is_opaque` is true, generates delegation to `self.inner` via Arc clone
@@ -133,16 +150,7 @@ pub fn gen_method(
         && !method.returns_ref
         && !method.returns_cow;
 
-    let opaque_can_delegate = is_opaque
-        && !method.sanitized
-        && (!is_ref_mut_receiver || self_needs_mutex)
-        && (!is_trait_method || self_needs_mutex)
-        && (!is_owned_receiver || typ.is_clone)
-        && method
-            .params
-            .iter()
-            .all(|p| !p.sanitized && crate::codegen::shared::is_opaque_delegatable_type(&p.ty))
-        && crate::codegen::shared::is_opaque_delegatable_type(&method.return_type);
+    let opaque_can_delegate = is_opaque && opaque_method_can_delegate(method, typ, mutex_types);
 
     let held_receiver = (self_needs_mutex && !is_owned_receiver).then_some((type_name.as_str(), is_ref_mut_receiver));
     let borrow_locked =
@@ -235,6 +243,20 @@ pub fn gen_method(
     let adapter_key_inner = format!("{}.{}", type_name, method.name);
     let adapter_override = adapter_bodies.get(&adapter_key_inner).cloned();
 
+    // A field-by-field wrapper delegates by rebuilding the core value from its fields. ~keep
+    let value_delegates = !is_opaque
+        && !method.sanitized
+        && method
+            .params
+            .iter()
+            .all(|p| !p.sanitized && is_simple_non_opaque_param(&p.ty))
+        && crate::codegen::shared::is_delegatable_return(&method.return_type);
+    // PyO3 moves the rebuilt value into the future, which owns it until the core method is done. ~keep
+    let pyo3_async_value = method.is_async
+        && cfg.async_pattern == AsyncPattern::Pyo3FutureIntoPy
+        && adapter_override.is_none()
+        && (is_functional_ref_mut || value_delegates);
+
     let body = if let Some(adapter_body) = adapter_override {
         adapter_body
     } else if !opaque_can_delegate {
@@ -320,7 +342,21 @@ pub fn gen_method(
             } else {
                 field_conversions
             };
-            if method.error_type.is_some() {
+            if pyo3_async_value {
+                let awaited = match method.error_type {
+                    Some(_) => format!("{core_call}.await{pyo3_err_conv}?"),
+                    None => format!("{core_call}.await"),
+                };
+                let future = crate::codegen::template_env::render(
+                    "binding_helpers/async_body_pyo3.jinja",
+                    crate::alef_context! {
+                        result_handling => format!("{awaited};"),
+                        extra_binding => "let changed: Self = core_self.into();\n            ",
+                        ok_expr => "changed",
+                    },
+                );
+                format!("{ref_let_bindings}{field_conversions}{future}")
+            } else if method.error_type.is_some() {
                 let err_conv = match cfg.async_pattern {
                     AsyncPattern::Pyo3FutureIntoPy => pyo3_err_conv.as_str(),
                     AsyncPattern::NapiNativeAsync => ".map_err(alef_napi_err)",
@@ -342,14 +378,7 @@ pub fn gen_method(
             } else {
                 format!("{field_conversions}{core_call};\n        core_self.into()")
             }
-        } else if !is_opaque
-            && !method.sanitized
-            && method
-                .params
-                .iter()
-                .all(|p| !p.sanitized && is_simple_non_opaque_param(&p.ty))
-            && crate::codegen::shared::is_delegatable_return(&method.return_type)
-        {
+        } else if value_delegates {
             let is_ref_mut = matches!(method.receiver.as_ref(), Some(crate::core::ir::ReceiverKind::RefMut));
             let field_conversions = if is_ref_mut {
                 gen_lossy_binding_to_core_fields_mut(
@@ -466,7 +495,20 @@ pub fn gen_method(
                 _ => String::new(),
             };
             let r_async = method.is_async && cfg.async_pattern == AsyncPattern::RBlockOn;
-            if method.error_type.is_some() {
+            if pyo3_async_value {
+                let result = apply_return_newtype_unwrap("result", &method.return_newtype_wrapper);
+                gen_async_body(
+                    &core_call,
+                    cfg,
+                    method.error_type.is_some(),
+                    &format!("{result}{result_wrap}"),
+                    false,
+                    &field_conversions,
+                    matches!(method.return_type, TypeRef::Unit),
+                    Some(&return_type),
+                    method.error_type.as_deref(),
+                )
+            } else if method.error_type.is_some() {
                 let err_conv = match cfg.async_pattern {
                     AsyncPattern::Pyo3FutureIntoPy => pyo3_err_conv.as_str(),
                     AsyncPattern::NapiNativeAsync => ".map_err(alef_napi_err)",
@@ -722,7 +764,7 @@ pub fn gen_method(
 
     let body = format!("{reference_prelude}{body}");
 
-    let body = if needs_py && !opaque_can_delegate && !has_adapter {
+    let body = if needs_py && !opaque_can_delegate && !has_adapter && !pyo3_async_value {
         let err_msg = format!("Not implemented: {type_name}.{}", method.name);
         let suppress = if method.params.is_empty() {
             String::new()

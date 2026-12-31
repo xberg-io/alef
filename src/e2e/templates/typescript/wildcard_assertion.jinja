@@ -1,7 +1,7 @@
 {% if kind == "quantifier" %}
-    expect({{ guarded }}.some((e) => {{ predicate }})).toBe({{ truth }});
+    expect({{ guarded }}.some((e: any) => {{ predicate }})).toBe({{ truth }});
 {% elif kind == "not_empty" %}
-    expect({{ guarded }}.some((e) => String({{ element }}).length > 0)).toBe(true);
+    expect({{ guarded }}.some((e: any) => String({{ element }}).length > 0)).toBe(true);
 {% elif kind == "unsupported_value" %}
     // skipped: unsupported traversal assertion {{ value_kind }} value on '{{ field }}'
 {% elif kind == "unsupported_assertion" %}

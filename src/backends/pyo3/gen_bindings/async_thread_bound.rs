@@ -80,6 +80,13 @@ pub(super) fn thread_bound_async_types(
         }
     }
 
+    for item in &api.enums {
+        for method in item.methods.iter().filter(|m| m.is_async && !m.sanitized) {
+            let name = format!("{}::{}", item.name, method.name);
+            collect_parameter_uses(&name, &method.params, &thread_bound, &mut uses);
+        }
+    }
+
     uses
 }
 

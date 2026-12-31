@@ -11,7 +11,7 @@ use super::conversions::{frb_rust_type_inner, frb_widens_primitive, primitive_na
 use super::mirror_carried_storage::{LosslessStorage, has_path};
 use super::mirror_conversions::collect_named_types_from_type_ref;
 use crate::codegen::skipped_fields::{carried_field_name, carried_skipped_fields, is_carried_skipped_field};
-use crate::core::ir::{ApiSurface, FieldDef, TypeDef, TypeRef};
+use crate::core::ir::{ApiSurface, FieldDef, PrimitiveType, TypeDef, TypeRef};
 
 /// Local the restore block binds the stored value to.
 const CARRIED_VALUE: &str = "__alef_carried_value";
@@ -141,6 +141,9 @@ pub(super) fn decode(expr: &str, ty: &TypeRef, newtype: Option<&str>) -> Option<
         TypeRef::Named(_) => format!("{expr}.into()"),
         TypeRef::Char => format!("{expr}.chars().next().unwrap_or_default()"),
         TypeRef::Json => format!("serde_json::from_str(&{expr}).unwrap_or_default()"),
+        TypeRef::Primitive(prim @ PrimitiveType::Usize) => {
+            crate::codegen::checked_int::checked_int_expr(expr, primitive_name(prim), "carried value")
+        }
         TypeRef::Primitive(prim) if frb_widens_primitive(prim) => format!("{expr} as {}", primitive_name(prim)),
         TypeRef::Primitive(_) | TypeRef::String | TypeRef::Bytes | TypeRef::Unit | TypeRef::Map(_, _) => return None,
     })
@@ -170,5 +173,16 @@ pub(super) fn drop_unmirrored_carries(api: &mut ApiSurface, exclude_types: &Hash
                 field.carried_core_eligible = Some(false);
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn should_decode_a_carried_usize_with_a_checked_conversion() {
+        let decoded = decode("value", &TypeRef::Primitive(PrimitiveType::Usize), None).expect("usize is widened");
+        assert!(decoded.starts_with("usize::try_from(value)"), "{decoded}");
     }
 }

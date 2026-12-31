@@ -298,7 +298,7 @@ pub(super) fn render_in_session(
         crate::alef_context! {
             imports => imports,
             package_decls => package_decls, setup_lines => setup_lines, client_setup => client_setup,
-            call_expr => call_expr, result_var => call.effective_result_var(), returns_error => returns_error,
+            call_expr => call_expr, result_var => fixture.result_local(call, "go"), returns_error => returns_error,
             returns_void => call.returns_void,
             expects_error => expects_error,
             error_type => go_error_type_name(&config.error_type_name(), &config.go_package_name()),

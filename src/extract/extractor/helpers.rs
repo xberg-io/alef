@@ -34,4 +34,6 @@ pub(crate) use rustdoc::extract_doc_comments;
 #[cfg(test)]
 pub use rustdoc::normalize_rustdoc;
 
-pub(crate) use serde_policy::extract_serde_deserialization_policy;
+pub(crate) use serde_policy::{
+    extract_serde_deserialization_policy, extract_variant_field_aliases, has_serde_deny_unknown_fields,
+};

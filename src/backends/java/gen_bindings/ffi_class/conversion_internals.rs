@@ -116,20 +116,17 @@ fn visitor_call_args(
 }
 
 fn emit_visitor_json_return(out: &mut String, func: &FunctionDef) {
-    if let Some(type_name) = return_type_name(&func.return_type) {
-        if matches!(func.return_type, TypeRef::Optional(_)) {
-            out.push_str("                return Optional.ofNullable(MAPPER.readValue(readCStringBytes(jsonPtr), ");
-        } else {
-            out.push_str("                return MAPPER.readValue(readCStringBytes(jsonPtr), ");
-        }
-        out.push_str(type_name);
-        out.push_str(if matches!(func.return_type, TypeRef::Optional(_)) {
-            ".class));\n"
-        } else {
-            ".class);\n"
-        });
+    let class_name = return_type_name(&func.return_type);
+    let read = crate::backends::java::gen_bindings::helpers::read_json(
+        "MAPPER",
+        "readCStringBytes(jsonPtr)",
+        &format!("{}.class", class_name.unwrap_or("Object")),
+        class_name.unwrap_or_default(),
+    );
+    if class_name.is_some() && matches!(func.return_type, TypeRef::Optional(_)) {
+        out.push_str(&format!("                return Optional.ofNullable({read});\n"));
     } else {
-        out.push_str("                return MAPPER.readValue(readCStringBytes(jsonPtr), Object.class);\n");
+        out.push_str(&format!("                return {read};\n"));
     }
 }
 

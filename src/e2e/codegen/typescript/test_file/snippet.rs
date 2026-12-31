@@ -113,8 +113,10 @@ pub(crate) fn render_in_session(
     // A `const` loop binding is in its own initializer's scope, so a loop named after the result
     // it iterates is `TS2448`, not a shadow. Decided before anything renders — the per-item field
     // accessors below are rooted at this name. ~keep
-    let unshadowed =
-        crate::e2e::codegen::loop_binding::without_shadowed_loop_bindings(fixture, &[call.effective_result_var()]);
+    let unshadowed = crate::e2e::codegen::loop_binding::without_shadowed_loop_bindings(
+        fixture,
+        &[fixture.result_local(call, "node")],
+    );
     let fixture = unshadowed.as_ref();
     let recipe = crate::e2e::codegen::recipe::ResolvedE2eCallRecipe::resolve(lang, fixture, call, type_defs)
         .with_functions(functions);
@@ -373,7 +375,7 @@ pub(crate) fn render_in_session(
             imports => imports.into_iter().collect::<Vec<_>>(), module => module,
             web_init => web_init(lang, config),
             setup_lines => setup_lines, client_setup => client_setup, call_expr => call_expr,
-            result_var => call.effective_result_var(),
+            result_var => fixture.result_local(call, "node"),
             is_async => await_call || needs_async_setup,
             await_call => await_call,
             stream_item_binding => stream_item_binding,

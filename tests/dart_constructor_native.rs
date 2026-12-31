@@ -12,6 +12,7 @@ use std::path::Path;
 use std::process::Command;
 
 const CORE: &str = include_str!("fixtures/dart_constructor_native/core.rs");
+const CONSTRUCTOR_DEFAULTS: &str = "[crates.dart]\nconstructor_defaults = true\n";
 
 fn write(path: &Path, content: &str) {
     std::fs::create_dir_all(path.parent().expect("parent")).expect("fixture directories");
@@ -50,15 +51,15 @@ fn run_on_web(root: &Path, probe: &str) -> String {
 
 /// Generate the bridge and facade, run FRB codegen, apply the rewrites `alef build` applies to its
 /// output, compile the native library and run `script` against it. `web_probe` is also run against
-/// the package compiled for the web.
-fn drive(script: &str, web_probe: Option<&str>) -> String {
+/// the package compiled for the web. `#[alef(..)]` lines of `core` are not compiled.
+fn drive(core: &str, dart_config: &str, script: &str, web_probe: Option<&str>) -> String {
     let directory = tempfile::Builder::new()
         .prefix("alef-dart-constructor-")
         .tempdir()
         .expect("tempdir");
     let root = directory.path();
     let source = root.join("core/src/lib.rs");
-    write(&source, CORE);
+    write(&source, core);
     write(
         &root.join("core/Cargo.toml"),
         include_str!("fixtures/dart_constructor_native/core_Cargo.toml"),
@@ -74,10 +75,17 @@ fn drive(script: &str, web_probe: Option<&str>) -> String {
     write(&root.join("check.dart"), script);
 
     let api = alef::extract::extractor::extract(&[&source], "range-sample", "1.0.0", None).expect("extracts");
-    let raw: NewAlefConfig = toml::from_str(
+    rewrite(&source, |source| {
+        source
+            .lines()
+            .filter(|line| !line.starts_with("#[alef("))
+            .map(|line| format!("{line}\n"))
+            .collect()
+    });
+    let raw: NewAlefConfig = toml::from_str(&format!(
         "[workspace]\nlanguages = [\"dart\"]\n[[crates]]\nname = \"range-sample\"\nsources = [\"src/lib.rs\"]\n\
-         [crates.dart]\nconstructor_defaults = true\n",
-    )
+         {dart_config}"
+    ))
     .expect("configuration");
     let config = raw.resolve().expect("resolves").remove(0);
     let mut mirror = None;
@@ -143,7 +151,8 @@ fn drive(script: &str, web_probe: Option<&str>) -> String {
 #[test]
 #[ignore = "requires Dart and flutter_rust_bridge_codegen 2.13.0"]
 fn should_reject_out_of_range_numbers_from_dart_naming_the_field() {
-    let output = drive(include_str!("fixtures/dart_constructor_native/range.dart"), None);
+    let script = include_str!("fixtures/dart_constructor_native/range.dart");
+    let output = drive(CORE, CONSTRUCTOR_DEFAULTS, script, None);
     assert!(output.ends_with("range_cases=42\n"), "{output}");
 }
 
@@ -151,6 +160,8 @@ fn should_reject_out_of_range_numbers_from_dart_naming_the_field() {
 #[ignore = "requires Dart, Node and flutter_rust_bridge_codegen 2.13.0"]
 fn should_construct_the_rust_default_from_dart_without_arguments() {
     let output = drive(
+        CORE,
+        CONSTRUCTOR_DEFAULTS,
         include_str!("fixtures/dart_constructor_native/defaults.dart"),
         Some(include_str!("fixtures/dart_constructor_native/web.dart")),
     );
@@ -194,4 +205,18 @@ fn should_construct_ffi_classes_with_fallback_defaults() {
     run(root, "dart", &["run", "build_runner", "build"]);
     let output = run(root, "dart", &["run", "check.dart"]);
     assert!(output.ends_with("ffi_cases=10\n"), "{output}");
+}
+
+/// `legacy_constructor_fields` makes the later `u64`/`usize` fields omittable without
+/// `constructor_defaults`, through the `alef-field-fallback` marker the constructor rewrite reads.
+#[test]
+#[ignore = "requires Dart and flutter_rust_bridge_codegen 2.13.0"]
+fn should_omit_wide_integer_extension_fields_from_dart() {
+    let output = drive(
+        include_str!("fixtures/dart_constructor_native/extension_core.rs"),
+        "",
+        include_str!("fixtures/dart_constructor_native/extension.dart"),
+        None,
+    );
+    assert!(output.ends_with("extension_cases=2\n"), "{output}");
 }

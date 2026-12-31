@@ -193,7 +193,7 @@ fn render_one_method(
         .unwrap_or_else(|| class_name.to_string());
     let function_name = effective_function_name.as_str();
     let class_name_for_call = effective_class_name.as_str();
-    let result_var = call_config.effective_result_var();
+    let result_var = fixture.result_local(call_config, "kotlin");
     let recipe = crate::e2e::codegen::recipe::ResolvedE2eCallRecipe::resolve(lang, fixture, call_config, type_defs)
         .with_functions(functions);
     let args: &[crate::e2e::config::ArgMapping] = recipe.args;

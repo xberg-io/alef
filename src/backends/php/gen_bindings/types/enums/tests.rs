@@ -438,6 +438,33 @@ mod variant_constructor_tests {
     }
 
     #[test]
+    fn derived_deserialize_rejects_a_tag_no_variant_has() {
+        let mut enum_def = shape_enum();
+        enum_def.serde_tag = Some("type".to_string());
+
+        let generated = gen_flat_data_enum(&enum_def, &mapper(), None);
+
+        assert!(
+            generated.contains("deserialize_with = \"Shape::known_tag\""),
+            "{generated}"
+        );
+        assert!(
+            generated.contains("if matches!(tag.as_str(), \"\" | \"Circle\" | "),
+            "{generated}"
+        );
+    }
+
+    #[test]
+    fn inline_payload_deserialize_rejects_a_tag_no_variant_has() {
+        let generated = gen_flat_data_enum(&message_enum(), &mapper(), None);
+
+        assert!(
+            generated.contains("_ => return Err(D::Error::custom(\"unrecognised "),
+            "{generated}"
+        );
+    }
+
+    #[test]
     fn struct_variant_enum_keeps_the_derived_deserialize() {
         let generated = gen_flat_data_enum(&shape_enum(), &mapper(), None);
         assert!(
@@ -526,14 +553,14 @@ mod flat_data_enum_from_impls_tests {
     }
 
     #[test]
-    fn flat_enum_without_default_and_with_excluded_emits_unreachable() {
+    fn flat_enum_without_default_and_with_excluded_panics_with_the_unset_tag() {
         let enum_def = make_enum("Message", Some("role"), false, true);
         let generated = gen_flat_data_enum_from_impls(&enum_def, "crate", None);
 
         // When the enum has NO #[default] variant but HAS excluded variants,
         assert!(
-            generated.contains("_ => unreachable!(\"unrecognised tag for flat enum, not constructible from PHP\")"),
-            "Should emit unreachable!() fallback for enum with excluded variants but no default; got:\n{generated}"
+            generated.contains("_ => panic!(") && generated.contains(" set\"),") && !generated.contains("unreachable!"),
+            "Should emit a catchable panic fallback for enum with excluded variants but no default; got:\n{generated}"
         );
 
         assert!(
@@ -543,13 +570,13 @@ mod flat_data_enum_from_impls_tests {
     }
 
     #[test]
-    fn flat_enum_without_default_and_no_excluded_emits_unreachable() {
+    fn flat_enum_without_default_and_no_excluded_panics_with_the_unset_tag() {
         let enum_def = make_enum("SimpleEnum", Some("type"), false, false);
         let generated = gen_flat_data_enum_from_impls(&enum_def, "crate", None);
 
         assert!(
-            generated.contains("_ => unreachable!(\"unrecognised tag for flat enum, not constructible from PHP\")"),
-            "Should emit unreachable!() wildcard for &str match when core has no visible Default; got:\n{generated}"
+            generated.contains("_ => panic!(") && generated.contains(" set\"),") && !generated.contains("unreachable!"),
+            "Should emit a catchable panic wildcard for &str match when core has no visible Default; got:\n{generated}"
         );
         assert!(
             !generated.contains("_ => module::SimpleEnum::default()"),

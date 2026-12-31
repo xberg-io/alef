@@ -4,8 +4,9 @@ use super::types::{
     KTFMT_LINE_WIDTH, escape_kotlin_string, fits_single_line, kotlin_type_disambiguated, primitive_type_name,
 };
 use crate::backends::kotlin::gen_bindings::helpers::emit_kdoc_for_item;
+use crate::backends::kotlin::gen_bindings::object_wrapper::dto::kotlin_property_name_defeats_bean_introspection;
 use crate::backends::kotlin::gen_bindings::shared::{kotlin_field_name_with_type, to_screaming_snake};
-use crate::codegen::naming::wire_variant_value;
+use crate::codegen::naming::{field_is_flattened_json_map, wire_field_name, wire_variant_value};
 use crate::codegen::serde_enum_repr::SerdeEnumRepr;
 
 mod heterogeneous;
@@ -352,7 +353,7 @@ pub(crate) fn emit_enum(en: &EnumDef, out: &mut String, package: &str, text_type
                     out.push_str("    @com.fasterxml.jackson.databind.annotation.JsonSerialize(using = com.fasterxml.jackson.databind.JsonSerializer.None::class)\n");
                 }
 
-                let has_annotations = (needs_deserializer || needs_serializer) && emit_reset;
+                let mut has_annotations = (needs_deserializer || needs_serializer) && emit_reset;
                 let mut variant_field_strings: Vec<String> = Vec::with_capacity(visible_fields.len());
                 for (idx, f) in &visible_fields {
                     let ty_str = kotlin_type_disambiguated(&f.ty, f.optional, &variant_names, package);
@@ -369,7 +370,22 @@ pub(crate) fn emit_enum(en: &EnumDef, out: &mut String, package: &str, text_type
                         &variant.name,
                         visible_fields.len(),
                     );
-                    variant_field_strings.push(format!("val {name}: {ty_str}"));
+                    // A newtype variant's payload is flattened, so only struct variant fields have
+                    // wire names of their own. ~keep
+                    let annotations = if variant.is_tuple {
+                        Vec::new()
+                    } else {
+                        variant_field_annotations(en, f, &name)
+                    };
+                    has_annotations |= !annotations.is_empty();
+                    let annotations: String = annotations.iter().map(|line| format!("{line}\n        ")).collect();
+                    // Jackson fills the any-property bag after construction, so it starts empty. ~keep
+                    let (ty_str, default) = if field_is_flattened_json_map(f) {
+                        (format!("{}?", ty_str.trim_end_matches('?')), " = null")
+                    } else {
+                        (ty_str, "")
+                    };
+                    variant_field_strings.push(format!("{annotations}val {name}: {ty_str}{default}"));
                 }
 
                 let variant_prefix = format!("data class {}", variant.name);
@@ -446,6 +462,39 @@ pub(crate) fn emit_enum(en: &EnumDef, out: &mut String, package: &str, text_type
             emit_kotlin_heterogeneous_default_serializer(out, en);
         }
     }
+}
+
+/// The Jackson annotations of a struct variant field whose property is `name`, by the same rules
+/// as a data class field: a flattened map is the any-property bag, and a wire name is spelled out
+/// when serde renames it or Jackson's bean introspection would mangle it.
+fn variant_field_annotations(en: &EnumDef, field: &FieldDef, name: &str) -> Vec<String> {
+    if field_is_flattened_json_map(field) {
+        return [
+            "get:com.fasterxml.jackson.annotation.JsonAnyGetter",
+            "param:com.fasterxml.jackson.annotation.JsonAnySetter",
+        ]
+        .map(|annotation| format!("@{annotation}"))
+        .to_vec();
+    }
+    let renamed = field.serde_rename.is_some() || en.rename_all_fields.is_some();
+    if !renamed && !kotlin_property_name_defeats_bean_introspection(name) {
+        return Vec::new();
+    }
+    let wire = wire_field_name(
+        &field.name,
+        field.serde_rename.as_deref(),
+        en.rename_all_fields.as_deref(),
+    );
+    crate::backends::kotlin::template_env::render(
+        "json_property_annotation.jinja",
+        crate::alef_context! {
+            indent => "",
+            value => escape_kotlin_string(&wire),
+        },
+    )
+    .lines()
+    .map(str::to_owned)
+    .collect()
 }
 
 /// True when Jackson's declarative polymorphism — `@JsonTypeInfo` + `@JsonSubTypes` — expresses

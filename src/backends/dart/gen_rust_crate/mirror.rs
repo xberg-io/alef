@@ -79,15 +79,20 @@ pub(crate) fn emit_mirror_struct(out: &mut String, ty: &TypeDef, source_crate_na
     for field in binding_fields(&ty.fields) {
         let rust_ty = frb_rust_type(&field.ty, field.optional);
         emit_rust_doc(&field.doc, "    ", out);
+        let extension = ty.constructor_extension_value(field);
+        let marker = |value: String| {
+            let name =
+                crate::codegen::naming::public_field_name(crate::core::config::Language::Dart, &field.name, None);
+            serde_json::json!([ty.name, name, value]).to_string()
+        };
         out.push_str(&template_env::render(
             "rust_mirror_struct_field.jinja",
             crate::alef_context! {
                 field_name => field.name.as_str(),
                 rust_ty => rust_ty,
-                constructor_default => ty.constructor_extension_value(field).and_then(|_| super::super::constructor_defaults::frb_literal(field)),
-                constructor_metadata => ty.constructor_extension_value(field).and_then(|_| super::super::constructor_defaults::literal(field, super::super::field_defaults::Surface::Frb)).map(|value| {
-                    serde_json::json!([ty.name, crate::codegen::naming::public_field_name(crate::core::config::Language::Dart, &field.name, None), value]).to_string()
-                }),
+                constructor_default => extension.and_then(|_| super::super::constructor_defaults::frb_literal(field)),
+                constructor_metadata => extension.and_then(|_| super::super::constructor_defaults::literal(field, super::super::field_defaults::Surface::Frb)).map(&marker),
+                constructor_fallback => extension.and_then(|_| super::super::constructor_defaults::fallback(field, super::super::field_defaults::Surface::Frb)).map(&marker),
             },
         ));
     }
@@ -675,14 +680,17 @@ pub(super) mod tests {
         );
         assert!(out.contains("-> Option<i64>"), "{out}");
         assert!(
-            out.contains("real.retry_after().map(|x| x.as_millis() as i64)"),
+            out.contains("real.retry_after().map(|x| x.as_millis().try_into().unwrap_or(i64::MAX))"),
             "{out}"
         );
 
         let mut bare = String::new();
         emit_mirror_error(&mut bare, &duration_error(TypeRef::Duration), "demo");
         assert!(bare.contains("-> i64"), "{bare}");
-        assert!(bare.contains("real.retry_after().as_millis() as i64"), "{bare}");
+        assert!(
+            bare.contains("real.retry_after().as_millis().try_into().unwrap_or(i64::MAX)"),
+            "{bare}"
+        );
     }
 
     #[test]
@@ -714,7 +722,7 @@ pub(super) mod tests {
                 generated.contains(&format!("pub fn {expected}(&self)")),
                 "{fields:?}: {generated}"
             );
-            assert!(generated.contains("real.retry_after().map(|x| x.as_millis() as i64)"));
+            assert!(generated.contains("real.retry_after().map(|x| x.as_millis().try_into().unwrap_or(i64::MAX))"));
             for field in fields {
                 assert!(
                     generated.contains(&format!("{field}: i64")),
@@ -795,8 +803,8 @@ pub(super) mod tests {
             1,
             "{generated}"
         );
-        assert!(generated.contains("real.retry_after().as_millis() as i64"));
-        assert!(generated.contains("real.get_retry_after().as_millis() as i64"));
+        assert!(generated.contains("real.retry_after().as_millis().try_into().unwrap_or(i64::MAX)"));
+        assert!(generated.contains("real.get_retry_after().as_millis().try_into().unwrap_or(i64::MAX)"));
     }
 
     /// The regression this task fixes: an opaque wrapper's `inner` field names the host path

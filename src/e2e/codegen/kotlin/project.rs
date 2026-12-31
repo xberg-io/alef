@@ -1,6 +1,5 @@
 use crate::core::hash::{self, CommentStyle};
 use crate::core::template_versions::{maven, toolchain};
-use std::fmt::Write as FmtWrite;
 
 /// Render build.gradle.kts for the kotlin e2e project.
 pub(crate) fn render_build_gradle(
@@ -123,12 +122,9 @@ tasks.test {{
     val libPath = System.getProperty("native.lib.path") ?: "${{rootDir}}/../../target/release"
     systemProperty("java.library.path", libPath)
     systemProperty("jna.library.path", libPath)
-    // Panama FFI bindings are compiled with --enable-preview against the
-    // java.lang.foreign API, so the forked test worker must enable preview +
-    // native access — otherwise the worker JVM aborts before JUnit starts and
-    // Gradle reports a misleading "Gradle Test Executor N ... not in started or
-    // detached state". Mirrors the Maven surefire argLine.
-    jvmArgs("--enable-preview", "--enable-native-access=ALL-UNNAMED")
+    // The forked test worker loads the native library through java.lang.foreign, so it needs
+    // native access, as in the Maven surefire argLine.
+    jvmArgs("--enable-native-access=ALL-UNNAMED")
     // Resolve fixture paths (e.g. "docx/fake.docx") against the configured
     // test_documents dir. Guard on existence: Gradle test workers fail to fork if
     // workingDir points at a directory that does not exist.
@@ -313,43 +309,6 @@ class MockServerListener : LauncherSessionListener {{
     )
 }
 
-/// Render SutServerSetup.kt with JUnit 5 @BeforeAll fixture to set SUT_URL.
-pub(super) fn render_sut_server_setup_kt(kotlin_pkg_id: &str) -> String {
-    let header = hash::e2e_header(CommentStyle::DoubleSlash);
-
-    let mut out = String::new();
-    let _ = writeln!(out, "{}", header);
-    let _ = writeln!(out, "package {}.e2e", kotlin_pkg_id);
-    let _ = writeln!(out);
-    let _ = writeln!(out, "import org.junit.jupiter.api.BeforeAll");
-    let _ = writeln!(out);
-    let _ = writeln!(out, "/**");
-    let _ = writeln!(out, " * JUnit 5 setup that ensures SUT_URL is set before tests run.");
-    let _ = writeln!(out, " * Defaults to http://127.0.0.1:8007 if not already set.");
-    let _ = writeln!(out, " */");
-    let _ = writeln!(out, "class SutServerSetup {{");
-    let _ = writeln!(out, "    companion object {{");
-    let _ = writeln!(out, "        @BeforeAll");
-    let _ = writeln!(out, "        @JvmStatic");
-    let _ = writeln!(out, "        fun setupSutServer() {{");
-    let _ = writeln!(
-        out,
-        "            val existing = System.getenv(\"SUT_URL\") ?: System.getProperty(\"SUT_URL\")"
-    );
-    let _ = writeln!(out, "            val url = if (!existing.isNullOrEmpty()) {{");
-    let _ = writeln!(out, "                existing");
-    let _ = writeln!(out, "            }} else {{");
-    let _ = writeln!(out, "                \"http://127.0.0.1:8007\"");
-    let _ = writeln!(out, "            }}");
-    let _ = writeln!(out, "            System.setProperty(\"SUT_URL\", url)");
-    let _ = writeln!(out, "            println(\"Tests will use SUT at: $url\")");
-    let _ = writeln!(out, "        }}");
-    let _ = writeln!(out, "    }}");
-    let _ = writeln!(out, "}}");
-
-    out
-}
-
 #[cfg(test)]
 mod tests {
     use super::render_build_gradle;
@@ -386,6 +345,21 @@ mod tests {
             !annotations_line.contains(crate::core::template_versions::maven::JACKSON_E2E),
             "jackson-annotations must not reuse JACKSON_E2E's patch-versioned scheme, got:\n{annotations_line}"
         );
+    }
+
+    #[test]
+    fn test_worker_runs_without_preview_features() {
+        let out = render_build_gradle(
+            "sample_router",
+            "dev.sample_router",
+            "0.15.6",
+            crate::e2e::config::DependencyMode::Local,
+            false,
+            "../../test_documents",
+        );
+
+        assert!(out.contains("jvmArgs(\"--enable-native-access=ALL-UNNAMED\")"), "{out}");
+        assert!(!out.contains("--enable-preview"), "{out}");
     }
 
     /// #442: a non-default `[crates.e2e] alt_host` must be baked into the standalone

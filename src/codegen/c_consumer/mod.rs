@@ -19,6 +19,7 @@ mod trait_bridge;
 
 pub use service::{
     service_entrypoint_symbol, service_free_symbol, service_method_symbol, service_new_symbol, service_register_symbol,
+    service_set_handler_error_symbol,
 };
 pub use trait_bridge::{trait_clear_symbol, trait_register_symbol, trait_unregister_symbol};
 
@@ -84,6 +85,13 @@ pub fn handle_type(prefix: &str) -> String {
 /// Return the C spelling of the last-error code enum: `{Prefix}ErrorCode`.
 pub fn error_code_type(prefix: &str) -> String {
     format!("{}ErrorCode", prefix.to_pascal_case())
+}
+
+/// Return the symbol that releases a byte buffer written through the out-pointer triple.
+///
+/// Format: `{prefix}_free_bytes`.
+pub fn free_bytes_symbol(prefix: &str) -> String {
+    format!("{prefix}_free_bytes")
 }
 
 /// Whether a Rust type name already starts with the PascalCase `[ffi] prefix`, so prepending the
@@ -258,6 +266,11 @@ pub fn last_error_context_symbol(prefix: &str) -> String {
 /// Format: `{prefix}_last_error_variant`
 pub fn last_error_variant_symbol(prefix: &str) -> String {
     format!("{prefix}_last_error_variant")
+}
+
+/// Return the C symbol name for reading the error type that raised the last error.
+pub fn last_error_type_symbol(prefix: &str) -> String {
+    format!("{prefix}_last_error_type")
 }
 
 /// Return the C symbol name for reading one captured error-method value of the last error.

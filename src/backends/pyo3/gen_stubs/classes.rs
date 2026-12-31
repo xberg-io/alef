@@ -308,6 +308,16 @@ fn gen_type_init_stub(
 
     let shadowed = shadowed_builtins(typ, config);
 
+    let reexported = config.python.as_ref().map(|python| python.reexported_types.as_slice());
+    let mut public_dataclasses = crate::backends::pyo3::gen_bindings::natively_accepted_dataclasses(
+        api,
+        &config.dto,
+        reexported.unwrap_or_default(),
+    );
+    if public_dataclasses.contains(&typ.name) {
+        public_dataclasses.clear();
+    }
+
     let mut params: Vec<String> = fields
         .iter()
         .enumerate()
@@ -321,6 +331,7 @@ fn gen_type_init_stub(
             } else {
                 type_str
             };
+            let param_type = with_public_dataclasses(param_type, &f.ty, &public_dataclasses);
             let param_name = crate::backends::pyo3::gen_bindings::constructors::resolve_param_ident(
                 &f.name,
                 f.serde_rename.as_ref(),
@@ -377,6 +388,31 @@ fn gen_type_init_stub(
     }
 }
 
+/// `annotation` or the same with each public dataclass of the field spelled from `options`. The
+/// two are alternatives, not a union inside the container, so that a `list` or `dict` of native
+/// values still matches. ~keep
+fn with_public_dataclasses(annotation: String, ty: &TypeRef, public: &std::collections::BTreeSet<String>) -> String {
+    let (base, optional) = match annotation.strip_suffix(" | None") {
+        Some(base) => (base, " | None"),
+        None => (annotation.as_str(), ""),
+    };
+    let mut named = ahash::AHashSet::new();
+    crate::backends::pyo3::gen_bindings::types::collect_named_types(ty, &mut named);
+    let spelled = public
+        .iter()
+        .filter(|name| named.contains(*name))
+        .fold(base.to_owned(), |spelled, name| {
+            let word = regex::Regex::new(&format!(r"\b{name}\b")).expect("a type name is a valid pattern");
+            word.replace_all(&spelled, format!("options.{name}").as_str())
+                .into_owned()
+        });
+    if spelled == base {
+        annotation
+    } else {
+        format!("{base} | {spelled}{optional}")
+    }
+}
+
 fn cfg_present_for_pyo3_stub(cfg: &str) -> bool {
     let normalized: String = cfg.chars().filter(|c| !c.is_whitespace()).collect();
     if normalized == "not(target_arch=\"wasm32\")" {
@@ -401,8 +437,18 @@ pub(super) fn gen_enum_method_stubs(
     config: &ResolvedCrateConfig,
     capsule_names: &std::collections::HashSet<&str>,
 ) -> Vec<String> {
-    crate::backends::pyo3::enum_methods::exposed_enum_methods(enum_def, api, config)
-        .into_iter()
+    use crate::backends::pyo3::gen_bindings::method_conversions as conversions;
+    let owner = crate::core::ir::TypeDef {
+        name: enum_def.name.clone(),
+        methods: crate::backends::pyo3::enum_methods::exposed_enum_methods(enum_def, api, config),
+        ..Default::default()
+    };
+    // A wrapped method names the public types its wrapper accepts and returns. ~keep
+    let conversions = conversions::converted_methods(api, config);
+    let mut streaming = std::collections::HashMap::new();
+    conversions::stub_types_with_public_methods(vec![&owner], &conversions, &mut streaming)
+        .iter()
+        .flat_map(|typ| &typ.methods)
         .map(|method| {
             gen_method_stub(
                 method,
@@ -425,29 +471,25 @@ fn gen_method_stub(
     streaming_return_types: &std::collections::HashMap<(Option<String>, String), String>,
     owner_shadowed_builtins: &[&str],
 ) -> String {
-    let (required, optional): (Vec<_>, Vec<_>) = method.params.iter().partition(|p| !p.optional);
-
-    let mut params: Vec<String> = required
-        .iter()
-        .map(|p| {
-            let param_type = substitute_capsule_type(&python_type(&p.ty), capsule_names);
-            let param_type = qualify_parameter_type(&p.name, &param_type);
-            let param_type = qualify_shadowed_builtin_types(&param_type, owner_shadowed_builtins);
-            format!("{}: {}", p.name, param_type)
+    // Declaration order with the native signature's defaults: reordering would rebind positional
+    // calls (#1384). ~keep
+    let params: Vec<String> = crate::backends::pyo3::py_signature::python_signature_params(&method.params, |_| false)
+        .into_iter()
+        .map(|entry| {
+            let p = entry.param;
+            let type_str = substitute_capsule_type(&python_type(&p.ty), capsule_names);
+            let type_str = qualify_parameter_type(&p.name, &type_str);
+            let type_str = qualify_shadowed_builtin_types(&type_str, owner_shadowed_builtins);
+            if !entry.defaulted {
+                return format!("{}: {}", p.name, type_str);
+            }
+            if type_str.ends_with("| None") {
+                format!("{}: {type_str} = None", p.name)
+            } else {
+                format!("{}: {type_str} | None = None", p.name)
+            }
         })
         .collect();
-
-    params.extend(optional.iter().map(|p| {
-        let type_str = substitute_capsule_type(&python_type(&p.ty), capsule_names);
-        let type_str = qualify_parameter_type(&p.name, &type_str);
-        let type_str = qualify_shadowed_builtin_types(&type_str, owner_shadowed_builtins);
-        let param_type = if !type_str.ends_with("| None") {
-            format!("{} | None", type_str)
-        } else {
-            type_str
-        };
-        format!("{}: {} = None", p.name, param_type)
-    }));
 
     let streaming_key = (owner_type.map(str::to_string), method.name.clone());
     let is_streaming = streaming_return_types.contains_key(&streaming_key);

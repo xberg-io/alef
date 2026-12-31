@@ -12,7 +12,8 @@
 //! The binding then returns the updated `T`. Any other `&mut` DTO shape is rejected at
 //! generation time by [`reject_unsupported_writeback`] rather than emitted lossily.
 
-use crate::core::ir::{ParamDef, TypeRef};
+use crate::adapters::AdapterBodies;
+use crate::core::ir::{ParamDef, TypeDef, TypeRef};
 use ahash::AHashSet;
 
 /// Whether `param` is a `&mut T` parameter whose `T` is a non-opaque (serde DTO) named type.
@@ -126,5 +127,61 @@ pub fn reject_unsupported_writeback(
     Ok(())
 }
 
+/// Whether `param` borrows a DTO, or a list of DTOs, mutably.
+pub fn is_mut_dto_param(param: &ParamDef, opaque_types: &AHashSet<String>) -> bool {
+    let element = match &param.ty {
+        TypeRef::Vec(inner) => inner.as_ref(),
+        other => other,
+    };
+    param.is_ref && param.is_mut && matches!(element, TypeRef::Named(name) if !opaque_types.contains(name.as_str()))
+}
+
+/// Whether `param` is a `&mut` DTO shape that cannot be written back: a list, or an optional.
+pub fn is_unwritable_mut_dto_param(param: &ParamDef, opaque_types: &AHashSet<String>) -> bool {
+    is_mut_dto_param(param, opaque_types) && !is_writeback_param(param, opaque_types)
+}
+
+/// Fail for the first of `params` that `rejects` matches, naming it and `item`.
+pub fn reject_mut_dto_params(
+    item: &str,
+    params: &[ParamDef],
+    opaque_types: &AHashSet<String>,
+    rejects: fn(&ParamDef, &AHashSet<String>) -> bool,
+    alternative: &str,
+) -> anyhow::Result<()> {
+    if let Some(param) = params.iter().find(|p| rejects(p, opaque_types)) {
+        anyhow::bail!(
+            "`{item}` takes a `&mut` parameter (`{}`) that this binding cannot write back. Change the core \
+             signature to take the value by move and return it, or {alternative}.",
+            param.name,
+        );
+    }
+    Ok(())
+}
+
+/// [`reject_mut_dto_params`] for every method of `typ` that the backend generates a call for.
+pub fn reject_mut_dto_methods(
+    typ: &TypeDef,
+    opaque_types: &AHashSet<String>,
+    adapter_bodies: &AdapterBodies,
+    rejects: fn(&ParamDef, &AHashSet<String>) -> bool,
+) -> anyhow::Result<()> {
+    for method in typ.methods.iter().filter(|m| !m.binding_excluded && !m.sanitized) {
+        let item = format!("{}.{}", typ.name, method.name);
+        if !adapter_bodies.contains_key(&item) {
+            reject_mut_dto_params(
+                &item,
+                &method.params,
+                opaque_types,
+                rejects,
+                "give the method an adapter",
+            )?;
+        }
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod backend_tests;
 #[cfg(test)]
 mod tests;

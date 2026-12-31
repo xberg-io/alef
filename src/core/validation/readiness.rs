@@ -413,7 +413,7 @@ impl<'a> OpaqueTypes<'a> {
 
 fn is_named_ref_param(param: &crate::core::ir::ParamDef, opaque_names: &AHashSet<&str>) -> bool {
     // A string slice is lent from the owned vector by every call-argument builder. ~keep
-    if !param.is_ref || crate::codegen::str_slices::is_str_slice(param) {
+    if !param.is_ref || crate::codegen::shared::is_lent_in_call(param) {
         return false;
     }
     match &param.ty {

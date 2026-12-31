@@ -6,7 +6,11 @@
             }
             Throwable conversionFailure = null;
             try {
+                {% if has_secrets %}
+                return JsonUtil.readList(MAPPER, readCStringBytes(resultPtr), typeRef);
+{% else %}
                 return MAPPER.readValue(readCStringBytes(resultPtr), typeRef);
+{% endif %}
             } catch (Throwable failure) {
                 conversionFailure = failure;
                 throw failure;

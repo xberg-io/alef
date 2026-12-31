@@ -14,5 +14,9 @@
     void test{{ fn_name }}() throws Exception {
         // {{ description }}
         String baseUrl = System.getenv("SUT_URL");
-        if (baseUrl == null) baseUrl = "http://localhost:8000";
+        if (baseUrl == null) baseUrl = System.getProperty("SUT_URL", System.getProperty("mockServerUrl"));
+        if (baseUrl == null) baseUrl = System.getenv("MOCK_SERVER_URL");
+        if (baseUrl == null) {
+            throw new IllegalStateException("SUT_URL is not set: start the server under test or export its address");
+        }
 {% endif %}

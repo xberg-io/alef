@@ -1,0 +1,2 @@
+{% for name in imports %}const {{ name }} = @import("{{ module_name }}.zig").{{ name }};
+{% endfor %}

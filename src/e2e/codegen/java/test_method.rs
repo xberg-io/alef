@@ -177,7 +177,7 @@ pub(super) fn render_test_method(
         .cloned()
         .unwrap_or_else(|| call_config.function.to_lower_camel_case());
     let function_name = effective_function_name.as_str();
-    let result_var = call_config.effective_result_var();
+    let result_var = fixture.result_local(call_config, "java");
     let recipe = crate::e2e::codegen::recipe::ResolvedE2eCallRecipe::resolve(lang, fixture, call_config, type_defs)
         .with_functions(functions);
     let target_params = recipe.target_params(lang);

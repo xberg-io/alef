@@ -574,7 +574,14 @@ fn converted_param(param: &ParamDef, promoted: bool, index: usize) -> Option<(St
     } else {
         param.name.clone()
     };
-    let converted = apply_newtype_to_core(&source, &param.ty, param.optional && !promoted, wrapper);
+    let effective = ParamDef {
+        optional: param.optional && !promoted,
+        ..param.clone()
+    };
+    let converted = match root_optional_transparent_constructor(wrapper) {
+        Some(constructor) => format!("({source}).map({constructor})"),
+        None => crate::codegen::conversions::helpers::apply_param_newtype_to_core(&source, &effective)?,
+    };
     if !param.is_ref {
         return Some((String::new(), converted));
     }
@@ -582,8 +589,7 @@ fn converted_param(param: &ParamDef, promoted: bool, index: usize) -> Option<(St
     let mutable = if param.is_mut { "mut " } else { "" };
     let binding = format!("let {mutable}{local} = {converted};\n        ");
     let argument = match (param.optional && !promoted, param.is_mut) {
-        (true, true) => format!("{local}.as_mut()"),
-        (true, false) => format!("{local}.as_ref()"),
+        (true, _) => format!("{local}.{}()", param.optional_borrow()),
         (false, true) => format!("&mut {local}"),
         (false, false) => format!("&{local}"),
     };

@@ -1,8 +1,9 @@
 //! Conversions between the facade's Dart types and the ones flutter_rust_bridge declares.
 //!
-//! The bridge crate widens every integer but `u64` to `i64`, and carries a `Duration` as `i64`
-//! milliseconds. flutter_rust_bridge declares both as `PlatformInt64`: an `int` natively, a
-//! `BigInt` on web. The facade's own types are `int` and `Duration` on every platform.
+//! The bridge crate carries `u64` and `usize` as `u64`, widens every other integer to `i64`, and
+//! carries a `Duration` as `i64` milliseconds. flutter_rust_bridge declares the `i64` values as
+//! `PlatformInt64`: an `int` natively, a `BigInt` on web. The facade shows those as `int` and
+//! `Duration` on every platform.
 
 use crate::backends::dart::type_map::dart_primitive_is_bigint;
 use crate::core::ir::{PrimitiveType, TypeRef};

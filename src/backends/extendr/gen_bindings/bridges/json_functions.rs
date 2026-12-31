@@ -1,7 +1,9 @@
+use crate::backends::extendr::gen_bindings::json_bridge::is_json_map;
 use crate::backends::extendr::template_env;
 use crate::codegen::generators::RustBindingConfig;
+use crate::codegen::generators::binding_helpers::decoded_map_argument;
 use crate::codegen::type_mapper::TypeMapper;
-use crate::core::ir::{FunctionDef, TypeRef};
+use crate::core::ir::{FunctionDef, ParamDef, TypeRef};
 use ahash::AHashSet;
 
 pub fn return_type_needs_json(
@@ -32,6 +34,24 @@ pub fn return_type_needs_json(
             _ => false,
         },
         _ => false,
+    }
+}
+
+fn json_map_signature(param: &ParamDef) -> String {
+    let ty = if param.optional { "Option<String>" } else { "String" };
+    format!("{}: {ty}", param.name)
+}
+
+/// Decode the map from JSON text into the standard map of the core's own values.
+fn json_map_preamble(param: &ParamDef, err_map: &str) -> String {
+    let name = &param.name;
+    let map = "std::collections::HashMap<String, _>";
+    if param.optional {
+        format!(
+            "let {name}: Option<{map}> = {name}.map(|json| serde_json::from_str(&json)).transpose(){err_map}?;\n    "
+        )
+    } else {
+        format!("let {name}: {map} = serde_json::from_str(&{name}){err_map}?;\n    ")
     }
 }
 
@@ -110,7 +130,10 @@ pub fn gen_extendr_json_bridged_function(
                             && !enum_names.contains(n.as_str())
                             && !extendr_incompatible_types.contains(n.as_str()))))
                     && (param.optional || !cfg.named_non_opaque_params_by_ref || return_type_requires_json));
-        if needs_json_vec {
+        if is_json_map(param) {
+            sig_params.push(json_map_signature(param));
+            body_preamble.push_str(&json_map_preamble(param, err_map));
+        } else if needs_json_vec {
             let (core_ty_path, is_optional) = match &param.ty {
                 TypeRef::Vec(inner) => match inner.as_ref() {
                     TypeRef::Named(n) => (format!("{core_import}::{n}"), false),
@@ -305,83 +328,91 @@ pub fn gen_extendr_json_bridged_function(
         .params
         .iter()
         .map(|param| {
-            let needs_json = match &param.ty {
-                TypeRef::Vec(inner) => match inner.as_ref() {
-                    TypeRef::Named(_n) => true,
+            let argument = {
+                if is_json_map(param)
+                    && let Some(argument) = decoded_map_argument(param, &param.name, false)
+                {
+                    return argument;
+                }
+                let needs_json = match &param.ty {
+                    TypeRef::Vec(inner) => match inner.as_ref() {
+                        TypeRef::Named(_n) => true,
+                        _ => false,
+                    },
                     _ => false,
-                },
-                _ => false,
-            };
-            let needs_json_enum = matches!(&param.ty, TypeRef::Named(n)
+                };
+                let needs_json_enum = matches!(&param.ty, TypeRef::Named(n)
                 if enum_names.contains(n.as_str()))
-                || matches!(&param.ty, TypeRef::Optional(inner)
+                    || matches!(&param.ty, TypeRef::Optional(inner)
                     if matches!(inner.as_ref(), TypeRef::Named(n) if enum_names.contains(n.as_str())));
-            let is_named_incompatible = matches!(&param.ty, TypeRef::Named(n)
+                let is_named_incompatible = matches!(&param.ty, TypeRef::Named(n)
                 if extendr_incompatible_types.contains(n.as_str()));
-            let needs_json_struct = !needs_json_enum
-                && (is_named_incompatible
-                    || (matches!(&param.ty, TypeRef::Named(n)
+                let needs_json_struct = !needs_json_enum
+                    && (is_named_incompatible
+                        || (matches!(&param.ty, TypeRef::Named(n)
                         if !opaque_types.contains(n.as_str())
                             && !enum_names.contains(n.as_str())
                             && !extendr_incompatible_types.contains(n.as_str()))
-                        || matches!(&param.ty, TypeRef::Optional(inner)
+                            || matches!(&param.ty, TypeRef::Optional(inner)
                         if matches!(inner.as_ref(), TypeRef::Named(n)
                             if !opaque_types.contains(n.as_str())
                                 && !enum_names.contains(n.as_str())
                                 && !extendr_incompatible_types.contains(n.as_str()))))
-                        && (param.optional || !cfg.named_non_opaque_params_by_ref || return_type_requires_json));
-            if needs_json {
-                if param.optional && param.is_ref {
-                    format!("{}_core.as_deref()", param.name)
-                } else if param.optional {
-                    format!("{}_core", param.name)
-                } else if param.is_mut {
-                    format!("&mut {}_core", param.name)
-                } else if param.is_ref {
-                    format!("&{}_core", param.name)
-                } else {
-                    format!("{}_core", param.name)
-                }
-            } else if needs_json_struct || needs_json_enum {
-                if param.optional && param.is_ref {
-                    format!("{}_core.as_ref()", param.name)
-                } else if param.optional {
-                    format!("{}_core", param.name)
-                } else if param.is_mut {
-                    format!("&mut {}_core", param.name)
-                } else if param.is_ref {
-                    format!("&{}_core", param.name)
-                } else {
-                    format!("{}_core", param.name)
-                }
-            } else if matches!(&param.ty, TypeRef::Named(n) if !opaque_types.contains(n.as_str())) {
-                if cfg.named_non_opaque_params_by_ref && !param.optional {
-                    if param.is_ref {
+                            && (param.optional || !cfg.named_non_opaque_params_by_ref || return_type_requires_json));
+                if needs_json {
+                    if param.optional && param.is_ref {
+                        format!("{}_core.as_deref()", param.name)
+                    } else if param.optional {
+                        format!("{}_core", param.name)
+                    } else if param.is_mut {
+                        format!("&mut {}_core", param.name)
+                    } else if param.is_ref {
                         format!("&{}_core", param.name)
                     } else {
                         format!("{}_core", param.name)
                     }
-                } else if param.optional {
-                    if param.is_ref {
+                } else if needs_json_struct || needs_json_enum {
+                    if param.optional && param.is_ref {
                         format!("{}_core.as_ref()", param.name)
+                    } else if param.optional {
+                        format!("{}_core", param.name)
+                    } else if param.is_mut {
+                        format!("&mut {}_core", param.name)
+                    } else if param.is_ref {
+                        format!("&{}_core", param.name)
                     } else {
                         format!("{}_core", param.name)
                     }
-                } else if param.is_mut {
-                    format!("&mut {}_core", param.name)
-                } else if param.is_ref {
-                    format!("&{}_core", param.name)
+                } else if matches!(&param.ty, TypeRef::Named(n) if !opaque_types.contains(n.as_str())) {
+                    if cfg.named_non_opaque_params_by_ref && !param.optional {
+                        if param.is_ref {
+                            format!("&{}_core", param.name)
+                        } else {
+                            format!("{}_core", param.name)
+                        }
+                    } else if param.optional {
+                        if param.is_ref {
+                            format!("{}_core.as_ref()", param.name)
+                        } else {
+                            format!("{}_core", param.name)
+                        }
+                    } else if param.is_mut {
+                        format!("&mut {}_core", param.name)
+                    } else if param.is_ref {
+                        format!("&{}_core", param.name)
+                    } else {
+                        format!("{}_core", param.name)
+                    }
                 } else {
-                    format!("{}_core", param.name)
+                    gen_call_args_cfg(
+                        std::slice::from_ref(param),
+                        opaque_types,
+                        cfg.cast_uints_to_i32,
+                        cfg.cast_large_ints_to_f64,
+                    )
                 }
-            } else {
-                gen_call_args_cfg(
-                    std::slice::from_ref(param),
-                    opaque_types,
-                    cfg.cast_uints_to_i32,
-                    cfg.cast_large_ints_to_f64,
-                )
-            }
+            };
+            crate::codegen::borrow_shapes::rewrap(param, opaque_types, argument)
         })
         .collect();
     let final_call_args_str = final_call_args.join(", ");
@@ -406,7 +437,8 @@ pub fn gen_extendr_json_bridged_function(
                 || !opaque_types.contains(n.as_str()))),
         _ => false,
     });
-    let effectively_fallible = func.error_type.is_some() || params_need_json_deserialize;
+    let effectively_fallible =
+        func.error_type.is_some() || params_need_json_deserialize || func.params.iter().any(is_json_map);
 
     let (ret_type, result_convert, wrap_in_result_closure) = match &func.return_type {
         TypeRef::Optional(inner) if matches!(inner.as_ref(), TypeRef::Named(_)) => {

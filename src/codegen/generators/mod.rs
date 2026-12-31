@@ -520,6 +520,7 @@ pub use binding_helpers::{
     gen_serde_let_bindings, gen_unimplemented_body, has_named_params, is_simple_non_opaque_param, wrap_return,
     wrap_return_with_mutex, wrap_return_with_mutex_mapped,
 };
+pub(crate) use binding_helpers::{map_values_argument, named_map_argument};
 pub use dto_coercion::{
     CoercibleShape, PYO3_DTO_COERCE_HELPER, coercible_payload, data_enum_needs_dto_coercion,
     pyo3_wire_schema_const_name,
@@ -533,10 +534,12 @@ pub use enums::{
     enum_has_data_variants, enum_has_sanitized_fields, gen_enum, gen_pyo3_data_enum, gen_pyo3_data_enum_with_coercion,
     gen_pyo3_data_enum_with_mapper,
 };
+pub(crate) use functions::takes_serde_path;
 pub use functions::{
     collect_explicit_core_imports, collect_trait_imports, gen_function, gen_function_with_mutex,
     has_unresolved_trait_methods,
 };
+pub(crate) use methods::opaque_method_can_delegate;
 pub use methods::{
     gen_constructor, gen_constructor_with_renames, gen_impl_block, gen_impl_block_with_renames, gen_method,
     gen_opaque_constructor, gen_opaque_impl_block, gen_static_method, is_trait_method_name,

@@ -65,6 +65,9 @@ pub struct WriteReport {
     /// Reported rather than silent for the same reason `refused_paths` is: a run that wrote
     /// nothing because 17 paths were declared must say so. See [`report_user_owned_skips`]. ~keep
     pub user_owned_paths: std::collections::BTreeSet<std::path::PathBuf>,
+    /// Files alef owns that already held this run's render, licence copies excluded. An earlier
+    /// failed format can have left them unformatted.
+    pub unchanged_owned_paths: std::collections::BTreeSet<std::path::PathBuf>,
     /// The subset of [`Self::refused_paths`] that
     /// [`crate::cli::commands::adopt::is_create_once_seed`] classifies as a create-once seed --
     /// the identical predicate `alef adopt` gates `--clobber-create-once-seeds` on, asked by the

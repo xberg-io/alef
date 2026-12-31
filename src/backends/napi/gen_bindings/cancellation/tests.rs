@@ -49,7 +49,8 @@ fn every_async_export_gets_a_sibling_that_drops_its_future() {
     let source = generated();
     for expected in [
         "pub async fn __alef_cancellable_run(&self, input: String, alef_cancellation: &AlefCancellation) -> Result<String> {",
-        "alef_cancellable(alef_cancellation.clone(), async move { self.run(input).await }).await",
+        "alef_cancellable(alef_cancellation.clone(), alef_boxed(move || async move { self.run(input).await })).await",
+        "#[inline(never)]\nfn alef_boxed<F>(work: impl FnOnce() -> F) -> std::pin::Pin<Box<F>> {\n    Box::pin(work())\n}",
         "pub async fn __alef_cancellable_create(alef_cancellation: &AlefCancellation) -> napi::Result<JsWorker> {",
         "async move { Ok(Self::create().await) }",
         "#[cfg(feature = \"net\")]\n#[allow(clippy::missing_errors_doc)]\n#[napi(js_name = \"__alefCancellable_fetchAll\")]",

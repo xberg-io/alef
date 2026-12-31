@@ -73,6 +73,39 @@ fn find_contract<'a>(api: &'a ApiSurface, trait_name: &str) -> Option<&'a Handle
     api.handler_contracts.iter().find(|c| c.trait_name == trait_name)
 }
 
+/// The mirror types the service signatures name, which the crate root declares.
+fn mirror_imports(api: &ApiSurface) -> Vec<&str> {
+    let names: BTreeSet<&str> = api
+        .services
+        .iter()
+        .flat_map(|service| {
+            let registrations = service.registrations.iter().flat_map(|reg| {
+                reg.metadata_params
+                    .iter()
+                    .chain(reg.variants.iter().flat_map(|variant| variant.signature_params.iter()))
+            });
+            let wrappers = service
+                .registrations
+                .iter()
+                .flat_map(|reg| reg.variants.iter())
+                .filter_map(|variant| variant.wrapper_call.as_ref())
+                .map(|call| call.wrapper_type_name.as_str());
+            let methods = service.configurators.iter().flat_map(|method| method.params.iter());
+            let entrypoints = service.entrypoints.iter().flat_map(|ep| ep.params.iter());
+            registrations
+                .chain(methods)
+                .chain(entrypoints)
+                .filter_map(|param| match &param.ty {
+                    TypeRef::Named(name) => Some(name.as_str()),
+                    _ => None,
+                })
+                .chain(wrappers)
+                .collect::<Vec<_>>()
+        })
+        .collect();
+    names.into_iter().collect()
+}
+
 /// Generate the Rust source for FRB-bridged service owners and handlers.
 ///
 /// For each service this emits:
@@ -85,7 +118,7 @@ pub fn gen_service_rust(api: &ApiSurface, config: &ResolvedCrateConfig) -> Strin
 
     out.push_str(&crate::backends::dart::template_env::render(
         "service_api/file_header.rs.jinja",
-        crate::alef_context! {},
+        crate::alef_context! { imports => mirror_imports(api) },
     ));
     out.push_str("\n\n");
 
@@ -289,6 +322,7 @@ fn gen_service_owner(out: &mut String, service: &ServiceDef, api: &ApiSurface, _
                 method_params => method_params.as_str(),
                 configurator_params => configurator_params,
                 is_owned => is_owned,
+                fallible => config.error_type.is_some(),
             },
         ));
         out.push('\n');
@@ -328,6 +362,7 @@ fn gen_service_owner(out: &mut String, service: &ServiceDef, api: &ApiSurface, _
                 metadata_params => metadata_params,
                 bridge_name => bridge_name.as_str(),
                 trait_path => trait_path.as_str(),
+                fallible => reg.error_type.is_some(),
             },
         ));
         out.push('\n');

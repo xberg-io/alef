@@ -210,8 +210,8 @@ pub(crate) fn migrate_poly_toml_drop_unrunnable_snapshot_hooks(base_dir: &Path) 
     Ok(true)
 }
 
-/// Remove the table poly 0.40 made obsolete: `[engines.rumdl.lang.markdown.format]`, whose rule
-/// list makes poly warn and skip fences and front matter. Returns the rewritten file, or `None` when
+/// Remove `[engines.rumdl.lang.markdown.format]`, whose rule list makes poly 0.40 warn and skip
+/// fences and front matter. Returns the rewritten file, or `None` when
 /// there is nothing to remove.
 ///
 /// A format table that is not one alef wrote is the consumer's and stays, as does every `[tools.*]`
@@ -246,8 +246,12 @@ fn is_alef_rumdl_format_table(format: &toml_edit::Table) -> bool {
             })
 }
 
-/// [`drop_obsolete_poly_tables`] applied to the repo-root `poly.toml` under `base_dir`.
+/// [`drop_obsolete_poly_tables`] applied to the repo-root `poly.toml` under `base_dir`. A project
+/// with MkDocs-style pages keeps the table: see [`super::poly_mkdocs`].
 pub(crate) fn migrate_poly_toml_drop_obsolete_tables(base_dir: &Path) -> anyhow::Result<bool> {
+    if super::poly_mkdocs::uses_mkdocs_blocks(base_dir) {
+        return Ok(false);
+    }
     let path = crate::cli::pipeline::generate::write::contained_output_path(base_dir, POLY_CONFIG_RELATIVE.as_ref())?;
     let Some(migrated) = std::fs::read_to_string(&path)
         .ok()

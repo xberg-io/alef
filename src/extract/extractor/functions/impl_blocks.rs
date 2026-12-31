@@ -1,8 +1,8 @@
-use crate::core::ir::{ApiSurface, DefaultValue, MethodDef, TypeDef, UnsupportedPublicItem};
+use crate::core::ir::{ApiSurface, MethodDef, TypeDef, UnsupportedPublicItem};
 use ahash::AHashMap;
 
 use super::super::defaults::{
-    ConstructorIndex, FreeFunctionIndex, extract_default_values, fold_constant_default_functions,
+    ConstLookup, ConstructorIndex, FreeFunctionIndex, extract_default_values, fold_constant_default_functions,
 };
 use super::super::helpers::{build_rust_path, extract_binding_exclusion_reason, extract_cfg_condition, is_test_gated};
 use super::extract_method;
@@ -107,7 +107,7 @@ pub(crate) fn extract_impl_block(
     type_index: &AHashMap<String, usize>,
     binding_excluded_type_names: &ahash::AHashSet<String>,
     result_wrapping_aliases: &ahash::AHashSet<String>,
-    literal_consts: &AHashMap<String, DefaultValue>,
+    literal_consts: &dyn ConstLookup,
     constructors: &ConstructorIndex<'_>,
     free_functions: &FreeFunctionIndex<'_>,
 ) {
@@ -432,7 +432,7 @@ fn extract_trait_impl_methods(
     surface: &mut ApiSurface,
     type_index: &AHashMap<String, usize>,
     result_wrapping_aliases: &ahash::AHashSet<String>,
-    literal_consts: &AHashMap<String, DefaultValue>,
+    literal_consts: &dyn ConstLookup,
     impl_cfg: Option<&str>,
     constructors: &ConstructorIndex<'_>,
     free_functions: &FreeFunctionIndex<'_>,

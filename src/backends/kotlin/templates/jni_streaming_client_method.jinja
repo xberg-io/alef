@@ -2,6 +2,7 @@
     fun {{ method_name }}({{ params }}): kotlinx.coroutines.flow.Flow<{{ item_type }}> = kotlinx.coroutines.flow.callbackFlow {
         val mapper = com.fasterxml.jackson.databind.ObjectMapper()
             .registerModule(com.fasterxml.jackson.datatype.jdk8.Jdk8Module())
+{{ byte_array_module }}
             .findAndRegisterModules()
             .setPropertyNamingStrategy(com.fasterxml.jackson.databind.PropertyNamingStrategies.SNAKE_CASE)
         val streamHandle: Long = withContext(Dispatchers.IO) {
@@ -15,7 +16,7 @@
                     {{ bridge_name }}.{{ jni_next }}(streamHandle)
                 }
                 if (chunkJson == null) break
-                val chunk = mapper.readValue(chunkJson, {{ item_type }}::class.java)
+                val chunk = {{ read }}
                 send(chunk)
             }
             close()

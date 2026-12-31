@@ -2,6 +2,7 @@ use crate::adapters::AdapterBodies;
 use crate::backends::php::type_map::PhpMapper;
 use crate::codegen::doc_emission;
 use crate::codegen::generators;
+use crate::codegen::generators::binding_helpers::apply_return_newtype_unwrap;
 use crate::codegen::shared;
 use crate::codegen::type_mapper::TypeMapper;
 use crate::core::config::TraitBridgeConfig;
@@ -102,7 +103,7 @@ pub(crate) fn gen_instance_method(
                 format!("{core_call}{PHP_ERR_CONV}?;\n    Ok(Self {{ inner: self.inner.clone() }})")
             } else {
                 let wrap = php_wrap_return(
-                    "result",
+                    &apply_return_newtype_unwrap("result", &method.return_newtype_wrapper),
                     &method.return_type,
                     type_name,
                     opaque_types,
@@ -125,7 +126,7 @@ pub(crate) fn gen_instance_method(
             format!("{core_call};\n    Self {{ inner: self.inner.clone() }}")
         } else {
             php_wrap_return(
-                &core_call,
+                &apply_return_newtype_unwrap(&core_call, &method.return_newtype_wrapper),
                 &method.return_type,
                 type_name,
                 opaque_types,
@@ -139,7 +140,7 @@ pub(crate) fn gen_instance_method(
         }
     } else if is_opaque {
         let let_bindings = gen_php_named_let_bindings(&method.params, opaque_types, enum_names, core_import, None);
-        let call_args = gen_php_call_args_with_let_bindings(&method.params, opaque_types, mutex_types);
+        let call_args = gen_php_call_args_with_let_bindings(&method.params, opaque_types, enum_names, mutex_types);
         let needs_lock = mutex_types.contains(type_name);
         let core_call = if needs_lock {
             format!("self.inner.lock().unwrap().{}({})", method.name, call_args)
@@ -176,7 +177,7 @@ pub(crate) fn gen_instance_method(
                 format!("{let_bindings}{core_call}{PHP_ERR_CONV}?;\n    Ok(Self {{ inner: self.inner.clone() }})")
             } else {
                 let wrap = php_wrap_return(
-                    "result",
+                    &apply_return_newtype_unwrap("result", &method.return_newtype_wrapper),
                     &method.return_type,
                     type_name,
                     opaque_types,
@@ -202,7 +203,7 @@ pub(crate) fn gen_instance_method(
             format!(
                 "{let_bindings}{}",
                 php_wrap_return(
-                    &core_call,
+                    &apply_return_newtype_unwrap(&core_call, &method.return_newtype_wrapper),
                     &method.return_type,
                     type_name,
                     opaque_types,
@@ -498,7 +499,7 @@ pub(crate) fn gen_static_method(
             matches!(&method.return_type, TypeRef::Named(n) if mapper.debug_enum_names.contains(n.as_str()));
         if method.error_type.is_some() {
             if is_enum_return {
-                format!("{core_call}.map(|val| format!(\"{{:?}}\", val)).map_err(alef_php_err)")
+                format!("{core_call}.map(|val| AlefVariantName::alef_variant_name(&val)).map_err(alef_php_err)")
             } else {
                 let wrap = php_wrap_return(
                     "val",
@@ -519,7 +520,7 @@ pub(crate) fn gen_static_method(
                 }
             }
         } else if is_enum_return {
-            format!("format!(\"{{:?}}\", {core_call})")
+            format!("AlefVariantName::alef_variant_name(&{core_call})")
         } else {
             php_wrap_return(
                 &core_call,
@@ -713,7 +714,8 @@ fn gen_function_body(
             core_import,
             type_sets.type_paths,
         );
-        let raw_call_args = gen_php_call_args_with_let_bindings(&promoted_params, type_sets.opaque, mutex_types);
+        let raw_call_args =
+            gen_php_call_args_with_let_bindings(&promoted_params, type_sets.opaque, type_sets.enums, mutex_types);
         let raw_call_args = apply_default_param_substitutions(&raw_call_args, &promoted_params, &promoted_names);
         let call_args = apply_bridge_none_substitutions(&raw_call_args, func, &bridge_names);
         let core_fn_path = {
@@ -750,7 +752,7 @@ fn gen_function_body(
                 )
             } else {
                 let wrap = php_wrap_return(
-                    "result",
+                    &apply_return_newtype_unwrap("result", &func.return_newtype_wrapper),
                     &func.return_type,
                     "",
                     type_sets.opaque,
@@ -782,7 +784,7 @@ fn gen_function_body(
             )
         } else {
             let wrapped_call = php_wrap_return(
-                &core_call,
+                &apply_return_newtype_unwrap(&core_call, &func.return_newtype_wrapper),
                 &func.return_type,
                 "",
                 type_sets.opaque,
@@ -833,7 +835,8 @@ fn gen_function_body(
                 type_sets.type_paths,
             )
         };
-        let raw_call_args = gen_php_call_args_with_let_bindings(&promoted_params, type_sets.opaque, mutex_types);
+        let raw_call_args =
+            gen_php_call_args_with_let_bindings(&promoted_params, type_sets.opaque, type_sets.enums, mutex_types);
         let raw_call_args = apply_default_param_substitutions(&raw_call_args, &promoted_params, &promoted_names);
         let call_args = apply_bridge_none_substitutions(&raw_call_args, func, &bridge_names);
         let core_fn_path = {
@@ -879,7 +882,7 @@ fn gen_function_body(
             }
         } else if func.error_type.is_some() {
             let wrap = php_wrap_return(
-                "result",
+                &apply_return_newtype_unwrap("result", &func.return_newtype_wrapper),
                 &func.return_type,
                 "",
                 type_sets.opaque,
@@ -901,7 +904,7 @@ fn gen_function_body(
             )
         } else {
             let wrapped_call = php_wrap_return(
-                &core_call,
+                &apply_return_newtype_unwrap(&core_call, &func.return_newtype_wrapper),
                 &func.return_type,
                 "",
                 type_sets.opaque,

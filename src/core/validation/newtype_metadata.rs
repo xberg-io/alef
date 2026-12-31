@@ -19,6 +19,7 @@ pub(super) fn newtype_metadata_diagnostics(api: &ApiSurface) -> Vec<ValidationDi
                 api,
                 &format!("{}::{}", typ.rust_path, method.name),
                 method,
+                &method_remedy(&typ.name, &method.name),
                 &mut diagnostics,
             );
         }
@@ -43,6 +44,7 @@ pub(super) fn newtype_metadata_diagnostics(api: &ApiSurface) -> Vec<ValidationDi
                 api,
                 &format!("{}::{}", enum_def.rust_path, method.name),
                 method,
+                &method_remedy(&enum_def.name, &method.name),
                 &mut diagnostics,
             );
         }
@@ -64,6 +66,7 @@ pub(super) fn newtype_metadata_diagnostics(api: &ApiSurface) -> Vec<ValidationDi
                 api,
                 &format!("{}::{}", error.rust_path, method.name),
                 method,
+                &error_method_remedy(&error.name),
                 &mut diagnostics,
             );
         }
@@ -82,6 +85,7 @@ fn validate_function(
             &format!("{} parameter `{}`", function.rust_path, param.name),
             param,
             !function.binding_excluded,
+            "",
             diagnostics,
         );
     }
@@ -100,9 +104,21 @@ fn validate_function(
             &return_path,
             function.returns_ref,
             function.return_newtype_wrapper.as_deref(),
+            "",
             diagnostics,
         );
     }
+}
+
+/// The CLI prints a diagnostic's reason and not its suggested fix, so the remedy has to be in the
+/// reason. ~keep
+fn method_remedy(type_name: &str, method_name: &str) -> String {
+    format!("; exclude it crate-wide with `[crates.exclude] methods = [\"{type_name}.{method_name}\"]`")
+}
+
+/// `[crates.exclude] methods` does not reach the methods of an error type. ~keep
+fn error_method_remedy(type_name: &str) -> String {
+    format!("; exclude its error type crate-wide with `[crates.exclude] types = [\"{type_name}\"]`")
 }
 
 fn validate_field(
@@ -164,6 +180,7 @@ fn validate_param(
     item_path: &str,
     param: &ParamDef,
     enforce_supported_surface: bool,
+    remedy: &str,
     diagnostics: &mut Vec<ValidationDiagnostic>,
 ) {
     validate_slot(
@@ -175,17 +192,24 @@ fn validate_param(
         diagnostics,
     );
     if enforce_supported_surface && param.is_ref && param.is_mut {
-        validate_mutable_param(api, item_path, param.newtype_wrapper.as_deref(), diagnostics);
+        validate_mutable_param(api, item_path, param.newtype_wrapper.as_deref(), remedy, diagnostics);
     }
 }
 
-fn validate_method(api: &ApiSurface, item_path: &str, method: &MethodDef, diagnostics: &mut Vec<ValidationDiagnostic>) {
+fn validate_method(
+    api: &ApiSurface,
+    item_path: &str,
+    method: &MethodDef,
+    remedy: &str,
+    diagnostics: &mut Vec<ValidationDiagnostic>,
+) {
     for param in &method.params {
         validate_param(
             api,
             &format!("{item_path} parameter `{}`", param.name),
             param,
             !method.binding_excluded,
+            remedy,
             diagnostics,
         );
     }
@@ -203,6 +227,7 @@ fn validate_method(api: &ApiSurface, item_path: &str, method: &MethodDef, diagno
             &format!("{item_path} return"),
             method.returns_ref,
             method.return_newtype_wrapper.as_deref(),
+            remedy,
             diagnostics,
         );
     }
@@ -213,6 +238,7 @@ fn validate_borrowed_return(
     item_path: &str,
     returns_ref: bool,
     encoded: Option<&str>,
+    remedy: &str,
     diagnostics: &mut Vec<ValidationDiagnostic>,
 ) {
     if !returns_ref || !is_explicit_wrapper(encoded) {
@@ -222,8 +248,7 @@ fn validate_borrowed_return(
         ValidationCode::InvalidNewtypeMetadata,
         api.crate_name.clone(),
         Some(item_path.to_string()),
-        "borrowed transparent-wrapper return is unsupported because its configured `into` operation consumes the wrapper"
-            .to_string(),
+        format!("borrowed transparent-wrapper return is unsupported because its configured `into` operation consumes the wrapper{remedy}"),
         "return an owned wrapper value or exclude this item from generated bindings".to_string(),
     ));
 }
@@ -232,6 +257,7 @@ fn validate_mutable_param(
     api: &ApiSurface,
     item_path: &str,
     encoded: Option<&str>,
+    remedy: &str,
     diagnostics: &mut Vec<ValidationDiagnostic>,
 ) {
     if !is_explicit_wrapper(encoded) {
@@ -241,8 +267,7 @@ fn validate_mutable_param(
         ValidationCode::InvalidNewtypeMetadata,
         api.crate_name.clone(),
         Some(item_path.to_string()),
-        "mutable transparent-wrapper parameter is unsupported because generated bindings cannot write the mutated wrapper back to the caller"
-            .to_string(),
+        format!("mutable transparent-wrapper parameter is unsupported because generated bindings cannot write the mutated wrapper back to the caller{remedy}"),
         "accept the wrapper by value or shared reference, return the updated value explicitly, or exclude this item from generated bindings"
             .to_string(),
     ));

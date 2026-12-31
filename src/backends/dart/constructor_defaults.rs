@@ -7,10 +7,38 @@ use crate::core::ir::{DefaultValue, FieldDef, PrimitiveType, TypeRef};
 /// has none: `BigInt`, `Uint8List` and FRB's typed lists have no constant constructor.
 pub(super) fn literal(field: &FieldDef, surface: Surface) -> Option<String> {
     let value = field.typed_default.as_ref()?;
+    let (ty, optional) = match &field.ty {
+        TypeRef::Optional(inner) => (inner.as_ref(), true),
+        ty => (ty, field.optional),
+    };
     if field.optional && matches!(value, DefaultValue::Empty | DefaultValue::None) {
         return Some("null".into());
     }
+    // A `dart:ffi` factory cannot tell an omitted nullable argument from `null`, so an optional
+    // `BigInt` takes no fallback that would replace an explicit `null`. ~keep
+    let big_int = matches!(ty, TypeRef::Primitive(primitive) if dart_primitive_is_bigint(primitive));
+    if surface == Surface::Ffi && optional && big_int {
+        return Some("null".into());
+    }
     render(&field.ty, value, surface)
+}
+
+/// The expression a constructor falls back to for a `BigInt` argument, which has no constant form.
+pub(super) fn fallback(field: &FieldDef, surface: Surface) -> Option<String> {
+    let ty = match &field.ty {
+        TypeRef::Optional(inner) => inner.as_ref(),
+        ty => ty,
+    };
+    if literal(field, surface).is_some()
+        || !matches!(ty, TypeRef::Primitive(primitive) if dart_primitive_is_bigint(primitive))
+    {
+        return None;
+    }
+    match field.typed_default.as_ref()? {
+        DefaultValue::IntLiteral(value) => Some(super::field_defaults::big_int(*value)),
+        DefaultValue::Empty => Some("BigInt.zero".into()),
+        _ => None,
+    }
 }
 
 fn render(ty: &TypeRef, value: &DefaultValue, surface: Surface) -> Option<String> {
@@ -102,7 +130,7 @@ pub(super) fn validate(api: &crate::core::ir::ApiSurface, surface: Surface) -> a
         for field in crate::codegen::shared::binding_fields(&owner.fields) {
             if owner.is_constructor_extension(field) {
                 anyhow::ensure!(
-                    literal(field, surface).is_some(),
+                    literal(field, surface).is_some() || fallback(field, surface).is_some(),
                     "Dart cannot render constructor default for {}.{} ({:?})",
                     owner.name,
                     field.name,

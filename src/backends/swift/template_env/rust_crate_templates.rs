@@ -99,6 +99,10 @@ pub(super) static TEMPLATES: &[(&str, &str)] = &[
         include_str!("../templates/rust_service_app_wrapper.rs.jinja"),
     ),
     (
+        "rust_service_app_configurator.rs.jinja",
+        include_str!("../templates/rust_service_app_configurator.rs.jinja"),
+    ),
+    (
         "rust_service_app_free_fns.rs.jinja",
         include_str!("../templates/rust_service_app_free_fns.rs.jinja"),
     ),
@@ -213,6 +217,14 @@ pub(super) static TEMPLATES: &[(&str, &str)] = &[
     (
         "rust_extern_configurator.rs.jinja",
         include_str!("../templates/rust_extern_configurator.rs.jinja"),
+    ),
+    (
+        "rust_extern_c_error_string.rs.jinja",
+        include_str!("../templates/rust_extern_c_error_string.rs.jinja"),
+    ),
+    (
+        "rust_extern_c_callback_handler.rs.jinja",
+        include_str!("../templates/rust_extern_c_callback_handler.rs.jinja"),
     ),
     (
         "rust_extern_c_register_via_callback.rs.jinja",

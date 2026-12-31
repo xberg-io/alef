@@ -10,7 +10,8 @@ where
     let Ok(native) = pyo3::IntoPyObjectExt::into_py_any(native, py) else {
         return py.None();
     };
-    py.import("{{ options_module }}")
+    let package = ALEF_PACKAGE.get(py).map_or("{{ package }}", String::as_str);
+    py.import(format!("{package}.options"))
         .and_then(|m| m.getattr(func))
         .and_then(|f| f.call1((native.clone_ref(py),)))
         .map(|v| v.unbind())

@@ -4,6 +4,7 @@
 //! languages from JSON fixture files. Each project is self-contained with
 //! build files, test files, and local package references.
 
+mod cfg_gate;
 pub mod codegen;
 pub mod config;
 mod coverage_cache;
@@ -633,10 +634,20 @@ fn run_generators(
         let excluded_type_names: Vec<String> = excluded_type_paths
             .map(|paths| paths.keys().cloned().collect())
             .unwrap_or_default();
+        let compiled_out = cfg_gate::CompiledOut::new(
+            generator.language_name(),
+            config,
+            api.for_language(generator.language_name()),
+        );
+        let groups = if compiled_out.is_empty() {
+            Cow::Borrowed(groups)
+        } else {
+            Cow::Owned(compiled_out.retain(groups, generator.language_name(), e2e_config))
+        };
         let type_defs = host_type_defs(generator.language_name(), type_defs);
         let type_defs = &*type_defs;
         match generator.generate_gated_with_excluded_types(
-            groups,
+            &groups,
             e2e_config,
             config,
             type_defs,

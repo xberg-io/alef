@@ -52,6 +52,11 @@ fn get_opaque_named<'a>(
     }
 }
 
+/// Whether a parameter of this type is a NUL-terminated string at the C ABI, which a Zig slice is not.
+pub(crate) fn is_c_string(ty: &TypeRef) -> bool {
+    matches!(ty, TypeRef::String | TypeRef::Char | TypeRef::Path | TypeRef::Json)
+}
+
 /// Returns true if generating the param-conversion boilerplate for `p` will
 /// emit a `try` expression (heap allocation or fallible operation).
 fn needs_alloc_param(p: &ParamDef) -> bool {
@@ -59,10 +64,7 @@ fn needs_alloc_param(p: &ParamDef) -> bool {
         TypeRef::Optional(t) => t.as_ref(),
         other => other,
     };
-    matches!(
-        inner,
-        TypeRef::String | TypeRef::Path | TypeRef::Vec(_) | TypeRef::Map(_, _) | TypeRef::Named(_)
-    )
+    is_c_string(inner) || matches!(inner, TypeRef::Vec(_) | TypeRef::Map(_, _) | TypeRef::Named(_))
 }
 
 fn needs_from_json_param(
@@ -313,9 +315,13 @@ pub(crate) fn zig_param_type(
         return "?[]const u8".to_string();
     }
     let inner = match ty {
-        TypeRef::String | TypeRef::Path | TypeRef::Bytes | TypeRef::Vec(_) | TypeRef::Map(_, _) => {
-            "[]const u8".to_string()
-        }
+        TypeRef::String
+        | TypeRef::Char
+        | TypeRef::Path
+        | TypeRef::Json
+        | TypeRef::Bytes
+        | TypeRef::Vec(_)
+        | TypeRef::Map(_, _) => "[]const u8".to_string(),
         TypeRef::Named(name) if struct_names.contains(name) => "[]const u8".to_string(),
         TypeRef::Optional(inner) => {
             let inner_str = zig_param_type(inner, false, struct_names, opaque_creator_map);
@@ -404,13 +410,8 @@ fn emit_param_conversion(
         }
         return;
     }
-    let is_optional_string = p.optional
-        || matches!(
-                &p.ty,
-                TypeRef::Optional(inner)
-                    if matches!(inner.as_ref(), TypeRef::String | TypeRef::Path)
-        );
-    if is_optional_string && matches!(unwrap_optional(&p.ty), TypeRef::String | TypeRef::Path) {
+    let is_optional_string = p.optional || matches!(&p.ty, TypeRef::Optional(inner) if is_c_string(inner));
+    if is_optional_string && is_c_string(unwrap_optional(&p.ty)) {
         out.push_str(&crate::backends::zig::template_env::render(
             "param_optional_string_alloc.jinja",
             crate::alef_context! { name => name },
@@ -418,7 +419,7 @@ fn emit_param_conversion(
         return;
     }
     match &p.ty {
-        TypeRef::String | TypeRef::Path => {
+        ty if is_c_string(ty) => {
             out.push_str(&crate::backends::zig::template_env::render(
                 "param_string_line1.jinja",
                 crate::alef_context! {
@@ -710,13 +711,8 @@ fn c_arg_names(
     if is_struct_named(&p.ty, struct_names) {
         return vec![format!("{}_handle", p.name)];
     }
-    let is_optional_string = p.optional
-        || matches!(
-            &p.ty,
-            TypeRef::Optional(inner)
-                if matches!(inner.as_ref(), TypeRef::String | TypeRef::Path)
-        );
-    if is_optional_string && matches!(unwrap_optional(&p.ty), TypeRef::String | TypeRef::Path) {
+    let is_optional_string = p.optional || matches!(&p.ty, TypeRef::Optional(inner) if is_c_string(inner));
+    if is_optional_string && is_c_string(unwrap_optional(&p.ty)) {
         return vec![format!("if ({0}_z) |z| z.ptr else null", p.name)];
     }
     if let Some(arg) = bool_c_arg(p).or_else(|| duration_c_arg(p)) {
@@ -741,7 +737,7 @@ fn c_arg_names(
         }
     }
     match &p.ty {
-        TypeRef::String | TypeRef::Path | TypeRef::Vec(_) | TypeRef::Map(_, _) => {
+        TypeRef::String | TypeRef::Char | TypeRef::Path | TypeRef::Json | TypeRef::Vec(_) | TypeRef::Map(_, _) => {
             vec![format!("{}_z", p.name)]
         }
         TypeRef::Bytes => {

@@ -201,12 +201,24 @@ fn generated_data_interface_packages_compile_and_run_in_one_go_test() {
     }
 
     // Sharing one module root only drops per-case coverage if the cases disagree about the
-    // manifest, so prove they do not rather than assuming it. ~keep
-    let manifest = generated[0].go_mod.clone();
-    let module_dir = generated[0].module_dir.clone();
+    // manifest. They may differ in exactly one way, by whether testify is imported, and the
+    // manifest requiring it serves both. ~keep
+    let requires_testify = |case: &&GeneratedPackageCase| case.go_mod.contains("github.com/stretchr/testify");
+    let shared = generated
+        .iter()
+        .find(requires_testify)
+        .expect("a case importing testify");
+    let manifest = shared.go_mod.clone();
+    let module_dir = shared.module_dir.clone();
+    let mut without_testify: Option<&str> = None;
     for case in &generated {
+        let expected = if requires_testify(&case) {
+            manifest.as_str()
+        } else {
+            without_testify.get_or_insert(&case.go_mod)
+        };
         assert_eq!(
-            case.go_mod, manifest,
+            case.go_mod, expected,
             "case `{}` generated a different go.mod; it can no longer share a module root",
             case.case.name
         );

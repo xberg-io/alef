@@ -95,8 +95,8 @@ fn node_renders_the_flattened_napi_field_instead_of_skipping() {
     );
 }
 
-/// wasm's flattened `JsValue` payload has no variant segment at all -- the suffix reads
-/// straight off the container.
+/// wasm's flattened payload has no variant segment at all -- the suffix reads off the container,
+/// once the discriminant has narrowed it.
 #[test]
 fn wasm_renders_the_flattened_serde_payload_instead_of_skipping() {
     let resolver = resolver_over_format_metadata();
@@ -120,8 +120,8 @@ fn wasm_renders_the_flattened_serde_payload_instead_of_skipping() {
     );
     assert!(!out.contains("skipped"), "got: {out}");
     assert!(
-        out.contains("result.format.title"),
-        "expected the flattened payload with no variant segment, got: {out}"
+        out.contains("(result.format.formatType === \"Html\" ? result.format : undefined)?.title"),
+        "expected the flattened payload behind the discriminant, got: {out}"
     );
     assert!(
         !out.contains("result.format.html"),

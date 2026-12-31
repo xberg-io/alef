@@ -218,7 +218,7 @@ fn native_typed_list(ty: &TypeRef) -> Option<&'static str> {
         TypeRef::Primitive(PrimitiveType::U32) => "Uint32List",
         TypeRef::Primitive(PrimitiveType::I32) => "Int32List",
         TypeRef::Primitive(prim) if dart_primitive_is_bigint(prim) => "Uint64List",
-        TypeRef::Primitive(PrimitiveType::I64 | PrimitiveType::Isize | PrimitiveType::Usize) => "Int64List",
+        TypeRef::Primitive(PrimitiveType::I64 | PrimitiveType::Isize) => "Int64List",
         TypeRef::Primitive(PrimitiveType::F32) => "Float32List",
         TypeRef::Primitive(PrimitiveType::F64) => "Float64List",
         _ => return None,

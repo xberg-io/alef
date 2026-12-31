@@ -178,6 +178,8 @@ fn emit_jni_client_companion(
     if has_json_methods {
         body.push_str("        private val MAPPER = com.fasterxml.jackson.databind.ObjectMapper()\n");
         body.push_str("            .registerModule(com.fasterxml.jackson.datatype.jdk8.Jdk8Module())\n");
+        body.push_str(&crate::backends::kotlin::byte_array_jackson_module(12));
+        body.push('\n');
         body.push_str("            .findAndRegisterModules()\n");
         body.push_str(
             "            .setPropertyNamingStrategy(com.fasterxml.jackson.databind.PropertyNamingStrategies.SNAKE_CASE)\n",

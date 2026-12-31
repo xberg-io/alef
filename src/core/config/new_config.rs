@@ -430,6 +430,7 @@ impl NewAlefConfig {
             trait_bridges: krate.trait_bridges.clone(),
             services: krate.services.clone(),
             handler_contracts: krate.handler_contracts.clone(),
+            core_cancellation: krate.core_cancellation.clone(),
             scaffold: merge_scaffold(
                 ws.scaffold.as_ref(),
                 krate.scaffold.as_ref(),

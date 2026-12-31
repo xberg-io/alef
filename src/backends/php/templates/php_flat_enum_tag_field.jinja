@@ -1,2 +1,2 @@
-    #[serde(rename = "{{ tag_field }}")]
+    #[serde(rename = "{{ tag_field }}"{% if known_tag %}, deserialize_with = "{{ known_tag }}"{% endif %})]
     {{ tag_field }}_tag: String,

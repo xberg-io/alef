@@ -268,9 +268,11 @@ pub(crate) fn gen_flat_data_enum_from_impls(
             },
         ));
     } else {
-        out.push_str(
-            "            _ => unreachable!(\"unrecognised tag for flat enum, not constructible from PHP\"),\n",
-        );
+        // Parsing rejects an unknown tag, so this is a value left unset. The method converting it
+        // catches the panic and throws a PHP exception. ~keep
+        out.push_str(&format!(
+            "            _ => panic!(\"{binding_name} has no {tag_field} set\"),\n"
+        ));
     }
     out.push_str(&crate::backends::php::template_env::render(
         "php_flat_enum_impl_match_end.jinja",

@@ -1,7 +1,7 @@
 use super::values::escape_dart;
 use crate::codegen::naming::public_field_name;
 use crate::core::config::Language;
-use crate::core::ir::{ErrorDef, ErrorVariant, FieldDef};
+use crate::core::ir::{ErrorDef, ErrorVariant, FieldDef, TypeRef};
 use crate::e2e::codegen::error_field_reachability::resolvable_equals_error_field;
 use crate::e2e::fixture::{Assertion, Fixture};
 use std::fmt::Write as FmtWrite;
@@ -24,7 +24,7 @@ pub(super) fn typed_matcher(fixture: &Fixture, errors: &[ErrorDef]) -> Option<St
             Some(crate::alef_context! {
                 property => property,
                 name => super::values::escape_dart(&field.name),
-                value => super::assertions::dart_format_value(assertion.value.as_ref()?),
+                value => super::values::render_expected_value(assertion.value.as_ref()?, Some(&field.ty)),
             })
         })
         .collect::<Vec<_>>();
@@ -87,13 +87,13 @@ pub(super) fn live_errors(errors: &[ErrorDef]) -> Vec<ErrorDef> {
         .collect()
 }
 
-/// A Dart literal for a scalar fixture value, or `None` for a value Dart cannot compare with
-/// `equals` without a conversion.
-fn scalar_literal(value: &serde_json::Value) -> Option<String> {
+/// A Dart literal for a scalar fixture value of type `declared`, or `None` for a value Dart cannot
+/// compare with `equals` without a conversion.
+fn scalar_literal(value: &serde_json::Value, declared: &TypeRef) -> Option<String> {
     match value {
         serde_json::Value::Null => Some("null".into()),
         serde_json::Value::Bool(b) => Some(b.to_string()),
-        serde_json::Value::Number(n) => Some(n.to_string()),
+        serde_json::Value::Number(n) => Some(super::values::render_numeric_value(n, Some(declared))),
         serde_json::Value::String(s) => Some(format!("'{}'", escape_dart(s))),
         _ => None,
     }
@@ -116,7 +116,10 @@ pub(super) fn field_checks(out: &mut String, indent: &str, fixture: &Fixture, er
         else {
             continue;
         };
-        let literal = assertion.value.as_ref().and_then(scalar_literal);
+        let literal = assertion
+            .value
+            .as_ref()
+            .and_then(|value| scalar_literal(value, &method.return_type));
         match literal {
             Some(literal) => checks.push(format!(
                 "{indent}expect(await ({CAUGHT_ERROR} as {}).{dart_method}(), equals({literal}));",

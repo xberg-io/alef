@@ -7,6 +7,7 @@ impl {{ core_import }}::{{ trait_name }} for {{ bridge_name }} {
         // Py<PyAny> holds a GIL-independent reference that can be used outside the GIL.
         let callable = crate::alef_run_off_worker(|| pyo3::Python::attach(|py| self.callable.clone_ref(py)));
         let is_async = self.is_async;
+        let task_locals = self.task_locals.clone();
 
         Box::pin(async move {
             let outcome: {{ wire_output }} = async move {
@@ -15,12 +16,12 @@ impl {{ core_import }}::{{ trait_name }} for {{ bridge_name }} {
                     .map_err(|e| Box::new(e) as {{ box_err }})?;
 
                 let raw_result = if is_async {
-                    // Async callable: hand off to pyo3_async_runtimes so it drives
-                    // the Python event loop without blocking the Tokio executor.
+                    // Async callable: schedule it on the asyncio loop. The server's tasks
+                    // carry no task-local loop, so the locals are passed explicitly.
                     let future = crate::alef_run_off_worker(|| pyo3::Python::attach(|py| -> PyResult<_> {
                         let req_obj = py.import("json")?.call_method1("loads", (&req_json,))?;
                         let coro = callable.call1(py, (req_obj,))?;
-                        pyo3_async_runtimes::tokio::into_future(coro.into_bound(py))
+                        pyo3_async_runtimes::into_future_with_locals(&task_locals, coro.into_bound(py))
                     }))
                     .map_err(|e| Box::new(e) as {{ box_err }})?;
                     let py_result = future.await

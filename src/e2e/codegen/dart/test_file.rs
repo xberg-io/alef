@@ -1,6 +1,6 @@
 use crate::core::config::ResolvedCrateConfig;
 use crate::core::hash::{self, CommentStyle};
-use crate::e2e::codegen::scalar_element::{ScalarElement, scalar_element};
+use crate::e2e::codegen::scalar_element::scalar_element;
 use crate::e2e::config::E2eConfig;
 use crate::e2e::fixture::Fixture;
 use std::fmt::Write as FmtWrite;
@@ -43,23 +43,6 @@ pub(super) fn render_test_file(
 
     // Check if any fixture needs the http package (HTTP server tests).
     let has_http_fixtures = fixtures.iter().any(|f| f.is_http_test());
-
-    // Check if any fixture needs `dart:typed_data`: trait_bridge stubs may use Uint8List in
-    // method params, and a list of numbers is passed as a typed list.
-    let has_batch_byte_items = fixtures.iter().any(|f| {
-        let call_config =
-            e2e_config.resolve_call_for_fixture(f.call.as_deref(), &f.id, &f.resolved_category(), &f.tags, &f.input);
-        f.resolved_args(call_config).iter().any(|a| {
-            a.arg_type == "test_backend"
-                || a.element_type
-                    .as_deref()
-                    .and_then(scalar_element)
-                    .is_some_and(|element| {
-                        !matches!(element, ScalarElement::String | ScalarElement::Bool)
-                            && f.resolve_field(&a.field).is_array()
-                    })
-        })
-    });
 
     let file_input_scan = super::super::file_inputs::FileInputScan::new(type_defs, enums);
     // Detect file-backed values, including byte fields nested in typed request objects, so
@@ -157,9 +140,6 @@ pub(super) fn render_test_file(
     // triggers `unused_import` warnings.
     if has_http_fixtures || needs_chdir || has_mock_url_refs {
         let _ = writeln!(out, "import 'dart:io';");
-    }
-    if has_batch_byte_items {
-        let _ = writeln!(out, "import 'dart:typed_data';");
     }
     let _ = writeln!(out, "import 'package:{pkg_name}/{pkg_name}.dart';");
     // RustLib is the flutter_rust_bridge entrypoint; must be initialized before any FRB call.
@@ -297,14 +277,11 @@ pub(super) fn render_test_file(
         // from `MOCK_SERVERS` env when a parent process already started the server.
         let _ = writeln!(out, "final Map<String, String> _fixtureUrls = <String, String>{{}};");
         let _ = writeln!(out);
-        // Prefer `MOCK_SERVER_URL` (exported by `scripts/e2e/run-with-mock-server.sh`
-        // and by `alef test --e2e` mock-server bootstrap) so the tests hit the
-        // ephemeral port the alef-spawned mock-server picked; fall back to a
-        // pre-set `SUT_URL` (external CI orchestration) or the legacy `localhost:8008`
-        // only if neither env var is set.
+        // An explicit `SUT_URL` wins over the `MOCK_SERVER_URL` that the mock-server
+        // bootstrap exports, and the tests fail if neither is set.
         let _ = writeln!(
             out,
-            "String _sutUrl() => _spawnedSutUrl ?? Platform.environment['MOCK_SERVER_URL'] ?? Platform.environment['SUT_URL'] ?? 'http://localhost:8008';"
+            "String _sutUrl() => _spawnedSutUrl ?? Platform.environment['SUT_URL'] ?? Platform.environment['MOCK_SERVER_URL'] ?? (throw StateError('SUT_URL is not set: start the server under test or export its address'));"
         );
         let _ = writeln!(out);
         // Resolve a fixture URL. Fixtures with origin-root routes (e.g. inline
@@ -545,7 +522,21 @@ pub(super) fn render_test_file(
     out.push_str(&fixture_bodies);
 
     let _ = writeln!(out, "}}");
-    out
+    import_typed_lists(out, pkg_name)
+}
+
+/// Import the library of the typed lists the finished file spells, if any: an unused import fails
+/// `dart analyze`. `Uint64List` is flutter_rust_bridge's, which also re-exports `dart:typed_data`.
+fn import_typed_lists(out: String, pkg_name: &str) -> String {
+    let library = if out.contains("Uint64List") {
+        crate::backends::dart::type_map::DART_FRB_GENERALIZED_IMPORT
+    } else if crate::backends::dart::type_map::needs_dart_typed_data(&out) {
+        "dart:typed_data"
+    } else {
+        return out;
+    };
+    let anchor = format!("import 'package:{pkg_name}/{pkg_name}.dart';\n");
+    out.replacen(&anchor, &format!("import '{library}';\n{anchor}"), 1)
 }
 
 /// Emit the `setUpAll` body that spawns the app_harness.dart subprocess and

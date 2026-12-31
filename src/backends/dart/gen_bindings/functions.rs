@@ -10,6 +10,7 @@ use crate::core::config::Language;
 use super::render_type::{format_param, render_type};
 use super::web_values::{self, Direction};
 use crate::backends::dart::field_defaults::{MAX_WEB_INTEGER, typed_list_item, typed_list_name};
+use crate::backends::dart::type_map::dart_primitive_is_bigint;
 
 /// Single source of truth for the Dart call shape of a `config` parameter.
 ///
@@ -327,7 +328,7 @@ fn render_default_value(
     match default {
         DefaultValue::BoolLiteral(value) => Some(value.to_string()),
         DefaultValue::StringLiteral(value) => Some(format!("'{}'", escape_dart_string(value))),
-        DefaultValue::IntLiteral(value) if matches!(ty, TypeRef::Primitive(PrimitiveType::U64)) => {
+        DefaultValue::IntLiteral(value) if matches!(ty, TypeRef::Primitive(p) if dart_primitive_is_bigint(p)) => {
             Some(format!("BigInt.parse('{value}')"))
         }
         // No literal above the web's integer range compiles there, so such a type takes the serde
@@ -388,7 +389,7 @@ fn render_default_value(
 fn default_needs_runtime(ty: &TypeRef, default: &DefaultValue) -> bool {
     match default {
         DefaultValue::IntLiteral(_) => {
-            matches!(ty, TypeRef::Primitive(PrimitiveType::U64)) || web_values::is_platform_int64(ty)
+            matches!(ty, TypeRef::Primitive(p) if dart_primitive_is_bigint(p)) || web_values::is_platform_int64(ty)
         }
         DefaultValue::ListLiteral(items) => {
             let element = match ty {
@@ -410,7 +411,7 @@ fn default_needs_runtime(ty: &TypeRef, default: &DefaultValue) -> bool {
 fn zero_value_for_type(ty: &TypeRef, type_defs: &[TypeDef], enums: &[EnumDef]) -> Option<String> {
     match ty {
         TypeRef::Primitive(PrimitiveType::Bool) => Some("false".to_string()),
-        TypeRef::Primitive(PrimitiveType::U64) => Some("BigInt.zero".to_string()),
+        TypeRef::Primitive(p) if dart_primitive_is_bigint(p) => Some("BigInt.zero".to_string()),
         TypeRef::Primitive(PrimitiveType::F32 | PrimitiveType::F64) => Some("0.0".to_string()),
         TypeRef::Primitive(_) | TypeRef::Duration => Some("PlatformInt64Util.from(0)".to_string()),
         TypeRef::String | TypeRef::Char | TypeRef::Path => Some("''".to_string()),
@@ -430,7 +431,7 @@ fn zero_value_for_type(ty: &TypeRef, type_defs: &[TypeDef], enums: &[EnumDef]) -
 
 /// Empty-`Vec` default that matches the FRB-mapped Dart type.
 ///
-/// Alef preserves `u64` as FRB `Uint64List`, widens other integers to `i64`,
+/// Alef preserves `u64` and `usize` as FRB `Uint64List`, widens other integers to `i64`,
 /// and widens floats to `f64` in the FRB-facing mirror (see `gen_rust_crate::mirror`),
 /// matching FRB's own widening behavior. FRB then maps `Vec<i64>` →
 /// `Int64List` and `Vec<f64>` → `Float64List` in the Dart class. `Vec<u8>` is
@@ -443,13 +444,14 @@ fn zero_value_for_type(ty: &TypeRef, type_defs: &[TypeDef], enums: &[EnumDef]) -
 fn empty_vec_literal(inner: &TypeRef) -> String {
     match inner {
         TypeRef::Primitive(PrimitiveType::U8) => "Uint8List(0)".to_string(),
-        TypeRef::Primitive(PrimitiveType::U64) => "Uint64List(0)".to_string(),
+        TypeRef::Primitive(p) if dart_primitive_is_bigint(p) => "Uint64List(0)".to_string(),
         TypeRef::Primitive(PrimitiveType::F32 | PrimitiveType::F64) => "Float64List(0)".to_string(),
         TypeRef::Primitive(
             PrimitiveType::I8
             | PrimitiveType::I16
             | PrimitiveType::I32
             | PrimitiveType::I64
+            | PrimitiveType::Isize
             | PrimitiveType::U16
             | PrimitiveType::U32,
         ) => "Int64List(0)".to_string(),

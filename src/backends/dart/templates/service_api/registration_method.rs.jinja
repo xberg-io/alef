@@ -5,18 +5,16 @@
         {{ param.name }}: {{ param.rust_type }},
 {%- endfor %}
         cb: impl Fn(String) -> DartFnFuture<String> + Send + Sync + 'static,
-    ) -> i32 {
+    ) -> Result<(), String> {
         let bridge: std::sync::Arc<dyn {{ trait_path }}> = std::sync::Arc::new(crate::{{ bridge_name }}::new(cb));
         let mut guard = self.inner.blocking_lock();
-        if let Some(inner) = guard.as_mut() {
-            let _ = inner.{{ method_name }}(
+        let inner = guard.as_mut().ok_or_else(|| "Service already consumed".to_string())?;
+        inner.{{ method_name }}(
 {%- for param in metadata_params %}
-                {{ param.name }}{% if param.is_opaque %}.inner{% endif %},
+            {{ param.name }}{% if param.is_opaque %}.inner{% endif %},
 {%- endfor %}
-                bridge,
-            );
-            0
-        } else {
-            -1
-        }
+            bridge,
+        ){% if fallible %}
+        .map_err(|e| e.to_string())?{% endif %};
+        Ok(())
     }

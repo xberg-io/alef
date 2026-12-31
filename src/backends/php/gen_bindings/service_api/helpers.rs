@@ -1,5 +1,5 @@
 use crate::codegen::doc_emission::escape_block_comment_close;
-use crate::core::ir::{EntrypointDef, ServiceDef, TypeRef};
+use crate::core::ir::ServiceDef;
 
 /// Format a Rust doc comment as a PHP docblock at the given column indent.
 /// Single-line docs render as `// text`; multi-line docs render as a `/** ...
@@ -41,50 +41,6 @@ pub(super) fn build_ctor_call(service: &ServiceDef, owner_path: &str, _core_impo
         format!("{owner_path}::{}()", service.constructor.name)
     } else {
         format!("{owner_path}::{}()", service.constructor.name)
-    }
-}
-
-/// Build the entrypoint invocation for a service method.
-pub(super) fn build_ep_call(ep: &EntrypointDef, _service: &ServiceDef, _core_import: &str) -> String {
-    let ep_method = &ep.method;
-    let ep_args: Vec<String> = ep.params.iter().map(|p| p.name.clone()).collect();
-    let args_str = ep_args.join(", ");
-    let bind = if matches!(ep.return_type, TypeRef::Unit) {
-        ""
-    } else {
-        "let _ = "
-    };
-
-    if ep.is_async {
-        if args_str.is_empty() {
-            format!(
-                "    {bind}tokio::runtime::Handle::current()\n        \
-                 .block_on(owner.{ep_method}())\n        \
-                 .map_err(|e| PhpException::from_message(e.to_string()))?;\n"
-            )
-        } else {
-            format!(
-                "    {bind}tokio::runtime::Handle::current()\n        \
-                 .block_on(owner.{ep_method}({args_str}))\n        \
-                 .map_err(|e| PhpException::from_message(e.to_string()))?;\n"
-            )
-        }
-    } else if ep.error_type.is_some() {
-        if args_str.is_empty() {
-            format!(
-                "    {bind}owner.{ep_method}()\n        \
-                 .map_err(|e| PhpException::from_message(e.to_string()))?;\n"
-            )
-        } else {
-            format!(
-                "    {bind}owner.{ep_method}({args_str})\n        \
-                 .map_err(|e| PhpException::from_message(e.to_string()))?;\n"
-            )
-        }
-    } else if args_str.is_empty() {
-        format!("    {bind}owner.{ep_method}();\n")
-    } else {
-        format!("    {bind}owner.{ep_method}({args_str});\n")
     }
 }
 

@@ -1,0 +1,60 @@
+/// `serde_json::Value` parameters of functions, of an opaque type's methods and of its factories.
+pub struct Route {
+    schema: String,
+}
+
+impl Route {
+    pub fn new() -> Self {
+        Self { schema: String::new() }
+    }
+
+    pub fn with_schema(schema: serde_json::Value) -> Self {
+        Self {
+            schema: schema.to_string(),
+        }
+    }
+
+    pub fn with_optional_schema(schema: Option<serde_json::Value>) -> Self {
+        Self {
+            schema: schema_text(schema),
+        }
+    }
+
+    pub fn stored(&self) -> String {
+        self.schema.clone()
+    }
+
+    pub fn request_schema(&self, schema: serde_json::Value) -> Result<String, NapError> {
+        Ok(schema.to_string())
+    }
+
+    pub fn params_schema(&self, schema: Option<serde_json::Value>) -> Result<String, NapError> {
+        Ok(schema_text(schema))
+    }
+}
+
+/// An opaque type whose only member is an ordinary static factory.
+pub struct Catalog {
+    #[allow(dead_code)]
+    schema: String,
+}
+
+impl Catalog {
+    pub fn from_schema(schema: serde_json::Value) -> Self {
+        Self {
+            schema: schema.to_string(),
+        }
+    }
+}
+
+fn schema_text(schema: Option<serde_json::Value>) -> String {
+    schema.map_or_else(|| "none".to_string(), |schema| schema.to_string())
+}
+
+pub fn free_schema(schema: serde_json::Value) -> Result<String, NapError> {
+    Ok(schema.to_string())
+}
+
+pub fn free_optional_schema(schema: Option<serde_json::Value>) -> Result<String, NapError> {
+    Ok(schema_text(schema))
+}

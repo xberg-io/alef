@@ -505,10 +505,15 @@ fn emit_field_decode(
                     "{indent}{{\n\
                      {indent}\tMemorySegment ptr = (MemorySegment) NativeLib.{handle}.invoke(handle);\n\
                      {indent}\tif (!ptr.equals(MemorySegment.NULL)) {{\n\
-                     {indent}\t\t{var} = MAPPER.readValue(readCStringBytes(ptr), new com.fasterxml.jackson.core.type.TypeReference<{map_ty}>() {{ }});\n\
+                     {indent}\t\t{var} = {read};\n\
                      {indent}\t\tNativeLib.{free_string}.invoke(ptr);\n\
                      {indent}\t}}\n\
-                     {indent}}}\n"
+                     {indent}}}\n",
+                    read = read_bytes(
+                        "ptr",
+                        &type_reference(&map_ty),
+                        &crate::codegen::secret_errors::named_in(&ty)
+                    )
                 ));
             }
             TypeRef::Unit | TypeRef::Optional(_) => {}
@@ -589,14 +594,28 @@ fn emit_field_decode(
                 "{indent}{{\n\
                  {indent}\tMemorySegment ptr = (MemorySegment) NativeLib.{handle}.invoke(handle);\n\
                  {indent}\tif (!ptr.equals(MemorySegment.NULL)) {{\n\
-                 {indent}\t\t{var} = MAPPER.readValue(readCStringBytes(ptr), new com.fasterxml.jackson.core.type.TypeReference<{map_ty}>() {{ }});\n\
+                 {indent}\t\t{var} = {read};\n\
                  {indent}\t\tNativeLib.{free_string}.invoke(ptr);\n\
                  {indent}\t}}\n\
-                 {indent}}}\n"
+                 {indent}}}\n",
+                read = read_bytes(
+                    "ptr",
+                    &type_reference(&map_ty),
+                    &crate::codegen::secret_errors::named_in(&ty)
+                )
             ));
         }
         TypeRef::Unit => {}
     }
+}
+
+/// The decode of the C string at `ptr` into `token`, the Java spelling of `rust_type`.
+fn read_bytes(ptr: &str, token: &str, rust_type: &str) -> String {
+    super::helpers::read_json("MAPPER", &format!("readCStringBytes({ptr})"), token, rust_type)
+}
+
+fn type_reference(java_type: &str) -> String {
+    format!("new com.fasterxml.jackson.core.type.TypeReference<{java_type}>() {{ }}")
 }
 
 fn cast_for(ty: &TypeRef) -> &'static str {
@@ -641,7 +660,7 @@ fn emit_named(
              {indent}\ttry {{\n\
              {indent}\t\tMemorySegment jsonPtr = (MemorySegment) NativeLib.{to_json}.invoke(elem);\n\
              {indent}\t\tif (!jsonPtr.equals(MemorySegment.NULL)) {{\n\
-             {indent}\t\t\t{var} = MAPPER.readValue(readCStringBytes(jsonPtr), {name}.class);\n\
+             {indent}\t\t\t{var} = {read};\n\
              {indent}\t\t\tNativeLib.{free_string}.invoke(jsonPtr);\n\
              {indent}\t\t}}\n\
              {indent}\t}} finally {{\n\
@@ -650,6 +669,7 @@ fn emit_named(
              {indent}}}\n",
             to_json = to_json_symbol(prefix, name),
             free = free_symbol(prefix, name),
+            read = read_bytes("jsonPtr", &format!("{name}.class"), name)
         ));
     }
 }
@@ -689,7 +709,7 @@ fn emit_optional_named(
              {indent}\t\ttry {{\n\
              {indent}\t\t\tMemorySegment jsonPtr = (MemorySegment) NativeLib.{to_json}.invoke(elem);\n\
              {indent}\t\t\tif (!jsonPtr.equals(MemorySegment.NULL)) {{\n\
-             {indent}\t\t\t\t{var} = MAPPER.readValue(readCStringBytes(jsonPtr), {name}.class);\n\
+             {indent}\t\t\t\t{var} = {read};\n\
              {indent}\t\t\t\tNativeLib.{free_string}.invoke(jsonPtr);\n\
              {indent}\t\t\t}}\n\
              {indent}\t\t}} finally {{\n\
@@ -699,6 +719,7 @@ fn emit_optional_named(
              {indent}}}\n",
             to_json = to_json_symbol(prefix, name),
             free = free_symbol(prefix, name),
+            read = read_bytes("jsonPtr", &format!("{name}.class"), name)
         ));
     }
 }
@@ -763,10 +784,15 @@ fn emit_vec(
                 "{indent}{{\n\
                  {indent}\tMemorySegment ptr = (MemorySegment) NativeLib.{handle}.invoke(handle);\n\
                  {indent}\tif (!ptr.equals(MemorySegment.NULL)) {{\n\
-                 {indent}\t\t{var} = MAPPER.readValue(readCStringBytes(ptr), new com.fasterxml.jackson.core.type.TypeReference<{list_ty}>() {{ }});\n\
+                 {indent}\t\t{var} = {read};\n\
                  {indent}\t\tNativeLib.{free_string}.invoke(ptr);\n\
                  {indent}\t}}\n\
-                 {indent}}}\n"
+                 {indent}}}\n",
+                read = read_bytes(
+                    "ptr",
+                    &type_reference(&list_ty),
+                    &crate::codegen::secret_errors::named_in(inner)
+                )
             ));
         }
     }
@@ -836,10 +862,15 @@ fn emit_optional_vec(
                 "{indent}{{\n\
                  {indent}\tMemorySegment ptr = (MemorySegment) NativeLib.{handle}.invoke(handle);\n\
                  {indent}\tif (!ptr.equals(MemorySegment.NULL)) {{\n\
-                 {indent}\t\t{var} = MAPPER.readValue(readCStringBytes(ptr), new com.fasterxml.jackson.core.type.TypeReference<{list_ty}>() {{ }});\n\
+                 {indent}\t\t{var} = {read};\n\
                  {indent}\t\tNativeLib.{free_string}.invoke(ptr);\n\
                  {indent}\t}}\n\
-                 {indent}}}\n"
+                 {indent}}}\n",
+                read = read_bytes(
+                    "ptr",
+                    &type_reference(&list_ty),
+                    &crate::codegen::secret_errors::named_in(inner)
+                )
             ));
         }
     }

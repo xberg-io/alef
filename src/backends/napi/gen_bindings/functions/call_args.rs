@@ -1,4 +1,6 @@
+use crate::codegen::conversions::cast_f32_leaves;
 use crate::codegen::handle_locks::{HeldHandle, borrow_handles};
+use crate::codegen::shared::split_top_level_commas;
 use crate::core::ir::{CoreWrapper, ParamDef, TypeRef};
 use ahash::AHashSet;
 
@@ -14,68 +16,29 @@ fn borrowed_json_call_arg(param: &ParamDef) -> Option<String> {
 }
 
 fn newtype_call_arg(param: &ParamDef) -> Option<String> {
-    let wrapper = param.newtype_wrapper.as_deref()?;
+    param.newtype_wrapper.as_ref()?;
     if param.is_ref {
         return Some(if param.optional {
-            let accessor = if param.is_mut { "as_mut" } else { "as_ref" };
-            format!("{}_newtype.{accessor}()", param.name)
+            format!("{}_newtype.{}()", param.name, param.optional_borrow())
         } else if param.is_mut {
             format!("&mut {}_newtype", param.name)
         } else {
             format!("&{}_newtype", param.name)
         });
     }
-    Some(
-        crate::backends::napi::gen_bindings::transparent_newtypes::apply_to_core(
-            &param.name,
-            &param.ty,
-            param.optional,
-            wrapper,
-        ),
-    )
+    crate::backends::napi::gen_bindings::transparent_newtypes::apply_param_to_core(param)
 }
 
 pub(in crate::backends::napi::gen_bindings) fn napi_newtype_param_bindings(params: &[ParamDef]) -> String {
     params
         .iter()
-        .filter(|param| param.is_ref && param.newtype_wrapper.is_some())
-        .map(|param| {
-            let wrapper = param.newtype_wrapper.as_deref().expect("filtered transparent wrapper");
-            let converted = crate::backends::napi::gen_bindings::transparent_newtypes::apply_to_core(
-                &param.name,
-                &param.ty,
-                param.optional,
-                wrapper,
-            );
+        .filter(|param| param.is_ref)
+        .filter_map(|param| {
+            let converted = crate::backends::napi::gen_bindings::transparent_newtypes::apply_param_to_core(param)?;
             let mut_kw = if param.is_mut { "mut " } else { "" };
-            format!("let {mut_kw}{}_newtype = {converted};\n    ", param.name)
+            Some(format!("let {mut_kw}{}_newtype = {converted};\n    ", param.name))
         })
         .collect()
-}
-
-/// Split a comma-joined call-argument list on top-level commas only, ignoring commas nested inside
-/// angle brackets (`<...>`), parentheses or square brackets. A naive `split(',')` would break an
-/// argument such as `x.into_iter().collect::<BTreeMap<_, _>>()` into pieces at the inner comma.
-fn split_top_level_commas(args: &str) -> Vec<&str> {
-    let mut out = Vec::new();
-    let mut depth: i32 = 0;
-    let mut start = 0usize;
-    for (idx, ch) in args.char_indices() {
-        match ch {
-            '<' | '(' | '[' => depth += 1,
-            '>' | ')' | ']' => depth -= 1,
-            ',' if depth == 0 => {
-                out.push(args[start..idx].trim());
-                start = idx + 1;
-            }
-            _ => {}
-        }
-    }
-    let tail = args[start..].trim();
-    if !tail.is_empty() || !out.is_empty() {
-        out.push(tail);
-    }
-    out
 }
 
 pub(in crate::backends::napi::gen_bindings) fn napi_apply_primitive_casts_to_call_args(
@@ -97,6 +60,9 @@ pub(in crate::backends::napi::gen_bindings) fn napi_apply_primitive_casts_to_cal
                 return borrowed;
             }
             if let Some(converted) = f32_vec_call_arg(p) {
+                return converted;
+            }
+            if let Some(converted) = f32_map_call_arg(p) {
                 return converted;
             }
             let arg_is_bare_name = *arg == p.name;
@@ -147,12 +113,18 @@ pub(in crate::backends::napi::gen_bindings) fn napi_gen_call_args(
                 return borrowed;
             }
             if let Some(borrowed) = crate::codegen::str_slices::borrowed_dto_argument(p, &p.name, opaque_types) {
-                return borrowed;
+                return crate::codegen::borrow_shapes::rewrap(p, opaque_types, borrowed);
             }
             if let Some(converted) = f32_vec_call_arg(p) {
                 return converted;
             }
-            typed_call_arg(p, opaque_types)
+            if let Some(converted) = f32_map_call_arg(p) {
+                return converted;
+            }
+            if let Some(converted) = crate::codegen::generators::named_map_argument(p, opaque_types, false) {
+                return converted;
+            }
+            crate::codegen::borrow_shapes::rewrap(p, opaque_types, typed_call_arg(p, opaque_types))
         })
         .collect::<Vec<_>>()
         .join(", ")
@@ -272,6 +244,9 @@ fn vec_call_arg(p: &ParamDef) -> String {
 }
 
 fn map_call_arg(p: &ParamDef) -> String {
+    if let Some(argument) = crate::codegen::generators::binding_helpers::map_argument(p, &p.name, false) {
+        return argument;
+    }
     if p.optional {
         if p.is_ref {
             format!("{}.as_ref()", p.name)
@@ -305,6 +280,37 @@ fn f32_vec_call_arg(p: &ParamDef) -> Option<String> {
         (true, false) => format!("{}.map(|v| v.to_vec())", p.name),
         (false, true) => format!("&{}", p.name),
         (false, false) => format!("{}.to_vec()", p.name),
+    })
+}
+
+/// Narrow a map parameter's `f64` values, which JavaScript numbers arrive as, to the core's `f32`.
+fn f32_map_call_arg(p: &ParamDef) -> Option<String> {
+    let (map, optional) = match &p.ty {
+        TypeRef::Optional(inner) => (inner.as_ref(), true),
+        other => (other, p.optional),
+    };
+    let TypeRef::Map(_, value) = map else {
+        return None;
+    };
+    if !value.contains_f32() {
+        return None;
+    }
+    let collect = if p.map_is_btree {
+        "collect::<std::collections::BTreeMap<_, _>>()"
+    } else {
+        "collect()"
+    };
+    let source = if optional { "m" } else { p.name.as_str() };
+    let narrowed = format!(
+        "{source}.into_iter().map(|(k, v)| (k.into(), {})).{collect}",
+        cast_f32_leaves(value, "v", "f32")
+    );
+    let name = &p.name;
+    Some(match (optional, p.is_ref) {
+        (true, true) => format!("{name}.map(|m| {narrowed}).as_ref()"),
+        (true, false) => format!("{name}.map(|m| {narrowed})"),
+        (false, true) => format!("&{narrowed}"),
+        (false, false) => narrowed,
     })
 }
 
@@ -409,24 +415,21 @@ pub(super) fn async_core_call(
 
 #[cfg(test)]
 mod tests {
-    use super::split_top_level_commas;
+    use super::napi_gen_call_args;
 
     #[test]
-    fn split_ignores_commas_nested_in_angle_brackets() {
-        let args = "&preset_core, custom_schema, &context.into_iter().collect::<std::collections::BTreeMap<_, _>>()";
+    fn a_map_of_structs_is_converted_to_core_values() {
+        let param = crate::core::ir::ParamDef {
+            name: "retries".to_string(),
+            ty: crate::core::ir::TypeRef::Map(
+                Box::new(crate::core::ir::TypeRef::String),
+                Box::new(crate::core::ir::TypeRef::Named("Retry".to_string())),
+            ),
+            ..Default::default()
+        };
         assert_eq!(
-            split_top_level_commas(args),
-            vec![
-                "&preset_core",
-                "custom_schema",
-                "&context.into_iter().collect::<std::collections::BTreeMap<_, _>>()",
-            ],
+            napi_gen_call_args(&[param], &ahash::AHashSet::new()),
+            "retries.into_iter().map(|(k, v)| (k, v.into())).collect()",
         );
-    }
-
-    #[test]
-    fn split_handles_simple_and_empty_arglists() {
-        assert_eq!(split_top_level_commas("a, b, c"), vec!["a", "b", "c"]);
-        assert!(split_top_level_commas("").is_empty());
     }
 }

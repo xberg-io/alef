@@ -31,7 +31,7 @@ const VALUE_METHOD_MAPPER: &str = "VALUE_METHOD_MAPPER";
 /// behaviour, not a lookup against any particular property or project name: it fires for
 /// every `[a-z][A-Z]...` camelCase name, matching whichever properties happen to have that
 /// shape in a given crate. ~keep
-fn kotlin_property_name_defeats_bean_introspection(camel_name: &str) -> bool {
+pub(super) fn kotlin_property_name_defeats_bean_introspection(camel_name: &str) -> bool {
     let mut chars = camel_name.chars();
     match (chars.next(), chars.next()) {
         (Some(first), Some(second)) => first.is_ascii_lowercase() && second.is_ascii_uppercase(),
@@ -297,12 +297,18 @@ fn emit_value_method(
         TypeRef::Primitive(_) | TypeRef::String => out.push_str(&format!("        return {native_call}\n")),
         _ => {
             out.push_str(&format!("        val resultJson = {native_call}\n"));
-            out.push_str(&format!("        return {VALUE_METHOD_MAPPER}.readValue(\n"));
-            out.push_str("            resultJson,\n");
-            out.push_str(&format!(
-                "            object : com.fasterxml.jackson.core.type.TypeReference<{return_type_str}>() {{}},\n"
-            ));
-            out.push_str("        )\n");
+            let token = format!("object : com.fasterxml.jackson.core.type.TypeReference<{return_type_str}>() {{}}");
+            let rust_type = crate::codegen::secret_errors::named_in(&method.return_type);
+            if crate::codegen::secret_errors::is_secret_bearing(&rust_type) {
+                let decode = format!("{VALUE_METHOD_MAPPER}.readValue(resultJson, {token})");
+                let decode = crate::backends::kotlin::gen_bindings::redacted_decode(&decode, &rust_type);
+                out.push_str(&format!("        return {decode}\n"));
+            } else {
+                out.push_str(&format!("        return {VALUE_METHOD_MAPPER}.readValue(\n"));
+                out.push_str("            resultJson,\n");
+                out.push_str(&format!("            {token},\n"));
+                out.push_str("        )\n");
+            }
         }
     }
     out.push_str("    }\n");
@@ -318,6 +324,7 @@ fn emit_value_method_mapper(out: &mut String) {
         crate::alef_context! {
             name => VALUE_METHOD_MAPPER,
             duration_millis_module => super::super::shared::duration_millis_jackson_module(4),
+            byte_array_module => super::super::shared::byte_array_jackson_module(4),
         },
     );
     if !out.contains(&declaration) {

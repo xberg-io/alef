@@ -71,7 +71,7 @@ pub(super) fn apply_bridge_none_substitutions(
     if bridge_names.is_empty() || call_args.is_empty() {
         return call_args.to_string();
     }
-    let terms: Vec<&str> = call_args.split(", ").collect();
+    let terms = crate::codegen::shared::split_top_level_commas(call_args);
     let result: Vec<String> = terms
         .into_iter()
         .zip(func.params.iter())
@@ -140,8 +140,8 @@ pub(super) fn apply_default_param_substitutions(
     if promoted_names.is_empty() || call_args.is_empty() {
         return call_args.to_string();
     }
-    call_args
-        .split(", ")
+    crate::codegen::shared::split_top_level_commas(call_args)
+        .into_iter()
         .zip(params.iter())
         .map(|(term, param)| {
             if promoted_names.contains(param.name.as_str()) {
@@ -150,7 +150,13 @@ pub(super) fn apply_default_param_substitutions(
                     if param.is_mut {
                         format!("{php_name}_core.get_or_insert_default()")
                     } else {
-                        format!("&{php_name}_core.unwrap_or_default()")
+                        // The binding holds an `Option`, but the core parameter itself is not one. ~keep
+                        let core = crate::core::ir::ParamDef {
+                            optional: false,
+                            ..param.clone()
+                        };
+                        let plain = format!("&{php_name}_core.unwrap_or_default()");
+                        crate::codegen::borrow_shapes::rewrap(&core, &AHashSet::new(), plain)
                     }
                 } else {
                     format!("{term}.unwrap_or_default()")
@@ -310,4 +316,41 @@ pub(super) fn gen_php_serde_let_bindings(
         }
     }
     out
+}
+
+#[cfg(test)]
+mod call_arg_tests {
+    use super::{apply_bridge_none_substitutions, apply_default_param_substitutions};
+    use crate::core::ir::{FunctionDef, ParamDef};
+    use ahash::AHashSet;
+
+    const MAP_ARG: &str =
+        "retries.into_iter().map(|(k, v)| (k, v.into())).collect::<std::collections::HashMap<_, _>>()";
+
+    fn params() -> Vec<ParamDef> {
+        ["retries", "config"]
+            .map(|name| ParamDef {
+                name: name.to_string(),
+                ..ParamDef::default()
+            })
+            .to_vec()
+    }
+
+    #[test]
+    fn bridge_substitution_keeps_an_argument_with_inner_commas_whole() {
+        let func = FunctionDef {
+            params: params(),
+            ..FunctionDef::default()
+        };
+        let args = apply_bridge_none_substitutions(&format!("{MAP_ARG}, config"), &func, &AHashSet::from(["config"]));
+        assert_eq!(args, format!("{MAP_ARG}, None"));
+    }
+
+    #[test]
+    fn default_substitution_keeps_an_argument_with_inner_commas_whole() {
+        let params = params();
+        let args =
+            apply_default_param_substitutions(&format!("{MAP_ARG}, config"), &params, &AHashSet::from(["config"]));
+        assert_eq!(args, format!("{MAP_ARG}, config.unwrap_or_default()"));
+    }
 }

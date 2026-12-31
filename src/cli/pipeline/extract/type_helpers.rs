@@ -1,5 +1,5 @@
 use crate::core::config::ResolvedCrateConfig;
-use crate::core::ir::{ApiSurface, FieldDef, TypeRef};
+use crate::core::ir::{ApiSurface, FieldDef, NewtypeWrapper, TypeRef};
 use ahash::{AHashMap, AHashSet};
 use std::collections::HashMap;
 use tracing::debug;
@@ -389,5 +389,34 @@ pub(super) fn apply_path_mappings(api: &mut ApiSurface, config: &ResolvedCrateCo
             error_def.original_rust_path = error_def.rust_path.clone();
         }
         error_def.rust_path = rewrite_path(&error_def.rust_path, &mappings);
+    }
+    rewrite_newtype_wrapper_paths(api, &mappings);
+}
+
+/// A resolved newtype no longer has a `TypeDef`; its path lives in the positions that use it. ~keep
+fn rewrite_newtype_wrapper_paths(api: &mut ApiSurface, mappings: &HashMap<String, String>) {
+    let rewrite = |wrapper: &mut Option<String>| {
+        if let Some(value) = wrapper {
+            NewtypeWrapper::rewrite_encoded_paths(value, |path| rewrite_path(path, mappings));
+        }
+    };
+    let methods = api.types.iter_mut().flat_map(|typ| &mut typ.methods);
+    for method in methods {
+        method
+            .params
+            .iter_mut()
+            .for_each(|param| rewrite(&mut param.newtype_wrapper));
+        rewrite(&mut method.return_newtype_wrapper);
+    }
+    for func in &mut api.functions {
+        func.params
+            .iter_mut()
+            .for_each(|param| rewrite(&mut param.newtype_wrapper));
+        rewrite(&mut func.return_newtype_wrapper);
+    }
+    let type_fields = api.types.iter_mut().flat_map(|typ| &mut typ.fields);
+    let variants = api.enums.iter_mut().flat_map(|enum_def| &mut enum_def.variants);
+    for field in type_fields.chain(variants.flat_map(|variant| &mut variant.fields)) {
+        rewrite(&mut field.newtype_wrapper);
     }
 }

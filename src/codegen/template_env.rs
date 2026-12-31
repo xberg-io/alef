@@ -34,6 +34,10 @@ static TEMPLATES: &[(&str, &str)] = &[
         include_str!("templates/adapters/async_ffi_json_parameter.rs.jinja"),
     ),
     (
+        "generators/core_cancellation.rs.jinja",
+        include_str!("templates/generators/core_cancellation.rs.jinja"),
+    ),
+    (
         "generators/wide_stack_block_on.rs.jinja",
         include_str!("templates/generators/wide_stack_block_on.rs.jinja"),
     ),

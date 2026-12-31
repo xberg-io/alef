@@ -88,12 +88,7 @@ pub(super) fn render_streaming_test_method(
     let target_params = recipe.target_params("csharp");
     let args = recipe.args;
 
-    let top_level_options_type = e2e_config
-        .call
-        .overrides
-        .get("csharp")
-        .and_then(|o| o.options_type.as_deref());
-    let effective_options_type = recipe.options_type.or(top_level_options_type);
+    let effective_options_type = super::effective_options_type(e2e_config, call_config, &recipe);
     let top_level_options_via = e2e_config
         .call
         .overrides

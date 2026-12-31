@@ -329,6 +329,8 @@ fn gen_struct_default_impl_explicit_still_calls_default_when_field_type_has_one(
 #[test]
 fn gen_enum_unit_variants_emit_ruby_symbols() {
     let enum_def = EnumDef {
+        serde_deny_unknown_fields: false,
+        serde_variant_field_aliases: Default::default(),
         is_non_exhaustive: false,
         name: "Status".to_string(),
         rust_path: "test_lib::Status".to_string(),
@@ -467,6 +469,8 @@ pub(super) fn make_variant(name: &str, fields: Vec<FieldDef>) -> EnumVariant {
 
 pub(super) fn make_data_enum(name: &str, serde_tag: Option<&str>) -> EnumDef {
     EnumDef {
+        serde_deny_unknown_fields: false,
+        serde_variant_field_aliases: Default::default(),
         is_non_exhaustive: false,
         name: name.to_string(),
         rust_path: format!("test_lib::{name}"),
@@ -525,6 +529,16 @@ fn gen_enum_keeps_bare_string_for_externally_tagged_enum() {
         code.contains("serde_json::from_str(&json_str)"),
         "data enum must keep the from_str path: {code}"
     );
+}
+
+#[test]
+fn gen_enum_derives_the_default_a_non_exhaustive_conversion_falls_back_to() {
+    let mut enum_def = make_data_enum("KeySource", Some("type"));
+    enum_def.is_non_exhaustive = true;
+
+    let code = gen_enum(&enum_def, "test_lib", None, &[]);
+
+    assert!(code.contains("impl Default for KeySource"), "{code}");
 }
 
 /// An instance method taking `&[u8]` decodes the argument as `magnus::RString` and must copy it

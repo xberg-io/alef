@@ -643,6 +643,138 @@ fn should_prefer_the_resolved_result_type_over_the_call_name_fallback() {
     );
 }
 
+/// A call may name itself only per language. The name derived without a real type must come from
+/// that override, not from the blank base `function`, which leaves it empty.
+#[test]
+fn should_derive_the_unverified_name_from_a_per_language_override_when_the_base_is_blank() {
+    use crate::e2e::config::CallOverride;
+
+    let mut call = call_named("");
+    call.overrides.insert(
+        "c".to_string(),
+        CallOverride {
+            function: Some("list_models".to_string()),
+            ..CallOverride::default()
+        },
+    );
+    let functions = vec![function_returning("unrelated", TypeRef::String, None)];
+    let mut declared_bytes = call.clone();
+    declared_bytes.result_is_bytes = true;
+
+    for (call, ir) in [(&call, CallIr::default()), (&declared_bytes, ir_functions(&functions))] {
+        assert_eq!(
+            resolve_call_info(call, "c", ir, None)
+                .result_type_name
+                .require()
+                .expect("an unverified name still renders"),
+            "ListModels"
+        );
+    }
+}
+
+/// An override naming the prefixed C export must not put the prefix into the type name twice, and
+/// must still be found in the IR under its Rust name.
+#[test]
+fn should_strip_the_ffi_prefix_from_an_override_that_names_the_export() {
+    use crate::e2e::config::CallOverride;
+
+    let mut call = call_named("");
+    call.overrides.insert(
+        "c".to_string(),
+        CallOverride {
+            function: Some("htm_convert".to_string()),
+            prefix: Some("htm".to_string()),
+            ..CallOverride::default()
+        },
+    );
+    let e2e_config = crate::e2e::config::E2eConfig {
+        call,
+        ..Default::default()
+    };
+    let functions = vec![function_returning(
+        "convert",
+        TypeRef::Named("ConversionResult".to_string()),
+        None,
+    )];
+
+    // With no IR nothing shows the prefix is not part of the core name.
+    for (ir, expected) in [
+        (CallIr::default(), "HtmConvert"),
+        (ir_functions(&functions), "ConversionResult"),
+    ] {
+        let info = resolve_fixture_call_info(
+            &crate::e2e::fixture::Fixture::default(),
+            &e2e_config,
+            &crate::core::config::ResolvedCrateConfig::default(),
+            "c",
+            ir,
+        );
+        assert_eq!(info.function_name, "htm_convert");
+        assert_eq!(info.result_type_name.require().expect("renders"), expected);
+    }
+}
+
+fn prefixed_export_call(returns_void: bool) -> crate::e2e::config::E2eConfig {
+    use crate::e2e::config::CallOverride;
+
+    let mut call = call_named("");
+    call.returns_void = returns_void;
+    call.overrides.insert(
+        "c".to_string(),
+        CallOverride {
+            function: Some("htm_convert".to_string()),
+            prefix: Some("htm".to_string()),
+            ..CallOverride::default()
+        },
+    );
+    crate::e2e::config::E2eConfig {
+        call,
+        ..Default::default()
+    }
+}
+
+/// A core function may itself start with the prefix; its own IR entry wins.
+#[test]
+fn should_keep_a_core_name_that_starts_with_the_ffi_prefix() {
+    let functions = vec![
+        function_returning("convert", TypeRef::Named("Other".to_string()), None),
+        function_returning("htm_convert", TypeRef::Named("Prefixed".to_string()), None),
+    ];
+
+    let info = resolve_fixture_call_info(
+        &crate::e2e::fixture::Fixture::default(),
+        &prefixed_export_call(false),
+        &crate::core::config::ResolvedCrateConfig::default(),
+        "c",
+        ir_functions(&functions),
+    );
+
+    assert_eq!(info.result_type_name.require().expect("renders"), "Prefixed");
+}
+
+/// The snippet body's own IR lookups must use the same name as the call resolution: a fallible
+/// `returns_void` call carries a status to check.
+#[test]
+fn should_check_the_status_of_a_fallible_call_named_by_its_export() {
+    let functions = vec![function_returning("convert", TypeRef::Unit, Some("String"))];
+
+    let snippet = render_c_snippet(
+        &crate::e2e::fixture::Fixture {
+            id: "convert".to_string(),
+            ..Default::default()
+        },
+        &prefixed_export_call(true),
+        &crate::core::config::ResolvedCrateConfig::default(),
+        &[],
+        &[],
+        &functions,
+    )
+    .expect("renders");
+
+    assert!(snippet.contains("int32_t"), "{snippet}");
+    assert!(snippet.contains("htm_convert("), "{snippet}");
+}
+
 /// Task 4: an operator-set `result_type` override short-circuits BOTH the IR lookup and
 /// `unresolved_result_type_name` — so a primitive/pointer spelling there (a call override
 /// typo, or copy-pasting `raw_c_result_type`'s valid values into the wrong field) reached

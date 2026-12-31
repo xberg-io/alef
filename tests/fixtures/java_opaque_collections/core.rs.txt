@@ -1,0 +1,49 @@
+
+use std::collections::HashMap;
+
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
+pub struct Entry {
+    pub name: String,
+}
+
+pub struct Shelf {
+    size: u32,
+}
+
+impl Shelf {
+    pub fn new() -> Self {
+        Self { size: 2 }
+    }
+
+    pub fn names(&self) -> Vec<String> {
+        (0..self.size).map(|index| index.to_string()).collect()
+    }
+
+    pub fn entries(&self) -> Vec<Entry> {
+        self.names().into_iter().map(|name| Entry { name }).collect()
+    }
+
+    pub fn labels(&self) -> HashMap<String, u32> {
+        HashMap::from([("size".to_string(), self.size)])
+    }
+
+    pub fn grouped(&self) -> HashMap<u32, Vec<String>> {
+        HashMap::from([(self.size, self.names())])
+    }
+
+    pub fn maybe_names(&self, present: bool) -> Option<Vec<String>> {
+        present.then(|| self.names())
+    }
+
+    pub fn maybe_labels(&self, present: bool) -> Option<HashMap<String, u32>> {
+        present.then(|| self.labels())
+    }
+
+    pub fn checked_names(&self, fail: bool) -> Result<Vec<String>, NapError> {
+        if fail { Err(NapError::Failed) } else { Ok(self.names()) }
+    }
+
+    pub fn defaults() -> Vec<String> {
+        vec!["default".to_string()]
+    }
+}

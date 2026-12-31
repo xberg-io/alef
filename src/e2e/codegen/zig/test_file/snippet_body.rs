@@ -34,7 +34,7 @@ pub(in crate::e2e::codegen::zig) fn render_in_session(
         &fixture.tags,
         &fixture.input,
     );
-    let result_var = call.effective_result_var();
+    let result_var = fixture.result_local(call, "zig");
     let expects_error = fixture
         .assertions
         .iter()

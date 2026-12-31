@@ -14,6 +14,7 @@ use crate::backends::php::gen_bindings::types::{
     self, gen_enum_constants, gen_flat_data_enum, gen_flat_data_enum_from_impls, gen_flat_data_enum_methods,
     gen_php_struct, is_tagged_data_enum, is_untagged_data_enum,
 };
+use crate::backends::php::gen_bindings::variant_names::{VARIANT_NAME_TRAIT, variant_name_impl};
 use crate::backends::php::layout::php_class_output_dir;
 use crate::backends::php::naming::{php_autoload_namespace, php_ext_api_class_name, php_root_exception_name};
 use crate::backends::php::type_map::PhpMapper;
@@ -23,7 +24,7 @@ use crate::codegen::generators::{self, RustBindingConfig};
 use crate::codegen::shared::binding_fields;
 use crate::core::backend::GeneratedFile;
 use crate::core::config::{Language, ResolvedCrateConfig};
-use crate::core::ir::{ApiSurface, TypeRef};
+use crate::core::ir::{ApiSurface, TypeRef, ValueTrait};
 use ahash::{AHashMap, AHashSet};
 use std::collections::HashMap;
 use std::path::PathBuf;
@@ -39,6 +40,35 @@ fn serializes_as_variant_string(enum_def: &crate::core::ir::EnumDef) -> bool {
             .iter()
             .chain(&enum_def.excluded_variants)
             .all(|variant| variant.fields.is_empty() && !variant.originally_had_data_fields && !variant.serde_untagged)
+}
+
+/// Whether the source records `serde::Serialize` for `enum_def`.
+fn derives_serialize(api: &ApiSurface, enum_def: &crate::core::ir::EnumDef) -> bool {
+    let traits = &api.docs_only.value_traits;
+    traits
+        .get(&enum_def.original_rust_path)
+        .or_else(|| traits.get(&enum_def.rust_path))
+        .is_some_and(|traits| traits.contains(&ValueTrait::Serialize))
+}
+
+/// Whether a function or method returns the enum `name`, by itself or, with `wrapped`, in an
+/// `Option` or a `Vec`.
+fn returns_enum(api: &ApiSurface, name: &str, wrapped: bool) -> bool {
+    let methods = api
+        .types
+        .iter()
+        .flat_map(|typ| &typ.methods)
+        .map(|method| &method.return_type);
+    api.functions
+        .iter()
+        .map(|function| &function.return_type)
+        .chain(methods)
+        .any(|ty| match ty {
+            TypeRef::Optional(inner) | TypeRef::Vec(inner) if wrapped => {
+                matches!(inner.as_ref(), TypeRef::Named(named) if named == name)
+            }
+            other => matches!(other, TypeRef::Named(named) if named == name),
+        })
 }
 
 pub(super) fn generate_bindings(api: &ApiSurface, config: &ResolvedCrateConfig) -> anyhow::Result<Vec<GeneratedFile>> {
@@ -77,11 +107,13 @@ pub(super) fn generate_bindings(api: &ApiSurface, config: &ResolvedCrateConfig) 
         .cloned()
         .collect();
 
-    // Only a plain unit enum with serde serializes to a string; every other one keeps `Debug`. ~keep
+    // A plain unit enum with serde serializes to its variant string and a data enum with serde to
+    // JSON; `variant_names` covers the others. ~keep
     let debug_enum_names: AHashSet<String> = api
         .enums
         .iter()
         .filter(|e| all_string_enums.contains(&e.name) && !serializes_as_variant_string(e))
+        .filter(|e| !(e.has_serde && json_string_enum_names.contains(&e.name)))
         .map(|e| e.name.clone())
         .collect();
 
@@ -221,14 +253,7 @@ pub(super) fn generate_bindings(api: &ApiSurface, config: &ResolvedCrateConfig) 
         builder.add_import(&trait_path);
     }
 
-    let has_maps = api.types.iter().any(|t| {
-        t.fields
-            .iter()
-            .any(|f| matches!(&f.ty, crate::core::ir::TypeRef::Map(_, _)))
-    }) || api
-        .functions
-        .iter()
-        .any(|f| matches!(&f.return_type, crate::core::ir::TypeRef::Map(_, _)));
+    let has_maps = crate::codegen::generators::binding_helpers::api_has_maps(api);
     if has_maps {
         builder.add_import("std::collections::HashMap");
     }
@@ -252,6 +277,16 @@ pub(super) fn generate_bindings(api: &ApiSurface, config: &ResolvedCrateConfig) 
                  fn from(v: Vec<u8>) -> Self { PhpBytes(v) }\n\
              }\n",
     );
+
+    let php_config = config.php.as_ref();
+    // `service.rs` is written by the service pass; without the module and its functions it is not
+    // part of the extension. ~keep
+    let service_module = !api.services.is_empty()
+        && (php_config.is_some_and(|php| php.allow_service_handler_callbacks)
+            || api.services.iter().all(|service| service.registrations.is_empty()));
+    if service_module {
+        builder.add_item("pub mod service;");
+    }
 
     let custom_mods = config.custom_modules.for_language(Language::Php);
     for module in custom_mods {
@@ -318,13 +353,14 @@ pub(super) fn generate_bindings(api: &ApiSurface, config: &ResolvedCrateConfig) 
     // per process, so the emitted `#[php_impl]` method order flipped between builds of an unchanged
     // tree. A `Vec` also matches the config-declared order used by every other PHP emitter.
     let mut seen_streaming_keys = AHashSet::new();
-    let streaming_method_keys: Vec<String> = config
+    let mut skipped_method_keys: Vec<String> = config
         .adapters
         .iter()
         .filter(|a| matches!(a.pattern, crate::core::config::AdapterPattern::Streaming))
         .filter_map(|a| a.owner_type.as_deref().map(|owner| format!("{owner}.{}", a.name)))
         .filter(|key| seen_streaming_keys.insert(key.clone()))
         .collect();
+    skipped_method_keys.extend(super::service_api::service_method_keys(api));
 
     for adapter in &config.adapters {
         match adapter.pattern {
@@ -372,7 +408,7 @@ pub(super) fn generate_bindings(api: &ApiSurface, config: &ResolvedCrateConfig) 
                 &core_import,
                 &adapter_bodies,
                 &mutex_types,
-                &streaming_method_keys,
+                &skipped_method_keys,
                 &config.trait_bridges_for_vec(Language::Php),
             ));
 
@@ -420,8 +456,26 @@ pub(super) fn generate_bindings(api: &ApiSurface, config: &ResolvedCrateConfig) 
         }
     }
 
+    if !mapper.enum_names.is_empty() {
+        builder.add_item(VARIANT_NAME_TRAIT);
+    }
     for enum_def in &api.enums {
         let is_host_enum = crate::codegen::cfg::is_host_owned_rust_path(&core_import, &enum_def.rust_path);
+        // Only a returned enum is named. A data enum, whose name needs `Debug`, is named only without
+        // serde and returned by itself: with serde, or in an `Option` or `Vec`, it is written as JSON. ~keep
+        let unit = !mapper.json_string_enum_names.contains(&enum_def.name);
+        if mapper.enum_names.contains(&enum_def.name)
+            && (unit || !enum_def.has_serde)
+            && returns_enum(api, &enum_def.name, unit)
+        {
+            let serialize = enum_def.has_serde || derives_serialize(api, enum_def);
+            builder.add_item(&variant_name_impl(
+                enum_def,
+                is_host_enum,
+                serialize,
+                &configured_features_set,
+            ));
+        }
         if is_tagged_data_enum(enum_def) {
             builder.add_item(&gen_flat_data_enum(enum_def, &mapper, Some(&php_namespace)));
             builder.add_item(&gen_flat_data_enum_methods(
@@ -837,7 +891,6 @@ pub(super) fn generate_bindings(api: &ApiSurface, config: &ResolvedCrateConfig) 
     }
 
     // `#[php_function]`/`#[php_class]` expansions remain to emit `extern "vectorcall"`
-    let php_config = config.php.as_ref();
     builder.add_inner_attribute("cfg_attr(windows, feature(abi_vectorcall))");
     builder.add_inner_attribute("cfg_attr(windows, allow(unused_features))");
 
@@ -897,9 +950,15 @@ pub(super) fn generate_bindings(api: &ApiSurface, config: &ResolvedCrateConfig) 
     }
     // The #[php_module] macro defaults to env!("CARGO_PKG_NAME"), which may differ from
     let version = &api.version;
+    // `#[php_function]` keeps what `wrap_function!` needs private to `service.rs`. ~keep
+    let service_functions = if service_module {
+        "        let builder = service::register(builder);\n"
+    } else {
+        ""
+    };
     let module_code = format!(
-        "static __EXT_PHP_RS_MODULE_STARTUP: ::ext_php_rs::internal::ModuleStartupMutex =\n    ::ext_php_rs::internal::MODULE_STARTUP_INIT;\n\nextern \"C\" fn __ext_php_rs_module_startup(ty: i32, mod_num: i32) -> i32 {{\n    ::ext_php_rs::internal::startup_guard(|| {{\n        ::ext_php_rs::internal::ext_php_rs_startup();\n        match __EXT_PHP_RS_MODULE_STARTUP.lock().take() {{\n            Some(startup) => startup.startup(ty, mod_num),\n            None => Ok(()),\n        }}\n    }})\n}}\n\nstatic __EXT_PHP_RS_BUILD_ERROR: ::std::sync::OnceLock<::std::string::String> =\n    ::std::sync::OnceLock::new();\n\nextern \"C\" fn __ext_php_rs_failed_startup(_ty: i32, _mod_num: i32) -> i32 {{\n    ::ext_php_rs::internal::failed_module_startup(\n        __EXT_PHP_RS_BUILD_ERROR.get().map_or(\"unknown error\", ::std::string::String::as_str),\n    )\n}}\n\n#[doc(hidden)]\n#[unsafe(no_mangle)]\npub extern \"C\" fn get_module() -> *mut ::ext_php_rs::zend::ModuleEntry {{\n    static __EXT_PHP_RS_MODULE_ENTRY: ::ext_php_rs::zend::StaticModuleEntry = ::ext_php_rs::zend::StaticModuleEntry::new();\n    __EXT_PHP_RS_MODULE_ENTRY.get_or_init(|| {{\n        let builder = ::ext_php_rs::builders::ModuleBuilder::new(\"{}\", \"{}\")\n            .startup_function(__ext_php_rs_module_startup);\n        let builder = builder{};\n        match builder.try_into() {{\n            Ok((entry, startup, owned)) => {{\n                __EXT_PHP_RS_MODULE_STARTUP.lock().replace(startup);\n                (entry, owned)\n            }}\n            Err(error) => {{\n                let _ = __EXT_PHP_RS_BUILD_ERROR.set(error.to_string());\n                let (entry, _, owned) = ::ext_php_rs::builders::ModuleBuilder::new(\"{}\", \"{}\")\n                    .startup_function(__ext_php_rs_failed_startup)\n                    .try_into()\n                    .unwrap_or_else(|_| ::std::unreachable!(\"a module with literal name and version always builds\"));\n                (entry, owned)\n            }}\n        }}\n    }})\n}}\n",
-        extension_name, version, class_registrations, extension_name, version
+        "static __EXT_PHP_RS_MODULE_STARTUP: ::ext_php_rs::internal::ModuleStartupMutex =\n    ::ext_php_rs::internal::MODULE_STARTUP_INIT;\n\nextern \"C\" fn __ext_php_rs_module_startup(ty: i32, mod_num: i32) -> i32 {{\n    ::ext_php_rs::internal::startup_guard(|| {{\n        ::ext_php_rs::internal::ext_php_rs_startup();\n        match __EXT_PHP_RS_MODULE_STARTUP.lock().take() {{\n            Some(startup) => startup.startup(ty, mod_num),\n            None => Ok(()),\n        }}\n    }})\n}}\n\nstatic __EXT_PHP_RS_BUILD_ERROR: ::std::sync::OnceLock<::std::string::String> =\n    ::std::sync::OnceLock::new();\n\nextern \"C\" fn __ext_php_rs_failed_startup(_ty: i32, _mod_num: i32) -> i32 {{\n    ::ext_php_rs::internal::failed_module_startup(\n        __EXT_PHP_RS_BUILD_ERROR.get().map_or(\"unknown error\", ::std::string::String::as_str),\n    )\n}}\n\n#[doc(hidden)]\n#[unsafe(no_mangle)]\npub extern \"C\" fn get_module() -> *mut ::ext_php_rs::zend::ModuleEntry {{\n    static __EXT_PHP_RS_MODULE_ENTRY: ::ext_php_rs::zend::StaticModuleEntry = ::ext_php_rs::zend::StaticModuleEntry::new();\n    __EXT_PHP_RS_MODULE_ENTRY.get_or_init(|| {{\n        let builder = ::ext_php_rs::builders::ModuleBuilder::new(\"{}\", \"{}\")\n            .startup_function(__ext_php_rs_module_startup);\n        let builder = builder{};\n{}        match builder.try_into() {{\n            Ok((entry, startup, owned)) => {{\n                __EXT_PHP_RS_MODULE_STARTUP.lock().replace(startup);\n                (entry, owned)\n            }}\n            Err(error) => {{\n                let _ = __EXT_PHP_RS_BUILD_ERROR.set(error.to_string());\n                let (entry, _, owned) = ::ext_php_rs::builders::ModuleBuilder::new(\"{}\", \"{}\")\n                    .startup_function(__ext_php_rs_failed_startup)\n                    .try_into()\n                    .unwrap_or_else(|_| ::std::unreachable!(\"a module with literal name and version always builds\"));\n                (entry, owned)\n            }}\n        }}\n    }})\n}}\n",
+        extension_name, version, class_registrations, service_functions, extension_name, version
     );
     builder.add_item(&module_code);
 
@@ -941,7 +1000,8 @@ pub(super) fn generate_bindings(api: &ApiSurface, config: &ResolvedCrateConfig) 
     }];
 
     let extension_name = config.php_extension_name();
-    let config_m4 = generate_config_m4(&extension_name, &config.name);
+    let feature_gate = config.php.as_ref().and_then(|php| php.feature_gate.as_deref());
+    let config_m4 = generate_config_m4(&extension_name, &config.name, feature_gate);
     let mut config_m4_path = PathBuf::from(&output_dir);
     config_m4_path.pop();
     config_m4_path.pop();

@@ -138,7 +138,8 @@ fn dart_ffi_arguments_default_to_the_serde_default() {
         &binding,
         &[
             "@Default(false) bool preserveMarkup",
-            "@Default(16000) int maxSegmentChars",
+            // A `BigInt` has no const value, so freezed cannot carry this serde default. ~keep
+            "required BigInt maxSegmentChars",
             "@Default(\"auto\") String label",
             "@Default(Mode.fast) Mode mode",
             "required String targetLang",
@@ -158,7 +159,7 @@ fn dart_frb_arguments_default_to_the_serde_default_without_the_option() {
         &mirror,
         &[
             r#"alef-field-default: ["TranslationConfig","preserveMarkup","false"]"#,
-            r#"alef-field-fallback: ["TranslationConfig","maxSegmentChars","PlatformInt64Util.from(16000)"]"#,
+            r#"alef-field-fallback: ["TranslationConfig","maxSegmentChars","BigInt.from(16000)"]"#,
             r#"alef-field-default: ["TranslationConfig","mode","Mode.fast"]"#,
         ],
     );
