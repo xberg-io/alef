@@ -285,7 +285,12 @@ pub fn native_marshalled_opaque_params(api: &ApiSurface) -> std::collections::Ha
 /// Enums (which live in `api.enums`, never `api.types`), opaque/handle types, excluded types,
 /// and unknown `Named` types all fail this test and are left to their prior representation.
 pub fn is_native_marshalled_struct(type_name: &str, api: &ApiSurface) -> bool {
-    api.types
+    is_native_marshalled_type(type_name, &api.types)
+}
+
+/// [`is_native_marshalled_struct`] where only the types are at hand.
+pub(crate) fn is_native_marshalled_type(type_name: &str, types: &[TypeDef]) -> bool {
+    types
         .iter()
         .any(|t| t.name == type_name && !t.is_trait && !t.is_opaque && t.has_serde && !t.binding_excluded)
 }

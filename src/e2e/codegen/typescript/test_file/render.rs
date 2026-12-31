@@ -779,6 +779,16 @@ pub fn render_test_file(
                     imports.push(name);
                 }
             }
+            // A stub's casts name enums too, only as types. ~keep
+            for definition in enums {
+                let name = wasm_class_name(&definition.name, wasm_type_prefix);
+                if !imports.contains(&name)
+                    && wasm_import_is_exported(&name, &wasm_excluded_classes)
+                    && super::snippet::references_identifier(&fixtures_body, &name)
+                {
+                    imports.push(format!("type {name}"));
+                }
+            }
             imports.retain(|name| wasm_import_is_exported(name, &wasm_excluded_classes));
         }
         if lang == "node" {

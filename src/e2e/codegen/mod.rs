@@ -56,6 +56,7 @@ pub(crate) mod field_skip;
 mod file_inputs;
 pub(crate) mod fixture_refusal;
 pub(crate) mod follow_up;
+mod stub_returns;
 pub(crate) use follow_up::{declares_assertions, with_follow_up_steps};
 #[cfg(test)]
 mod free_function_call_tests;
@@ -1055,10 +1056,10 @@ pub fn emit_test_backend(
     match language {
         "rust" => rust::emit_test_backend(trait_bridge, methods, fixture),
         "python" => python::emit_test_backend(trait_bridge, methods, fixture),
-        "typescript" => typescript::emit_test_backend(trait_bridge, methods, fixture, enums, ""),
-        "wasm" => typescript::emit_test_backend(trait_bridge, methods, fixture, enums, wasm_type_prefix),
+        "typescript" => typescript::emit_test_backend(trait_bridge, methods, fixture, enums, &[], ""),
+        "wasm" => typescript::emit_test_backend(trait_bridge, methods, fixture, enums, &[], wasm_type_prefix),
         // node uses typescript codegen
-        "node" => typescript::emit_test_backend(trait_bridge, methods, fixture, enums, ""),
+        "node" => typescript::emit_test_backend(trait_bridge, methods, fixture, enums, &[], ""),
         "go" => go::emit_test_backend(trait_bridge, methods, fixture),
         "java" => java::emit_test_backend(trait_bridge, methods, fixture, ""),
         "kotlin" => kotlin::emit_test_backend(trait_bridge, methods, fixture),

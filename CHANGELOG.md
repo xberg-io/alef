@@ -96,6 +96,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Elixir: `on_load` no longer registers streaming handles a second time; their `resource_impl` already does.
 - Scaffold: `poly.toml` keeps, or regains, `[engines.rumdl.lang.markdown.format]` when a Markdown file has MkDocs /
   Zensical admonitions or content tabs, whose indented bodies poly's default formatter flattens (#1447).
+- Python, Ruby and Node/WASM E2E trait-bridge stubs return the value a fixture authors in
+  `input.backend.<method>`, so an assertion can show the backend was called. Node and WASM return structs, enums,
+  lists and optionals in the shape their bridge decodes, and WASM snippets import the enums they name (#1403).
+  Unauthored struct and enum returns now decode too. A stub returning a tagged or data enum, or a struct that
+  needs one or a flattened field, throws until the fixture authors the value, and generation warns.
+  Fields serde or the NAPI DTO never needs are left out, a fieldless enum variant is a default, and NAPI
+  duration, char and optional returns type-check. An authored char or duration (milliseconds or
+  `{secs, nanos}`) is returned instead of the default.
+- Go, Java, C#, Zig, Swift and Kotlin E2E tests and snippets leave out, with a warning, a call the configured
+  features compile out. The Kotlin JVM JNI bridge no longer declares externs for excluded types. Protocol fixtures, and a name an enabled method also has, are kept (#1450).
+- Extraction resolves a `Default` constant imported from another module or a sibling crate, integer arithmetic
+  in a constant, and a constant array turned into a `Vec`. A constant whose `cfg` variants differ stays
+  unresolved, as do another type's associated constant and a shift that loses bits. Modules that glob re-export
+  each other no longer hang extraction, nor leave a constant unresolved depending on what was read first (#1423).
 - Dart e2e tests pass `dart analyze` with trait-bridge stubs: a numeric vector return is a typed list,
   an optional parameter is nullable, `Uint64List` comes from flutter_rust_bridge and `dart:typed_data` is imported
   only when used. Error field checks compare `u64` and `usize` values as `BigInt`.

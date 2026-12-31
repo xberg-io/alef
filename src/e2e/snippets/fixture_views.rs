@@ -3,6 +3,7 @@ use crate::core::config::ResolvedCrateConfig;
 use crate::core::config::e2e::{E2eConfig, SnippetConfig};
 use crate::core::ir::{EnumDef, TypeDef};
 use crate::e2e::fixture::Fixture;
+use crate::e2e::fixture_api::FixtureApi;
 use anyhow::Result;
 
 pub(super) struct SnippetRenderContext<'a> {
@@ -13,6 +14,12 @@ pub(super) struct SnippetRenderContext<'a> {
     pub(super) functions: &'a [crate::core::ir::FunctionDef],
     pub(super) errors: &'a [crate::core::ir::ErrorDef],
     pub(super) excluded_type_names: &'a [String],
+}
+
+impl<'a> SnippetRenderContext<'a> {
+    pub(super) fn api(&self) -> FixtureApi<'a> {
+        FixtureApi::new(self.type_defs, self.enums, self.functions, self.errors)
+    }
 }
 
 /// ~keep `errors` is `ApiSurface::errors`. Only a caller that holds it can let a snippet name the

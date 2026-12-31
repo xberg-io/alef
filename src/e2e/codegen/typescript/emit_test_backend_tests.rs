@@ -33,7 +33,7 @@ fn emit_test_backend_ts_generates_class_and_new_expr() {
 
     let fixture = make_fixture("ts_test_fixture", serde_json::json!({ "name": "my-ts-backend" }));
 
-    let emission = emit_test_backend(&bridge, &methods, &fixture, &[], "");
+    let emission = emit_test_backend(&bridge, &methods, &fixture, &[], &[], "");
 
     // setup_block must define a TS class.
     assert!(
@@ -147,7 +147,7 @@ fn emit_test_backend_ts_vec_return_type_uses_array_annotation_not_string() {
     let methods = [&embed, &supported_languages];
 
     let fixture = make_fixture("vec_return_fixture", serde_json::json!({ "name": "my-embedder" }));
-    let emission = emit_test_backend(&bridge, &methods, &fixture, &[], "");
+    let emission = emit_test_backend(&bridge, &methods, &fixture, &[], &[], "");
 
     assert!(
         emission
@@ -176,7 +176,7 @@ fn emit_test_backend_ts_vec_return_type_uses_array_annotation_not_string() {
 /// that type at the napi-rs bridge boundary.
 ///
 /// The bridge coerces the JS return value to a string and parses it with
-/// `serde_json::from_str`, so the emitted body must return the JSON-quoted variant
+/// `serde_json::from_str`, so the emitted body must return the bare variant
 /// name (`"Early"`, quotes included) cast through `unknown` to satisfy the nominal
 /// enum return annotation — see `emit_ts_stub_method`.
 #[test]
@@ -219,14 +219,14 @@ fn emit_test_backend_ts_named_enum_return_uses_enum_type_and_valid_variant() {
 
     let fixture = make_fixture("enum_return_fixture", serde_json::json!({ "name": "my-processor" }));
 
-    let emission = emit_test_backend(&bridge, &methods, &fixture, &enums, "");
+    let emission = emit_test_backend(&bridge, &methods, &fixture, &enums, &[], "");
 
     assert!(
         emission
             .setup_block
-            .contains("processingStage(): ProcessingStage { return \"\\\"Early\\\"\" as unknown as ProcessingStage; }"),
+            .contains("processingStage(): ProcessingStage { return \"Early\" as unknown as ProcessingStage; }"),
         "Named enum return must be annotated with the real enum type and return a \
-         JSON-quoted first variant cast to that type, got: {}",
+         first variant's wire name cast to that type, got: {}",
         emission.setup_block
     );
     assert!(
@@ -268,7 +268,7 @@ fn emit_test_backend_ts_extracts_fixture_values_for_numeric_and_string_defaults(
         }),
     );
 
-    let emission = emit_test_backend(&bridge, &methods, &fixture, &[], "");
+    let emission = emit_test_backend(&bridge, &methods, &fixture, &[], &[], "");
 
     assert!(
         emission.setup_block.contains("dimensions(): number { return 768; }"),
@@ -299,7 +299,7 @@ fn emit_test_backend_ts_emits_default_impl_noops() {
     let methods = [&required, &optional];
 
     let fixture = make_fixture("ts_skip_defaults", serde_json::json!({}));
-    let emission = emit_test_backend(&bridge, &methods, &fixture, &[], "");
+    let emission = emit_test_backend(&bridge, &methods, &fixture, &[], &[], "");
 
     assert!(
         emission.setup_block.contains("mustImplement("),
@@ -329,7 +329,7 @@ fn emit_test_backend_ts_emits_every_plugin_lifecycle_method_for_a_super_trait() 
     let methods = [&embed];
     let fixture = make_fixture("lifecycle_fixture", serde_json::json!({ "name": "lifecycle-backend" }));
 
-    let emission = emit_test_backend(&bridge, &methods, &fixture, &[], "");
+    let emission = emit_test_backend(&bridge, &methods, &fixture, &[], &[], "");
 
     for method in [
         "name(): string",

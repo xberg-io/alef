@@ -33,7 +33,7 @@ fn make_fixture(id: &str, input: serde_json::Value) -> crate::e2e::fixture::Fixt
 /// that type at the napi-rs bridge boundary.
 ///
 /// The bridge coerces the JS return value to a string and parses it with
-/// `serde_json::from_str`, so the emitted body must return the JSON-quoted variant
+/// `serde_json::from_str`, so the emitted body must return the bare variant
 /// name (`"Early"`, quotes included) cast through `unknown` to satisfy the nominal
 /// enum return annotation — see `emit_ts_stub_method`.
 #[test]
@@ -73,14 +73,14 @@ fn emit_test_backend_ts_named_enum_return_uses_enum_type_and_valid_variant() {
 
     let fixture = make_fixture("enum_return_fixture", serde_json::json!({ "name": "my-processor" }));
 
-    let emission = emit_test_backend(&bridge, &methods, &fixture, &enums, "");
+    let emission = emit_test_backend(&bridge, &methods, &fixture, &enums, &[], "");
 
     assert!(
         emission
             .setup_block
-            .contains("processingStage(): ProcessingStage { return \"\\\"Early\\\"\" as unknown as ProcessingStage; }"),
+            .contains("processingStage(): ProcessingStage { return \"Early\" as unknown as ProcessingStage; }"),
         "Named enum return must be annotated with the real enum type and return a \
-         JSON-quoted first variant cast to that type, got: {}",
+         first variant's wire name cast to that type, got: {}",
         emission.setup_block
     );
     assert!(
@@ -129,12 +129,12 @@ fn emit_test_backend_ts_wasm_named_enum_return_uses_prefixed_enum_type() {
         serde_json::json!({ "name": "my-processor" }),
     );
 
-    let emission = emit_test_backend(&bridge, &methods, &fixture, &enums, "Wasm");
+    let emission = emit_test_backend(&bridge, &methods, &fixture, &enums, &[], "Wasm");
 
     assert!(
-        emission.setup_block.contains(
-            "processingStage(): WasmProcessingStage { return \"\\\"Early\\\"\" as unknown as WasmProcessingStage; }"
-        ),
+        emission
+            .setup_block
+            .contains("processingStage(): WasmProcessingStage { return \"Early\" as unknown as WasmProcessingStage; }"),
         "wasm stub must annotate and cast through the prefixed class, got: {}",
         emission.setup_block
     );

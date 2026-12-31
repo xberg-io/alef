@@ -7,8 +7,29 @@
 
 use super::{DocumentationLanguage, SnippetRenderContext, parse_language};
 use crate::core::config::{Language, ResolvedCrateConfig};
+use crate::e2e::cfg_gate::CompiledOut;
 use crate::e2e::codegen::kotlin_android;
 use crate::e2e::fixture::Fixture;
+
+/// The calls each language's features compile out, worked out once per generator.
+#[derive(Default)]
+pub(super) struct CompiledOutCalls(std::collections::BTreeMap<&'static str, CompiledOut>);
+
+impl CompiledOutCalls {
+    pub(super) fn excludes(
+        &mut self,
+        fixture: &Fixture,
+        language: &str,
+        generator_language_name: &'static str,
+        context: &SnippetRenderContext<'_>,
+    ) -> bool {
+        self.0
+            .entry(generator_language_name)
+            .or_insert_with(|| CompiledOut::new(generator_language_name, context.crate_config, context.api()))
+            .gate(&fixture.docs_call_fixture(), language, context.e2e)
+            .is_some()
+    }
+}
 
 /// Whether the function a fixture's call resolves to for `language` is excluded for that
 /// language, and therefore can never be rendered into a snippet.

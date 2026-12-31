@@ -243,13 +243,13 @@ pub(in crate::e2e::codegen::typescript::test_file) fn build_args_and_setup(
                     .find(|t| t.name == *trait_name)
                     .map(|t| t.methods.iter().collect())
                     .unwrap_or_default();
-                let emission = crate::e2e::codegen::emit_test_backend(
-                    lang,
+                let emission = crate::e2e::codegen::typescript::emit_test_backend(
                     trait_bridge,
                     &methods,
                     fixture,
                     enums,
-                    wasm_type_prefix,
+                    type_defs,
+                    if lang == "wasm" { wasm_type_prefix } else { "" },
                 );
                 setup_lines.push(emission.setup_block);
                 // Assign the bridge to a variable for NAPI cleanup
