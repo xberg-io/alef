@@ -55,7 +55,6 @@ fn render(api: &ApiSurface, adapter: &AdapterConfig) -> (String, String) {
     let api_py = gen_api_py(
         api,
         "_internal_bindings",
-        "sample_pkg",
         &[],
         &DtoConfig::default(),
         &HashMap::new(),

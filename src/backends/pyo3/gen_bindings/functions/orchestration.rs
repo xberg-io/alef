@@ -28,7 +28,6 @@ fn builds_from_fields(typ: &crate::core::ir::TypeDef) -> bool {
 pub(in crate::backends::pyo3::gen_bindings) fn gen_api_py(
     api: &ApiSurface,
     module_name: &str,
-    package_name: &str,
     trait_bridges: &[crate::core::config::TraitBridgeConfig],
     dto: &crate::core::config::DtoConfig,
     capsule_types: &std::collections::HashMap<String, crate::core::config::CapsuleTypeConfig>,
@@ -342,7 +341,6 @@ pub(in crate::backends::pyo3::gen_bindings) fn gen_api_py(
     out.push_str(&crate::backends::pyo3::template_env::render(
         "import_as_module.jinja",
         crate::alef_context! {
-            package_name => package_name,
             module_name => module_name,
         },
     ));
@@ -492,8 +490,6 @@ pub(in crate::backends::pyo3::gen_bindings) fn gen_api_py(
     options_imports.sort_unstable();
     options_imports.dedup();
     if !native_imports.is_empty() {
-        // isort: blank line between `import X as _rust` (absolute) and `from .Y import` (relative).
-        out.push('\n');
         out.push_str(&crate::backends::pyo3::template_env::render(
             "import_from_module.jinja",
             crate::alef_context! {

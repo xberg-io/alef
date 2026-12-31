@@ -94,7 +94,6 @@ fn render(api: &ApiSurface) -> String {
     gen_api_py(
         api,
         MODULE_NAME,
-        PACKAGE_NAME,
         &[],
         &DtoConfig::default(),
         &HashMap::new(),

@@ -141,7 +141,6 @@ pub(super) fn generate_public_api(
     let module_name = config.python_module_name();
 
     let output_base = python_output_base(config);
-    let package_name = python_package_name(config);
 
     let mut files = vec![];
 
@@ -171,7 +170,6 @@ pub(super) fn generate_public_api(
     let api_content = functions::gen_api_py(
         api,
         &module_name,
-        &package_name,
         &active_trait_bridges,
         &config.dto,
         &capsule_types,
