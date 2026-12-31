@@ -428,6 +428,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed (BREAKING)
 
+- **Breaking** (every binding): a method with a `&mut` list-of-newtype parameter, such as `&mut Vec<Label>` or
+  `Option<&mut Vec<Label>>`, or one that returns a borrowed list of newtypes, such as `&[Label]`, is now a generation
+  error. A per-language exclude does not lift it: exclude the method for the whole crate with
+  `[crates.exclude] methods = ["Type.method"]`, or for a method of an error type, the type with
+  `[crates.exclude] types` (#1468).
 - **Breaking** (Go): an error is returned as the Go type of the Rust error that raised it, not always as the crate's main
   error type, so `errors.As` and `errors.Is` work for every declared error (#1443). The FFI crate exports
   `<prefix>_last_error_type` for this: regenerate and rebuild it together with the Go package.
