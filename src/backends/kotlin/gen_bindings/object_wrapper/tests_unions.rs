@@ -737,3 +737,48 @@ fn sealed_struct_variant_fields_carry_their_serde_wire_names() {
         }
     }
 }
+
+fn emit_tagged_struct_variant(fields: Vec<crate::core::ir::FieldDef>) -> String {
+    let variants = vec![make_variant("Fit", None, fields)];
+    let en = make_enum("Model", Some("type"), false, None, variants);
+    let mut out = String::new();
+    emit_enum(&en, &mut out, "", &[]);
+    out
+}
+
+/// Jackson derives `KClusters` from the getter of `kClusters`, so the wire name must be spelled out.
+#[test]
+fn sealed_struct_variant_annotates_names_bean_introspection_mangles() {
+    let out = emit_tagged_struct_variant(vec![make_field("k_clusters", TypeRef::String)]);
+
+    for target in ["get", "param"] {
+        let annotation = format!("@{target}:com.fasterxml.jackson.annotation.JsonProperty(\"k_clusters\")");
+        assert!(out.contains(&annotation), "{annotation} missing:\n{out}");
+    }
+}
+
+/// A flattened map's entries are sibling keys, so it is the any-property bag and has no name.
+#[test]
+fn sealed_struct_variant_reads_a_flattened_map_as_the_any_property_bag() {
+    let extra = crate::core::ir::FieldDef {
+        serde_flatten: true,
+        serde_rename: Some("extra".to_string()),
+        ..make_field(
+            "extra",
+            TypeRef::Map(Box::new(TypeRef::String), Box::new(TypeRef::Json)),
+        )
+    };
+    let out = emit_tagged_struct_variant(vec![extra]);
+
+    for annotation in [
+        "@get:com.fasterxml.jackson.annotation.JsonAnyGetter",
+        "@param:com.fasterxml.jackson.annotation.JsonAnySetter",
+        "? = null",
+    ] {
+        assert!(out.contains(annotation), "{annotation} missing:\n{out}");
+    }
+    assert!(
+        !out.contains("JsonProperty"),
+        "a flattened map has no wire name:\n{out}"
+    );
+}

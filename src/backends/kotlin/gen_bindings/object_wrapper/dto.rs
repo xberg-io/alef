@@ -31,7 +31,7 @@ const VALUE_METHOD_MAPPER: &str = "VALUE_METHOD_MAPPER";
 /// behaviour, not a lookup against any particular property or project name: it fires for
 /// every `[a-z][A-Z]...` camelCase name, matching whichever properties happen to have that
 /// shape in a given crate. ~keep
-fn kotlin_property_name_defeats_bean_introspection(camel_name: &str) -> bool {
+pub(super) fn kotlin_property_name_defeats_bean_introspection(camel_name: &str) -> bool {
     let mut chars = camel_name.chars();
     match (chars.next(), chars.next()) {
         (Some(first), Some(second)) => first.is_ascii_lowercase() && second.is_ascii_uppercase(),

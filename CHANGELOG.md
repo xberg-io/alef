@@ -46,8 +46,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Swift: the `Codable` conformance of a data enum reads and writes the fields of an externally tagged struct variant
   under `rename_all_fields`, and accepts `serde(alias)` names of variant fields (#1455).
-- Kotlin: the fields of a sealed struct variant carry their `serde(rename)` and `rename_all_fields` wire names
-  (#1462).
+- Kotlin: the fields of a sealed struct variant carry their `serde(rename)` and `rename_all_fields` wire names, as do
+  names such as `kClusters` that Jackson would mangle, and a flattened map is read as extra properties (#1462).
 - Dart (`ffi` style): optional `bool`, numeric, `Duration`, `char` and string arguments, and `bool` arguments, match the
   C signatures, as do `bool`, `u64`, `Duration` and `char` returns (#1410).
 - Dart (`ffi` style): a package without data classes no longer needs `build_runner` (#1410).
