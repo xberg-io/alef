@@ -152,13 +152,19 @@ pub(in crate::backends::wasm::gen_bindings) fn wasm_newtype_param_bindings(
         let is_jsvalue_container =
             matches!(param.ty, TypeRef::Vec(_) | TypeRef::Map(_, _) | TypeRef::Optional(_)) && contains_jsvalue;
         if contains_jsvalue && (param.newtype_wrapper.is_some() || is_jsvalue_container) {
-            let core_ty = decoded_core_type_str(
-                &param.ty,
-                core_import,
-                source_crate_remaps,
-                type_paths,
-                param.newtype_wrapper.is_none(),
-            );
+            // The binding crate can neither name nor deserialize an `AHashMap`, so the map is
+            // decoded into a `HashMap` and the call argument collects it. ~keep
+            let core_ty = if rebuilds_decoded_map(param) {
+                "std::collections::HashMap<String, _>".to_string()
+            } else {
+                decoded_core_type_str(
+                    &param.ty,
+                    core_import,
+                    source_crate_remaps,
+                    type_paths,
+                    param.newtype_wrapper.is_none(),
+                )
+            };
             let mutable = if param.is_mut && is_decoded_map(param) {
                 "mut "
             } else {
@@ -223,9 +229,18 @@ fn is_decoded_map(param: &ParamDef) -> bool {
         && param.core_wrapper == crate::core::ir::CoreWrapper::None
 }
 
+fn rebuilds_decoded_map(param: &ParamDef) -> bool {
+    is_decoded_map(param) && param.map_is_ahash && !param.is_mut && !param.sanitized
+}
+
 fn decoded_map_call_arg(param: &ParamDef) -> Option<String> {
     if !is_decoded_map(param) {
         return None;
+    }
+    if rebuilds_decoded_map(param)
+        && let Some(argument) = crate::codegen::generators::binding_helpers::map_argument(param, &param.name, false)
+    {
+        return Some(argument);
     }
     Some(if param.is_ref && param.optional {
         let accessor = if param.is_mut { "as_mut" } else { "as_ref" };

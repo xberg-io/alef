@@ -118,30 +118,42 @@ pub(crate) fn named_map_argument(p: &ParamDef, opaque_types: &AHashSet<String>, 
     })
 }
 
-/// The argument for an `AHashMap<Cow<str>, _>` parameter held in the binding variable `name`, or
-/// `None` for any other parameter. The map type is left to inference, so the binding crate names no
-/// `ahash` type.
-pub(crate) fn cow_ahash_map_argument(p: &ParamDef, name: &str, promoted: bool) -> Option<String> {
-    if !(matches!(p.ty, TypeRef::Map(_, _)) && p.map_is_ahash && p.map_key_is_cow) {
+/// The argument for a map parameter held in the binding variable `name` as a `HashMap` of values
+/// that are not binding types. `None` for any other parameter, and for a `&mut` map that would have
+/// to be rebuilt, which would drop the core's writes. `json_as_text` says the binding holds JSON
+/// values as `String`.
+pub(crate) fn map_argument(p: &ParamDef, name: &str, json_as_text: bool) -> Option<String> {
+    if !matches!(p.ty, TypeRef::Map(_, _)) || p.sanitized || p.newtype_wrapper.is_some() || map_holds_named(&p.ty) {
+        return None;
+    }
+    if p.is_mut && rebuilds_map(p, json_as_text) {
         return None;
     }
     let mut named = p.clone();
     named.name = name.to_string();
-    Some(plain_map_argument(&named, promoted))
+    Some(plain_map_argument(&named, false, json_as_text))
+}
+
+fn holds_json_values(p: &ParamDef) -> bool {
+    matches!(&p.ty, TypeRef::Map(_, value) if matches!(value.as_ref(), TypeRef::Json))
+}
+
+/// Whether the core's map differs from the binding's `HashMap`, so it is collected from it.
+fn rebuilds_map(p: &ParamDef, json_as_text: bool) -> bool {
+    p.map_is_btree || p.map_is_ahash || p.map_key_is_cow || (json_as_text && holds_json_values(p) && !p.is_mut)
 }
 
 /// The argument for a map whose values are not binding types: collected where the core declares
-/// another kind of map or key (by inference, as above), borrowed as it declares, and required
-/// where the signature promoted it. A collected JSON value is converted, because a binding may
-/// hold it as a `String`.
-fn plain_map_argument(p: &ParamDef, promoted: bool) -> String {
-    let collects = p.map_is_btree || p.map_is_ahash || p.map_key_is_cow;
+/// another kind of map, key or value (by inference, as above), borrowed as it declares, and
+/// required where the signature promoted it. The collected key and map types are left to
+/// inference, so the binding crate names no `ahash` type.
+fn plain_map_argument(p: &ParamDef, promoted: bool, json_as_text: bool) -> String {
+    let collects = rebuilds_map(p, json_as_text);
     let to_core = |map: String| {
         if !collects {
             return map;
         }
-        let json_values = matches!(&p.ty, TypeRef::Map(_, value) if matches!(value.as_ref(), TypeRef::Json));
-        let keys = match (p.map_key_is_cow, json_values) {
+        let keys = match (p.map_key_is_cow, json_as_text && holds_json_values(p)) {
             (true, true) => ".map(|(k, v)| (k.into(), v.into()))",
             (true, false) => ".map(|(k, v)| (k.into(), v))",
             (false, true) => ".map(|(k, v)| (k, v.into()))",
@@ -365,7 +377,7 @@ fn gen_call_args_vec_inner(params: &[ParamDef], opaque_types: &AHashSet<String>,
                             p.name.clone()
                         }
                     }
-                    TypeRef::Map(_, _) => plain_map_argument(p, promoted),
+                    TypeRef::Map(_, _) => plain_map_argument(p, promoted, true),
                     _ => {
                         if promoted {
                             format!("{}{}", p.name, unwrap_suffix)
@@ -662,7 +674,7 @@ fn gen_call_args_with_let_bindings_inner(
                             p.name.clone()
                         }
                     }
-                    TypeRef::Map(_, _) => plain_map_argument(p, promoted),
+                    TypeRef::Map(_, _) => plain_map_argument(p, promoted, true),
                     _ => {
                         if promoted {
                             format!("{}{}", p.name, unwrap_suffix)
@@ -826,6 +838,44 @@ mod tests {
                 ..ParamDef::default()
             },
         ]
+    }
+
+    #[test]
+    fn a_map_argument_takes_the_map_the_core_declares() {
+        let map = |value: TypeRef, btree: bool, optional: bool, is_ref: bool| ParamDef {
+            name: "extra".to_string(),
+            ty: TypeRef::Map(Box::new(TypeRef::String), Box::new(value)),
+            map_is_btree: btree,
+            optional,
+            is_ref,
+            ..ParamDef::default()
+        };
+        let text = TypeRef::String;
+        for (param, json_as_text, expected) in [
+            (map(text.clone(), false, false, true), true, "&extra"),
+            (map(text.clone(), false, true, true), true, "extra.as_ref()"),
+            (
+                map(text.clone(), true, false, true),
+                true,
+                "&extra.into_iter().collect()",
+            ),
+            (
+                map(text, true, true, true),
+                true,
+                "extra.map(|m| m.into_iter().collect()).as_ref()",
+            ),
+            (
+                map(TypeRef::Json, false, false, false),
+                true,
+                "extra.into_iter().map(|(k, v)| (k, v.into())).collect()",
+            ),
+            (map(TypeRef::Json, false, false, false), false, "extra"),
+        ] {
+            assert_eq!(map_argument(&param, "extra", json_as_text).as_deref(), Some(expected));
+        }
+        let mut written = map(TypeRef::String, true, false, true);
+        written.is_mut = true;
+        assert_eq!(map_argument(&written, "extra", true), None);
     }
 
     #[test]

@@ -305,9 +305,10 @@ fn every_rust_binding_keeps_the_string_and_vector_borrows_it_can_lend() {
 
 const AHASH_MAPS: &str = include_str!("fixtures/borrow_shapes/ahash_maps.rs");
 
-// Node and wasm are left out: their bindings hand the host's map to the core unconverted.
 compiles_lifetimes! { AHASH_MAPS:
     python_ahash_maps, Python, Pyo3Backend, None;
+    node_ahash_maps, Node, NapiBackend, None;
+    wasm_ahash_maps, Wasm, WasmBackend, Some("wasm32-unknown-unknown");
     ruby_ahash_maps, Ruby, MagnusBackend, None;
     php_ahash_maps, Php, PhpBackend, None;
     r_ahash_maps, R, ExtendrBackend, None;
@@ -590,6 +591,42 @@ fn every_rust_binding_calls_each_constructor_and_omits_a_type_without_one() {
         }
         for (name, ..) in WITHOUT_CONSTRUCTOR {
             assert!(!calls(name), "{language:?} lends {name}");
+        }
+    }
+}
+
+const MAPS: &str = include_str!("fixtures/borrow_shapes/maps.rs");
+
+compiles_lifetimes! { MAPS:
+    python_maps, Python, Pyo3Backend, None;
+    node_maps, Node, NapiBackend, None;
+    ruby_maps, Ruby, MagnusBackend, None;
+    php_maps, Php, PhpBackend, None;
+    wasm_maps, Wasm, WasmBackend, Some("wasm32-unknown-unknown");
+    r_maps, R, ExtendrBackend, None;
+    elixir_maps, Elixir, RustlerBackend, None;
+    dart_maps, Dart, DartBackend, None;
+}
+
+#[test]
+fn every_rust_binding_calls_each_free_function_taking_a_map() {
+    let names: Vec<&str> = MAPS
+        .lines()
+        .filter_map(|line| line.strip_prefix("pub fn "))
+        .filter_map(|line| line.split('(').next())
+        .collect();
+    assert_eq!(names.len(), 24, "{names:?}");
+    let mut all = backends().to_vec();
+    all.push((Language::Dart, &DartBackend));
+    for (language, backend) in all {
+        let root = tempfile::tempdir().expect("tempdir");
+        generate(root.path(), language, backend, MAPS);
+        let binding = binding_sources(root.path());
+        for name in &names {
+            assert!(
+                binding.contains(&format!("sample_core::{name}(")),
+                "{language:?} does not call {name}"
+            );
         }
     }
 }

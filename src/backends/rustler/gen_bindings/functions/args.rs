@@ -1,4 +1,4 @@
-use crate::codegen::generators::binding_helpers::cow_ahash_map_argument;
+use crate::codegen::generators::binding_helpers::map_argument;
 use crate::codegen::generators::core_bytes_from_owned;
 use crate::core::ir::{CoreWrapper, ParamDef, TypeRef};
 use ahash::AHashSet;
@@ -23,7 +23,7 @@ fn method_call_arg(p: &ParamDef, opaque_types: &AHashSet<String>, default_types:
     if let Some(argument) = string_slice_argument(p) {
         return argument;
     }
-    if let Some(argument) = cow_ahash_map_argument(p, &p.name, false) {
+    if let Some(argument) = map_argument(p, &p.name, true) {
         return argument;
     }
     match &p.ty {

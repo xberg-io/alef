@@ -8,7 +8,7 @@ mod boxed_trait;
 mod newtypes;
 #[path = "bridge_fn/unsigned_checks.rs"]
 mod unsigned_checks;
-use crate::codegen::generators::binding_helpers::cow_ahash_map_argument;
+use crate::codegen::generators::binding_helpers::map_argument;
 use unsigned_checks::{append_unsigned_field_checks, dto_parameter_shape, unsigned_primitive};
 
 use crate::codegen::mut_writeback;
@@ -181,7 +181,7 @@ pub(crate) fn emit_bridge_fn(
                 && p.newtype_wrapper.is_none()
                 && super::conversions::nested_call_arg(p).is_none()
             {
-                if let Some(argument) = cow_ahash_map_argument(p, &p.name, false) {
+                if let Some(argument) = map_argument(p, &p.name, true) {
                     return argument;
                 }
                 if p.map_is_btree {

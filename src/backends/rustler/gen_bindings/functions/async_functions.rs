@@ -5,7 +5,7 @@ use crate::backends::rustler::gen_bindings::types::gen_rustler_wrap_return;
 use crate::backends::rustler::template_env;
 use crate::backends::rustler::type_map::RustlerMapper;
 use crate::codegen::doc_emission;
-use crate::codegen::generators::binding_helpers::cow_ahash_map_argument;
+use crate::codegen::generators::binding_helpers::map_argument;
 use crate::codegen::generators::core_bytes_from_owned;
 use crate::codegen::shared;
 use crate::codegen::type_mapper::TypeMapper;
@@ -168,7 +168,7 @@ pub(in crate::backends::rustler::gen_bindings) fn gen_nif_async_function(
                             format!("{}_core", p.name)
                         };
                     }
-                    if let Some(argument) = cow_ahash_map_argument(p, &p.name, false) {
+                    if let Some(argument) = map_argument(p, &p.name, true) {
                         return argument;
                     }
                     if let Some(argument) = string_slice_argument(p) {

@@ -1,5 +1,5 @@
 use crate::backends::php::type_map::PhpMapper;
-use crate::codegen::generators::binding_helpers::cow_ahash_map_argument;
+use crate::codegen::generators::binding_helpers::map_argument;
 use crate::codegen::generators::binding_helpers::opaque_optional_arg;
 use crate::codegen::generators::core_bytes_from_owned;
 use crate::codegen::naming::to_php_name;
@@ -183,7 +183,11 @@ pub(crate) fn gen_php_function_params(
                         "PhpBytes".to_string()
                     }
                 }
-                TypeRef::Map(_, _) if p.map_is_ahash && p.map_key_is_cow => {
+                // ext-php-rs decodes no `serde_json::Value`, so JSON map values arrive as strings. ~keep
+                TypeRef::Map(key, value)
+                    if (p.map_is_ahash && p.map_key_is_cow)
+                        || matches!((key.as_ref(), value.as_ref()), (TypeRef::String, TypeRef::Json)) =>
+                {
                     if p.optional {
                         "Option<std::collections::HashMap<String, String>>".to_string()
                     } else {
@@ -254,7 +258,7 @@ pub(crate) fn gen_php_call_args_vec(
                 if let Some(converted) = php_newtype_argument(&php_name, p) {
                     return converted;
                 }
-                if let Some(argument) = cow_ahash_map_argument(p, &php_name, false) {
+                if let Some(argument) = map_argument(p, &php_name, true) {
                     return argument;
                 }
                 match &p.ty {
@@ -521,7 +525,7 @@ pub(crate) fn gen_php_call_args_with_let_bindings_vec(
                 if let Some(converted) = php_newtype_argument(&php_name, p) {
                     return converted;
                 }
-                if let Some(argument) = cow_ahash_map_argument(p, &php_name, false) {
+                if let Some(argument) = map_argument(p, &php_name, true) {
                     return argument;
                 }
                 match &p.ty {
