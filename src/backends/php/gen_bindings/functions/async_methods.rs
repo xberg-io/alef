@@ -1,4 +1,5 @@
 use crate::adapters::AdapterBodies;
+use crate::backends::php::gen_bindings::callbacks::{borrowed, busy_handle_checks, route_blocking};
 use crate::backends::php::type_map::PhpMapper;
 use crate::codegen::doc_emission;
 use crate::codegen::generators::binding_helpers::apply_return_newtype_unwrap;
@@ -45,6 +46,7 @@ pub(crate) fn gen_async_function_as_static_method(
         mutex_types,
         &enum_returns,
     );
+    let body = route_blocking(body, &borrowed(false, &func.params, type_sets.opaque));
     let bridge_names = bridge_param_names(bridges);
     let visible_params: Vec<_> = func
         .params
@@ -173,6 +175,7 @@ fn gen_async_function_body(
         };
         let core_call = format!("{core_fn_path}({call_args})");
         let core_call = held(core_call, &func.params, mutex_types, None);
+        let let_bindings = busy_handle_checks(&promoted_params, func.error_type.is_some(), bridges) + &let_bindings;
         let is_enum_return = matches!(&func.return_type, TypeRef::Named(n) if enum_names.contains(n.as_str()));
         let result_wrap = if is_enum_return {
             "AlefVariantName::alef_variant_name(&result)".to_string()
@@ -347,6 +350,8 @@ pub(crate) fn gen_async_instance_method(
     } else {
         return String::new();
     };
+
+    let body = route_blocking(body, &borrowed(true, &method.params, opaque_types));
 
     let same_object = if is_ref_mut && is_opaque {
         crate::codegen::handle_locks::same_object_checks(

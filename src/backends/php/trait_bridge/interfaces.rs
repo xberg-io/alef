@@ -81,11 +81,8 @@ fn rust_type_to_php_type(ty: &TypeRef, _is_ref: bool, optional: bool, _type_path
         }
     }
 
-    if optional {
-        "?mixed".to_string()
-    } else {
-        "mixed".to_string()
-    }
+    // `mixed` already admits null, and PHP rejects `?mixed`.
+    "mixed".to_string()
 }
 
 /// Description used for the callback's context parameter when the configured context type is not

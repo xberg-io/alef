@@ -1,6 +1,7 @@
 #[cfg(test)]
 mod cfg_field_e2e_tests;
 
+mod callbacks;
 #[cfg(test)]
 mod cfg_variant_e2e_tests;
 mod components;
@@ -60,7 +61,7 @@ impl Backend for PhpBackend {
 
     fn generate_bindings(&self, api: &ApiSurface, config: &ResolvedCrateConfig) -> anyhow::Result<Vec<GeneratedFile>> {
         let _secrets = crate::codegen::secret_errors::record_secret_bearing_types(api);
-        crate::backends::php::trait_bridge::reject_unsafe_bridges(config)?;
+        crate::backends::php::trait_bridge::reject_unsupported_bridges(config)?;
         let visitor_filtered = crate::backends::php::without_excluded_visitor_types(api, config);
         let api = visitor_filtered.as_ref().unwrap_or(api);
         // Order the IR once, before anything reads it: every emission loop below concatenates
@@ -81,7 +82,7 @@ impl Backend for PhpBackend {
         config: &ResolvedCrateConfig,
     ) -> anyhow::Result<Vec<GeneratedFile>> {
         let _secrets = crate::codegen::secret_errors::record_secret_bearing_types(api);
-        crate::backends::php::trait_bridge::reject_unsafe_bridges(config)?;
+        crate::backends::php::trait_bridge::reject_unsupported_bridges(config)?;
         let visitor_filtered = crate::backends::php::without_excluded_visitor_types(api, config);
         let api = visitor_filtered.as_ref().unwrap_or(api);
         // Order the IR once, before anything reads it: every emission loop below concatenates
@@ -97,7 +98,7 @@ impl Backend for PhpBackend {
         api: &ApiSurface,
         config: &ResolvedCrateConfig,
     ) -> anyhow::Result<Vec<GeneratedFile>> {
-        crate::backends::php::trait_bridge::reject_unsafe_bridges(config)?;
+        crate::backends::php::trait_bridge::reject_unsupported_bridges(config)?;
         let visitor_filtered = crate::backends::php::without_excluded_visitor_types(api, config);
         let api = visitor_filtered.as_ref().unwrap_or(api);
         // Order the IR once, before anything reads it: every emission loop below concatenates
@@ -114,7 +115,7 @@ impl Backend for PhpBackend {
         config: &ResolvedCrateConfig,
     ) -> anyhow::Result<Vec<GeneratedFile>> {
         let _secrets = crate::codegen::secret_errors::record_secret_bearing_types(api);
-        crate::backends::php::trait_bridge::reject_unsafe_bridges(config)?;
+        crate::backends::php::trait_bridge::reject_unsupported_bridges(config)?;
         let allow_service_handler_callbacks = config
             .php
             .as_ref()
@@ -148,10 +149,6 @@ impl Backend for PhpBackend {
         api: &ApiSurface,
         config: &ResolvedCrateConfig,
     ) -> Vec<TraitBridgeRegistrationSurface> {
-        if crate::backends::php::trait_bridge::active_bridges(config).any(|bridge| !bridge.php_callbacks_unsupported())
-        {
-            return Vec::new();
-        }
         use crate::backends::php::naming::{php_bridge_method_name, php_public_class_name};
 
         let class_name = php_public_class_name(&config.php_extension_name());

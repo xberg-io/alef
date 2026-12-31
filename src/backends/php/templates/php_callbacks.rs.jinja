@@ -1,0 +1,826 @@
+//! Runs PHP callbacks on the request thread that registered them.
+//!
+//! A PHP value never leaves its thread. It is kept in a thread-local registry and a Rust bridge
+//! holds only its token. A library call that can reach a callback runs on a worker thread while
+//! the request thread serves the callbacks sent to it, until the call returns. A call whose
+//! arguments or result cannot move to another thread runs where it is: callbacks from its own
+//! thread run directly and callbacks from any other thread are refused.
+
+use ext_php_rs::convert::IntoZval;
+use ext_php_rs::convert::IntoZvalDyn;
+use ext_php_rs::error::php_error;
+use ext_php_rs::flags::ErrorType;
+use ext_php_rs::exception::{PhpException, PhpResult};
+use ext_php_rs::types::{ZendCallable, ZendObject, ZendStr, Zval};
+use ext_php_rs::zend::{CatchError, ExecutorGlobals, bailout, try_catch};
+use std::cell::{Cell, RefCell};
+use std::collections::{HashMap, HashSet, VecDeque};
+use std::marker::PhantomData;
+use std::panic::{AssertUnwindSafe, catch_unwind};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
+use std::thread::ThreadId;
+
+unsafe extern "C" {
+    fn zend_fiber_switch_block();
+    fn zend_fiber_switch_unblock();
+}
+
+const WORKER_STACK_SIZE_BYTES: usize = 16 * 1024 * 1024;
+
+type Job = Box<dyn FnOnce() + Send>;
+
+static NEXT_ID: AtomicU64 = AtomicU64::new(1);
+
+fn next_id() -> u64 {
+    NEXT_ID.fetch_add(1, Ordering::Relaxed)
+}
+
+fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
+    mutex.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+#[derive(Default)]
+struct Inbox {
+    jobs: VecDeque<Job>,
+    /// One entry per library call on the request thread, innermost last: whether it serves jobs.
+    frames: Vec<bool>,
+    /// Tokens of dropped bridges, whose PHP objects the request thread releases.
+    released: Vec<u64>,
+    refused: Option<String>,
+}
+
+#[derive(Default)]
+struct Mailbox {
+    inbox: Mutex<Inbox>,
+    ready: Condvar,
+}
+
+impl Mailbox {
+    /// The next job, or `None` once `done` is set and no job is waiting.
+    fn next(&self, done: &AtomicBool) -> Option<Job> {
+        let mut inbox = lock(&self.inbox);
+        loop {
+            if let Some(job) = inbox.jobs.pop_front() {
+                return Some(job);
+            }
+            if done.load(Ordering::Acquire) {
+                return None;
+            }
+            inbox = self.ready.wait(inbox).unwrap_or_else(PoisonError::into_inner);
+        }
+    }
+
+    fn wake(&self) {
+        let _inbox = lock(&self.inbox);
+        self.ready.notify_all();
+    }
+}
+
+struct Registration {
+    kind: &'static str,
+    name: String,
+    unregister: Box<dyn FnOnce()>,
+}
+
+#[derive(Default)]
+struct Host {
+    mailbox: Arc<Mailbox>,
+    objects: HashMap<u64, Zval>,
+    registrations: Vec<Registration>,
+    /// PHP exceptions taken from callbacks, kept until the outermost call returns.
+    thrown: HashMap<u64, Zval>,
+    /// The exception of a callback that cannot return an error, rethrown when its call returns.
+    deferred: Option<u64>,
+    finished: Option<u64>,
+    callbacks: u32,
+    registering: u32,
+    bailed: bool,
+    closing: bool,
+}
+
+thread_local! {
+    static HOST: RefCell<Host> = RefCell::new(Host::default());
+}
+
+/// `None` once the thread-local is destroyed or while it is already borrowed.
+fn host<R>(f: impl FnOnce(&mut Host) -> R) -> Option<R> {
+    HOST.try_with(|host| host.try_borrow_mut().ok().map(|mut host| f(&mut host)))
+        .ok()
+        .flatten()
+}
+
+fn mailbox() -> Arc<Mailbox> {
+    host(|host| Arc::clone(&host.mailbox)).unwrap_or_default()
+}
+
+/// Whether this thread holds PHP objects that a library call could reach.
+pub(crate) fn has_objects() -> bool {
+    host(|host| !host.objects.is_empty()).unwrap_or(false)
+}
+
+fn in_callback() -> bool {
+    host(|host| host.callbacks > 0).unwrap_or(false)
+}
+
+/// Drop the PHP objects of bridges that no longer exist.
+fn release_dropped() {
+    let released = host(|host| {
+        let tokens = std::mem::take(&mut lock(&host.mailbox.inbox).released);
+        tokens
+            .into_iter()
+            .filter_map(|token| host.objects.remove(&token))
+            .collect::<Vec<_>>()
+    })
+    .unwrap_or_default();
+    // Dropped after the borrow ends: a destructor can call back into the library.
+    drop(released);
+}
+
+/// Why a callback did not produce a value.
+#[derive(Debug, Clone)]
+pub(crate) struct CallbackError {
+    method: &'static str,
+    reason: String,
+    exception: Option<u64>,
+}
+
+impl CallbackError {
+    fn new(method: &'static str, reason: impl Into<String>) -> Self {
+        Self {
+            method,
+            reason: reason.into(),
+            exception: None,
+        }
+    }
+
+    fn unserved(method: &'static str) -> Self {
+        Self::new(
+            method,
+            "cannot run: no library call is serving the PHP thread that registered it \
+             (a background thread, a call that cannot move off the PHP thread, or a finished request)",
+        )
+    }
+}
+
+impl std::fmt::Display for CallbackError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "PHP callback `{}` {}", self.method, self.reason)
+    }
+}
+
+impl std::error::Error for CallbackError {}
+
+/// One argument of a callback, converted to a PHP value on the request thread.
+pub(crate) enum Arg {
+    Null,
+    Bool(bool),
+    Int(i64),
+    Float(f64),
+    Str(String),
+    Bytes(Vec<u8>),
+    /// A JSON document, handed to PHP as `json_decode($json, true)`.
+    Json(String),
+    List(Vec<Arg>),
+    Native(Box<dyn FnOnce() -> Zval + Send>),
+}
+
+impl Arg {
+    fn into_zval(self) -> Zval {
+        let mut zval = Zval::new();
+        match self {
+            Self::Null => zval.set_null(),
+            Self::Bool(value) => zval.set_bool(value),
+            Self::Int(value) => zval.set_long(value),
+            Self::Float(value) => zval.set_double(value),
+            Self::Str(value) => zval.set_zend_string(ZendStr::new(value.as_bytes(), false)),
+            Self::Bytes(value) => zval.set_zend_string(ZendStr::new(value.as_slice(), false)),
+            Self::Json(value) => return json_decode(&value).unwrap_or_default(),
+            Self::List(items) => {
+                let items: Vec<Zval> = items.into_iter().map(Arg::into_zval).collect();
+                return items.into_zval(false).unwrap_or_default();
+            }
+            Self::Native(build) => return build(),
+        }
+        zval
+    }
+}
+
+fn json_decode(json: &str) -> Option<Zval> {
+    let decode = ZendCallable::try_from_name("json_decode").ok()?;
+    decode.try_call(vec![&json.to_owned(), &true]).ok()
+}
+
+/// A returned string, or the JSON text of a returned array.
+pub(crate) fn text(value: &Zval) -> Option<String> {
+    if let Some(text) = value.string() {
+        return Some(text);
+    }
+    if !value.is_array() {
+        return None;
+    }
+    let encode = ZendCallable::try_from_name("json_encode").ok()?;
+    encode.try_call(vec![value]).ok()?.string()
+}
+
+/// Decode a returned JSON document, or a bare string such as an enum case name.
+pub(crate) fn decode_json<T: serde::de::DeserializeOwned>(value: &Zval) -> Option<T> {
+    let text = text(value)?;
+    serde_json::from_str(&text)
+        .or_else(|_| serde_json::from_value(serde_json::Value::String(text)))
+        .ok()
+}
+
+/// The handle a Rust bridge keeps: it names a PHP object held by the thread that created it.
+pub(crate) struct HostRef {
+    token: u64,
+    thread: ThreadId,
+    mailbox: Arc<Mailbox>,
+    methods: HashSet<&'static str>,
+}
+
+impl std::fmt::Debug for HostRef {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "HostRef({})", self.token)
+    }
+}
+
+impl Drop for HostRef {
+    fn drop(&mut self) {
+        lock(&self.mailbox.inbox).released.push(self.token);
+    }
+}
+
+/// Whether `object` has a method called `name`, as `method_exists()` answers it.
+fn method_exists(object: &Zval, name: &str) -> bool {
+    ZendCallable::try_from_name("method_exists")
+        .and_then(|exists| exists.try_call(vec![object, &name.to_owned()]))
+        .ok()
+        .and_then(|found| found.bool())
+        .unwrap_or(false)
+}
+
+fn retained(object: &mut ZendObject) -> Zval {
+    let mut zval = Zval::new();
+    zval.set_object(object);
+    zval
+}
+
+/// Refuse a PHP object that lacks one of `methods`.
+pub(crate) fn require_methods(object: &mut ZendObject, methods: &[&str]) -> PhpResult<()> {
+    let object = retained(object);
+    match methods.iter().find(|name| !method_exists(&object, name)) {
+        Some(missing) => Err(PhpException::from_message(format!(
+            "Backend missing required method: {missing}"
+        ))),
+        None => Ok(()),
+    }
+}
+
+impl HostRef {
+    /// Keep `object` in this thread's registry. `methods` are those the bridge can call.
+    pub(crate) fn retain(object: &mut ZendObject, methods: &[&'static str]) -> Self {
+        release_dropped();
+        let object = retained(object);
+        let methods = methods
+            .iter()
+            .copied()
+            .filter(|name| method_exists(&object, name))
+            .collect();
+        let token = next_id();
+        let mailbox = mailbox();
+        host(|host| host.objects.insert(token, object));
+        Self {
+            token,
+            thread: std::thread::current().id(),
+            mailbox,
+            methods,
+        }
+    }
+
+    /// Whether the object defines `method` and can still be called.
+    pub(crate) fn has(&self, method: &str) -> bool {
+        self.methods.contains(method) && self.is_live()
+    }
+
+    fn is_live(&self) -> bool {
+        if std::thread::current().id() != self.thread {
+            return true;
+        }
+        host(|host| !host.closing && host.objects.contains_key(&self.token)).unwrap_or(false)
+    }
+
+    /// Queue `job` for the request thread. A callback that cannot report its own failure makes
+    /// the library call that refused it throw instead.
+    fn post(&self, method: &'static str, fallible: bool, job: Job) -> Result<(), CallbackError> {
+        let mut inbox = lock(&self.mailbox.inbox);
+        if inbox.frames.last() == Some(&true) {
+            inbox.jobs.push_back(job);
+            self.mailbox.ready.notify_all();
+            return Ok(());
+        }
+        let error = CallbackError::unserved(method);
+        if !fallible && !inbox.frames.is_empty() {
+            inbox.refused = Some(error.to_string());
+        }
+        Err(error)
+    }
+
+    /// Call `method` from any thread and wait for its value.
+    pub(crate) fn call<R: Send + 'static>(
+        &self,
+        method: &'static str,
+        fallible: bool,
+        args: Vec<Arg>,
+        decode: impl FnOnce(&Zval) -> Option<R> + Send + 'static,
+    ) -> Result<R, CallbackError> {
+        let token = self.token;
+        if std::thread::current().id() == self.thread {
+            return invoke(token, method, fallible, args, decode);
+        }
+        let (reply, answer) = std::sync::mpsc::sync_channel(1);
+        self.post(
+            method,
+            fallible,
+            Box::new(move || {
+                let _ = reply.send(invoke(token, method, fallible, args, decode));
+            }),
+        )?;
+        blocking(|| answer.recv()).unwrap_or_else(|_| Err(CallbackError::unserved(method)))
+    }
+{% if has_tokio %}
+    /// [`call`](Self::call) for an async method: waits without blocking the async runtime.
+    pub(crate) async fn call_async<R: Send + 'static>(
+        &self,
+        method: &'static str,
+        fallible: bool,
+        args: Vec<Arg>,
+        decode: impl FnOnce(&Zval) -> Option<R> + Send + 'static,
+    ) -> Result<R, CallbackError> {
+        let token = self.token;
+        if std::thread::current().id() == self.thread {
+            return invoke(token, method, fallible, args, decode);
+        }
+        let (reply, answer) = tokio::sync::oneshot::channel();
+        self.post(
+            method,
+            fallible,
+            Box::new(move || {
+                let _ = reply.send(invoke(token, method, fallible, args, decode));
+            }),
+        )?;
+        answer.await.unwrap_or_else(|_| Err(CallbackError::unserved(method)))
+    }
+{% endif %}}
+
+fn blocking<R>(wait: impl FnOnce() -> R) -> R {
+{% if has_tokio %}    match tokio::runtime::Handle::try_current() {
+        Ok(handle) if handle.runtime_flavor() == tokio::runtime::RuntimeFlavor::MultiThread => {
+            tokio::task::block_in_place(wait)
+        }
+        _ => wait(),
+    }
+{% else %}    wait()
+{% endif %}}
+
+/// Run one callback. Only the request thread reaches this.
+fn invoke<R>(
+    token: u64,
+    method: &'static str,
+    fallible: bool,
+    args: Vec<Arg>,
+    decode: impl FnOnce(&Zval) -> Option<R>,
+) -> Result<R, CallbackError> {
+    let skipped = || CallbackError::new(method, "was skipped because the call is already failing");
+    let (object, stop) = host(|host| {
+        (
+            host.objects.get(&token).map(Zval::shallow_clone),
+            host.bailed || host.deferred.is_some(),
+        )
+    })
+    .ok_or_else(skipped)?;
+    // A pending `exit()` or uncaught exception: calling into PHP again would do nothing.
+    if stop || ExecutorGlobals::has_exception() {
+        return Err(skipped());
+    }
+    let object = object.ok_or_else(|| CallbackError::new(method, "belongs to a request that ended"))?;
+
+    host(|host| host.callbacks += 1);
+    // SAFETY: the block and unblock calls are paired. A fiber switch here would suspend the Rust
+    // frames of the call that is waiting for this callback.
+    unsafe { zend_fiber_switch_block() };
+    let outcome = try_catch(AssertUnwindSafe(|| {
+        call_method(&object, method, fallible, args, decode)
+    }));
+    unsafe { zend_fiber_switch_unblock() };
+    host(|host| host.callbacks = host.callbacks.saturating_sub(1));
+
+    match outcome {
+        Ok(result) => result,
+        Err(CatchError::Bailout) => {
+            let serving = !lock(&mailbox().inbox).frames.is_empty();
+            host(|host| host.bailed = true);
+            if !serving {
+                // No library call of ours will return to PHP, so the bailout continues here.
+                drop(object);
+                // SAFETY: re-raises the bailout caught above.
+                unsafe { bailout() };
+            }
+            Err(CallbackError::new(method, "ended with a fatal error"))
+        }
+        Err(error) => Err(CallbackError::new(method, format!("failed: {error}"))),
+    }
+}
+
+fn call_method<R>(
+    object: &Zval,
+    method: &'static str,
+    fallible: bool,
+    args: Vec<Arg>,
+    decode: impl FnOnce(&Zval) -> Option<R>,
+) -> Result<R, CallbackError> {
+    let args: Vec<Zval> = args.into_iter().map(Arg::into_zval).collect();
+    let args: Vec<&dyn IntoZvalDyn> = args.iter().map(|arg| arg as &dyn IntoZvalDyn).collect();
+    let returned = object
+        .object()
+        .ok_or_else(|| CallbackError::new(method, "has no object"))?
+        .try_call_method(method, args);
+    if let Some(error) = take_pending(method, fallible) {
+        return Err(error);
+    }
+    let returned = returned.map_err(|error| CallbackError::new(method, format!("cannot be called: {error}")))?;
+    let decoded = decode(&returned);
+    if let Some(error) = take_pending(method, fallible) {
+        return Err(error);
+    }
+    decoded.ok_or_else(|| CallbackError::new(method, "returned a value of the wrong type or out of range"))
+}
+
+/// Take the exception a callback left pending, keeping the object so it can be rethrown.
+/// `exit()` is left pending, so the request still ends.
+fn take_pending(method: &'static str, fallible: bool) -> Option<CallbackError> {
+    if !ExecutorGlobals::has_exception() {
+        return None;
+    }
+    let exit = ExecutorGlobals::get()
+        .exception()
+        // By class name: the predicates for these internal classes need a newer ext-php-rs. ~keep
+        .is_some_and(|exception| {
+            exception
+                .get_class_name()
+                .is_ok_and(|name| name == "UnwindExit" || name == "GracefulExit")
+        });
+    if exit {
+        return Some(CallbackError::new(method, "ended the script"));
+    }
+    // Outside a library call nothing would rethrow it, so it stays pending and reaches PHP.
+    if !fallible && lock(&mailbox().inbox).frames.is_empty() {
+        return Some(CallbackError::new(method, "threw"));
+    }
+    let mut exception = ExecutorGlobals::take_exception()?;
+    let class = exception.get_class_name().unwrap_or_else(|_| "Throwable".to_owned());
+    let message = exception
+        .try_call_method("getMessage", vec![])
+        .ok()
+        .and_then(|message| message.string())
+        .unwrap_or_default();
+    let id = next_id();
+    let object = retained(&mut exception);
+    host(|host| {
+        host.thrown.insert(id, object);
+        if !fallible {
+            host.deferred.get_or_insert(id);
+        }
+    });
+    Some(CallbackError {
+        method,
+        reason: format!("threw {class}: {message}"),
+        exception: Some(id),
+    })
+}
+
+/// A library call on the request thread, which either serves callbacks or refuses other threads.
+struct Frame {
+    outer: Option<u64>,
+}
+
+impl Frame {
+    fn enter(serves: bool) -> Self {
+        if in_callback() && host(|host| host.registering > 0).unwrap_or(false) {
+            php_error(
+                &ErrorType::Error,
+                "a plugin cannot call the library while it is being registered or removed",
+            );
+        }
+        lock(&mailbox().inbox).frames.push(serves);
+        Self {
+            outer: host(|host| host.deferred.take()).flatten(),
+        }
+    }
+}
+
+impl Drop for Frame {
+    fn drop(&mut self) {
+        let mailbox = mailbox();
+        let dropped = {
+            let mut inbox = lock(&mailbox.inbox);
+            inbox.frames.pop();
+            if inbox.frames.is_empty() {
+                std::mem::take(&mut inbox.jobs)
+            } else {
+                VecDeque::new()
+            }
+        };
+        // Dropping a job closes its reply channel: the waiting thread gets an error.
+        drop(dropped);
+        host(|host| host.finished = std::mem::replace(&mut host.deferred, self.outer));
+    }
+}
+
+fn run_in_place<R>(work: impl FnOnce() -> R) -> R {
+    let _frame = Frame::enter(false);
+    work()
+}
+
+/// Run `work` on a worker thread and serve callbacks on this one until it returns.
+fn run_on_worker<R: Send>(work: impl FnOnce() -> R + Send) -> R {
+    let frame = Frame::enter(true);
+    let mailbox = mailbox();
+    let done = AtomicBool::new(false);
+    let slot = Mutex::new(Some(work));
+    let run = || {
+        let work = lock(&slot).take();
+        let result = work.map(|work| catch_unwind(AssertUnwindSafe(work)));
+        done.store(true, Ordering::Release);
+        mailbox.wake();
+        result
+    };
+    let result = std::thread::scope(|scope| {
+        let worker = std::thread::Builder::new()
+            .name("alef-php-call".to_owned())
+            .stack_size(WORKER_STACK_SIZE_BYTES)
+            .spawn_scoped(scope, run);
+        match worker {
+            Ok(worker) => {
+                while let Some(job) = mailbox.next(&done) {
+                    job();
+                }
+                worker.join().unwrap_or_else(|panic| Some(Err(panic)))
+            }
+            // No thread to spare: run here, refusing callbacks from other threads.
+            Err(_) => {
+                let _inner = Frame::enter(false);
+                run()
+            }
+        }
+    });
+    drop(frame);
+    match result {
+        Some(Ok(value)) => value,
+        Some(Err(panic)) => std::panic::resume_unwind(panic),
+        None => std::panic::resume_unwind(Box::new("the library call did not run")),
+    }
+}
+
+/// Picks, at compile time, whether a call can move to a worker thread: its result has to be `Send`,
+/// and each value it borrows `Sync`. The types are probed, not the closure, whose captures are not
+/// known while methods are resolved.
+pub(crate) struct Probe<T>(PhantomData<T>);
+
+pub(crate) fn result_of<R, F: FnOnce() -> R>(_: &F) -> Probe<R> {
+    Probe(PhantomData)
+}
+
+pub(crate) fn borrow_of<T: ?Sized>(_: &T) -> Probe<&T> {
+    Probe(PhantomData)
+}
+
+#[derive(Clone, Copy)]
+pub(crate) struct OnWorker;
+
+impl OnWorker {
+    pub(crate) fn and<K>(self, other: K) -> K {
+        other
+    }
+
+    pub(crate) fn run<R: Send>(self, work: impl FnOnce() -> R + Send) -> R {
+        release_dropped();
+        if has_objects() { run_on_worker(work) } else { work() }
+    }
+}
+
+#[derive(Clone, Copy)]
+pub(crate) struct OnRequest;
+
+impl OnRequest {
+    pub(crate) fn and<K>(self, _: K) -> Self {
+        self
+    }
+
+    pub(crate) fn run<R>(self, work: impl FnOnce() -> R) -> R {
+        release_dropped();
+        if has_objects() { run_in_place(work) } else { work() }
+    }
+}
+
+pub(crate) trait ViaWorker {
+    fn kind(&self) -> OnWorker {
+        OnWorker
+    }
+}
+
+impl<T: Send> ViaWorker for Probe<T> {}
+
+pub(crate) trait ViaRequest {
+    fn kind(&self) -> OnRequest {
+        OnRequest
+    }
+}
+
+impl<T> ViaRequest for &Probe<T> {}
+
+/// Finds the PHP exception a callback threw in the source chain of a call's error.
+pub(crate) struct Outcome<'a, T>(pub(crate) &'a T);
+
+pub(crate) trait FromError {
+    fn original(&self) -> Option<u64>;
+}
+
+impl<T, E: std::error::Error + 'static> FromError for Outcome<'_, Result<T, E>> {
+    fn original(&self) -> Option<u64> {
+        let mut next: Option<&(dyn std::error::Error + 'static)> = match self.0 {
+            Ok(_) => None,
+            Err(error) => Some(error),
+        };
+        while let Some(error) = next {
+            if let Some(callback) = error.downcast_ref::<CallbackError>() {
+                return callback.exception;
+            }
+            next = error.source();
+        }
+        None
+    }
+}
+
+pub(crate) trait FromValue {
+    fn original(&self) -> Option<u64> {
+        None
+    }
+}
+
+impl<T> FromValue for &Outcome<'_, T> {}
+
+/// Finish a library call: rethrow what its callbacks raised and continue a fatal error.
+pub(crate) fn conclude(original: Option<u64>) {
+    if host(|host| host.bailed).unwrap_or(false) {
+        // SAFETY: continues a bailout caught while serving a callback of this call.
+        unsafe { bailout() };
+    }
+    let mailbox = mailbox();
+    let (refused, outermost) = {
+        let mut inbox = lock(&mailbox.inbox);
+        (inbox.refused.take(), inbox.frames.is_empty())
+    };
+    let exception = host(|host| {
+        let id = host.finished.take().or(original)?;
+        host.thrown.get(&id).map(Zval::shallow_clone)
+    })
+    .flatten();
+    // `throw` keeps an exception that is already pending, such as `exit()`.
+    if let Some(exception) = exception {
+        PhpException::from_message(String::new()).with_object(exception).throw();
+    } else if let Some(refused) = refused {
+        PhpException::from_message(refused).throw();
+    }
+    if outermost {
+        drop(host(|host| std::mem::take(&mut host.thrown)));
+    }
+    release_dropped();
+}
+
+/// An argument that could not be decoded, carried out of a call running on a worker thread.
+#[derive(Debug)]
+pub(crate) struct CallError(pub(crate) String);
+
+impl From<CallError> for PhpException {
+    fn from(error: CallError) -> Self {
+        PhpException::from_message(error.0)
+    }
+}
+
+/// Run a call into the library that may reach a PHP callback.
+{% raw %}
+macro_rules! alef_call {
+    ($call:expr $(, $borrowed:expr)*) => {{
+        let work = || $call;
+        let kind = {
+            #[allow(unused_imports)]
+            use $crate::callbacks::{ViaRequest as _, ViaWorker as _};
+            let kind = (&$crate::callbacks::result_of(&work)).kind();
+            $(let kind = kind.and((&$crate::callbacks::borrow_of(&$borrowed)).kind());)*
+            kind
+        };
+        let result = kind.run(work);
+        let original = {
+            #[allow(unused_imports)]
+            use $crate::callbacks::{FromError as _, FromValue as _};
+            (&$crate::callbacks::Outcome(&result)).original()
+        };
+        $crate::callbacks::conclude(original);
+        result
+    }};
+}
+{% endraw %}
+pub(crate) use alef_call;
+
+/// Marks a registry change, during which plugin hooks cannot call the library.
+pub(crate) struct Registering(());
+
+impl Registering {
+    pub(crate) fn enter(function: &str) -> PhpResult<Self> {
+        if in_callback() {
+            return Err(PhpException::from_message(format!(
+                "{function}() cannot be called from inside a PHP callback"
+            )));
+        }
+        host(|host| host.registering += 1);
+        Ok(Self(()))
+    }
+}
+
+impl Drop for Registering {
+    fn drop(&mut self) {
+        host(|host| host.registering = host.registering.saturating_sub(1));
+    }
+}
+
+/// Refuse a call that would wait on a handle held by the callback that is making it.
+pub(crate) fn reject_busy<T: ?Sized>(handle: Option<&Mutex<T>>) -> PhpResult<()> {
+    let busy = in_callback()
+        && handle.is_some_and(|handle| matches!(handle.try_lock(), Err(std::sync::TryLockError::WouldBlock)));
+    if busy {
+        return Err(PhpException::from_message(
+            "this visitor is already running a callback; pass another visitor to a nested call".to_owned(),
+        ));
+    }
+    Ok(())
+}
+
+/// Remember a registration of this request, so request shutdown can remove it.
+pub(crate) fn record_registration(kind: &'static str, name: String, unregister: impl FnOnce() + 'static) {
+    forget_registration(kind, Some(&name));
+    host(|host| {
+        host.registrations.push(Registration {
+            kind,
+            name,
+            unregister: Box::new(unregister),
+        })
+    });
+}
+
+/// Forget one registration of `kind`, or all of them when `name` is `None`.
+pub(crate) fn forget_registration(kind: &str, name: Option<&str>) {
+    let forgotten = host(|host| {
+        let (forgotten, kept): (Vec<_>, Vec<_>) = std::mem::take(&mut host.registrations)
+            .into_iter()
+            .partition(|entry| entry.kind == kind && name.is_none_or(|name| entry.name == name));
+        host.registrations = kept;
+        forgotten
+    });
+    drop(forgotten);
+}
+
+/// Remove this request's registrations and release every PHP object it handed to the library.
+/// No PHP code of a plugin runs here: the engine has already started shutting the request down.
+pub(crate) extern "C" fn request_shutdown(_type: i32, _module_number: i32) -> i32 {
+    let registrations = host(|host| {
+        host.closing = true;
+        std::mem::take(&mut host.registrations)
+    })
+    .unwrap_or_default();
+    for registration in registrations {
+        let _ = try_catch(AssertUnwindSafe(registration.unregister));
+    }
+    let values = host(|host| {
+        let objects = std::mem::take(&mut host.objects);
+        let thrown = std::mem::take(&mut host.thrown);
+        host.deferred = None;
+        host.finished = None;
+        host.callbacks = 0;
+        host.registering = 0;
+        host.bailed = false;
+        (objects, thrown)
+    });
+    let _ = try_catch(AssertUnwindSafe(move || drop(values)));
+    let mailbox = mailbox();
+    let jobs = {
+        let mut inbox = lock(&mailbox.inbox);
+        inbox.frames.clear();
+        inbox.released.clear();
+        inbox.refused = None;
+        std::mem::take(&mut inbox.jobs)
+    };
+    drop(jobs);
+    host(|host| host.closing = false);
+    0
+}

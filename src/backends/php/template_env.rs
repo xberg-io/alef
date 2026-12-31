@@ -2,6 +2,15 @@ use minijinja::Environment;
 
 static TEMPLATES: &[(&str, &str)] = &[
     (
+        "bridge_method_body.jinja",
+        include_str!("templates/bridge_method_body.jinja"),
+    ),
+    (
+        "bridge_unsupported_register_fn.jinja",
+        include_str!("templates/bridge_unsupported_register_fn.jinja"),
+    ),
+    ("visitor_bridge.jinja", include_str!("templates/visitor_bridge.jinja")),
+    (
         "php_struct_field_getter.jinja",
         include_str!("templates/php_struct_field_getter.jinja"),
     ),
@@ -15,6 +24,18 @@ static TEMPLATES: &[(&str, &str)] = &[
     ),
     ("php_runtime.rs.jinja", include_str!("templates/php_runtime.rs.jinja")),
     (
+        "php_callbacks.rs.jinja",
+        include_str!("templates/php_callbacks.rs.jinja"),
+    ),
+    (
+        "php_runtime_host_stack.jinja",
+        include_str!("templates/php_runtime_host_stack.jinja"),
+    ),
+    (
+        "php_busy_handle_check.jinja",
+        include_str!("templates/php_busy_handle_check.jinja"),
+    ),
+    (
         "php_stream_wrapper.php.jinja",
         include_str!("templates/php_stream_wrapper.php.jinja"),
     ),
@@ -25,18 +46,6 @@ static TEMPLATES: &[(&str, &str)] = &[
     (
         "php_json_map_field_doc.jinja",
         include_str!("templates/php_json_map_field_doc.jinja"),
-    ),
-    (
-        "visitor_nodecontext_helper.jinja",
-        include_str!("templates/visitor_nodecontext_helper.jinja"),
-    ),
-    (
-        "visitor_zval_to_visitresult.jinja",
-        include_str!("templates/visitor_zval_to_visitresult.jinja"),
-    ),
-    (
-        "visitor_bridge_struct.jinja",
-        include_str!("templates/visitor_bridge_struct.jinja"),
     ),
     (
         "bridge_constructor.jinja",
@@ -50,26 +59,6 @@ static TEMPLATES: &[(&str, &str)] = &[
     (
         "bridge_registration_fn.jinja",
         include_str!("templates/bridge_registration_fn.jinja"),
-    ),
-    (
-        "sync_method_body.jinja",
-        include_str!("templates/sync_method_body.jinja"),
-    ),
-    (
-        "async_method_body.jinja",
-        include_str!("templates/async_method_body.jinja"),
-    ),
-    (
-        "bridge_sync_impl.jinja",
-        include_str!("templates/bridge_sync_impl.jinja"),
-    ),
-    (
-        "bridge_registration_validation.jinja",
-        include_str!("templates/bridge_registration_validation.jinja"),
-    ),
-    (
-        "bridge_registration_body.jinja",
-        include_str!("templates/bridge_registration_body.jinja"),
     ),
     (
         "php_named_let_binding.jinja",
@@ -580,58 +569,6 @@ static TEMPLATES: &[(&str, &str)] = &[
     (
         "php_async_instance_method_definition_with_params.jinja",
         include_str!("templates/php_async_instance_method_definition_with_params.jinja"),
-    ),
-    (
-        "php_visit_result_with_template.jinja",
-        include_str!("templates/php_visit_result_with_template.jinja"),
-    ),
-    (
-        "php_trait_impl_start.jinja",
-        include_str!("templates/php_trait_impl_start.jinja"),
-    ),
-    (
-        "php_visitor_method_signature.jinja",
-        include_str!("templates/php_visitor_method_signature.jinja"),
-    ),
-    (
-        "php_visitor_method_php_call.jinja",
-        include_str!("templates/php_visitor_method_php_call.jinja"),
-    ),
-    (
-        "php_visitor_method_result_match.jinja",
-        include_str!("templates/php_visitor_method_result_match.jinja"),
-    ),
-    (
-        "php_bridge_function_definition.jinja",
-        include_str!("templates/php_bridge_function_definition.jinja"),
-    ),
-    (
-        "php_visitor_arg_nodecontext.jinja",
-        include_str!("templates/php_visitor_arg_nodecontext.jinja"),
-    ),
-    (
-        "php_visitor_arg_optional_string_ref.jinja",
-        include_str!("templates/php_visitor_arg_optional_string_ref.jinja"),
-    ),
-    (
-        "php_visitor_arg_string_ref.jinja",
-        include_str!("templates/php_visitor_arg_string_ref.jinja"),
-    ),
-    (
-        "php_visitor_arg_string_owned.jinja",
-        include_str!("templates/php_visitor_arg_string_owned.jinja"),
-    ),
-    (
-        "php_visitor_arg_bool.jinja",
-        include_str!("templates/php_visitor_arg_bool.jinja"),
-    ),
-    (
-        "php_visitor_arg_default.jinja",
-        include_str!("templates/php_visitor_arg_default.jinja"),
-    ),
-    (
-        "php_visitor_template_var_let_binding.jinja",
-        include_str!("templates/php_visitor_template_var_let_binding.jinja"),
     ),
     (
         "php_visitor_interface_start.jinja",

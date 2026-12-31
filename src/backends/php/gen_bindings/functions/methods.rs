@@ -1,4 +1,7 @@
 use crate::adapters::AdapterBodies;
+use crate::backends::php::gen_bindings::callbacks::{
+    borrowed, busy_handle_checks, route, route_unless_borrowing_guard,
+};
 use crate::backends::php::type_map::PhpMapper;
 use crate::codegen::doc_emission;
 use crate::codegen::generators;
@@ -91,6 +94,9 @@ pub(crate) fn gen_instance_method(
                 |message| format!("ext_php_rs::exception::PhpException::from_message(\"{message}\".to_string())"),
             );
         }
+        let borrows_guard = self_ref_return || (needs_lock && method.returns_ref);
+        let core_call =
+            route_unless_borrowing_guard(core_call, borrows_guard, &borrowed(true, &method.params, opaque_types));
         if method.error_type.is_some() {
             if matches!(method.return_type, TypeRef::Unit) {
                 crate::backends::php::template_env::render(
@@ -164,6 +170,9 @@ pub(crate) fn gen_instance_method(
                 |message| format!("ext_php_rs::exception::PhpException::from_message(\"{message}\".to_string())"),
             );
         }
+        let borrows_guard = self_ref_return || (needs_lock && method.returns_ref);
+        let core_call =
+            route_unless_borrowing_guard(core_call, borrows_guard, &borrowed(true, &method.params, opaque_types));
         if method.error_type.is_some() {
             if matches!(method.return_type, TypeRef::Unit) {
                 crate::backends::php::template_env::render(
@@ -328,7 +337,10 @@ pub(crate) fn gen_instance_method_non_opaque(
             &mapper.untagged_data_enum_names,
             enums,
         );
-        let core_call = format!("core_self.{}({})", method.name, call_args);
+        let core_call = route(
+            format!("core_self.{}({})", method.name, call_args),
+            &borrowed(true, &method.params, opaque_types),
+        );
 
         let wrapped_call = php_wrap_return(
             &core_call,
@@ -495,6 +507,7 @@ pub(crate) fn gen_static_method(
             mutex_types,
             None,
         );
+        let core_call = route(core_call, &borrowed(false, &method.params, opaque_types));
         let is_enum_return =
             matches!(&method.return_type, TypeRef::Named(n) if mapper.debug_enum_names.contains(n.as_str()));
         if method.error_type.is_some() {
@@ -732,6 +745,8 @@ fn gen_function_body(
             mutex_types,
             None,
         );
+        let core_call = route(core_call, &borrowed(false, &func.params, type_sets.opaque));
+        let let_bindings = busy_handle_checks(&promoted_params, func.error_type.is_some(), bridges) + &let_bindings;
         let is_enum_return =
             matches!(&func.return_type, TypeRef::Named(n) if enum_returns.debug_enum_names.contains(n.as_str()));
         // Note: `can_delegate` (this branch's guard) is never true when `writeback_var` is
@@ -853,6 +868,8 @@ fn gen_function_body(
             mutex_types,
             None,
         );
+        let core_call = route(core_call, &borrowed(false, &func.params, type_sets.opaque));
+        let let_bindings = busy_handle_checks(&promoted_params, func.error_type.is_some(), bridges) + &let_bindings;
         if let Some(var) = &writeback_var {
             // The core call mutates `{var}` and returns `()`; the binding hands back the
             // mutated intermediate instead of the (discarded) unit value. This is the branch

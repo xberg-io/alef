@@ -567,6 +567,8 @@ jobs:
           use-sccache: "false"
           install-llvm-cov: "false"
           cache-key-prefix: ci-php-native
+      - name: Run PHP trait bridge callbacks in a generated extension
+        run: mise run test:run -- --test php_callback_bridges_native -- --ignored --nocapture
       - name: Construct a generated PHP type with the Rust defaults
         run: >-
           mise run test:run -- --test php_optional_constructor_native_runtime --

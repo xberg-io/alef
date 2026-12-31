@@ -1,0 +1,1 @@
+crate::callbacks::reject_busy({% if optional %}{{ param }}.as_ref().and_then(|value| value.{{ field }}.as_ref()){% else %}{{ param }}.{{ field }}.as_ref(){% endif %}.map(|handle| &**handle.inner))?;
