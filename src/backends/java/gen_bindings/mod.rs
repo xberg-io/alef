@@ -288,6 +288,13 @@ impl Backend for JavaBackend {
             )?;
         }
 
+        crate::codegen::mut_writeback::reject::JAVA.reject_dropped_writes(
+            api,
+            config,
+            |name| java_excluded.contains(name),
+            |name| exclude_types.contains(name),
+        )?;
+
         let package = config.java_package();
         let prefix = config.ffi_prefix();
         let main_class = Self::resolve_main_class(api);

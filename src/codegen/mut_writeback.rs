@@ -8,9 +8,11 @@
 //! Every backend that lowers such a parameter must consult this module so the eight host
 //! languages agree on one answer instead of each inventing its own.
 //!
-//! The supported shape is **exactly one required `&mut T` DTO parameter on a unit-returning function**.
-//! The binding then returns the updated `T`. Any other `&mut` DTO shape is rejected at
-//! generation time by [`reject_unsupported_writeback`] rather than emitted lossily.
+//! The supported shape is **exactly one required `&mut T` DTO parameter on a unit-returning free
+//! function** in the Python, Node, PHP, Dart, Swift, Go, Java and Kotlin bindings. The binding then
+//! returns the updated `T`. The C ABI takes a handle, so its caller sees writes to a single value
+//! directly. Every other `&mut` DTO shape, including every method, fails generation
+//! ([`reject::Binding::reject_dropped_writes`]) rather than being emitted lossily.
 
 use crate::adapters::AdapterBodies;
 use crate::core::ir::{ParamDef, TypeDef, TypeRef};
@@ -180,6 +182,8 @@ pub fn reject_mut_dto_methods(
     }
     Ok(())
 }
+
+pub mod reject;
 
 #[cfg(test)]
 mod backend_tests;

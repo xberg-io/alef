@@ -119,6 +119,12 @@ pub fn emit(api: &ApiSurface, config: &ResolvedCrateConfig) -> anyhow::Result<Ve
         .map(|c| c.exclude_functions.iter().cloned().collect())
         .unwrap_or_default();
     let stub_methods: Vec<String> = config.dart.as_ref().map(|c| c.stub_methods.clone()).unwrap_or_default();
+    crate::codegen::mut_writeback::reject::DART.reject_dropped_writes(
+        api,
+        config,
+        |name| exclude_functions.contains(name),
+        |name| exclude_types.contains(name),
+    )?;
 
     bridge_fn::borrowed_error_inputs::validate_surface(api, config, &exclude_functions, &exclude_types, &stub_methods)?;
 

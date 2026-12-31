@@ -3,7 +3,9 @@
 
 use crate::adapters::AdapterBodies;
 use crate::codegen::generators::{opaque_method_can_delegate, takes_serde_path};
-use crate::codegen::mut_writeback::{is_unwritable_mut_dto_param, reject_mut_dto_methods, reject_mut_dto_params};
+use crate::codegen::mut_writeback::{
+    is_mut_dto_param, is_unwritable_mut_dto_param, reject_mut_dto_methods, reject_mut_dto_params,
+};
 use crate::core::ir::{FunctionDef, TypeDef, TypeRef};
 use ahash::AHashSet;
 
@@ -26,7 +28,7 @@ pub(super) fn reject_methods(
         };
         !stubbed && !replaced
     });
-    reject_mut_dto_methods(&bound, opaque_types, adapter_bodies, is_unwritable_mut_dto_param)
+    reject_mut_dto_methods(&bound, opaque_types, adapter_bodies, is_mut_dto_param)
 }
 
 pub(super) fn reject_function(

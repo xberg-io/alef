@@ -100,6 +100,12 @@ impl Backend for WasmBackend {
         let exclude_types = effective_surface.exclude_types;
         let unknown_type_omissions = effective_surface.unknown_type_omissions;
         let api = &effective_surface.api;
+        crate::codegen::mut_writeback::reject::WASM.reject_dropped_writes(
+            api,
+            config,
+            |name| exclude_functions.iter().any(|excluded| excluded.as_str() == name),
+            |name| exclude_types.iter().any(|excluded| excluded.as_str() == name),
+        )?;
 
         validate_transfer_copy_name(api, &exclude_types)?;
 

@@ -174,6 +174,17 @@ impl Backend for KotlinAndroidBackend {
         let mut files = emit_android_project_scaffolding(config, &layout)?;
         files.extend(gen_jni_skeleton::emit(config, &layout.package_root));
         let deduped_api = effective_codegen_api(api, config);
+        crate::codegen::mut_writeback::reject::KOTLIN_ANDROID.reject_dropped_writes(
+            &deduped_api,
+            config,
+            |name| {
+                config
+                    .kotlin_android
+                    .as_ref()
+                    .is_some_and(|c| c.exclude_functions.iter().any(|f| f == name))
+            },
+            |name| exclude_types.contains(name),
+        )?;
         files.extend(gen_bindings::emit(&deduped_api, config, &layout.kotlin_source_dir));
         // Built from `deduped_api` — the exact surface the Kotlin emitter above just wrote —
         // so the seed can never assert against a declaration that was filtered out. ~keep

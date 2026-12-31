@@ -1,0 +1,210 @@
+//! Fails generation for the `&mut` DTO parameters whose writes a binding would drop.
+//!
+//! The PyO3 and NAPI backends reject their own, because they also know which bodies they stub.
+
+use super::{is_mut_dto_param, is_writeback_param, reject_unsupported_writeback};
+use crate::core::config::{AdapterConfig, ResolvedCrateConfig};
+use crate::core::ir::{ApiSurface, ParamDef, TypeRef};
+use ahash::AHashSet;
+
+/// What a binding does with a `&mut` DTO, and which methods it emits that could take one.
+pub struct Binding {
+    language: &'static str,
+    /// The `[crates.<key>]` table holding the binding's `exclude_functions`.
+    config_key: &'static str,
+    writes: Writes,
+    opaque_methods: bool,
+    opaque_statics: bool,
+    dto_methods: bool,
+    dto_statics: bool,
+}
+
+#[derive(Clone, Copy, PartialEq)]
+enum Writes {
+    /// A unit function with one required `&mut` DTO returns the updated value.
+    Returned,
+    /// Nothing comes back to the caller.
+    Dropped,
+    /// The C ABI: the caller holds the handle the core mutates, but a list crosses as JSON text.
+    Handle,
+}
+
+macro_rules! binding {
+    ($name:ident, $language:literal, $key:literal, $writes:ident, $om:literal, $os:literal, $dm:literal, $ds:literal) => {
+        pub const $name: Binding = Binding {
+            language: $language,
+            config_key: $key,
+            writes: Writes::$writes,
+            opaque_methods: $om,
+            opaque_statics: $os,
+            dto_methods: $dm,
+            dto_statics: $ds,
+        };
+    };
+}
+
+//       name            language     config key        writes    opaque, static, DTO, static
+binding!(CSHARP, "C#", "csharp", Dropped, true, true, true, true);
+binding!(DART, "Dart", "dart", Returned, true, true, false, false);
+binding!(ELIXIR, "Elixir", "elixir", Dropped, true, true, true, true);
+binding!(FFI, "C", "ffi", Handle, true, true, true, true);
+binding!(GO, "Go", "go", Returned, true, true, true, true);
+binding!(JAVA, "Java", "java", Returned, true, true, false, false);
+binding!(JNI, "JNI", "jni", Dropped, true, false, true, false);
+binding!(KOTLIN, "Kotlin", "kotlin", Returned, true, false, false, false);
+binding!(
+    KOTLIN_ANDROID,
+    "Kotlin Android",
+    "kotlin_android",
+    Dropped,
+    true,
+    false,
+    true,
+    false
+);
+binding!(PHP, "PHP", "php", Returned, true, false, false, false);
+binding!(R, "R", "r", Dropped, false, false, false, false);
+binding!(RUBY, "Ruby", "ruby", Dropped, true, false, true, false);
+binding!(SWIFT, "Swift", "swift", Returned, true, false, true, false);
+binding!(WASM, "WebAssembly", "wasm", Dropped, true, true, true, true);
+binding!(ZIG, "Zig", "zig", Dropped, true, true, false, false);
+
+impl Binding {
+    /// Fail for the first item the binding emits whose writes through `&mut` its caller never sees.
+    pub fn reject_dropped_writes(
+        &self,
+        api: &ApiSurface,
+        config: &ResolvedCrateConfig,
+        excluded_function: impl Fn(&str) -> bool,
+        excluded_type: impl Fn(&str) -> bool,
+    ) -> anyhow::Result<()> {
+        let dtos = dto_names(api, config);
+        let adapted = adapter_keys(&config.adapters);
+        let others: AHashSet<String> = api
+            .types
+            .iter()
+            .map(|typ| typ.name.clone())
+            .filter(|name| !dtos.contains(name))
+            .collect();
+        let lost = |param: &ParamDef| self.drops(param, &dtos, &others, &excluded_type);
+
+        for func in api.functions.iter().filter(|f| {
+            !f.binding_excluded && !f.sanitized && !excluded_function(&f.name) && !adapted.contains(&f.name)
+        }) {
+            let Some(first) = func.params.iter().find(|p| is_dto(p, &dtos, &others)) else {
+                continue;
+            };
+            if func.params.iter().any(|p| is_excluded(p, &excluded_type)) {
+                continue;
+            }
+            if self.writes == Writes::Returned {
+                reject_unsupported_writeback(&func.name, &func.params, &func.return_type, &others)?;
+                if is_writeback_param(first, &others) {
+                    continue;
+                }
+            }
+            if let Some(param) = func.params.iter().find(|p| lost(p)) {
+                return Err(self.error(
+                    &func.name,
+                    param,
+                    &format!("list it in `[crates.{}] exclude_functions`", self.config_key),
+                ));
+            }
+        }
+
+        for typ in api
+            .types
+            .iter()
+            .filter(|t| !t.is_trait && !t.binding_excluded && !excluded_type(&t.name))
+        {
+            for method in typ.methods.iter().filter(|m| !m.binding_excluded && !m.sanitized) {
+                let emitted = match (typ.is_opaque, method.is_static) {
+                    (true, false) => self.opaque_methods,
+                    (true, true) => self.opaque_statics,
+                    (false, false) => self.dto_methods,
+                    (false, true) => self.dto_statics,
+                };
+                let item = format!("{}.{}", typ.name, method.name);
+                if !emitted || adapted.contains(&item) || method.params.iter().any(|p| is_excluded(p, &excluded_type)) {
+                    continue;
+                }
+                if let Some(param) = method.params.iter().find(|p| lost(p)) {
+                    return Err(self.error(&item, param, "exclude the method with `[crates.exclude] methods`"));
+                }
+            }
+        }
+        Ok(())
+    }
+
+    fn drops(
+        &self,
+        param: &ParamDef,
+        dtos: &AHashSet<String>,
+        others: &AHashSet<String>,
+        excluded_type: &impl Fn(&str) -> bool,
+    ) -> bool {
+        is_dto(param, dtos, others)
+            && !is_excluded(param, excluded_type)
+            && (self.writes != Writes::Handle || matches!(param.ty, TypeRef::Vec(_)))
+    }
+
+    fn error(&self, item: &str, param: &ParamDef, alternative: &str) -> anyhow::Error {
+        anyhow::anyhow!(
+            "`{item}` takes a `&mut` parameter (`{}`) that the {} binding cannot write back. Change the core \
+             signature to take the value by move and return it, or {alternative}.",
+            param.name,
+            self.language,
+        )
+    }
+}
+
+fn element_name(param: &ParamDef) -> Option<&str> {
+    let element = match &param.ty {
+        TypeRef::Vec(inner) | TypeRef::Optional(inner) => inner.as_ref(),
+        other => other,
+    };
+    match element {
+        TypeRef::Named(name) => Some(name),
+        _ => None,
+    }
+}
+
+fn is_dto(param: &ParamDef, dtos: &AHashSet<String>, others: &AHashSet<String>) -> bool {
+    is_mut_dto_param(param, others) && element_name(param).is_some_and(|name| dtos.contains(name))
+}
+
+fn is_excluded(param: &ParamDef, excluded_type: &impl Fn(&str) -> bool) -> bool {
+    element_name(param).is_some_and(excluded_type)
+}
+
+/// The types a host holds by value: not opaque handles, traits or trait-bridge handles.
+fn dto_names(api: &ApiSurface, config: &ResolvedCrateConfig) -> AHashSet<String> {
+    let mut names: AHashSet<String> = api
+        .types
+        .iter()
+        .filter(|typ| !typ.is_opaque && !typ.is_trait)
+        .map(|typ| typ.name.clone())
+        .chain(api.enums.iter().map(|item| item.name.clone()))
+        .collect();
+    for alias in config
+        .trait_bridges
+        .iter()
+        .filter_map(|bridge| bridge.type_alias.as_ref())
+    {
+        names.remove(alias);
+    }
+    for name in config.opaque_types.keys() {
+        names.remove(name);
+    }
+    names
+}
+
+fn adapter_keys(adapters: &[AdapterConfig]) -> AHashSet<String> {
+    adapters
+        .iter()
+        .map(|adapter| match &adapter.owner_type {
+            Some(owner) => format!("{owner}.{}", adapter.name),
+            None => adapter.name.clone(),
+        })
+        .collect()
+}

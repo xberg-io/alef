@@ -166,6 +166,12 @@ pub(super) fn generate_bindings(api: &ApiSurface, config: &ResolvedCrateConfig) 
     let php_config = config.php.as_ref();
     let exclude_functions = php_config.map(|c| c.exclude_functions.clone()).unwrap_or_default();
     let exclude_types = php_config.map(|c| c.exclude_types.clone()).unwrap_or_default();
+    crate::codegen::mut_writeback::reject::PHP.reject_dropped_writes(
+        api,
+        config,
+        |name| exclude_functions.iter().any(|excluded| excluded == name),
+        |name| exclude_types.iter().any(|excluded| excluded == name),
+    )?;
 
     let output_dir = php_output_dir(config);
     // `gen_flat_data_enum`/`gen_flat_data_enum_methods` hardcode serde derives and `from_json`
