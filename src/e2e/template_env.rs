@@ -345,10 +345,6 @@ static TEMPLATES: &[(&str, &str)] = &[
         include_str!("templates/python/pyproject.toml.jinja"),
     ),
     (
-        "python/conftest.py.jinja",
-        include_str!("templates/python/conftest.py.jinja"),
-    ),
-    (
         "python/assertion.jinja",
         include_str!("templates/python/assertion.jinja"),
     ),

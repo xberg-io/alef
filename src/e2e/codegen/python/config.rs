@@ -483,7 +483,7 @@ def mock_server() -> Generator[str, None, None]:
 
 def _make_request(method: str, path: str, **kwargs: object) -> object:
     """Make an HTTP request to the mock server."""
-    base_url = os.environ.get("MOCK_SERVER_URL", "http://localhost:8080")
+    base_url = os.environ["MOCK_SERVER_URL"]
     url = f"{{base_url}}{{path}}"
     data = kwargs.pop("json", None)
     if data is not None:

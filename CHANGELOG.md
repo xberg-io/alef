@@ -60,8 +60,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   caught that one (#1470).
 - Java and C#: a message prefix that two error variants of different names share identifies neither, so both reach
   the base exception instead of the first variant's class, and generated tests no longer expect either class (#1470).
-- Generated C# and Zig tests that use the mock server fail when `MOCK_SERVER_URL` is not set, instead of calling
-  `http://localhost:8080` or a relative URL (#1471).
+- Generated C#, Zig, Gleam, Elixir, Python, Ruby and C tests that use the mock server fail when `MOCK_SERVER_URL` is
+  not set, instead of calling `http://localhost:8080` or, in C# and Zig, a relative URL (#1471).
 - Rust documentation snippets no longer fail on an unused dependency of the scratch crate when cargo's
   `build.warnings` is `deny` (#1472).
 - Node: generation fails, naming the item, for a method of an opaque type that takes a DTO or a list of DTOs by `&mut`.

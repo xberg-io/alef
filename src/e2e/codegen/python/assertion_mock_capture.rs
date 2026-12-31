@@ -22,7 +22,7 @@ use crate::e2e::escape::escape_python;
 use crate::e2e::fixture::Assertion;
 
 /// Python expression for the mock server's base URL -- the single mock server `conftest.py`
-/// spawns once per test session (`src/e2e/templates/python/conftest.py.jinja`), not a per-test
+/// spawns once per test session (`config.rs::render_conftest`), not a per-test
 /// instance, so every fixture reaches it through this same environment variable.
 const MOCK_SERVER_URL_EXPR: &str = "os.environ[\"MOCK_SERVER_URL\"]";
 

@@ -116,10 +116,7 @@ pub(super) fn render_test_file(
     if has_http {
         let _ = writeln!(out);
         let _ = writeln!(out, "  defp mock_server_url do");
-        let _ = writeln!(
-            out,
-            "    System.get_env(\"MOCK_SERVER_URL\") || \"http://localhost:8080\""
-        );
+        let _ = writeln!(out, "    System.fetch_env!(\"MOCK_SERVER_URL\")");
         let _ = writeln!(out, "  end");
     }
 
