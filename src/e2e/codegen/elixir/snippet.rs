@@ -259,7 +259,12 @@ fn render_http_snippet(fixture: &Fixture) -> Result<String> {
     let http = fixture.http.as_ref().expect("HTTP fixture checked by caller");
     let plan = crate::e2e::codegen::client::http_call::plan_request(http);
     let mut headers = plan.headers;
-    if let Some(content_type) = &plan.content_type
+    // A string body already is the payload, so it goes out raw and names its own Content-Type.
+    let raw_body = plan.body.as_ref().is_some_and(serde_json::Value::is_string);
+    let content_type = plan
+        .content_type
+        .or_else(|| raw_body.then(|| "application/json".to_string()));
+    if let Some(content_type) = &content_type
         && !headers.keys().any(|name| name.eq_ignore_ascii_case("content-type"))
     {
         headers.insert("content-type".into(), content_type.clone());
@@ -275,13 +280,6 @@ fn render_http_snippet(fixture: &Fixture) -> Result<String> {
                 .join("; "),
         );
     }
-    let raw_body = plan.body.as_ref().is_some_and(|body| {
-        matches!(body, serde_json::Value::String(_))
-            && plan
-                .content_type
-                .as_deref()
-                .is_some_and(crate::e2e::codegen::client::is_raw_text_content_type)
-    });
     Ok(crate::e2e::template_env::render(
         "elixir/http_snippet.jinja",
         crate::alef_context! {

@@ -1,7 +1,7 @@
 //! Go per-fixture test rendering.
 
 use crate::codegen::naming::{go_free_function_name, go_param_name, to_go_name};
-use crate::e2e::escape::go_string_literal;
+use crate::e2e::escape::{escape_go, go_string_literal};
 use crate::e2e::fixture::Fixture;
 use heck::{ToSnakeCase, ToUpperCamelCase};
 use std::fmt::Write as FmtWrite;
@@ -834,7 +834,7 @@ impl client::TestClientRenderer for GoTestClientRenderer {
         let _ = writeln!(out, "\t}}");
 
         if ctx.body.is_some() {
-            let content_type = ctx.content_type.unwrap_or("application/json");
+            let content_type = escape_go(ctx.content_type.unwrap_or("application/json"));
             let _ = writeln!(out, "\treq.Header.Set(\"Content-Type\", \"{content_type}\")");
         }
 

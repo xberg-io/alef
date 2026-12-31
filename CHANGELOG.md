@@ -55,8 +55,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
-- e2e: every generated HTTP test but Gleam's sends a string `request.body` as written, with the fixture's content type,
-  instead of JSON-quoting it, so plain text, XML and malformed-JSON cases reach the server unchanged. A fixture that
+- e2e: Dart, Java, Kotlin and Gleam HTTP tests keep a fixture-declared `Cookie` header beside `request.cookies`
+  (#1484).
+- e2e: generated literals escape control characters in Zig and line terminators in C#, keep non-ASCII text intact in
+  Go, and escape a quoted Content-Type parameter or boundary in Java, Kotlin, Go and C# (#1485).
+- e2e: every generated HTTP test, and the Ruby, Elixir, Dart and PHP HTTP snippets, send a string `request.body` as
+  written, with the fixture's content type, instead of JSON-quoting it, so plain text, XML and malformed-JSON cases reach the server unchanged. A fixture that
   meant a JSON string must now write it with its quotes, such as `"\"text\""` (#1485).
 - e2e: the HTTP tests of Node, WASM, Ruby, Swift, Python, Rust and Zig send `request.cookies`, and PHP's cookie no
   longer replaces the request's other headers (#1484).

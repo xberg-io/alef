@@ -6,7 +6,6 @@
    - body_publisher: the BodyPublisher expression for the request body
    - content_type: content-type to set (only when body is present)
    - headers_lines: list of header setup lines
-   - cookies_line: cookie header line (optional)
    - response_var: variable name to bind the response to
 #}
         java.net.URI uri = java.net.URI.create(baseUrl + "{{ path }}");
@@ -18,8 +17,5 @@
 {% for header_line in headers_lines %}
         {{ header_line }}
 {% endfor %}
-{% if cookies_line %}
-        {{ cookies_line }}
-{% endif %}
         var {{ response_var }} = java.net.http.HttpClient.newHttpClient()
             .send(builder.build(), java.net.http.HttpResponse.BodyHandlers.ofString());
