@@ -194,6 +194,15 @@ impl Source {
             .boxed())
     }
 
+    /// Bound through sync adapters, on a mutex-held handle.
+    pub fn peek(&self) -> u32 {
+        self.names
+    }
+
+    pub fn describe(&self, name: String) -> Result<String, Error> {
+        run_label(&name, "describe")
+    }
+
     /// Makes the handle mutex-held, so opening a stream takes its lock.
     pub fn resize(&mut self, names: u32) {
         self.names = names;

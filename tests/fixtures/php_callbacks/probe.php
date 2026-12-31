@@ -134,14 +134,14 @@ passed('re-entering a locked handle throws');
 $held = Api::counter();
 runner_run([], [['limit', [$held]]], $held);
 foreach ([
-    'entrypoint' => fn () => runner_run([], [], $held),
-    'configurator' => fn () => runner_run([], [['limit', [$held]]], $other),
+    'entrypoint' => fn() => runner_run([], [], $held),
+    'configurator' => fn() => runner_run([], [['limit', [$held]]], $other),
 ] as $case => $reentry) {
-    $backend->onLabel = fn (string $input) => (string) $reentry();
-    $error = thrown(fn () => $held->add('sample'));
+    $backend->onLabel = fn(string $input) => (string) $reentry();
+    $error = thrown(fn() => $held->add('sample'));
     check(str_contains($error->getMessage(), 'in use by the call'), "service $case: " . $error->getMessage());
 }
-$backend->onLabel = fn (string $input) => (string) runner_run([], [['limit', [$other]]], $other);
+$backend->onLabel = fn(string $input) => (string) runner_run([], [['limit', [$other]]], $other);
 check($held->add('sample') > 0, 'a service takes another handle inside a callback');
 $backend->onLabel = null;
 passed('a service refuses a locked handle');
@@ -172,6 +172,8 @@ Api::unregisterBackend('sibling');
 passed('nested pinned call');
 
 $source = Api::source();
+check($source->peek() === 2, 'sync adapter');
+check($source->describe('sample') === 'sample:describe', 'sync adapter with a result');
 $chunks = [];
 foreach ($source->events() as $chunk) {
     $chunks[] = json_decode($chunk, true);

@@ -47,6 +47,21 @@ core_path = "events"
 owner_type = "Source"
 item_type = "String"
 error_type = "fixture::Error"
+
+[[crates.adapters]]
+name = "peek"
+pattern = "sync_function"
+core_path = "peek"
+owner_type = "Source"
+
+[[crates.adapters]]
+name = "describe"
+pattern = "sync_function"
+core_path = "describe"
+owner_type = "Source"
+params = [{ name = "name", type = "String" }]
+returns = "String"
+error_type = "fixture::Error"
 "#;
 
 #[test]

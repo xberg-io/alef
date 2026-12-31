@@ -10,7 +10,7 @@ pub fn generate_body(
         Language::Python => gen_python_body(adapter, config),
         Language::Node => gen_node_body(adapter, config),
         Language::Ruby => gen_ruby_body(adapter, config),
-        Language::Php => gen_php_body(adapter, config),
+        Language::Php => gen_php_body(adapter, config)?,
         Language::Elixir => gen_elixir_body(adapter, config),
         Language::Wasm => gen_wasm_body(adapter, config)?,
         Language::Ffi => gen_ffi_body(adapter, config),
@@ -101,18 +101,23 @@ fn gen_ruby_body(adapter: &AdapterConfig, _config: &ResolvedCrateConfig) -> Stri
     )
 }
 
-fn gen_php_body(adapter: &AdapterConfig, _config: &ResolvedCrateConfig) -> String {
+fn gen_php_body(adapter: &AdapterConfig, _config: &ResolvedCrateConfig) -> anyhow::Result<String> {
     let core_path = &adapter.core_path;
-    let returns = adapter.returns.as_deref().unwrap_or("()");
+    let returns = adapter.returns.as_deref();
+    let args = call_args(adapter).join(", ");
 
-    let args = call_args(adapter);
-    let call_str = args.join(", ");
-
-    format!(
-        "{core_path}({call_str})\n        \
-         .map({returns}::from)\n        \
-         .map_err(alef_php_err)"
-    )
+    if adapter.owner_type.is_none() {
+        let map = returns.map_or_else(String::new, |returns| format!(".map({returns}::from)\n        "));
+        return Ok(format!("{core_path}({args})\n        {map}.map_err(alef_php_err)"));
+    }
+    // A method: only a configured `error_type` says the core returns a `Result`.
+    let call = super::rust_callable::receiver_call(core_path, "self.inner", "&self.inner", &args)?;
+    Ok(match (returns, adapter.error_type.is_some()) {
+        (Some(returns), true) => format!("{call}\n        .map({returns}::from)\n        .map_err(alef_php_err)"),
+        (Some(returns), false) => format!("{returns}::from({call})"),
+        (None, true) => format!("{call}\n        .map_err(alef_php_err)"),
+        (None, false) => call,
+    })
 }
 
 fn gen_elixir_body(adapter: &AdapterConfig, _config: &ResolvedCrateConfig) -> String {
@@ -304,5 +309,60 @@ fn rust_type_to_c_go(ty: &str) -> &str {
         "f32" => "float",
         "f64" => "double",
         _ => "int",
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::core::config::{AdapterParam, AdapterPattern};
+
+    fn owned_adapter(core_path: &str, returns: Option<&str>, error_type: Option<&str>) -> AdapterConfig {
+        AdapterConfig {
+            name: "peek".into(),
+            pattern: AdapterPattern::SyncFunction,
+            core_path: core_path.into(),
+            params: vec![AdapterParam {
+                name: "name".into(),
+                ty: "String".into(),
+                optional: false,
+            }],
+            returns: returns.map(Into::into),
+            error_type: error_type.map(Into::into),
+            owner_type: Some("Source".into()),
+            item_type: None,
+            gil_release: false,
+            trait_name: None,
+            trait_method: None,
+            detect_async: false,
+            request_type: None,
+            skip_languages: Vec::new(),
+        }
+    }
+
+    fn php_body(adapter: &AdapterConfig) -> String {
+        let body = generate_body(adapter, Language::Php, &ResolvedCrateConfig::default()).unwrap();
+        syn::parse_str::<syn::Expr>(&body).unwrap_or_else(|error| panic!("{error}: {body}"));
+        body
+    }
+
+    #[test]
+    fn a_php_method_adapter_calls_its_receiver_and_converts_only_what_is_configured() {
+        assert_eq!(
+            php_body(&owned_adapter("peek", None, None)),
+            "self.inner.peek(name.into())"
+        );
+        assert_eq!(
+            php_body(&owned_adapter("peek", Some("String"), None)),
+            "String::from(self.inner.peek(name.into()))"
+        );
+        assert_eq!(
+            php_body(&owned_adapter("sample::Source::peek", Some("String"), Some("Error"))),
+            "sample::Source::peek(&self.inner, name.into())\n        .map(String::from)\n        .map_err(alef_php_err)"
+        );
+        assert_eq!(
+            php_body(&owned_adapter("peek", None, Some("Error"))),
+            "self.inner.peek(name.into())\n        .map_err(alef_php_err)"
+        );
     }
 }

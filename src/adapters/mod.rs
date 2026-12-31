@@ -47,7 +47,12 @@ pub(crate) fn lock_stream_receivers(
         let Some(owner) = adapter.owner_type.as_deref() else {
             continue;
         };
-        if !matches!(adapter.pattern, AdapterPattern::Streaming) || !locked_owners.contains(owner) {
+        // A PHP sync method adapter takes its receiver the way a stream does.
+        if !matches!(
+            adapter.pattern,
+            AdapterPattern::Streaming | AdapterPattern::SyncFunction
+        ) || !locked_owners.contains(owner)
+        {
             continue;
         }
         if let Some(body) = bodies.get_mut(&format!("{owner}.{}", adapter.name)) {
