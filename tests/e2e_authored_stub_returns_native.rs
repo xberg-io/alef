@@ -247,7 +247,8 @@ fn rust_stub_returns_the_authored_receipt() {
             root,
             "Cargo.toml",
             "[package]\nname = \"sample\"\nversion = \"0.0.0\"\nedition = \"2024\"\n\
-             [dependencies]\nserde = { version = \"1\", features = [\"derive\"] }\nserde_json = \"1\"\n[workspace]\n",
+             [dependencies]\nserde = { version = \"1\", features = [\"derive\"] }\n\
+             [dev-dependencies]\nserde_json = \"1\"\n[workspace]\n",
         );
         write(
             root,
