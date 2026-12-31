@@ -103,16 +103,14 @@ pub(super) fn emit_presence_lookup(
 /// Before, never after: every FFI wrapper clears the crate's last-error slot on entry, so a
 /// companion invoked second would erase an error the primary had just recorded — and running it
 /// first is also what lets `_checkError()` here see the companion's own `-1` failure instead of
-/// reporting it as a clean absence. Because the gate returns early it also has to run the
-/// parameter teardown the wrapper would otherwise run after the call. ~keep
-pub(super) fn presence_gate(fn_name: &str, call_args: &str, cleanup: &str, checks_error: bool) -> String {
+/// reporting it as a clean absence. ~keep
+pub(super) fn presence_gate(fn_name: &str, call_args: &str, checks_error: bool) -> String {
     template_env::render(
         "ffi_result_presence_gate.jinja",
         crate::alef_context! {
             fn_name,
             call_args,
             present => PRESENT,
-            cleanup,
             checks_error,
         },
     )

@@ -10,11 +10,16 @@ use super::type_map::{
     unwrap_return_expr,
 };
 
+/// How the arguments of one function and its result cross the C ABI.
+pub(super) struct Crossing<'a> {
+    pub params: &'a [ParamPlan],
+    pub returns: &'a ReturnPlan,
+}
+
 /// Emit a Dart function that resolves its C symbol via `_lib.lookupFunction`.
 pub(super) fn emit_function(
     f: &FunctionDef,
-    plans: &[ParamPlan],
-    returns: &ReturnPlan,
+    crossing: &Crossing<'_>,
     prefix: &str,
     free_symbol: &str,
     error_code_symbol: &str,
@@ -23,6 +28,7 @@ pub(super) fn emit_function(
 ) -> anyhow::Result<()> {
     use crate::backends::dart::template_env;
 
+    let Crossing { params: plans, returns } = *crossing;
     let marshalled = plans.iter().any(|plan| !matches!(plan, ParamPlan::Plain));
     if let Some(cap) = capsule_return_config(f, capsule_types) {
         anyhow::ensure!(
@@ -156,7 +162,7 @@ pub(super) fn emit_function(
         let checks_error = marshalled || f.error_type.is_some();
         let gate = presence_fn
             .as_deref()
-            .map(|presence_fn| indent_fragment(&presence_gate(presence_fn, &call_args_str, "", checks_error), "  "));
+            .map(|presence_fn| indent_fragment(&presence_gate(presence_fn, &call_args_str, checks_error), "  "));
         let call = BufferedCall {
             params: &f.params,
             plans,
@@ -172,7 +178,7 @@ pub(super) fn emit_function(
         emit_buffered_call(&call, out);
     } else {
         if let Some(presence_fn) = &presence_fn {
-            out.push_str(&presence_gate(presence_fn, &call_args_str, "", f.error_type.is_some()));
+            out.push_str(&presence_gate(presence_fn, &call_args_str, f.error_type.is_some()));
         }
         let template = if unit {
             "ffi_call_void.jinja"
@@ -439,6 +445,11 @@ mod tests {
     use crate::core::config::HostCapsuleTypeConfig;
     use std::collections::HashMap;
 
+    const PLAIN: Crossing<'static> = Crossing {
+        params: &[ParamPlan::Plain],
+        returns: &ReturnPlan::Plain,
+    };
+
     fn get_language_fn() -> FunctionDef {
         FunctionDef {
             name: "get_language".to_string(),
@@ -493,17 +504,7 @@ mod tests {
             },
         );
         let mut out = String::new();
-        emit_function(
-            &f,
-            &[ParamPlan::Plain],
-            &ReturnPlan::Plain,
-            "tsp",
-            "",
-            "",
-            &capsule_types,
-            &mut out,
-        )
-        .unwrap();
+        emit_function(&f, &PLAIN, "tsp", "", "", &capsule_types, &mut out).unwrap();
         assert!(
             out.contains("Pointer<Void>?"),
             "capsule fn must return Pointer<Void>? type. Got:\n{out}"
@@ -531,17 +532,7 @@ mod tests {
         let capsule_types: HashMap<String, HostCapsuleTypeConfig> = HashMap::new();
         let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
             let mut out = String::new();
-            emit_function(
-                &f,
-                &[ParamPlan::Plain],
-                &ReturnPlan::Plain,
-                "tsp",
-                "",
-                "",
-                &capsule_types,
-                &mut out,
-            )
-            .unwrap();
+            emit_function(&f, &PLAIN, "tsp", "", "", &capsule_types, &mut out).unwrap();
         }));
         let err = result.expect_err("emit_function must panic for an async function in dart:ffi mode");
         let message = err
@@ -560,17 +551,7 @@ mod tests {
         let f = get_language_fn();
         let capsule_types: HashMap<String, HostCapsuleTypeConfig> = HashMap::new();
         let mut out = String::new();
-        emit_function(
-            &f,
-            &[ParamPlan::Plain],
-            &ReturnPlan::Plain,
-            "tsp",
-            "",
-            "",
-            &capsule_types,
-            &mut out,
-        )
-        .unwrap();
+        emit_function(&f, &PLAIN, "tsp", "", "", &capsule_types, &mut out).unwrap();
         assert!(
             out.contains("tsp_get_language"),
             "sync fn must still emit a real FFI wrapper referencing the C symbol. Got:\n{out}"
@@ -600,17 +581,7 @@ mod tests {
             },
         );
         let mut out = String::new();
-        emit_function(
-            &f,
-            &[ParamPlan::Plain],
-            &ReturnPlan::Plain,
-            "tsp",
-            "",
-            "",
-            &capsule_types,
-            &mut out,
-        )
-        .unwrap();
+        emit_function(&f, &PLAIN, "tsp", "", "", &capsule_types, &mut out).unwrap();
         assert!(
             out.contains("Pointer<Void>?"),
             "empty host_type should default to Pointer<Void>?"

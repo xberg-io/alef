@@ -25,7 +25,7 @@ use crate::core::ir::ApiSurface;
 use std::path::PathBuf;
 
 use error_helpers::emit_error_helpers;
-use functions::emit_function;
+use functions::{Crossing, emit_function};
 use type_map::dart_module_name;
 use types::{emit_enum, emit_type};
 
@@ -226,8 +226,10 @@ fn emit_declarations(
         };
         emit_function(
             f,
-            &plans,
-            &returns,
+            &Crossing {
+                params: &plans,
+                returns: &returns,
+            },
             prefix,
             free_symbol,
             error_code_symbol,
