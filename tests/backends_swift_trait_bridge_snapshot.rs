@@ -310,8 +310,6 @@ fn test_trait_bridge_excluded_type_return() {
 
     assert!(content.contains("func processCall(imageBytes: Data) throws -> String"));
 
-    assert!(content.contains("marshal_encode_excluded"));
-    assert!(content.contains("func marshal_encode_excluded<T: Encodable>"));
-
-    assert!(content.contains("try marshal_encode_excluded(result)"));
+    assert!(content.contains("func marshal_ok_json(_ json: String) -> String"));
+    assert!(content.contains("return marshal_ok_json(result)"));
 }

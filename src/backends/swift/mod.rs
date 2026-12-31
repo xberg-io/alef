@@ -13,6 +13,7 @@ mod template_env;
 pub(crate) mod type_map;
 
 pub use gen_bindings::SwiftBackend;
+pub(crate) use gen_bindings::swift_trait_forwarder_name;
 
 #[cfg(test)]
 mod tests;

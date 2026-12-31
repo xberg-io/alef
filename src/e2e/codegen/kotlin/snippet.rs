@@ -203,6 +203,13 @@ pub(crate) fn render_in_session(
             std::borrow::Cow::Borrowed(recipe.args)
         };
 
+    if !kotlin_android_style && call_args.iter().any(|arg| arg.arg_type == "test_backend") {
+        anyhow::bail!(
+            "fixture `{}`: a Kotlin (JVM) snippet cannot declare a test backend, which is a Java class of its own",
+            fixture.id
+        );
+    }
+
     let (setup_lines, mut args) = build_args_and_setup(
         &call_args,
         KotlinArgsContext {

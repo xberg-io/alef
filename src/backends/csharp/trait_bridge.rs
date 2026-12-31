@@ -51,22 +51,13 @@ pub fn gen_native_methods_trait_bridges(
         let trait_snake = trait_name.to_snake_case();
         let trait_pascal = csharp_type_name(trait_name);
 
-        // KNOWN DIVERGENCE, deliberately left as-is: this symbol is derived twice. The FFI crate
-        // names the export `{prefix}_{register_fn}` straight from the configured `register_fn`
-        // (`ffi::trait_bridge::registration.rs:91`) and emits nothing at all when that key is
-        // absent (`ffi::trait_bridge::mod.rs:253`), whereas the line below always synthesises
-        // `{prefix}_register_{trait_snake}`. The two agree only for the conventional spelling.
-        // Two consequences neither side currently catches: a bridge with no `register_fn`
-        // declares a `[DllImport]` for a symbol the crate never exports (an
-        // `EntryPointNotFoundException` at call time, not a compile error), and a non-conventional
-        // `register_fn` binds the wrong name. Reconciling it is not local — `register_fn` is also
-        // used as a plain flag by `unregister`/`clear`, whose FFI names really *are* derived from
-        // `trait_snake` and whose configured values are ignored on both sides
-        // (`test_native_methods_register_unregister_use_derived_ffi_symbol_not_alias`), and
-        // removing the declaration means removing `Register` from `trait_registry_class.jinja` and
-        // `trait_bridge_class.jinja`, which call it unconditionally — a public-API change that
-        // needs its own generated-output verification. ~keep
-        let register_fn = format!("{prefix}_register_{trait_snake}");
+        // The FFI crate exports the register function under the configured `register_fn`, and the
+        // unregister and clear ones under the trait name. A bridge without `register_fn` declares a
+        // symbol the crate never exports, which `trait_registry_class.jinja` still calls. ~keep
+        let register_fn = match config.register_fn.as_deref() {
+            Some(register_fn) => crate::codegen::c_consumer::trait_register_symbol(prefix, register_fn),
+            None => format!("{prefix}_register_{trait_snake}"),
+        };
         let has_register = claimed_members.insert(format!("Register{trait_pascal}"));
         let has_unregister =
             config.unregister_fn.is_some() && claimed_members.insert(format!("Unregister{trait_pascal}"));

@@ -59,6 +59,9 @@
 {% else %}
 	it("{{ test_name }}: {{ description }}", async () => {
 {% endif %}
+{% if bridge_cleanup %}
+		try {
+{% endif %}
 {% if client_setup %}
 		{{ client_setup }}
 {% endif %}
@@ -102,6 +105,11 @@
 {% endif %}
 {% if unrenderable_error_assertions %}
 {{ unrenderable_error_assertions }}
+{% endif %}
+{% if bridge_cleanup %}
+		} finally {
+			{{ bridge_cleanup }}
+		}
 {% endif %}
 {% if coverage_warning %}
 {{ coverage_warning }}

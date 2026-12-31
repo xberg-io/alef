@@ -472,3 +472,36 @@ fn a_step_does_not_unregister_the_backend_it_registered() {
         assert!(at(teardown) > at(second_step), "{language}: {}", test.content);
     }
 }
+
+/// The main call registers a test stub and is expected to fail.
+const FAILING_REGISTRATION: &str = r#"{"id":"register_ocr_backend","description":"registration is refused",
+  "call":"register_ocr_backend","input":{"backend":{"type":"test-backend"}},
+  "assertions":[{"type":"error"}]}"#;
+
+#[test]
+fn an_expected_failure_still_unregisters_the_stub_in_finally() {
+    for language in ["node", "wasm"] {
+        let files = generate(language, FAILING_REGISTRATION, "");
+        let source = test_source(&files, language);
+        let finally = source
+            .find("} finally {")
+            .unwrap_or_else(|| panic!("{language}\n{source}"));
+        assert!(
+            source[finally..].contains("unregisterOcrBackend("),
+            "{language}\n{source}"
+        );
+        assert!(source[..finally].contains("rejects"), "{language}\n{source}");
+    }
+}
+
+/// The WASM package does not export an excluded function, so a call to it cannot type-check.
+#[test]
+fn wasm_leaves_out_the_teardown_of_an_excluded_unregister_function() {
+    let exclude = "[crates.wasm]\nexclude_functions = [\"unregister_ocr_backend\"]";
+    let files = generate("wasm", STUBBED, exclude);
+    let source = test_source(&files, "wasm");
+    assert!(!source.contains("unregisterOcrBackend"), "{source}");
+    let files = generate("node", STUBBED, exclude);
+    let source = test_source(&files, "node");
+    assert!(source.contains("unregisterOcrBackend("), "{source}");
+}

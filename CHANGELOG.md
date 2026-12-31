@@ -83,6 +83,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Kotlin, Kotlin Android: a `#[serde(flatten)]` map is `Map<String, Any> = emptyMap()`, no longer nullable with a
   `null` default, so a document with no other member reads back equal to the value sent. Code that passes `null` to
   such a property must drop the argument (#1483).
+- E2E suites unregister a fixture backend also when the test fails: PHP runs it from `finally`, and PHP, Python, C#
+  and R tests that expect an error no longer leave it registered (#1510).
+- Generated Swift, TypeScript and C# tests unregister a stub backend through the function the binding exports for `unregister_fn`, and emit no unregister call when it is unset.
+- TypeScript E2E tests that expect an error also unregister their backends in `finally`, and WASM suites leave out an
+  unregister function listed in `[crates.wasm] exclude_functions` (#1403).
 - `alef setup` no longer reports a failed install command or before hook as a timeout; a real timeout is still reported
   by the underlying error, and the per-language log lines now include that cause (#1481).
 - `dart:ffi` style: list, map, struct, fieldless enum and byte parameters are marshalled as the C FFI reads them.
@@ -189,6 +194,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   Fields serde or the NAPI DTO never needs are left out, a fieldless enum variant is a default, and NAPI
   duration, char and optional returns type-check. An authored char or duration (milliseconds or
   `{secs, nanos}`) is returned instead of the default.
+- Go, Java, C#, Kotlin Android and Swift E2E trait-bridge stubs return the authored value too, and unregister after
+  a failed assertion (#1403). An authored `0` is no longer replaced by `1`, and the stub is registered under the
+  fixture's backend name. A struct return Java or Swift has no default for now fails the test until the fixture
+  authors it, as does a data enum return in C# and Kotlin Android. Kotlin Android imports the stub interface of
+  every bridge, not only of six fixed names.
+- Kotlin JVM: E2E suites render trait-bridge fixtures instead of panicking during generation (#1403). The stub is a
+  Java class implementing the Java binding's `I<Trait>`, registered through its facade. In `kmp`, JNI, native and
+  multiplatform modes the test is disabled with the reason, and a Kotlin JVM snippet for such a fixture is an error.
+- Swift and Kotlin Android E2E stubs declare the parameter and return types of the binding's protocol or interface,
+  including `version()`, and a `&mut` write-back method returns the authored value.
+- Swift: a fallible trait bridge method returns `{"ok": ...}` in the shape Rust decodes. Structs, maps, `Vec`, bytes
+  and optional results were encoded twice and every such call failed (#1495).
+- A trait bridge `register_fn` other than `register_<trait>` no longer breaks the Java facade, binds a symbol the FFI
+  crate does not export in Java, C# and Zig, or makes Go E2E suites call a function Go does not declare (#1492).
+- C#: E2E projects copy native libraries from beside the referenced `[packages.csharp] path` project (#1493).
+- A relative `version_from` is read under `workspace_root` when that is configured, not the current directory (#1494).
+- C#: the `TestSetup.cs` of an e2e suite that registers or clears trait bridges compiles with the pinned xunit 4,
+  which rejects `CollectionBehavior(DisableTestParallelization = true)` as an error.
 - Elixir, R, Dart, Rust and Zig E2E trait-bridge stubs, and new C stubs, return the value a fixture authors in
   `input.backend.<method>`, register under `input.backend.name`, and unregister the backend after the test, also
   when an assertion fails. Authored Rust-defaulted methods are bridged. Without an authored value a stub returns a

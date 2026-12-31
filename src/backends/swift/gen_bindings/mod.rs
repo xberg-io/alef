@@ -25,6 +25,7 @@ pub(crate) mod dto;
 mod enums;
 pub(crate) mod errors;
 mod forwarders;
+pub(crate) use forwarders::swift_trait_forwarder_name;
 mod initializer_defaults;
 mod lenient_serde;
 mod module_imports;

@@ -460,10 +460,6 @@ pub(super) static TEMPLATES: &[(&str, &str)] = &[
         include_str!("../templates/swift_trait_adapter_error_body.swift.jinja"),
     ),
     (
-        "swift_trait_adapter_excluded_success.swift.jinja",
-        include_str!("../templates/swift_trait_adapter_excluded_success.swift.jinja"),
-    ),
-    (
         "swift_trait_adapter_success.swift.jinja",
         include_str!("../templates/swift_trait_adapter_success.swift.jinja"),
     ),

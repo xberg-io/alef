@@ -580,6 +580,8 @@ pub(super) fn render_test_method(
     crate::e2e::codegen::follow_up::settle_teardown(&mut teardown, fixture, |position| {
         format!("        $this->{}();\n", follow_up_name(&method_name, position))
     });
+    // The follow-up calls stay in the test body; only the unregistrations belong in `finally`.
+    let follow_up_calls: String = teardown.drain(..fixture.follow_up.len().min(teardown.len())).collect();
     let teardown_block = teardown.concat();
 
     let rendered = crate::e2e::template_env::render(
@@ -599,6 +601,7 @@ pub(super) fn render_test_method(
             field_bindings => field_bindings,
             assertions_body => assertions_body,
             coverage_warning => inert_example::coverage_warning(if expects_error { &error_test_body } else { &assertions_body }, "php", &fixture.id),
+            follow_up_calls => follow_up_calls,
             teardown_block => teardown_block,
         },
     );

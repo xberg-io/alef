@@ -3,6 +3,7 @@ use crate::core::ir::{EnumDef, TypeRef};
 use crate::e2e::codegen::call_ir::TargetParams;
 use crate::e2e::codegen::scalar_element::{ScalarElement, scalar_element};
 use crate::e2e::escape::escape_java;
+use crate::e2e::fixture::Fixture;
 use heck::ToUpperCamelCase;
 
 use super::values::{emit_java_object_array, is_java_builtin_type, json_to_java, json_to_java_typed};
@@ -183,114 +184,7 @@ pub(super) fn build_args_and_setup(
                     .trait_bridges_for(crate::core::config::Language::Java)
                     .find(|tb| tb.trait_name == *trait_name)
             {
-                // Filter to only methods that appear in the Java trait-bridge interface.
-                // Async methods (extract_bytes, extract_file) are handled by the FFI bridge internally.
-                let mut methods: Vec<&crate::core::ir::MethodDef> = type_defs
-                    .iter()
-                    .find(|t| t.name == *trait_name)
-                    .map(|t| {
-                        t.methods
-                            .iter()
-                            .filter(|m| {
-                                // Skip methods in the ffi_skip_methods list
-                                if trait_bridge.ffi_skip_methods.contains(&m.name) {
-                                    return false;
-                                }
-
-                                // Skip only known non-trait methods not in Java trait-bridge interfaces
-                                match m.name.as_str() {
-                                    "description" | "author" => return false,
-                                    _ => {}
-                                }
-
-                                // As of the trait method extraction fix, methods returning excluded types
-                                // are now kept in the interface with type substitution.
-                                // Methods like extract_bytes/extract_file and backend_type are now included.
-                                true
-                            })
-                            .collect()
-                    })
-                    .unwrap_or_default();
-                // Include super-trait methods so the stub can implement them.
-                if let Some(super_trait) = &trait_bridge.super_trait
-                    && let Some(super_type) = type_defs.iter().find(|t| &t.rust_path == super_trait)
-                {
-                    for method in &super_type.methods {
-                        if !methods.iter().any(|m| m.name == method.name)
-                            && !trait_bridge.ffi_skip_methods.contains(&method.name)
-                            && !matches!(method.name.as_str(), "description" | "author")
-                        {
-                            methods.push(method);
-                        }
-                    }
-                }
-
-                // `gen_interface_file` declares `name()`/`version()` abstract on `I<Trait>`
-                // unconditionally whenever `super_trait` is configured -- it never looks up the
-                // super-trait's own `TypeDef` (see `trait_bridge_naming::SUPER_TRAIT_REQUIRED_METHODS`).
-                // The lookup above does, by matching `rust_path`, and finds nothing for a
-                // super-trait declared in a private module and re-exported via `pub use` (its
-                // `rust_path` need not equal the configured value), silently leaving the stub
-                // without either method and failing to compile against the interface's guarantee.
-                // Synthesize whichever required method the lookup above did not already supply,
-                // instead of re-deriving the same convention a second way. ~keep
-                let synthetic_super_trait_methods: Vec<crate::core::ir::MethodDef> =
-                    if trait_bridge.super_trait.is_some() {
-                        crate::backends::java::gen_bindings::trait_bridge_naming::SUPER_TRAIT_REQUIRED_METHODS
-                            .iter()
-                            .filter(|required| !methods.iter().any(|m| m.name == required.name))
-                            .map(|required| crate::core::ir::MethodDef {
-                                name: required.name.to_string(),
-                                return_type: crate::core::ir::TypeRef::String,
-                                ..Default::default()
-                            })
-                            .collect()
-                    } else {
-                        Vec::new()
-                    };
-                methods.extend(synthetic_super_trait_methods.iter());
-
-                // `trait_bridge_excluded_type_names` (no enum registry) treats every enum-typed
-                // signature as excluded by default -- enums live in `enums`, not `type_defs`, so
-                // `collect_hidden_named_types` sees no `TypeDef` for one and falls back to
-                // "unknown, therefore excluded". That cannot distinguish a real, non-excluded Java
-                // enum from one the crate's own `exclude_types` really does marshal as `String`.
-                // Passing the IR enum names, minus the ones this language's config excludes, is
-                // exactly what `trait_bridge_excluded_type_names_with_enums`'s `known_enum_names`
-                // parameter exists for -- see its doc comment. ~keep
-                let configured_excluded_types = crate::docs::language_pages::excludes::language_excludes(
-                    config,
-                    crate::core::config::Language::Java,
-                )
-                .1;
-                let known_enum_names: std::collections::HashSet<&str> = enums
-                    .iter()
-                    .map(|enum_def| enum_def.name.as_str())
-                    .filter(|name| !configured_excluded_types.contains(*name))
-                    .collect();
-                let excluded_named = crate::e2e::codegen::recipe::trait_bridge_excluded_type_names_with_enums(
-                    config,
-                    crate::core::config::Language::Java,
-                    type_defs,
-                    &methods,
-                    &known_enum_names,
-                );
-
-                // Do NOT filter out methods that return excluded types. As of the trait method extraction
-                // fix, trait methods with excluded type signatures are now kept in the interface with type
-                // substitution (excluded types become String). The trait-bridge interface properly handles
-                // these via emit_test_backend_with_context, which uses excluded_named to substitute types.
-
-                // Call java::stubs::emit_test_backend_with_context so stubs handle excluded types correctly.
-                let emission = super::stubs::emit_test_backend_with_context(
-                    trait_bridge,
-                    &methods,
-                    fixture,
-                    &config.java_package(),
-                    &excluded_named,
-                    &crate::e2e::codegen::recipe::opaque_type_names(type_defs),
-                    class_name,
-                );
+                let emission = bridge_stub(trait_bridge, config, type_defs, enums, fixture, class_name);
                 setup_lines.push(emission.setup_block);
                 parts.push(emission.arg_expr);
                 teardown_block.push_str(&emission.teardown_block);
@@ -518,4 +412,123 @@ fn resolve_handle_config_type(
         let candidate = format!("{}Config", arg.name.to_upper_camel_case());
         type_defs.iter().any(|ty| ty.name == candidate).then_some(candidate)
     })
+}
+
+/// The Java class implementing the binding's `I<Trait>` for `fixture`, which the Kotlin (JVM)
+/// tests use too.
+pub(in crate::e2e::codegen) fn bridge_stub(
+    trait_bridge: &crate::core::config::TraitBridgeConfig,
+    config: &ResolvedCrateConfig,
+    type_defs: &[crate::core::ir::TypeDef],
+    enums: &[crate::core::ir::EnumDef],
+    fixture: &Fixture,
+    class_name: &str,
+) -> crate::e2e::codegen::TestBackendEmission {
+    // Filter to only methods that appear in the Java trait-bridge interface.
+    // Async methods (extract_bytes, extract_file) are handled by the FFI bridge internally.
+    let mut methods: Vec<&crate::core::ir::MethodDef> = type_defs
+        .iter()
+        .find(|t| t.name == trait_bridge.trait_name)
+        .map(|t| {
+            t.methods
+                .iter()
+                .filter(|m| {
+                    // Skip methods in the ffi_skip_methods list
+                    if trait_bridge.ffi_skip_methods.contains(&m.name) {
+                        return false;
+                    }
+
+                    // Skip only known non-trait methods not in Java trait-bridge interfaces
+                    match m.name.as_str() {
+                        "description" | "author" => return false,
+                        _ => {}
+                    }
+
+                    // As of the trait method extraction fix, methods returning excluded types
+                    // are now kept in the interface with type substitution.
+                    // Methods like extract_bytes/extract_file and backend_type are now included.
+                    true
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+    // Include super-trait methods so the stub can implement them.
+    if let Some(super_trait) = &trait_bridge.super_trait
+        && let Some(super_type) = type_defs.iter().find(|t| &t.rust_path == super_trait)
+    {
+        for method in &super_type.methods {
+            if !methods.iter().any(|m| m.name == method.name)
+                && !trait_bridge.ffi_skip_methods.contains(&method.name)
+                && !matches!(method.name.as_str(), "description" | "author")
+            {
+                methods.push(method);
+            }
+        }
+    }
+
+    // `gen_interface_file` declares `name()`/`version()` abstract on `I<Trait>`
+    // unconditionally whenever `super_trait` is configured -- it never looks up the
+    // super-trait's own `TypeDef` (see `trait_bridge_naming::SUPER_TRAIT_REQUIRED_METHODS`).
+    // The lookup above does, by matching `rust_path`, and finds nothing for a
+    // super-trait declared in a private module and re-exported via `pub use` (its
+    // `rust_path` need not equal the configured value), silently leaving the stub
+    // without either method and failing to compile against the interface's guarantee.
+    // Synthesize whichever required method the lookup above did not already supply,
+    // instead of re-deriving the same convention a second way. ~keep
+    let synthetic_super_trait_methods: Vec<crate::core::ir::MethodDef> = if trait_bridge.super_trait.is_some() {
+        crate::backends::java::gen_bindings::trait_bridge_naming::SUPER_TRAIT_REQUIRED_METHODS
+            .iter()
+            .filter(|required| !methods.iter().any(|m| m.name == required.name))
+            .map(|required| crate::core::ir::MethodDef {
+                name: required.name.to_string(),
+                return_type: crate::core::ir::TypeRef::String,
+                ..Default::default()
+            })
+            .collect()
+    } else {
+        Vec::new()
+    };
+    methods.extend(synthetic_super_trait_methods.iter());
+
+    // `trait_bridge_excluded_type_names` (no enum registry) treats every enum-typed
+    // signature as excluded by default -- enums live in `enums`, not `type_defs`, so
+    // `collect_hidden_named_types` sees no `TypeDef` for one and falls back to
+    // "unknown, therefore excluded". That cannot distinguish a real, non-excluded Java
+    // enum from one the crate's own `exclude_types` really does marshal as `String`.
+    // Passing the IR enum names, minus the ones this language's config excludes, is
+    // exactly what `trait_bridge_excluded_type_names_with_enums`'s `known_enum_names`
+    // parameter exists for -- see its doc comment. ~keep
+    let configured_excluded_types =
+        crate::docs::language_pages::excludes::language_excludes(config, crate::core::config::Language::Java).1;
+    let known_enum_names: std::collections::HashSet<&str> = enums
+        .iter()
+        .map(|enum_def| enum_def.name.as_str())
+        .filter(|name| !configured_excluded_types.contains(*name))
+        .collect();
+    let excluded_named = crate::e2e::codegen::recipe::trait_bridge_excluded_type_names_with_enums(
+        config,
+        crate::core::config::Language::Java,
+        type_defs,
+        &methods,
+        &known_enum_names,
+    );
+
+    // Do NOT filter out methods that return excluded types. As of the trait method extraction
+    // fix, trait methods with excluded type signatures are now kept in the interface with type
+    // substitution (excluded types become String). The trait-bridge interface properly handles
+    // these via emit_test_backend_with_context, which uses excluded_named to substitute types.
+
+    // Call java::stubs::emit_test_backend_with_context so stubs handle excluded types correctly.
+    super::stubs::emit_test_backend_with_context(
+        trait_bridge,
+        &methods,
+        fixture,
+        &super::stub_literals::StubTypes {
+            binding_pkg: &config.java_package(),
+            excluded_types: &excluded_named,
+            opaque_types: &crate::e2e::codegen::recipe::opaque_type_names(type_defs),
+            enums,
+        },
+        class_name,
+    )
 }

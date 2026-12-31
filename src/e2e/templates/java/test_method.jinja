@@ -22,6 +22,9 @@
     @Test
     void test{{ method_name }}(){{ throws_clause }} {
         // {{ description }}
+{% if teardown_block %}
+        try {
+{% endif %}
 {% if expects_error %}
         // Wrap setup_lines + call_expr inside the lambda so error fixtures
         // catch failures at *any* step — including `<Type>.fromJson(...)`
@@ -84,5 +87,9 @@
 {% for step in follow_up_methods %}
         {{ step }}();
 {% endfor %}
+{% if teardown_block %}
+        } finally {
 {{ teardown_block }}
+        }
+{% endif %}
     }

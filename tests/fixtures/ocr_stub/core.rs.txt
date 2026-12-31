@@ -1,0 +1,84 @@
+
+#[derive(Debug, thiserror::Error)]
+pub enum OcrError {
+    #[error("{0}")]
+    Failed(String),
+}
+
+impl From<String> for OcrError {
+    fn from(message: String) -> Self {
+        Self::Failed(message)
+    }
+}
+
+#[derive(Clone, Debug, Default, serde::Serialize, serde::Deserialize)]
+pub struct Document {
+    pub content: String,
+    pub page_count: u32,
+}
+
+pub trait Plugin: Send + Sync {
+    fn name(&self) -> &str;
+    fn version(&self) -> String;
+    fn initialize(&self) -> Result<(), OcrError>;
+    fn shutdown(&self) -> Result<(), OcrError>;
+}
+
+pub trait OcrBackend: Plugin {
+    fn supports_language(&self, language: String) -> bool;
+    fn process_image(&self, image: String) -> Result<Document, OcrError>;
+}
+
+#[derive(Default)]
+pub struct Registry(Vec<std::sync::Arc<dyn OcrBackend>>);
+
+impl Registry {
+    pub fn register(&mut self, backend: std::sync::Arc<dyn OcrBackend>) -> Result<(), OcrError> {
+        record(&format!("register {}", backend.name()));
+        self.0.push(backend);
+        Ok(())
+    }
+
+    pub fn remove(&mut self, name: &str) -> Result<(), OcrError> {
+        record(&format!("unregister {name}"));
+        self.0.retain(|backend| backend.name() != name);
+        Ok(())
+    }
+}
+
+pub struct Lock(std::sync::Mutex<Registry>);
+
+impl Lock {
+    pub fn write(&self) -> std::sync::MutexGuard<'_, Registry> {
+        self.0.lock().expect("registry lock")
+    }
+}
+
+pub fn registry() -> &'static Lock {
+    static REGISTRY: std::sync::OnceLock<Lock> = std::sync::OnceLock::new();
+    REGISTRY.get_or_init(|| Lock(std::sync::Mutex::new(Registry::default())))
+}
+
+fn record(line: &str) {
+    use std::io::Write;
+    if let Ok(path) = std::env::var("OCR_STUB_LOG")
+        && let Ok(mut file) = std::fs::OpenOptions::new().create(true).append(true).open(path)
+    {
+        let _ = writeln!(file, "{line}");
+    }
+}
+
+/// Reads `path` through the registered backend, if any.
+pub fn extract_file(path: String) -> Result<String, OcrError> {
+    let backend = registry().write().0.last().cloned();
+    match backend {
+        Some(backend) if backend.supports_language("xx".to_string()) => Ok(backend.process_image(path)?.content),
+        _ => Ok("plain text".to_string()),
+    }
+}
+
+/// Reads `path` without asking any backend.
+pub fn read_plain(path: String) -> Result<String, OcrError> {
+    let _ = path;
+    Ok("plain text".to_string())
+}

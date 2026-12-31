@@ -76,7 +76,8 @@ pub(super) fn ts_method_helper_import(method_name: &str) -> Option<String> {
     }
 }
 
-/// The `(unregister function, backend name)` of each backend `fixture`'s calls register.
+/// The `(unregister function, backend name)` of each backend `fixture`'s calls register. A
+/// function the WASM build excludes is not exported, so there is nothing to call.
 pub(in crate::e2e::codegen::typescript::test_file) fn registered_backends(
     fixture: &crate::e2e::fixture::Fixture,
     e2e_config: &crate::e2e::config::E2eConfig,
@@ -87,6 +88,13 @@ pub(in crate::e2e::codegen::typescript::test_file) fn registered_backends(
         crate::core::config::Language::Wasm
     } else {
         crate::core::config::Language::Node
+    };
+    let excluded = |function: &str| {
+        lang == "wasm"
+            && config
+                .wasm
+                .as_ref()
+                .is_some_and(|wasm| wasm.exclude_functions.iter().any(|name| name == function))
     };
     let mut backends = Vec::new();
     for call_fixture in crate::e2e::codegen::follow_up::with_follow_up_steps(fixture) {
@@ -101,7 +109,8 @@ pub(in crate::e2e::codegen::typescript::test_file) fn registered_backends(
             let unregister_fn = config
                 .trait_bridges_for(language)
                 .find(|bridge| arg.arg_type == "test_backend" && Some(&bridge.trait_name) == arg.trait_name.as_ref())
-                .and_then(|bridge| bridge.unregister_fn.as_deref());
+                .and_then(|bridge| bridge.unregister_fn.as_deref())
+                .filter(|function| !excluded(function));
             if let Some(unregister_fn) = unregister_fn {
                 let name = super::super::extract_backend_name_from_input(&call_fixture.input, &call_fixture.id);
                 let backend = (underscore_camel_case(unregister_fn), name);
