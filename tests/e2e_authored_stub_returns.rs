@@ -6,7 +6,7 @@ use std::path::Path;
 use std::process::{Command, Output};
 
 use alef::core::config::NewAlefConfig;
-use alef::core::ir::{EnumDef, EnumVariant, MethodDef, ParamDef, PrimitiveType, TypeDef, TypeRef};
+use alef::core::ir::{EnumDef, EnumVariant, FieldDef, MethodDef, ParamDef, PrimitiveType, TypeDef, TypeRef};
 
 const RECEIPT: &str = r#"{"id":"invokes_backend","description":"the registered backend is called",
   "call":"register_backend",
@@ -105,6 +105,18 @@ type = "string"
     let document = TypeDef {
         name: "Document".to_string(),
         rust_path: "sample::Document".to_string(),
+        has_serde: true,
+        fields: vec![
+            field("content", TypeRef::String),
+            field("page_count", TypeRef::Primitive(PrimitiveType::U32)),
+            field(
+                "extra",
+                TypeRef::Map(
+                    Box::new(TypeRef::String),
+                    Box::new(TypeRef::Primitive(PrimitiveType::U32)),
+                ),
+            ),
+        ],
         ..TypeDef::default()
     };
     let (files, error) = alef::e2e::generate_e2e(
@@ -123,6 +135,14 @@ type = "string"
         .find(|file| file.path.ends_with(test_file))
         .unwrap_or_else(|| panic!("{language}: no {test_file}"))
         .content
+}
+
+fn field(name: &str, ty: TypeRef) -> FieldDef {
+    FieldDef {
+        name: name.to_string(),
+        ty,
+        ..FieldDef::default()
+    }
 }
 
 fn available(tool: &str, probe: &[&str]) -> bool {
@@ -302,14 +322,8 @@ fn node_stub_returns_the_authored_receipt() {
     });
 }
 
-const TYPED: &str = r#"{"id":"returns_typed_values","description":"each bridge gets the shape it decodes",
-  "call":"register_backend",
-  "input":{"backend":{"name":"test-backend","pick_mode":"Fast","find_document":{"content":"b"},
-                      "list_documents":[{"content":"c"}]}},
-  "follow_up":[{"call":"extract","input":{"path":"page.png"},
-    "assertions":[{"type":"equals","value":"[\"Fast\",{\"content\":\"b\"},[{\"content\":\"c\"}]]"}]}]}"#;
-
-/// NAPI decodes JS values; the WASM bridge decodes JSON text, and a bare string for an enum.
+/// NAPI decodes JS values, naming struct fields in camel case. The WASM bridge takes a string,
+/// bool or number as it is, a bare string for an enum, and JSON text for everything else.
 #[test]
 fn typescript_stubs_return_the_shape_each_bridge_decodes() {
     let method = |name: &str, return_type: TypeRef| MethodDef {
@@ -318,7 +332,12 @@ fn typescript_stubs_return_the_shape_each_bridge_decodes() {
         ..MethodDef::default()
     };
     let document = || TypeRef::Named("Document".to_string());
-    let mode = EnumDef {
+    let mode = || TypeRef::Named("Mode".to_string());
+    let optional = |ty: TypeRef| TypeRef::Optional(Box::new(ty));
+    let list = |ty: TypeRef| TypeRef::Vec(Box::new(ty));
+    let number = TypeRef::Primitive(PrimitiveType::U32);
+    let boolean = TypeRef::Primitive(PrimitiveType::Bool);
+    let mode_def = EnumDef {
         name: "Mode".to_string(),
         variants: ["Slow", "Fast"]
             .map(|name| EnumVariant {
@@ -328,18 +347,57 @@ fn typescript_stubs_return_the_shape_each_bridge_decodes() {
             .to_vec(),
         ..EnumDef::default()
     };
-    for (language, prefix, decode) in [("node", "", "(value) => value"), ("wasm", "Wasm", "JSON.parse")] {
+    let fixture = serde_json::json!({
+        "id": "returns_typed_values",
+        "description": "each bridge gets the shape it decodes",
+        "call": "register_backend",
+        "input": {"backend": {
+            "name": "test-backend",
+            "pick_mode": "Fast",
+            "find_document": {"content": "b", "page_count": 2, "extra": {"my_key": 1}},
+            "list_documents": [{"content": "c", "page_count": 3, "extra": {}}],
+            "tags": ["x"],
+            "count": 3,
+            "title": "t",
+            "flag": true,
+            "find_mode": "Fast"
+        }},
+        "follow_up": [{"call": "extract", "input": {"path": "page.png"}, "assertions": [{
+            "type": "equals",
+            "value": r#"["Fast",["b",2,{"my_key":1}],[["c",3,{}]],["x"],3,"t",true,"Fast",["",0,{}],"Slow",[]]"#
+        }]}]
+    })
+    .to_string();
+
+    // How each bridge reads a value that is not a string, bool, number or enum, and a field name.
+    let node = ("node", "", "(value) => value", "pageCount");
+    let wasm = (
+        "wasm",
+        "Wasm",
+        "(value) => { if (typeof value !== 'string') throw new Error(`not JSON text: ${value}`); \
+         return JSON.parse(value); }",
+        "page_count",
+    );
+    for (language, prefix, decode, pages) in [node, wasm] {
         let methods = vec![
-            method("pick_mode", TypeRef::Named("Mode".to_string())),
-            method("find_document", TypeRef::Optional(Box::new(document()))),
-            method("list_documents", TypeRef::Vec(Box::new(document()))),
+            method("pick_mode", mode()),
+            method("find_document", optional(document())),
+            method("list_documents", list(document())),
+            method("tags", list(TypeRef::String)),
+            method("count", optional(number.clone())),
+            method("title", optional(TypeRef::String)),
+            method("flag", optional(boolean.clone())),
+            method("find_mode", optional(mode())),
+            method("default_document", document()),
+            method("default_mode", mode()),
+            method("default_list", list(TypeRef::String)),
         ];
         let source = generate_for(
             language,
             "contract.test.ts",
-            TYPED,
+            &fixture,
             methods,
-            std::slice::from_ref(&mode),
+            std::slice::from_ref(&mode_def),
         );
         if !available("node", &["--version"]) {
             return;
@@ -351,10 +409,15 @@ fn typescript_stubs_return_the_shape_each_bridge_decodes() {
              export function registerBackend(backend) {{ registry.push(backend); }}\n\
              export function unregisterBackend() {{ registry.length = 0; }}\n\
              export function extract() {{ const decode = {decode}; const stub = registry[0];\n\
-             return JSON.stringify([stub.pickMode(), decode(stub.findDocument()), decode(stub.listDocuments())]); }}\n"
+             const doc = (d) => [d.content, d.{pages}, d.extra];\n\
+             return JSON.stringify([stub.pickMode(), doc(decode(stub.findDocument())),\n\
+             decode(stub.listDocuments()).map(doc), decode(stub.tags()), decode(stub.count()),\n\
+             decode(stub.title()), decode(stub.flag()), decode(stub.findMode()),\n\
+             doc(decode(stub.defaultDocument())), stub.defaultMode(), decode(stub.defaultList())]); }}\n"
         );
         let types = format!(
-            "export interface {prefix}Document {{ content: string }}\nexport declare const {prefix}Document: null;\n\
+            "export interface {prefix}Document {{ content: string; {pages}: number; extra: Record<string, number> }}\n\
+             export declare const {prefix}Document: null;\n\
              export type {prefix}Mode = \"Slow\" | \"Fast\";\nexport declare const {prefix}Mode: null;\n\
              export declare function registerBackend(backend: unknown): void;\n\
              export declare function unregisterBackend(name: string): void;\n\

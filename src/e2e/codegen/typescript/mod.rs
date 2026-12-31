@@ -383,6 +383,7 @@ pub fn emit_test_backend(
     methods: &[&crate::core::ir::MethodDef],
     fixture: &Fixture,
     enums: &[crate::core::ir::EnumDef],
+    type_defs: &[crate::core::ir::TypeDef],
     wasm_type_prefix: &str,
 ) -> super::TestBackendEmission {
     use crate::codegen::defaults::language_defaults;
@@ -431,8 +432,11 @@ pub fn emit_test_backend(
             method,
             &*defaults,
             backend_input,
-            enums,
-            wasm_type_prefix,
+            &stub_authored::Bridge {
+                enums,
+                types: type_defs,
+                wasm_type_prefix,
+            },
             &mut type_imports,
         );
     }
@@ -467,10 +471,10 @@ fn emit_ts_stub_method(
     method: &crate::core::ir::MethodDef,
     defaults: &dyn crate::codegen::defaults::LanguageDefaults,
     backend_input: Option<&serde_json::Map<String, serde_json::Value>>,
-    enums: &[crate::core::ir::EnumDef],
-    wasm_type_prefix: &str,
+    bridge: &stub_authored::Bridge<'_>,
     type_imports: &mut Vec<String>,
 ) {
+    let (enums, wasm_type_prefix) = (bridge.enums, bridge.wasm_type_prefix);
     use crate::e2e::escape::escape_js;
     use std::fmt::Write as FmtWrite;
 
@@ -576,9 +580,8 @@ fn emit_ts_stub_method(
         }
     }
     let default_val = fixture_backend_value(backend_input, &method.name)
-        .and_then(|value| {
-            stub_authored::authored_literal(value, &method.return_type, &return_type, enums, wasm_type_prefix)
-        })
+        .and_then(|value| bridge.authored(value, &method.return_type, &return_type))
+        .or_else(|| bridge.default(&method.return_type, &return_type))
         .unwrap_or(default_val);
 
     if method.is_async {

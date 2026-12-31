@@ -47,6 +47,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Python, Ruby and Node/WASM E2E trait-bridge stubs return the value a fixture authors in
   `input.backend.<method>`, so an assertion can show the backend was called. Node and WASM return structs, enums,
   lists and optionals in the shape their bridge decodes, and WASM snippets import the enums they name (#1403).
+  Unauthored struct and enum returns now decode too.
 - Go, Java, C#, Zig, Swift and Kotlin E2E tests and snippets leave out, with a warning, a call the configured
   features compile out. The Kotlin JVM JNI bridge no longer declares externs for excluded types. Protocol fixtures, and a name an enabled method also has, are kept (#1450).
 - Extraction resolves a `Default` constant imported from another module or a sibling crate, integer arithmetic

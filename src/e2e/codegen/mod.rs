@@ -1056,10 +1056,10 @@ pub fn emit_test_backend(
     match language {
         "rust" => rust::emit_test_backend(trait_bridge, methods, fixture),
         "python" => python::emit_test_backend(trait_bridge, methods, fixture),
-        "typescript" => typescript::emit_test_backend(trait_bridge, methods, fixture, enums, ""),
-        "wasm" => typescript::emit_test_backend(trait_bridge, methods, fixture, enums, wasm_type_prefix),
+        "typescript" => typescript::emit_test_backend(trait_bridge, methods, fixture, enums, &[], ""),
+        "wasm" => typescript::emit_test_backend(trait_bridge, methods, fixture, enums, &[], wasm_type_prefix),
         // node uses typescript codegen
-        "node" => typescript::emit_test_backend(trait_bridge, methods, fixture, enums, ""),
+        "node" => typescript::emit_test_backend(trait_bridge, methods, fixture, enums, &[], ""),
         "go" => go::emit_test_backend(trait_bridge, methods, fixture),
         "java" => java::emit_test_backend(trait_bridge, methods, fixture, ""),
         "kotlin" => kotlin::emit_test_backend(trait_bridge, methods, fixture),
