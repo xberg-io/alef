@@ -36,7 +36,7 @@ pub(crate) fn opaque_method_can_delegate(method: &MethodDef, typ: &TypeDef, mute
 ///
 /// `opaque_types` is the set of opaque type names, used for correct return wrapping.
 /// `mutex_types` is the subset of opaque types whose `inner` field is `Arc<Mutex<T>>`;
-/// method dispatch uses `.lock().unwrap()` for these types.
+/// method dispatch uses `.lock().unwrap_or_else(std::sync::PoisonError::into_inner)` for these types.
 #[allow(clippy::too_many_arguments)]
 pub fn gen_method(
     method: &MethodDef,
@@ -160,12 +160,16 @@ pub fn gen_method(
         let call = if is_opaque {
             if is_owned_receiver {
                 if self_needs_mutex {
-                    format!("self.inner.lock().unwrap().clone().{method_name}({call_args})")
+                    format!(
+                        "self.inner.lock().unwrap_or_else(std::sync::PoisonError::into_inner).clone().{method_name}({call_args})"
+                    )
                 } else {
                     format!("(*self.inner).clone().{method_name}({call_args})")
                 }
             } else if self_needs_mutex {
-                format!("self.inner.lock().unwrap().{method_name}({call_args})")
+                format!(
+                    "self.inner.lock().unwrap_or_else(std::sync::PoisonError::into_inner).{method_name}({call_args})"
+                )
             } else {
                 format!("self.inner.{method_name}({call_args})")
             }
@@ -182,7 +186,7 @@ pub fn gen_method(
             return format!("{core_type_path}::from(self.clone()).{method_name}({call_args})");
         }
         let receiver = if self_needs_mutex {
-            "inner.lock().unwrap()"
+            "inner.lock().unwrap_or_else(std::sync::PoisonError::into_inner)"
         } else {
             "inner"
         };
@@ -295,7 +299,10 @@ pub fn gen_method(
             )
             .join(", ");
             let core_call = if self_needs_mutex {
-                format!("self.inner.lock().unwrap().{}({serde_call_args})", method.name)
+                format!(
+                    "self.inner.lock().unwrap_or_else(std::sync::PoisonError::into_inner).{}({serde_call_args})",
+                    method.name
+                )
             } else {
                 format!("self.inner.{}({serde_call_args})", method.name)
             };
@@ -549,12 +556,18 @@ pub fn gen_method(
         {
             let core_call = if is_owned_receiver {
                 if self_needs_mutex {
-                    format!("self.inner.lock().unwrap().clone().{}({call_args})", method.name)
+                    format!(
+                        "self.inner.lock().unwrap_or_else(std::sync::PoisonError::into_inner).clone().{}({call_args})",
+                        method.name
+                    )
                 } else {
                     format!("(*self.inner).clone().{}({call_args})", method.name)
                 }
             } else if self_needs_mutex {
-                format!("self.inner.lock().unwrap().{}({call_args})", method.name)
+                format!(
+                    "self.inner.lock().unwrap_or_else(std::sync::PoisonError::into_inner).{}({call_args})",
+                    method.name
+                )
             } else {
                 format!("self.inner.{}({call_args})", method.name)
             };
@@ -647,7 +660,7 @@ pub fn gen_method(
         let (detach_prelude, core_call) = if pyo3_sync_detach {
             if is_opaque {
                 let receiver = if self_needs_mutex {
-                    "inner.lock().unwrap()"
+                    "inner.lock().unwrap_or_else(std::sync::PoisonError::into_inner)"
                 } else {
                     "inner"
                 };

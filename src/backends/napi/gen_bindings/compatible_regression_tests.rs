@@ -205,7 +205,7 @@ fn enum_keyed_maps_round_trip_serde_names_values_and_optional_containers() {
 fn malformed_adjacent_enum_input_returns_an_error_without_panicking() {
     let driver = r#"fn main() {
         let outcome = std::panic::catch_unwind(|| {
-            test_lib::Choice::try_from(JsChoice(serde_json::json!({"invalid": true})))
+            test_lib::Choice::try_from(JsChoice(serde_json::json!({"invalid": true}), None))
         });
         assert!(outcome.is_ok(), "malformed enum input must return an error rather than panic");
         assert!(outcome.unwrap().is_err(), "malformed enum input must not silently default");

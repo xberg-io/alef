@@ -1,12 +1,20 @@
 /// napi-rs runs `async fn` exports on its own Tokio runtime with default 2 MiB threads, which a deep
-/// future overflows. The first installed runtime wins, before any export is called. ~keep
-#[napi_derive::module_init]
-fn alef_init_async_runtime() {
+/// future overflows. This runs while the addon loads, before the runtime starts, and a failure makes
+/// `require` throw. ~keep
+#[napi_derive::napi(module_exports)]
+pub fn alef_init_async_runtime(_exports: napi::bindgen_prelude::Object) -> napi::Result<()> {
+    static INSTALLED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
     const NAPI_RUNTIME_STACK_SIZE_BYTES: usize = 16 * 1024 * 1024;
+    // Every environment that loads the addon runs this; the first installed runtime is the one used.
+    if INSTALLED.load(std::sync::atomic::Ordering::Acquire) {
+        return Ok(());
+    }
     let runtime = tokio::runtime::Builder::new_multi_thread()
         .enable_all()
         .thread_stack_size(NAPI_RUNTIME_STACK_SIZE_BYTES)
         .build()
-        .expect("failed to create the Tokio runtime");
+        .map_err(|error| napi::Error::from_reason(format!("failed to create the Tokio runtime: {error}")))?;
     napi::bindgen_prelude::create_custom_tokio_runtime(runtime);
+    INSTALLED.store(true, std::sync::atomic::Ordering::Release);
+    Ok(())
 }

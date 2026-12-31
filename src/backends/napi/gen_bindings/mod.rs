@@ -742,7 +742,7 @@ impl Backend for NapiBackend {
                     builder.add_item(&format!(
                         "impl From<{core_path}> for {binding_name} {{\n    \
                              fn from(val: {core_path}) -> Self {{\n        \
-                                 Self({to_js})\n    \
+                                 Self({to_js}, None)\n    \
                              }}\n\
                          }}\n"
                     ));
@@ -755,7 +755,14 @@ impl Backend for NapiBackend {
                     builder.add_item(&format!(
                         "impl From<{core_path}> for {binding_name} {{\n    \
                              fn from(val: {core_path}) -> Self {{\n        \
-                                 Self(serde_json::to_value(val).expect(\"serializing {core_path} to JSON failed\"))\n    \
+                                 match serde_json::to_value(val) {{\n            \
+                                     Ok(value) => Self(value, None),\n            \
+                                     // Thrown when the value is handed to JavaScript. ~keep\n            \
+                                     Err(error) => Self(\n                \
+                                         serde_json::Value::Null,\n                \
+                                         Some(format!(\"serializing {core_path} to JSON failed: {{error}}\")),\n            \
+                                     ),\n        \
+                                 }}\n    \
                              }}\n\
                          }}\n"
                     ));

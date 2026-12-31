@@ -631,12 +631,12 @@ pub(crate) fn gen_php_call_args_with_let_bindings_vec(
                         let is_mutex = mutex_types.contains(name.as_str());
                         if p.optional {
                             if p.is_mut && is_mutex {
-                                format!("{php_name}.as_ref().map(|v| &mut *v.inner.lock().unwrap())")
+                                format!("{php_name}.as_ref().map(|v| &mut *v.inner.lock().unwrap_or_else(std::sync::PoisonError::into_inner))")
                             } else {
                                 opaque_optional_arg(&php_name, p)
                             }
                         } else if p.is_mut && is_mutex {
-                            format!("&mut *{php_name}.inner.lock().unwrap()")
+                            format!("&mut *{php_name}.inner.lock().unwrap_or_else(std::sync::PoisonError::into_inner)")
                         } else {
                             format!("&{php_name}.inner")
                         }

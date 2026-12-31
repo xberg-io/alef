@@ -1004,7 +1004,7 @@ fn test_async_function() {
         "Both generated Ruby entrypoints should release the GVL through the async helper"
     );
     assert!(
-        content.contains("alef_magnus_runtime().block_on(async"),
+        content.contains("alef_runtime.block_on(async"),
         "Should poll the future on the shared runtime"
     );
     assert_eq!(
@@ -1013,7 +1013,7 @@ fn test_async_function() {
         "exactly one runtime may be built, inside the shared helper:\n{content}"
     );
     assert!(
-        content.contains("fn alef_magnus_runtime() -> &'static tokio::runtime::Runtime"),
+        content.contains("fn alef_magnus_runtime() -> Result<&'static tokio::runtime::Runtime, magnus::Error>"),
         "an async wrapper must use the shared runtime helper"
     );
     assert!(
@@ -1068,7 +1068,7 @@ fn async_free_function_and_async_method_share_one_runtime_helper() {
 
     assert_eq!(
         content
-            .matches("fn alef_magnus_runtime() -> &'static tokio::runtime::Runtime")
+            .matches("fn alef_magnus_runtime() -> Result<&'static tokio::runtime::Runtime, magnus::Error>")
             .count(),
         1,
         "the shared runtime helper must be emitted exactly once:\n{content}"
@@ -1079,7 +1079,7 @@ fn async_free_function_and_async_method_share_one_runtime_helper() {
         "only the shared helper may build a runtime:\n{content}"
     );
     assert_eq!(
-        content.matches("alef_magnus_runtime().block_on(").count(),
+        content.matches("alef_runtime.block_on(").count(),
         3,
         "the free function's sync alias and async wrapper, plus the async method, must all \
          drive the shared runtime:\n{content}"

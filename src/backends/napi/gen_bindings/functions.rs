@@ -493,7 +493,8 @@ mod tests {
     #[test]
     fn async_runtime_is_installed_into_napi_with_a_widened_stack() {
         let result = gen_async_runtime_init();
-        assert!(result.contains("#[napi_derive::module_init]"), "{result}");
+        assert!(result.contains("#[napi_derive::napi(module_exports)]"), "{result}");
+        assert!(result.contains("-> napi::Result<()>"), "{result}");
         assert!(result.contains("create_custom_tokio_runtime(runtime)"), "{result}");
         assert!(
             result.contains(".thread_stack_size(NAPI_RUNTIME_STACK_SIZE_BYTES)"),

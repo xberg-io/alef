@@ -61,7 +61,7 @@ fn passthrough_enum_shapes_enable_their_generated_value_wrapper_dependency() {
         assert!(
             bindings[0]
                 .content
-                .contains("pub struct JsChoice(pub serde_json::Value);"),
+                .contains("pub struct JsChoice(pub serde_json::Value, #[serde(skip)] pub Option<String>);"),
             "the actual emitter must select the Value wrapper for {source}"
         );
         assert_eq!(napi_features(&api), ["async", "serde-json"], "{source}");

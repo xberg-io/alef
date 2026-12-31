@@ -28,8 +28,8 @@ pub(super) fn gen_tagged_codec(enum_def: &EnumDef, variants: &[&EnumVariant]) ->
 impl ::rustler::Encoder for {name} {{
     fn encode<'a>(&self, env: ::rustler::Env<'a>) -> ::rustler::Term<'a> {{
         let atom = |name: &str| {{
-            let atom = ::rustler::types::atom::Atom::from_str(env, name).expect(\"variant atom\");
-            ::rustler::Encoder::encode(&atom, env)
+            ::rustler::types::atom::Atom::from_str(env, name)
+                .map_or_else(|_| ::rustler::Encoder::encode(name, env), |atom| atom.to_term(env))
         }};
         match self {{
 {encode_arms}        }}
@@ -88,20 +88,23 @@ fn encode_arm(variant: &EnumVariant) -> String {
         .enumerate()
         .map(|(index, field)| format!("{}: field_{index}", internal_rust_identifier(&field.name)))
         .collect();
+    // `map_put` refuses only a term that is not a map, and `payload` starts as one.
     let puts: String = variant
         .fields
         .iter()
         .enumerate()
         .map(|(index, field)| {
             format!(
-                "\n                    .map_put(atom(\"{}\"), ::rustler::Encoder::encode(field_{index}, env))\
-                 \n                    .expect(\"map_put\")",
+                "                let payload = payload\n                    \
+                 .map_put(atom(\"{}\"), ::rustler::Encoder::encode(field_{index}, env))\n                    \
+                 .unwrap_or(payload);\n",
                 atom_name(field)
             )
         })
         .collect();
     format!(
-        "            Self::{rust} {{ {} }} => {{\n                let payload = ::rustler::Term::map_new(env){puts};\n                \
+        "            Self::{rust} {{ {} }} => {{\n                let payload = ::rustler::Term::map_new(env);\n\
+         {puts}                \
          ::rustler::Encoder::encode(&(atom(\"{atom}\"), payload), env)\n            }}\n",
         bindings.join(", ")
     )

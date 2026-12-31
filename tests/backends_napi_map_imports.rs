@@ -52,7 +52,7 @@ fn json_passthrough_enum_payloads_do_not_import_unemitted_native_maps() {
            #[serde(untagged)] pub enum Choice { Rows(Vec<HashMap<String, u32>>), Text(String) }"#,
     );
     assert!(
-        output.contains("pub struct JsChoice(pub serde_json::Value);"),
+        output.contains("pub struct JsChoice(pub serde_json::Value, #[serde(skip)] pub Option<String>);"),
         "{output}"
     );
     assert!(!output.contains("HashMap"), "{output}");

@@ -720,7 +720,7 @@ mod tests {
             "Core::Page { result, fallback, locked, pages, optional_pages } => Self::Page { \
              result: (*result).clone().into(), \
              fallback: fallback.map(|v| (*v).clone().into()), \
-             locked: locked.map(|v| (v).lock().unwrap().clone().into()), \
+             locked: locked.map(|v| (v).lock().unwrap_or_else(std::sync::PoisonError::into_inner).clone().into()), \
              pages: pages.into_iter().map(|v| (*v).clone().into()).collect(), \
              optional_pages: optional_pages.map(|v| v.into_iter().map(|v| (*v).clone().into()).collect()) },",
             "core→binding must deref-clone every shared payload, got:\n{arm}"

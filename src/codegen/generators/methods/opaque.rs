@@ -29,7 +29,7 @@ fn should_skip_method(
 /// `opaque_types` is the set of type names that are opaque wrappers (use `Arc<inner>`).
 /// This is needed so that return-type wrapping uses the correct pattern for cross-type returns.
 /// `mutex_types` is the subset of opaque types whose inner field uses `Arc<Mutex<T>>`;
-/// method dispatch uses `.lock().unwrap()` for these types.
+/// method dispatch uses `.lock().unwrap_or_else(std::sync::PoisonError::into_inner)` for these types.
 pub fn gen_opaque_impl_block(
     typ: &TypeDef,
     mapper: &dyn TypeMapper,

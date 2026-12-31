@@ -131,14 +131,17 @@ fn alef_magnus_run_without_gvl<F: FnOnce() -> T, T>(callback: F) -> T {{
 {helper}
 {COMMON}
 {FORK_DURING_FIRST_BUILD}
+fn runtime() -> &'static tokio::runtime::Runtime {{
+    alef_magnus_runtime().expect("runtime builds")
+}}
+
 fn deep() -> Result<usize, magnus::Error> {{
-    alef_magnus_block_on(|| alef_magnus_runtime().block_on(deep_not_send()))
+    alef_magnus_block_on(|| runtime().block_on(deep_not_send()))
 }}
 
 fn spawned() -> bool {{
     alef_magnus_block_on(|| {{
-        let runtime = alef_magnus_runtime();
-        runtime.block_on(runtime.spawn(async {{ 7 }}))
+        runtime().block_on(runtime().spawn(async {{ 7 }}))
     }})
     .is_ok_and(|joined| joined.is_ok_and(|value| value == 7))
 }}
@@ -149,7 +152,7 @@ fn main() {{
         .spawn(|| {{
             assert!(fork_during_first_build(spawned, spawned), "fork during the first build");
             assert_eq!(deep().expect("deep future"), 34);
-            let error = alef_magnus_block_on(|| alef_magnus_runtime().block_on(async {{ panic!("boom") }}))
+            let error = alef_magnus_block_on(|| runtime().block_on(async {{ panic!("boom") }}))
                 .map(|(): ()| ())
                 .expect_err("a panic is an error");
             assert!(error.0.contains("boom"), "{{}}", error.0);
@@ -274,13 +277,27 @@ fn main() {{
 fn php_runtime_runs_deep_non_send_futures_and_survives_fork() {
     let helper = include_str!("../src/backends/php/templates/php_runtime.rs.jinja");
     let main_rs = format!(
-        r#"{helper}
+        r#"mod ext_php_rs {{
+    pub mod exception {{
+        #[derive(Debug)]
+        pub struct PhpException;
+        impl PhpException {{
+            pub fn from_message(_message: String) -> Self {{
+                Self
+            }}
+        }}
+    }}
+}}
+
+type PhpResult<T> = Result<T, ext_php_rs::exception::PhpException>;
+
+{helper}
 {COMMON}
 {FORK_DURING_FIRST_BUILD}
 fn spawned() -> bool {{
     WORKER_RUNTIME
         .block_on(async {{ tokio::spawn(async {{ 7 }}).await }})
-        .is_ok_and(|value| value == 7)
+        .is_ok_and(|joined| joined.is_ok_and(|value| value == 7))
 }}
 
 fn main() {{
@@ -288,7 +305,7 @@ fn main() {{
         .stack_size(256 * 1024)
         .spawn(|| {{
             assert!(fork_during_first_build(spawned, spawned), "fork during the first build");
-            assert_eq!(WORKER_RUNTIME.block_on(deep_not_send()), 34);
+            assert_eq!(WORKER_RUNTIME.block_on(deep_not_send()).expect("runtime builds"), 34);
             assert!(spawned(), "parent");
             assert!(forked_child_succeeds(spawned), "forked child");
         }})

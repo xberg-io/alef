@@ -7,6 +7,7 @@ mod cached_getters;
 mod components;
 pub mod functions;
 mod method_result_wrap;
+mod required_params;
 pub mod service_api;
 mod streaming;
 mod tagged_enums;

@@ -25,9 +25,12 @@ pub(crate) fn each_lock_helpers() -> String {
 
 /// The ways a generated synchronous method names its own mutex-held receiver, with the handle each
 /// one locks. A longer spelling comes before the one it contains.
-const RECEIVERS: [(&str, &str); 7] = [
+const RECEIVERS: [(&str, &str); 6] = [
     ("self.inner.lock().unwrap_or_else(|e| e.into_inner())", "&self.inner"),
-    ("self.inner.lock().unwrap()", "&self.inner"),
+    (
+        "self.inner.lock().unwrap_or_else(std::sync::PoisonError::into_inner)",
+        "&self.inner",
+    ),
     ("alef_lock_now(&self.inner)?", "&self.inner"),
     ("alef_wasm_lock(&self.inner)?", "&self.inner"),
     ("alef_magnus_lock_now(&inner)?", "&inner"),
@@ -35,7 +38,6 @@ const RECEIVERS: [(&str, &str); 7] = [
         "inner.lock().unwrap_or_else(std::sync::PoisonError::into_inner)",
         "&inner",
     ),
-    ("inner.lock().unwrap()", "&inner"),
 ];
 
 /// How a synchronous export of one host locks a handle an async call may be holding: it throws
@@ -140,7 +142,7 @@ fn borrowed_handles<'a>(call: &str, params: &'a [ParamDef], mutex_types: &AHashS
                         format!("{name}.as_ref().map(|v| v.inner.as_ref())"),
                         format!("{name}.as_ref().map(|v| &*v.inner)"),
                         format!("{name}.as_ref().map(|v| &v.inner)"),
-                        format!("{name}.as_ref().map(|v| &mut *v.inner.lock().unwrap())"),
+                        format!("{name}.as_ref().map(|v| &mut *v.inner.lock().unwrap_or_else(std::sync::PoisonError::into_inner))"),
                     ]
                     .map(|spelling| (spelling, true)),
                 );

@@ -1,4 +1,5 @@
-let result = alef_magnus_block_on(move || alef_magnus_runtime().block_on(async { {{ core_call }}.await }))?;
+let alef_runtime = alef_magnus_runtime()?;
+let result = alef_magnus_block_on(move || alef_runtime.block_on(async { {{ core_call }}.await }))?;
 {% if has_error -%}
 let result = result.map_err(alef_magnus_err)?;
 {% endif -%}

@@ -648,7 +648,7 @@ pub(super) fn gen_untagged_data_enum_as_value_wrapper(enum_def: &EnumDef, prefix
     format!(
         "#[derive(Clone, Default, serde::Serialize, serde::Deserialize)]\n\
          #[serde(transparent)]\n\
-         pub struct {name}(pub serde_json::Value);\n\
+         pub struct {name}(pub serde_json::Value, #[serde(skip)] pub Option<String>);\n\
          \n\
          impl napi::bindgen_prelude::TypeName for {name} {{\n    \
              fn type_name() -> &'static str {{ \"{name}\" }}\n    \
@@ -658,12 +658,15 @@ pub(super) fn gen_untagged_data_enum_as_value_wrapper(enum_def: &EnumDef, prefix
          impl napi::bindgen_prelude::FromNapiValue for {name} {{\n    \
              unsafe fn from_napi_value(env: napi::sys::napi_env, val: napi::sys::napi_value) -> napi::Result<Self> {{\n        \
                  let v: serde_json::Value = unsafe {{ napi::bindgen_prelude::FromNapiValue::from_napi_value(env, val)? }};\n        \
-                 Ok(Self(v))\n    \
+                 Ok(Self(v, None))\n    \
              }}\n\
          }}\n\
          \n\
          impl napi::bindgen_prelude::ToNapiValue for {name} {{\n    \
              unsafe fn to_napi_value(env: napi::sys::napi_env, val: Self) -> napi::Result<napi::sys::napi_value> {{\n        \
+                 if let Some(reason) = val.1 {{\n            \
+                     return Err(napi::Error::from_reason(reason));\n        \
+                 }}\n        \
                  unsafe {{ napi::bindgen_prelude::ToNapiValue::to_napi_value(env, val.0) }}\n    \
              }}\n\
          }}\n\

@@ -46,15 +46,14 @@ fn assert_runtime_has_explicit_worker_stack(body: &str, context: &str) {
 /// helper exists to remove has crept back in. ~keep
 fn assert_delegates_to_shared_runtime(body: &str, helper: &str, context: &str) {
     // R's helper is a function that blocks; the others hand out the runtime to block on.
-    let call = if helper.ends_with("_block_on") {
-        format!("{helper}(")
+    // The magnus and rustler helpers are fallible: the body returns their error, then blocks on the runtime.
+    let drives = if helper.ends_with("_block_on") {
+        body.contains(&format!("{helper}("))
     } else {
-        format!("{helper}.block_on")
+        body.contains(&format!("{helper}?.block_on"))
+            || (body.contains(&format!("let alef_runtime = {helper}?;")) && body.contains("alef_runtime.block_on"))
     };
-    assert!(
-        body.contains(&call),
-        "{context}: body must drive `{helper}`. Got: {body}"
-    );
+    assert!(drives, "{context}: body must drive `{helper}`. Got: {body}");
     assert!(
         !body.contains("tokio::runtime::Builder"),
         "{context}: body must not build a runtime per call. Got: {body}"

@@ -655,7 +655,7 @@ fn opaque_async_method_without_error_type_still_returns_result() {
         "async opaque method must stay Result-shaped even without a declared error type, got: {code}"
     );
     assert!(
-        code.contains("alef_magnus_runtime().block_on("),
+        code.contains("alef_runtime.block_on("),
         "delegable async body must drive the shared runtime, got: {code}"
     );
     assert!(
@@ -679,7 +679,7 @@ fn non_opaque_async_method_without_error_type_still_returns_result() {
         "async instance method must stay Result-shaped even without a declared error type, got: {code}"
     );
     assert!(
-        code.contains("alef_magnus_runtime().block_on("),
+        code.contains("alef_runtime.block_on("),
         "delegable async body must drive the shared runtime, got: {code}"
     );
     assert!(

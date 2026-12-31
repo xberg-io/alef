@@ -358,7 +358,7 @@ fn rustler_field_line(field: &FieldDef, shape: FieldShape) -> String {
             let value_expr = format!(
                 r#"match ctx.{name}.as_deref() {{
             Some(value) => value.encode(env),
-            None => rustler::types::atom::Atom::from_str(env, "nil").unwrap().to_term(env),
+            None => rustler::types::atom::nil().to_term(env),
         }}"#
             );
             rustler_pair(&host_name, &value_expr)
@@ -375,7 +375,7 @@ fn rustler_field_line(field: &FieldDef, shape: FieldShape) -> String {
                 .map(|(key, value)| (key.encode(env), value.encode(env)))
                 .collect::<Vec<_>>(),
         )
-        .unwrap_or_else(|_| rustler::types::atom::Atom::from_str(env, "nil").unwrap().to_term(env))"#
+        .unwrap_or_else(|_| rustler::types::atom::nil().to_term(env))"#
             );
             rustler_pair(&host_name, &value_expr)
         }
@@ -389,7 +389,7 @@ fn reflect_set(host_name: &str, value_expr: &str) -> String {
 
 fn rustler_pair(host_name: &str, value_expr: &str) -> String {
     format!(
-        r#"        (rustler::types::atom::Atom::from_str(env, "{host_name}").unwrap().to_term(env), {value_expr}),"#
+        r#"        (rustler::types::atom::Atom::from_str(env, "{host_name}").map_or_else(|_| rustler::Encoder::encode("{host_name}", env), |atom| atom.to_term(env)), {value_expr}),"#
     )
 }
 

@@ -4,19 +4,19 @@ where
 {
     let (tx, rx) = std::sync::mpsc::sync_channel::<Option<String>>(1);
     let ref_id = VISITOR_REPLY_COUNTER.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-    VISITOR_CHANNELS.lock().unwrap().insert(ref_id, tx);
+    VISITOR_CHANNELS.lock().unwrap_or_else(std::sync::PoisonError::into_inner).insert(ref_id, tx);
     arm_visitor_call_timeout(ref_id);
     let pid = bridge.caller_pid;
     let cb_name = callback_name.to_string();
     let mut msg_env = rustler::OwnedEnv::new();
     let _ = msg_env.send_and_clear(&pid, |env| {
-        let tag = rustler::types::atom::Atom::from_str(env, "visitor_callback").unwrap().to_term(env);
+        let tag = rustler::types::atom::Atom::from_str(env, "visitor_callback").map_or_else(|_| rustler::Encoder::encode("visitor_callback", env), |atom| atom.to_term(env));
         let ref_term = ref_id.encode(env);
-        let name_term = rustler::types::atom::Atom::from_str(env, &cb_name).unwrap().to_term(env);
+        let name_term = rustler::types::atom::Atom::from_str(env, &cb_name).map_or_else(|_| rustler::Encoder::encode(&cb_name, env), |atom| atom.to_term(env));
         let args_term = build_args(env);
         rustler::types::tuple::make_tuple(env, &[tag, ref_term, name_term, args_term])
     });
     let result = rx.recv().ok().flatten();
-    VISITOR_CHANNELS.lock().unwrap().remove(&ref_id);
+    VISITOR_CHANNELS.lock().unwrap_or_else(std::sync::PoisonError::into_inner).remove(&ref_id);
     result
 }

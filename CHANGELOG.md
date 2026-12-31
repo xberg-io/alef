@@ -42,6 +42,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **Breaking** (Ruby): a method or free function raises `ArgumentError` for `nil` in a required parameter that follows
+  an optional one, instead of aborting the call with a panic (#1444).
+- **Breaking** (generated Rust): the async runtime helpers of the Node, PHP, Ruby and Elixir bindings return a
+  `Result`, and the Node wrapper of an untagged data enum has a second field. Regenerate any hand-written code that
+  calls or builds them together with the bindings (#1444).
 - The TypeScript e2e global setup keeps a preset `MOCK_SERVER_URL` when `SUT_URL` names another server (#1442).
 - Node: the unused second `service.ts` under `packages/node` is no longer written (#1432).
 - Ruby, Elixir and R: without `[crates.output]` or `[workspace.output_template]`, the sources are written into the
@@ -53,6 +58,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Node, PHP, Ruby and Elixir: a failed async runtime start, a poisoned handle lock, an unserializable value and a
+  missing required argument reach the host as its error, or are recovered from, instead of a panic. Ruby methods with
+  such an argument did not compile (#1444).
 - Node: generation fails, naming the item, for a method of an opaque type that takes a DTO or a list of DTOs by `&mut`.
   Node and Python: the same for a free function, and Python for an opaque method, that takes a list of DTOs or an
   optional DTO by `&mut`. The generated binding did not compile.

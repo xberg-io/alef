@@ -19,11 +19,11 @@ pub fn {{ func_name }}_with_visitor({{ vis_params_str }}) -> Result<(), String> 
             };
             match conversion_result {
                 Ok(result) => {
-                    let ok_atom = rustler::types::atom::Atom::from_str(env, "ok").unwrap().to_term(env);
+                    let ok_atom = rustler::types::atom::ok().to_term(env);
                     rustler::types::tuple::make_tuple(env, &[ok_atom, result.encode(env)])
                 },
                 Err(reason) => {
-                    let err_atom = rustler::types::atom::Atom::from_str(env, "error").unwrap().to_term(env);
+                    let err_atom = rustler::types::atom::error().to_term(env);
                     let reason_term = reason.encode(env);
                     rustler::types::tuple::make_tuple(env, &[err_atom, reason_term])
                 },

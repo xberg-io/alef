@@ -179,7 +179,7 @@ mod tests {
             "setParseTimeoutMsAsync",
             "timeout_ms: Option<u64>",
             "()",
-            "self.inner.lock().unwrap().set_parse_timeout_ms(timeout_ms);",
+            "self.inner.lock().unwrap_or_else(std::sync::PoisonError::into_inner).set_parse_timeout_ms(timeout_ms);",
             false,
             "",
         );
@@ -188,7 +188,10 @@ mod tests {
             "only the receiver clone may name `self`:\n{output}"
         );
         assert!(output.contains("let inner = self.inner.clone();"), "{output}");
-        assert!(output.contains("inner.lock().unwrap()"), "{output}");
+        assert!(
+            output.contains("inner.lock().unwrap_or_else(std::sync::PoisonError::into_inner)"),
+            "{output}"
+        );
 
         let tokenized = gen_method_variant(
             "set_parse_timeout_ms_async",

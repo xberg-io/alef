@@ -222,7 +222,7 @@ pub(super) fn gen_method_with_type_paths(
         let is_opaque_type = opaque_types.contains(type_name);
         let core_call = if is_opaque_type && has_mut_methods && !is_ref_mut_receiver {
             format!(
-                "self.inner.lock().unwrap().{method_name}({call_args})",
+                "self.inner.lock().unwrap_or_else(std::sync::PoisonError::into_inner).{method_name}({call_args})",
                 method_name = method.name
             )
         } else {
@@ -527,7 +527,7 @@ pub(super) fn gen_method_with_type_paths(
             let is_opaque_type = opaque_types.contains(type_name);
             let core_call = if is_opaque_type && has_mut_methods && !is_ref_mut_receiver {
                 format!(
-                    "self.inner.lock().unwrap().{method_name}({call_args})",
+                    "self.inner.lock().unwrap_or_else(std::sync::PoisonError::into_inner).{method_name}({call_args})",
                     method_name = method.name
                 )
             } else {
