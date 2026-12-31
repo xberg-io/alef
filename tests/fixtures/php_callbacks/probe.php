@@ -112,6 +112,84 @@ foreach (['labelThreaded', 'countThreaded'] as $method) {
 check(Api::runLabelThreaded('sample', 'again') === 'sample:again', 'served again');
 passed('pinned call refuses other threads');
 
+$counter = Api::counter();
+$other = Api::counter();
+check($counter->add('sample') === 1, 'locked handle');
+foreach ([
+    'sync receiver' => fn() => $counter->add('sample'),
+    'infallible receiver' => fn() => $counter->total(),
+    'async receiver' => fn() => $counter->addLater('sample'),
+    'parameter' => fn() => Api::readCounter($counter),
+    'other receiver' => fn() => $other->absorb($counter),
+] as $case => $reentry) {
+    $backend->onLabel = fn(string $input) => (string) $reentry();
+    $error = thrown(fn() => $counter->add('sample'));
+    check(str_contains($error->getMessage(), 'in use by the call'), "$case: " . $error->getMessage());
+}
+$backend->onLabel = fn(string $input) => (string) $other->total();
+check($counter->add('sample') === 2, 'another handle stays usable');
+$backend->onLabel = null;
+passed('re-entering a locked handle throws');
+
+$backend->failure = new CallbackFailure('before a panic');
+thrown(fn() => Api::runLabelThenPanic('sample'));
+$backend->failure = null;
+check(Api::runCount('sample') === 2, 'a panic leaves nothing behind');
+passed('panic finishes the call');
+
+// A nested call that cannot serve leaves the callbacks of the outer call waiting, not refused.
+$sibling = new SampleBackend('sibling');
+// Slow enough for the other core threads to post while the request thread is inside the call.
+$sibling->onLabel = function (string $input): string {
+    usleep(200_000);
+    return "sibling:$input";
+};
+Api::registerBackend($sibling);
+$backend->onLabel = fn(string $input) => $input === '0' ? $local->label('sibling') : $input;
+check(Api::runLabelParallel('sample', 4) === 'sibling:local,1,2,3', 'callbacks queued behind a pinned call');
+$backend->onLabel = fn(string $input) => thrown(fn() => $local->labelThreaded('sibling'))->getMessage();
+check(
+    str_contains(Api::runLabelThreaded('sample', 'x'), 'no library call is serving'),
+    'a pinned call fails, not hangs',
+);
+$backend->onLabel = null;
+Api::unregisterBackend('sibling');
+passed('nested pinned call');
+
+$source = Api::source();
+$chunks = [];
+foreach ($source->events() as $chunk) {
+    $chunks[] = json_decode($chunk, true);
+}
+check($chunks === ['sample:0', 'sample:1'], 'adapters: ' . json_encode($chunks));
+passed('adapter bodies');
+
+$refused = '';
+$backend->onLabel = function (string $input) use ($source, &$refused) {
+    if ($input === 'open') {
+        $refused = thrown(fn() => $source->events())->getMessage();
+    }
+    return $input;
+};
+iterator_to_array($source->events());
+check(str_contains($refused, 'in use by the call'), "stream re-entry: $refused");
+passed('re-entering a stream receiver throws');
+
+// A callback run while this thread polls a stream can still make an async call.
+$nested = [];
+$entered = false;
+$backend->onLabel = function (string $input) use (&$nested, &$entered) {
+    if ($input === '0' && !$entered) {
+        $entered = true;
+        $nested = iterator_to_array(Api::source()->events());
+    }
+    return $input;
+};
+iterator_to_array($source->events());
+check(count($nested) === 2, 'async call inside a stream callback: ' . json_encode($nested));
+$backend->onLabel = null;
+passed('async call inside a stream callback');
+
 $error = thrown(fn() => Api::registerBackend(new class() {
     public function name(): string
     {
@@ -183,7 +261,7 @@ foreach ([false, true] as $threaded) {
         return 'Continue';
     };
     $error = thrown(fn() => Api::render('a', $options));
-    check(str_contains($error->getMessage(), 'already running a callback'), $error->getMessage());
+    check(str_contains($error->getMessage(), 'in use by the call that is running this callback'), $error->getMessage());
     $visitor->on = null;
 }
 passed('visitor');

@@ -1,7 +1,5 @@
 use crate::adapters::AdapterBodies;
-use crate::backends::php::gen_bindings::callbacks::{
-    borrowed, busy_handle_checks, route, route_unless_borrowing_guard,
-};
+use crate::backends::php::gen_bindings::callbacks::{borrowed, busy_checks, pin, refuse_busy, route};
 use crate::backends::php::type_map::PhpMapper;
 use crate::codegen::doc_emission;
 use crate::codegen::generators;
@@ -62,6 +60,8 @@ pub(crate) fn gen_instance_method(
     const PHP_ERR_CONV: &str = ".map_err(alef_php_err)";
 
     let mut same_object = String::new();
+    // A body alef did not render cannot be routed.
+    let mut pinned_body = adapter_bodies.contains_key(&adapter_key);
     let body = if let Some(body) = adapter_bodies.get(&adapter_key) {
         body.clone()
     } else if can_delegate && is_opaque {
@@ -95,8 +95,12 @@ pub(crate) fn gen_instance_method(
             );
         }
         let borrows_guard = self_ref_return || (needs_lock && method.returns_ref);
-        let core_call =
-            route_unless_borrowing_guard(core_call, borrows_guard, &borrowed(true, &method.params, opaque_types));
+        let core_call = if borrows_guard {
+            pinned_body = true;
+            core_call
+        } else {
+            route(core_call, &borrowed(true, &method.params, opaque_types))
+        };
         if method.error_type.is_some() {
             if matches!(method.return_type, TypeRef::Unit) {
                 crate::backends::php::template_env::render(
@@ -171,8 +175,12 @@ pub(crate) fn gen_instance_method(
             );
         }
         let borrows_guard = self_ref_return || (needs_lock && method.returns_ref);
-        let core_call =
-            route_unless_borrowing_guard(core_call, borrows_guard, &borrowed(true, &method.params, opaque_types));
+        let core_call = if borrows_guard {
+            pinned_body = true;
+            core_call
+        } else {
+            route(core_call, &borrowed(true, &method.params, opaque_types))
+        };
         if method.error_type.is_some() {
             if matches!(method.return_type, TypeRef::Unit) {
                 crate::backends::php::template_env::render(
@@ -240,6 +248,13 @@ pub(crate) fn gen_instance_method(
         }
         format!("{same_object}{}", wrap_body_in_ok(&body))
     };
+    let body = if pinned_body {
+        pin(body, &return_annotation)
+    } else {
+        body
+    };
+    let checks = busy_checks(Some(type_name), &method.params, mutex_types);
+    let (body, return_annotation) = refuse_busy(body, return_annotation, checks);
     let (body, return_annotation) = guard_panics(
         body,
         return_annotation,
@@ -410,6 +425,8 @@ pub(crate) fn gen_instance_method_non_opaque(
         return String::new();
     };
     let body = if json_wrap { wrap_body_in_ok(&body) } else { body };
+    let checks = busy_checks(Some(&typ.name), &method.params, mutex_types);
+    let (body, return_annotation) = refuse_busy(body, return_annotation, checks);
     let converts_receiver =
         body.contains(".into()") || body.contains("Into::into") || body.contains("::from(self.clone())");
     let (body, return_annotation) = guard_panics(
@@ -552,6 +569,8 @@ pub(crate) fn gen_static_method(
         return String::new();
     };
     let body = if json_wrap { wrap_body_in_ok(&body) } else { body };
+    let checks = busy_checks(None, &method.params, mutex_types);
+    let (body, return_annotation) = refuse_busy(body, return_annotation, checks);
     let (body, return_annotation) = guard_panics(
         body,
         return_annotation,
@@ -647,6 +666,9 @@ pub(crate) fn gen_function_as_static_method(
         return_annotation = override_bytes_return_type(&return_annotation);
     }
 
+    let promoted = promote_default_params(&func.params, type_sets.default, type_sets.opaque);
+    let checks = busy_checks(None, &promoted, mutex_types);
+    let (body, return_annotation) = refuse_busy(body, return_annotation, checks);
     let (body, return_annotation) = guard_panics(
         body,
         return_annotation,
@@ -746,7 +768,6 @@ fn gen_function_body(
             None,
         );
         let core_call = route(core_call, &borrowed(false, &func.params, type_sets.opaque));
-        let let_bindings = busy_handle_checks(&promoted_params, func.error_type.is_some(), bridges) + &let_bindings;
         let is_enum_return =
             matches!(&func.return_type, TypeRef::Named(n) if enum_returns.debug_enum_names.contains(n.as_str()));
         // Note: `can_delegate` (this branch's guard) is never true when `writeback_var` is
@@ -869,7 +890,6 @@ fn gen_function_body(
             None,
         );
         let core_call = route(core_call, &borrowed(false, &func.params, type_sets.opaque));
-        let let_bindings = busy_handle_checks(&promoted_params, func.error_type.is_some(), bridges) + &let_bindings;
         if let Some(var) = &writeback_var {
             // The core call mutates `{var}` and returns `()`; the binding hands back the
             // mutated intermediate instead of the (discarded) unit value. This is the branch

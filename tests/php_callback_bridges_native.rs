@@ -38,6 +38,14 @@ bind_via = "options_field"
 options_type = "Options"
 context_type = "Context"
 result_type = "Outcome"
+
+[[crates.adapters]]
+name = "events"
+pattern = "streaming"
+core_path = "events"
+owner_type = "Source"
+item_type = "String"
+error_type = "fixture::Error"
 "#;
 
 #[test]
@@ -52,7 +60,7 @@ fn should_run_php_callbacks_only_on_their_request_thread() {
     assert!(probe.status.success(), "{}", describe(&probe));
     assert_eq!(
         stdout.lines().filter(|line| line.starts_with("ok ")).count(),
-        18,
+        24,
         "{}",
         describe(&probe)
     );
@@ -175,7 +183,18 @@ fn build_extension(directory: &Path) -> PathBuf {
     // Extracted as a crate root, so that the items get the paths `include!` gives them. ~keep
     let source = directory.join("lib.rs");
     std::fs::copy(fixtures.join("api.rs"), &source).unwrap();
-    let api = alef::extract::extractor::extract(&[source.as_path()], "fixture", "1.0.0", None).unwrap();
+    let mut api = alef::extract::extractor::extract(&[source.as_path()], "fixture", "1.0.0", None).unwrap();
+    // The adapter supplies the body, and a stream is no type a method signature can name. ~keep
+    let events = api
+        .types
+        .iter_mut()
+        .filter(|item| item.name == "Source")
+        .flat_map(|item| &mut item.methods)
+        .find(|method| method.name == "events")
+        .unwrap();
+    events.return_type = alef::core::ir::TypeRef::Unit;
+    events.error_type = None;
+    events.sanitized = false;
     let raw: NewAlefConfig = toml::from_str(CONFIG).unwrap();
     let mut config = raw.resolve().unwrap().remove(0);
     config.output_paths.insert("php".into(), extension.join("src"));
@@ -227,6 +246,7 @@ version = "1.0.0"
 edition = "2024"
 [dependencies]
 async-trait = "0.1"
+futures-util = "0.3"
 parking_lot = "0.12"
 serde = { version = "1", features = ["derive"] }
 thiserror = "2"
@@ -243,6 +263,7 @@ crate-type = ["cdylib"]
 async-trait = "0.1"
 ext-php-rs = "={ext_php_rs}"
 fixture = { path = "../core" }
+futures-util = "0.3"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 stacker = "0.1"

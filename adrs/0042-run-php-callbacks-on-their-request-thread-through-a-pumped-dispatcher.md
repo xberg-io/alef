@@ -36,8 +36,13 @@ thread leaves no callback for a core with its own threads or runtime.
   token that is unique in the process and the id of the owning thread.
 * While the request holds such objects, a library call runs on a scoped worker thread and the request
   thread serves its callbacks until it completes. A call on the request thread invokes PHP directly.
-* A call whose closure or result is not `Send` runs on the request thread; callbacks from other
-  threads are refused for its duration.
+* A call whose closure or result is not `Send` runs on the request thread and serves no other
+  thread. Inside an outer call that does serve, a callback from another thread waits for that call,
+  and is refused after five seconds if the request thread is still inside the nested one, which may
+  be waiting for it.
+* A callback that re-enters a lock held by the call it runs under gets an exception, not a deadlock.
+* A callback run directly on a thread that is driving a future runs inside `block_in_place`, so that it
+  can call an async binding.
 * A callback that no call is serving, including one from a background thread, returns an error.
 * Everything is released at request shutdown. Registrations made by the request are removed through
   `unregister_fn`; no PHP code runs then.

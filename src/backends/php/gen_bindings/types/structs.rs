@@ -192,6 +192,7 @@ pub(crate) fn gen_opaque_struct_methods_with_exclude(
                     String::new()
                 };
 
+                let body = super::super::callbacks::open_stream(body, &typ.name, orig_method.copied(), mutex_types);
                 let method_code = crate::backends::php::template_env::render(
                     "php_streaming_instance_method.rs.jinja",
                     crate::alef_context! {
@@ -199,7 +200,7 @@ pub(crate) fn gen_opaque_struct_methods_with_exclude(
                         method_name => method_name,
                         params => params_str,
                         return_type => crate::backends::php::STREAM_RESULT_TYPE,
-                        body => super::super::helpers::catch_panics(body),
+                        body => super::super::helpers::catch_panics(&body),
                     },
                 );
                 impl_builder.add_method(&method_code);

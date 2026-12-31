@@ -27,8 +27,17 @@ unsafe extern "C" {
 }
 
 const WORKER_STACK_SIZE_BYTES: usize = 16 * 1024 * 1024;
+/// How long a callback waits for the request thread to leave a nested call that cannot serve it.
+const PINNED_GRACE: std::time::Duration = std::time::Duration::from_secs(5);
 
 type Job = Box<dyn FnOnce() + Send>;
+
+struct Queued {
+    id: u64,
+    method: &'static str,
+    fallible: bool,
+    job: Job,
+}
 
 static NEXT_ID: AtomicU64 = AtomicU64::new(1);
 
@@ -42,7 +51,7 @@ fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
 
 #[derive(Default)]
 struct Inbox {
-    jobs: VecDeque<Job>,
+    jobs: VecDeque<Queued>,
     /// One entry per library call on the request thread, innermost last: whether it serves jobs.
     frames: Vec<bool>,
     /// Tokens of dropped bridges, whose PHP objects the request thread releases.
@@ -61,8 +70,8 @@ impl Mailbox {
     fn next(&self, done: &AtomicBool) -> Option<Job> {
         let mut inbox = lock(&self.inbox);
         loop {
-            if let Some(job) = inbox.jobs.pop_front() {
-                return Some(job);
+            if let Some(queued) = inbox.jobs.pop_front() {
+                return Some(queued.job);
             }
             if done.load(Ordering::Acquire) {
                 return None;
@@ -74,6 +83,39 @@ impl Mailbox {
     fn wake(&self) {
         let _inbox = lock(&self.inbox);
         self.ready.notify_all();
+    }
+
+    /// Refuse job `id` if the request thread is still inside a call that serves nothing: that call
+    /// may itself be waiting for the thread that sent the job.
+    fn expire(&self, id: u64) {
+        let dropped = {
+            let mut inbox = lock(&self.inbox);
+            if inbox.frames.last() != Some(&false) {
+                return;
+            }
+            let Some(index) = inbox.jobs.iter().position(|queued| queued.id == id) else {
+                return;
+            };
+            let dropped = inbox.jobs.remove(index);
+            if let Some(queued) = dropped.as_ref().filter(|queued| !queued.fallible) {
+                inbox.refused = Some(CallbackError::unserved(queued.method).to_string());
+            }
+            dropped
+        };
+        // Closes the reply channel of the waiting thread.
+        drop(dropped);
+    }
+}
+
+/// [`Mailbox::expire`] job `id` after [`PINNED_GRACE`], or at once if no thread can wait for it.
+fn expire_later(mailbox: &Arc<Mailbox>, id: u64) {
+    let waiting = Arc::clone(mailbox);
+    let spawned = std::thread::Builder::new().spawn(move || {
+        std::thread::sleep(PINNED_GRACE);
+        waiting.expire(id);
+    });
+    if spawned.is_err() {
+        mailbox.expire(id);
     }
 }
 
@@ -313,17 +355,28 @@ impl HostRef {
     /// Queue `job` for the request thread. A callback that cannot report its own failure makes
     /// the library call that refused it throw instead.
     fn post(&self, method: &'static str, fallible: bool, job: Job) -> Result<(), CallbackError> {
+        let id = next_id();
         let mut inbox = lock(&self.mailbox.inbox);
-        if inbox.frames.last() == Some(&true) {
-            inbox.jobs.push_back(job);
-            self.mailbox.ready.notify_all();
-            return Ok(());
+        if !inbox.frames.contains(&true) {
+            let error = CallbackError::unserved(method);
+            if !fallible && !inbox.frames.is_empty() {
+                inbox.refused = Some(error.to_string());
+            }
+            return Err(error);
         }
-        let error = CallbackError::unserved(method);
-        if !fallible && !inbox.frames.is_empty() {
-            inbox.refused = Some(error.to_string());
+        inbox.jobs.push_back(Queued {
+            id,
+            method,
+            fallible,
+            job,
+        });
+        self.mailbox.ready.notify_all();
+        let pinned = inbox.frames.last() == Some(&false);
+        drop(inbox);
+        if pinned {
+            expire_later(&self.mailbox, id);
         }
-        Err(error)
+        Ok(())
     }
 
     /// Call `method` from any thread and wait for its value.
@@ -409,9 +462,13 @@ fn invoke<R>(
     // SAFETY: the block and unblock calls are paired. A fiber switch here would suspend the Rust
     // frames of the call that is waiting for this callback.
     unsafe { zend_fiber_switch_block() };
-    let outcome = try_catch(AssertUnwindSafe(|| {
-        call_method(&object, method, fallible, args, decode)
-    }));
+    // This thread may be driving a future, where a callback could not call the library back. The
+    // catch is inside, so that a bailout does not skip the runtime's own unwinding. ~keep
+    let outcome = blocking(|| {
+        try_catch(AssertUnwindSafe(|| {
+            call_method(&object, method, fallible, args, decode)
+        }))
+    });
     unsafe { zend_fiber_switch_unblock() };
     host(|host| host.callbacks = host.callbacks.saturating_sub(1));
 
@@ -512,7 +569,19 @@ impl Frame {
                 "a plugin cannot call the library while it is being registered or removed",
             );
         }
-        lock(&mailbox().inbox).frames.push(serves);
+        let mailbox = mailbox();
+        let waiting: Vec<u64> = {
+            let mut inbox = lock(&mailbox.inbox);
+            inbox.frames.push(serves);
+            if serves {
+                Vec::new()
+            } else {
+                inbox.jobs.iter().map(|queued| queued.id).collect()
+            }
+        };
+        for id in waiting {
+            expire_later(&mailbox, id);
+        }
         Self {
             outer: host(|host| host.deferred.take()).flatten(),
         }
@@ -525,7 +594,7 @@ impl Drop for Frame {
         let dropped = {
             let mut inbox = lock(&mailbox.inbox);
             inbox.frames.pop();
-            if inbox.frames.is_empty() {
+            if !inbox.frames.contains(&true) {
                 std::mem::take(&mut inbox.jobs)
             } else {
                 VecDeque::new()
@@ -540,6 +609,19 @@ impl Drop for Frame {
 fn run_in_place<R>(work: impl FnOnce() -> R) -> R {
     let _frame = Frame::enter(false);
     work()
+}
+
+/// Run a whole method body that stays on this thread, then finish it as a routed call does: for a
+/// body that borrows a lock it takes, or that alef did not render and so cannot route.
+#[allow(dead_code)]
+pub(crate) fn pinned<R>(work: impl FnOnce() -> R) -> R {
+    release_dropped();
+    if !has_objects() {
+        return work();
+    }
+    let result = catch_unwind(AssertUnwindSafe(|| run_in_place(work)));
+    conclude(None);
+    result.unwrap_or_else(|panic| std::panic::resume_unwind(panic))
 }
 
 /// Run `work` on a worker thread and serve callbacks on this one until it returns.
@@ -720,14 +802,22 @@ macro_rules! alef_call {
             $(let kind = kind.and((&$crate::callbacks::borrow_of(&$borrowed)).kind());)*
             kind
         };
-        let result = kind.run(work);
-        let original = {
-            #[allow(unused_imports)]
-            use $crate::callbacks::{FromError as _, FromValue as _};
-            (&$crate::callbacks::Outcome(&result)).original()
-        };
-        $crate::callbacks::conclude(original);
-        result
+        // A panic still finishes the call: what its callbacks raised must not outlive it.
+        match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| kind.run(work))) {
+            Ok(result) => {
+                let original = {
+                    #[allow(unused_imports)]
+                    use $crate::callbacks::{FromError as _, FromValue as _};
+                    (&$crate::callbacks::Outcome(&result)).original()
+                };
+                $crate::callbacks::conclude(original);
+                result
+            }
+            Err(panic) => {
+                $crate::callbacks::conclude(None);
+                std::panic::resume_unwind(panic)
+            }
+        }
     }};
 }
 {% endraw %}
@@ -760,7 +850,8 @@ pub(crate) fn reject_busy<T: ?Sized>(handle: Option<&Mutex<T>>) -> PhpResult<()>
         && handle.is_some_and(|handle| matches!(handle.try_lock(), Err(std::sync::TryLockError::WouldBlock)));
     if busy {
         return Err(PhpException::from_message(
-            "this visitor is already running a callback; pass another visitor to a nested call".to_owned(),
+            "this object is in use by the call that is running this callback; a nested call has to use another one"
+                .to_owned(),
         ));
     }
     Ok(())

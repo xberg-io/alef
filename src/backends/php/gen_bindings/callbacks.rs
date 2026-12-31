@@ -2,13 +2,17 @@
 //! it, and how generated calls into the core are routed through it.
 
 use crate::core::backend::GeneratedFile;
-use crate::core::config::{BridgeBinding, ResolvedCrateConfig, TraitBridgeConfig};
-use crate::core::ir::{ApiSurface, ParamDef, TypeRef};
+use crate::core::config::{BridgeBinding, ResolvedCrateConfig};
+use crate::core::ir::{ApiSurface, MethodDef, ParamDef, TypeRef};
 use ahash::AHashSet;
-use std::cell::Cell;
+use std::cell::RefCell;
+
+/// The `options_type` and field of each bridge a call passes in an options struct.
+type OptionsFields = Vec<(String, String)>;
 
 thread_local! {
-    static ENABLED: Cell<bool> = const { Cell::new(false) };
+    /// `Some` while a binding that runs PHP callbacks is being rendered.
+    static ROUTING: RefCell<Option<OptionsFields>> = const { RefCell::new(None) };
 }
 
 /// Whether the binding runs PHP callbacks: some bridge PHP emits takes host objects.
@@ -20,22 +24,35 @@ pub(crate) fn enabled(api: &ApiSurface, config: &ResolvedCrateConfig) -> bool {
 }
 
 /// Routes the calls rendered while it lives through the callback runtime.
-pub(crate) struct Routing(bool);
+pub(crate) struct Routing(Option<OptionsFields>);
 
 impl Routing {
     pub(crate) fn of(api: &ApiSurface, config: &ResolvedCrateConfig) -> Self {
-        Self(ENABLED.replace(enabled(api, config)))
+        let fields = enabled(api, config).then(|| options_fields(config));
+        Self(ROUTING.replace(fields))
     }
+}
+
+fn options_fields(config: &ResolvedCrateConfig) -> OptionsFields {
+    crate::backends::php::trait_bridge::active_bridges(config)
+        .filter(|bridge| bridge.bind_via == BridgeBinding::OptionsField && !bridge.php_callbacks_unsupported())
+        .filter_map(|bridge| {
+            Some((
+                bridge.options_type.clone()?,
+                bridge.resolved_options_field()?.to_owned(),
+            ))
+        })
+        .collect()
 }
 
 impl Drop for Routing {
     fn drop(&mut self) {
-        ENABLED.set(self.0);
+        ROUTING.set(self.0.take());
     }
 }
 
 pub(crate) fn routed() -> bool {
-    ENABLED.get()
+    ROUTING.with_borrow(Option::is_some)
 }
 
 /// The `ModuleBuilder` call that releases a request's PHP objects when the request ends.
@@ -81,10 +98,13 @@ pub(crate) fn borrowed<'a>(receiver: bool, params: &'a [ParamDef], opaque_types:
     receiver.then_some("self").into_iter().chain(handles).collect()
 }
 
-/// [`route`], unless the call hands back a borrow of a guard it takes, which cannot leave the
-/// closure the call would move into.
-pub(crate) fn route_unless_borrowing_guard(call: String, borrows_guard: bool, borrowed: &[&str]) -> String {
-    if borrows_guard { call } else { route(call, borrowed) }
+/// `body`, a whole method body, run through `callbacks::pinned`: for one whose call is not routed.
+pub(crate) fn pin(body: String, return_annotation: &str) -> String {
+    if routed() {
+        format!("crate::callbacks::pinned(|| -> {return_annotation} {{\n        {body}\n    }})")
+    } else {
+        body
+    }
 }
 
 /// The arguments of `alef_call!`.
@@ -169,38 +189,98 @@ fn call_length(code: &str, open: usize) -> Option<usize> {
     None
 }
 
-/// Statements refusing a call that reuses a visitor handle from inside one of its own callbacks,
-/// which would wait for the lock the outer call holds.
-/// `params` are those of the wrapper, and `fallible` says whether it can throw.
-pub(crate) fn busy_handle_checks(params: &[ParamDef], fallible: bool, bridges: &[TraitBridgeConfig]) -> String {
-    if !routed() || !fallible {
-        return String::new();
-    }
-    let mut checks = String::new();
-    for bridge in bridges {
-        if bridge.bind_via != BridgeBinding::OptionsField || bridge.php_callbacks_unsupported() {
-            continue;
-        }
-        let (Some(options_type), Some(field)) = (bridge.options_type.as_deref(), bridge.resolved_options_field())
-        else {
-            continue;
+/// Statements refusing a call that would wait for a lock held by the call running the current
+/// callback: a mutex-held receiver or handle, or a visitor passed in an options struct.
+///
+/// `receiver` is the type of `self`, and `params` those of the wrapper.
+pub(crate) fn busy_checks(receiver: Option<&str>, params: &[ParamDef], mutex_types: &AHashSet<String>) -> String {
+    ROUTING.with_borrow(|routing| {
+        let Some(fields) = routing else {
+            return String::new();
         };
+        let mut checks = String::new();
+        let mut refuse = |each: Option<String>, handle: String| {
+            checks.push_str(&crate::backends::php::template_env::render(
+                "php_busy_handle_check.jinja",
+                crate::alef_context! { each => each, handle => handle },
+            ));
+            checks.push_str("\n    ");
+        };
+        if let Some(receiver) = receiver {
+            if mutex_types.contains(receiver) {
+                refuse(None, "Some(&*self.inner)".to_owned());
+            }
+            for (_, field) in fields.iter().filter(|(options, _)| options == receiver) {
+                refuse(None, format!("self.{field}.as_ref().map(|handle| &**handle.inner)"));
+            }
+        }
         for param in params {
+            let name = &param.name;
             let (ty, optional) = match &param.ty {
                 TypeRef::Optional(inner) => (inner.as_ref(), true),
                 ty => (ty, param.optional),
             };
-            if !matches!(ty, TypeRef::Named(name) if name == options_type) {
-                continue;
+            match ty {
+                TypeRef::Named(type_name) => {
+                    if mutex_types.contains(type_name) {
+                        let handle = if optional {
+                            format!("{name}.as_ref().map(|value| &*value.inner)")
+                        } else {
+                            format!("Some(&*{name}.inner)")
+                        };
+                        refuse(None, handle);
+                    }
+                    for (_, field) in fields.iter().filter(|(options, _)| options == type_name) {
+                        let handle = if optional {
+                            format!("{name}.as_ref().and_then(|value| value.{field}.as_ref())")
+                        } else {
+                            format!("{name}.{field}.as_ref()")
+                        };
+                        refuse(None, format!("{handle}.map(|handle| &**handle.inner)"));
+                    }
+                }
+                TypeRef::Vec(inner) => {
+                    if matches!(inner.as_ref(), TypeRef::Named(type_name) if mutex_types.contains(type_name)) {
+                        let values = if optional {
+                            format!("{name}.iter().flatten()")
+                        } else {
+                            format!("{name}.iter()")
+                        };
+                        refuse(Some(values), "Some(&*value.inner)".to_owned());
+                    }
+                }
+                _ => {}
             }
-            checks.push_str(&crate::backends::php::template_env::render(
-                "php_busy_handle_check.jinja",
-                crate::alef_context! { param => &param.name, field => field, optional => optional },
-            ));
-            checks.push_str("\n    ");
         }
+        checks
+    })
+}
+
+/// The body of a method that opens a stream: it locks its receiver and runs on the request thread.
+pub(crate) fn open_stream(
+    body: &str,
+    receiver: &str,
+    method: Option<&MethodDef>,
+    mutex_types: &AHashSet<String>,
+) -> String {
+    let params = method.map_or(&[][..], |method| method.params.as_slice());
+    let checks = busy_checks(Some(receiver), params, mutex_types);
+    let body = pin(body.to_owned(), crate::backends::php::STREAM_RESULT_TYPE);
+    format!("{checks}{body}")
+}
+
+/// `body` behind `checks`, which can throw: a wrapper that could not becomes one that can.
+pub(crate) fn refuse_busy(body: String, return_annotation: String, checks: String) -> (String, String) {
+    if checks.is_empty() {
+        (body, return_annotation)
+    } else if return_annotation.starts_with("PhpResult<") {
+        (format!("{checks}{body}"), return_annotation)
+    } else {
+        (
+            format!("{checks}Ok({{\n        {body}\n    }})"),
+            format!("PhpResult<{return_annotation}>"),
+        )
     }
-    checks
 }
 
 #[cfg(test)]
@@ -208,9 +288,9 @@ mod tests {
     use super::*;
 
     fn with_routing<R>(run: impl FnOnce() -> R) -> R {
-        let previous = ENABLED.replace(true);
+        let previous = ROUTING.replace(Some(vec![("Options".to_owned(), "visitor".to_owned())]));
         let result = run();
-        ENABLED.set(previous);
+        ROUTING.set(previous);
         result
     }
 
@@ -242,5 +322,25 @@ mod tests {
             "{routed}"
         );
         assert!(routed.ends_with("))?"), "{routed}");
+    }
+
+    #[test]
+    fn a_method_taking_a_held_handle_or_visitor_options_is_refused_and_can_throw() {
+        let param = |name: &str, ty: &str, optional: bool| ParamDef {
+            name: name.into(),
+            ty: TypeRef::Named(ty.into()),
+            optional,
+            ..ParamDef::default()
+        };
+        let mutex_types: AHashSet<String> = ["Counter".to_owned()].into_iter().collect();
+        let params = [param("other", "Counter", false), param("options", "Options", true)];
+
+        let checks = with_routing(|| busy_checks(Some("Counter"), &params, &mutex_types));
+        let (body, annotation) = refuse_busy("value".into(), "i64".into(), checks.clone());
+
+        assert_eq!(checks.matches("reject_busy").count(), 3, "{checks}");
+        assert!(body.starts_with(&checks) && body.contains("Ok({"), "{body}");
+        assert_eq!(annotation, "PhpResult<i64>");
+        assert!(busy_checks(Some("Counter"), &params, &mutex_types).is_empty());
     }
 }

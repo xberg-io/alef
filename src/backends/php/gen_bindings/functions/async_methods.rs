@@ -1,5 +1,5 @@
 use crate::adapters::AdapterBodies;
-use crate::backends::php::gen_bindings::callbacks::{borrowed, busy_handle_checks, route_blocking};
+use crate::backends::php::gen_bindings::callbacks::{borrowed, busy_checks, pin, refuse_busy, route_blocking};
 use crate::backends::php::type_map::PhpMapper;
 use crate::codegen::doc_emission;
 use crate::codegen::generators::binding_helpers::apply_return_newtype_unwrap;
@@ -63,6 +63,9 @@ pub(crate) fn gen_async_function_as_static_method(
         return_annotation = override_bytes_return_type(&return_annotation);
     }
 
+    let promoted = promote_default_params(&func.params, type_sets.default, type_sets.opaque);
+    let checks = busy_checks(None, &promoted, mutex_types);
+    let (body, return_annotation) = refuse_busy(body, return_annotation, checks);
     let (body, return_annotation) = guard_panics(
         body,
         return_annotation,
@@ -175,7 +178,6 @@ fn gen_async_function_body(
         };
         let core_call = format!("{core_fn_path}({call_args})");
         let core_call = held(core_call, &func.params, mutex_types, None);
-        let let_bindings = busy_handle_checks(&promoted_params, func.error_type.is_some(), bridges) + &let_bindings;
         let is_enum_return = matches!(&func.return_type, TypeRef::Named(n) if enum_names.contains(n.as_str()));
         let result_wrap = if is_enum_return {
             "AlefVariantName::alef_variant_name(&result)".to_string()
@@ -352,6 +354,12 @@ pub(crate) fn gen_async_instance_method(
     };
 
     let body = route_blocking(body, &borrowed(true, &method.params, opaque_types));
+    // An adapter body with no blocking call to route still has to finish as one.
+    let body = if adapter_bodies.contains_key(&adapter_key) && !body.contains("alef_call!") {
+        pin(body, &return_annotation)
+    } else {
+        body
+    };
 
     let same_object = if is_ref_mut && is_opaque {
         crate::codegen::handle_locks::same_object_checks(
@@ -375,6 +383,8 @@ pub(crate) fn gen_async_instance_method(
         )
     };
 
+    let checks = busy_checks(Some(type_name), &method.params, mutex_types);
+    let (body, return_annotation) = refuse_busy(body, return_annotation, checks);
     let (body, return_annotation) = guard_panics(
         body,
         return_annotation,

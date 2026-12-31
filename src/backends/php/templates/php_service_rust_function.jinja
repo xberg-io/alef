@@ -7,6 +7,9 @@
 {% endif %}
 #[php_function]
 pub fn {{ fn_name }}(registrations: &Zval{% if configurators %}, configurations: &Zval{% endif %}{{ param_sig }}) -> PhpResult<()> {
+{% if callbacks %}
+    crate::callbacks::pinned(|| -> PhpResult<()> {
+{% endif %}
 {% for param in conversions %}
     let {{ param.name }} = {{ param.value }};
 {% endfor %}
@@ -94,5 +97,7 @@ pub fn {{ fn_name }}(registrations: &Zval{% if configurators %}, configurations:
     result.map_err(|e| PhpException::from_message(e.to_string()))?;
 {% endif %}
     Ok(())
+{% if callbacks %}
+    })
+{% endif %}
 }
-

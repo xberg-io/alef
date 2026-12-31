@@ -29,6 +29,7 @@ pub(in crate::backends::php::gen_bindings) fn gen_service_rs(api: &ApiSurface, c
     }
 
     let core_import = config.core_import_name();
+    let _routing = crate::backends::php::gen_bindings::callbacks::Routing::of(api, config);
     let mut out = render("php_service_rust_header.jinja", crate::alef_context! {});
 
     let mut names: Vec<&str> = api
@@ -280,6 +281,7 @@ fn gen_run_php_function(
             args => args,
             is_async => ep.is_async,
             fallible => ep.error_type.is_some(),
+            callbacks => crate::backends::php::gen_bindings::callbacks::routed(),
         },
     ));
 }

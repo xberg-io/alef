@@ -153,6 +153,64 @@ pub fn local() -> Local {
     }
 }
 
+/// A `&mut self` method makes its handle mutex-held.
+pub struct Counter {
+    total: u32,
+}
+
+impl Counter {
+    pub fn add(&mut self, name: &str) -> Result<u32, Error> {
+        run_label_threaded(name, "add")?;
+        self.total += 1;
+        Ok(self.total)
+    }
+
+    pub async fn add_later(&mut self, name: &str) -> Result<u32, Error> {
+        self.add(name)
+    }
+
+    pub fn total(&self) -> u32 {
+        self.total
+    }
+
+    pub fn absorb(&mut self, other: &Counter) -> Result<(), Error> {
+        self.total += other.total;
+        Ok(())
+    }
+}
+
+/// Streams through a streaming adapter, asking a backend for each item.
+pub struct Source {
+    names: u32,
+}
+
+impl Source {
+    pub async fn events(&self) -> Result<futures_util::stream::BoxStream<'static, Result<String, Error>>, Error> {
+        use futures_util::StreamExt;
+        run_label("sample", "open")?;
+        Ok(futures_util::stream::iter(0..self.names)
+            .map(|index| run_label("sample", &index.to_string()))
+            .boxed())
+    }
+
+    /// Makes the handle mutex-held, so opening a stream takes its lock.
+    pub fn resize(&mut self, names: u32) {
+        self.names = names;
+    }
+}
+
+pub fn source() -> Source {
+    Source { names: 2 }
+}
+
+pub fn counter() -> Counter {
+    Counter { total: 0 }
+}
+
+pub fn read_counter(counter: &Counter) -> u32 {
+    counter.total
+}
+
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub struct Context {
     pub depth: u32,
