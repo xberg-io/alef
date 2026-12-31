@@ -149,6 +149,31 @@ pub(crate) fn options_return_dataclass_names(
         .collect()
 }
 
+/// The public dataclasses nested in a field of a struct that the package publishes as the native
+/// class. That class's constructor has to accept them, and `api.py` has to convert them.
+pub(in crate::backends::pyo3) fn natively_accepted_dataclasses(
+    api: &ApiSurface,
+    dto: &DtoConfig,
+    reexported_types: &[String],
+) -> std::collections::BTreeSet<String> {
+    let input_names = options_dataclass_type_names(api, reexported_types);
+    let return_names = options_return_dataclass_names(api, dto, reexported_types);
+    let (public, native): (Vec<&TypeDef>, Vec<&TypeDef>) = api
+        .types
+        .iter()
+        .filter(|typ| !typ.is_trait && !typ.is_opaque && !typ.binding_excluded && !typ.fields.is_empty())
+        .partition(|typ| renders_dataclass(typ, &input_names, &return_names, reexported_types));
+    let mut nested = AHashSet::new();
+    for field in native.iter().flat_map(|typ| binding_fields(&typ.fields)) {
+        collect_named_types(&field.ty, &mut nested);
+    }
+    public
+        .into_iter()
+        .filter(|typ| nested.contains(&typ.name))
+        .map(|typ| typ.name.clone())
+        .collect()
+}
+
 /// Name of the `options._from_native_<snake>` converter that turns the native `#[pyclass]` a
 /// function returns into the public type `options.py` publishes under the same name.
 pub(in crate::backends::pyo3) fn from_native_converter_name(type_name: &str) -> String {
@@ -174,6 +199,7 @@ fn render_native_delegation_methods(
     has_serde: bool,
     module_name: &str,
     options_types: &std::collections::HashSet<String>,
+    core_import: &str,
 ) -> String {
     let mut out = String::new();
     if type_has_from_json(typ, api, has_serde) {
@@ -187,7 +213,7 @@ fn render_native_delegation_methods(
         ));
     }
     out.push_str(&native_methods::render_delegated_methods(typ, api, options_types));
-    out.push_str(&native_methods::render_comparisons(typ, api));
+    out.push_str(&native_methods::render_comparisons(typ, api, core_import));
     out
 }
 
@@ -533,7 +559,7 @@ fn python_zero_value(
 }
 
 /// Recursively collect all Named type references from a TypeRef.
-pub(super) fn collect_named_types(ty: &crate::core::ir::TypeRef, out: &mut AHashSet<String>) {
+pub(in crate::backends::pyo3) fn collect_named_types(ty: &crate::core::ir::TypeRef, out: &mut AHashSet<String>) {
     use crate::core::ir::TypeRef;
     match ty {
         TypeRef::Named(n) => {

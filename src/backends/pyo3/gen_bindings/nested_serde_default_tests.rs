@@ -91,6 +91,7 @@ fn api_surface() -> ApiSurface {
 fn render() -> String {
     gen_options_py(
         &api_surface(),
+        "test_lib",
         "_internal_bindings",
         &DtoConfig::default(),
         &[],

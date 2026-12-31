@@ -504,6 +504,15 @@ pub(crate) fn is_vec_of_named(ty: &TypeRef) -> bool {
     matches!(ty, TypeRef::Vec(inner) if matches!(inner.as_ref(), TypeRef::Named(n) if !is_tuple_type_name(n)))
 }
 
+/// Whether `ty` is a map whose values are a named type or a list of one, so that collecting the
+/// map is not enough to convert it.
+pub(crate) fn map_holds_named(ty: &TypeRef) -> bool {
+    let TypeRef::Map(_, value) = ty else {
+        return false;
+    };
+    matches!(value.as_ref(), TypeRef::Named(n) if !is_tuple_type_name(n)) || is_vec_of_named(value)
+}
+
 /// Check if a type has any sanitized fields (binding→core conversion is lossy).
 pub fn has_sanitized_fields(typ: &TypeDef) -> bool {
     binding_fields(&typ.fields).any(|f| f.sanitized)

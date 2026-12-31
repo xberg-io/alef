@@ -44,6 +44,14 @@ pub(super) fn generate_type_stubs(
     }])
 }
 
+/// The import name of the public Python package.
+pub(super) fn python_package_name(config: &ResolvedCrateConfig) -> String {
+    python_output_base(config)
+        .file_name()
+        .map(|n| n.to_string_lossy().to_string())
+        .unwrap_or_else(|| config.name.replace('-', "_"))
+}
+
 /// Directory the Python package sources are written to.
 fn python_output_base(config: &ResolvedCrateConfig) -> PathBuf {
     config
@@ -118,7 +126,7 @@ fn extra_init_imports(
     extra_init_imports
 }
 
-fn python_reexported_types(config: &ResolvedCrateConfig) -> Vec<String> {
+pub(super) fn python_reexported_types(config: &ResolvedCrateConfig) -> Vec<String> {
     config
         .python
         .as_ref()
@@ -133,10 +141,6 @@ pub(super) fn generate_public_api(
     let module_name = config.python_module_name();
 
     let output_base = python_output_base(config);
-    let package_name = output_base
-        .file_name()
-        .map(|n| n.to_string_lossy().to_string())
-        .unwrap_or_else(|| config.name.replace('-', "_"));
 
     let mut files = vec![];
 
@@ -146,6 +150,7 @@ pub(super) fn generate_public_api(
     let has_serde = types::crate_has_serde(config);
     let options_content = types::gen_options_py(
         api,
+        &config.core_import_name(),
         &module_name,
         &config.dto,
         &reexported_types,
@@ -165,7 +170,6 @@ pub(super) fn generate_public_api(
     let api_content = functions::gen_api_py(
         api,
         &module_name,
-        &package_name,
         &active_trait_bridges,
         &config.dto,
         &capsule_types,

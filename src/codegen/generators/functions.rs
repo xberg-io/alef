@@ -435,7 +435,10 @@ pub fn gen_function_with_mutex(
                 let wrapped = wrap_return("result");
                 let core_await = format!("{core_call}.await\n            {serde_err_conv}?");
                 let inner_body = if is_unit {
-                    format!("{bytes_bindings}{serde_bindings}{core_await};\n            Ok(())")
+                    format!(
+                        "{bytes_bindings}{serde_bindings}{core_await};\n            Ok({})",
+                        super::binding_helpers::PYO3_ASYNC_UNIT
+                    )
                 } else {
                     if wrapped.contains(".into()") || wrapped.contains("::from(") || wrapped.contains("Into::into") {
                         format!(
@@ -576,18 +579,18 @@ pub fn gen_function_with_mutex(
                 )
             } else {
                 let is_unit = matches!(func.return_type, TypeRef::Unit);
-                let result_handling = if func.error_type.is_some() {
-                    format!(
-                        "let result = {core_call}.await\n            \
-                         {serde_err_conv}?;"
-                    )
-                } else if is_unit {
-                    format!("{core_call}.await;")
+                let awaited = if func.error_type.is_some() {
+                    format!("{core_call}.await\n            {serde_err_conv}?")
                 } else {
-                    format!("let result = {core_call}.await;")
+                    format!("{core_call}.await")
                 };
-                let (ok_expr, extra_binding) = if is_unit && func.error_type.is_none() {
-                    ("()".to_string(), String::new())
+                let result_handling = if is_unit {
+                    format!("{awaited};")
+                } else {
+                    format!("let result = {awaited};")
+                };
+                let (ok_expr, extra_binding) = if is_unit {
+                    (super::binding_helpers::PYO3_ASYNC_UNIT.to_string(), String::new())
                 } else if return_wrap.contains(".into()") || return_wrap.contains("::from(") {
                     let wrapped_var = "wrapped_result";
                     let binding = if let Some(ret_type) = Some(&return_type) {

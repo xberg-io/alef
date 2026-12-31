@@ -43,7 +43,7 @@ pub(in crate::backends::magnus::gen_bindings::functions) fn magnus_call_args_wit
     {
         return base_call_args.to_string();
     }
-    let terms: Vec<&str> = base_call_args.split(", ").collect();
+    let terms = crate::codegen::shared::split_top_level_commas(base_call_args);
     let result: Vec<String> = terms
         .into_iter()
         .zip(params.iter())
@@ -211,5 +211,33 @@ fn serde_binding_for_param(
         // core call expects. Without this the wrapper passed `&RString` where the core
         // signature declares `&[u8]` (E0308). ~keep
         other => crate::backends::magnus::type_map::bytes_param_binding(&p.name, other, p.optional),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::magnus_call_args_with_ahash;
+    use crate::core::ir::{ParamDef, TypeRef};
+    use ahash::AHashSet;
+
+    fn map(name: &str, ahash: bool) -> ParamDef {
+        ParamDef {
+            name: name.to_string(),
+            ty: TypeRef::Map(Box::new(TypeRef::String), Box::new(TypeRef::Json)),
+            map_is_ahash: ahash,
+            map_key_is_cow: ahash,
+            ..ParamDef::default()
+        }
+    }
+
+    #[test]
+    fn keeps_an_argument_with_inner_commas_whole() {
+        let converted = "retries.into_iter().map(|(k, v)| (k, v.into())).collect::<std::collections::HashMap<_, _>>()";
+        let args = magnus_call_args_with_ahash(
+            &[map("retries", false), map("extra", true)],
+            &AHashSet::new(),
+            &format!("{converted}, extra"),
+        );
+        assert_eq!(args, format!("{converted}, __extra_ahash"));
     }
 }

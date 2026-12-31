@@ -1,5 +1,7 @@
 use crate::codegen::checked_int::checked_r_number_expr;
-use crate::codegen::conversions::helpers::{apply_param_newtype_to_core, needs_f64_cast, needs_i32_cast};
+use crate::codegen::conversions::helpers::{
+    apply_param_newtype_to_core, map_holds_named, needs_f64_cast, needs_i32_cast,
+};
 use crate::core::ir::{CoreWrapper, ParamDef, TypeRef};
 use ahash::AHashSet;
 
@@ -68,6 +70,96 @@ pub(crate) fn apply_param_newtype_argument(expr: &str, param: &ParamDef, promote
     }
 }
 
+/// The argument for a map whose values are binding structs or enums, or lists of them, which the
+/// core function takes as their core types. Each value is converted on the way, and the map is
+/// collected into the type the core function declares. It is left to inference: naming it would
+/// make the binding crate depend on the map's crate, such as `ahash`.
+pub(crate) fn named_map_argument(p: &ParamDef, opaque_types: &AHashSet<String>, promoted: bool) -> Option<String> {
+    let TypeRef::Map(_, value) = &p.ty else {
+        return None;
+    };
+    let (element, in_list) = match value.as_ref() {
+        TypeRef::Vec(element) => (element.as_ref(), true),
+        other => (other, false),
+    };
+    let converts =
+        map_holds_named(&p.ty) && !matches!(element, TypeRef::Named(name) if opaque_types.contains(name.as_str()));
+    if !converts || p.sanitized || p.newtype_wrapper.is_some() {
+        return None;
+    }
+    let value = if in_list {
+        "v.into_iter().map(Into::into).collect()"
+    } else {
+        "v.into()"
+    };
+    let collect = |map: &str| {
+        let key = if p.map_key_is_cow { "k.into()" } else { "k" };
+        format!("{map}.into_iter().map(|(k, v)| ({key}, {value})).collect()")
+    };
+    let borrow = match (p.is_ref, p.is_mut) {
+        (true, true) => "&mut ",
+        (true, false) => "&",
+        _ => "",
+    };
+    Some(if p.optional && !promoted {
+        let mapped = format!("{}.map(|m| {})", p.name, collect("m"));
+        match (p.is_ref, p.is_mut) {
+            (true, true) => format!("{mapped}.as_mut()"),
+            (true, false) => format!("{mapped}.as_ref()"),
+            _ => mapped,
+        }
+    } else if promoted {
+        format!(
+            "{borrow}{}",
+            collect(&format!("{0}.expect(\"'{0}' is required\")", p.name))
+        )
+    } else {
+        format!("{borrow}{}", collect(&p.name))
+    })
+}
+
+/// The argument for a map whose values cross as they are: collected where the core declares
+/// another kind of map or key (by inference, as above), borrowed as it declares, and required
+/// where the signature promoted it.
+fn plain_map_argument(p: &ParamDef, promoted: bool) -> String {
+    let collects = p.map_is_btree || p.map_is_ahash || p.map_key_is_cow;
+    let to_core = |map: String| {
+        if !collects {
+            return map;
+        }
+        let keys = if p.map_key_is_cow {
+            ".map(|(k, v)| (k.into(), v))"
+        } else {
+            ""
+        };
+        format!("{map}.into_iter(){keys}.collect()")
+    };
+    if p.optional && !promoted {
+        let mapped = if collects {
+            format!("{}.map(|m| {})", p.name, to_core("m".to_string()))
+        } else {
+            p.name.clone()
+        };
+        match (p.is_ref, p.is_mut) {
+            (_, true) => format!("{mapped}.as_mut()"),
+            (true, false) => format!("{mapped}.as_ref()"),
+            _ => mapped,
+        }
+    } else {
+        let owned = if promoted {
+            format!("{0}.expect(\"'{0}' is required\")", p.name)
+        } else {
+            p.name.clone()
+        };
+        let borrow = match (p.is_ref, p.is_mut) {
+            (_, true) => "&mut ",
+            (true, false) => "&",
+            _ => "",
+        };
+        format!("{borrow}{}", to_core(owned))
+    }
+}
+
 /// The argument for the optional opaque handle `name`, which the binding holds as `inner: Arc<T>`.
 ///
 /// A callee borrowing the value takes `Option<&T>`, and no deref coercion reaches inside an
@@ -101,6 +193,9 @@ fn gen_call_args_vec_inner(params: &[ParamDef], opaque_types: &AHashSet<String>,
                 if let Some(argument) =
                     crate::codegen::str_slices::str_slice_argument(p, &format!("{}{unwrap_suffix}", p.name))
                 {
+                    return argument;
+                }
+                if let Some(argument) = named_map_argument(p, opaque_types, promoted) {
                     return argument;
                 }
                 if p.newtype_wrapper.is_some() {
@@ -255,21 +350,7 @@ fn gen_call_args_vec_inner(params: &[ParamDef], opaque_types: &AHashSet<String>,
                             p.name.clone()
                         }
                     }
-                    TypeRef::Map(_, _) => {
-                        if promoted {
-                            format!("{}{}", p.name, unwrap_suffix)
-                        } else if p.is_mut && p.optional {
-                            format!("{}.as_mut()", p.name)
-                        } else if p.is_mut {
-                            format!("&mut {}", p.name)
-                        } else if p.is_ref && p.optional {
-                            format!("{}.as_ref()", p.name)
-                        } else if p.is_ref {
-                            format!("&{}", p.name)
-                        } else {
-                            p.name.clone()
-                        }
-                    }
+                    TypeRef::Map(_, _) => plain_map_argument(p, promoted),
                     _ => {
                         if promoted {
                             format!("{}{}", p.name, unwrap_suffix)
@@ -414,6 +495,9 @@ fn gen_call_args_with_let_bindings_inner(
                 if let Some(argument) =
                     crate::codegen::str_slices::str_slice_argument(p, &format!("{}{unwrap_suffix}", p.name))
                 {
+                    return argument;
+                }
+                if let Some(argument) = named_map_argument(p, opaque_types, promoted) {
                     return argument;
                 }
                 if let TypeRef::Primitive(prim) = &p.ty {
@@ -563,25 +647,7 @@ fn gen_call_args_with_let_bindings_inner(
                             p.name.clone()
                         }
                     }
-                    TypeRef::Map(_, _) => {
-                        let to_btree = |expr: String| {
-                            if p.map_is_btree {
-                                format!("{expr}.into_iter().collect::<std::collections::BTreeMap<_, _>>()")
-                            } else {
-                                expr
-                            }
-                        };
-                        if promoted {
-                            let owned = to_btree(format!("{}.unwrap_or_default()", p.name));
-                            if p.is_ref { format!("&{owned}") } else { owned }
-                        } else if p.is_ref && p.optional {
-                            format!("{}.as_ref()", p.name)
-                        } else if p.is_ref {
-                            format!("&{}", to_btree(p.name.clone()))
-                        } else {
-                            to_btree(p.name.clone())
-                        }
-                    }
+                    TypeRef::Map(_, _) => plain_map_argument(p, promoted),
                     _ => {
                         if promoted {
                             format!("{}{}", p.name, unwrap_suffix)
@@ -727,6 +793,40 @@ mod tests {
                 ..ParamDef::default()
             },
         ]
+    }
+
+    fn optional_then_required_map(map_is_btree: bool) -> Vec<ParamDef> {
+        vec![
+            ParamDef {
+                name: "limit".to_string(),
+                ty: TypeRef::String,
+                optional: true,
+                ..ParamDef::default()
+            },
+            ParamDef {
+                name: "counts".to_string(),
+                ty: TypeRef::Map(Box::new(TypeRef::String), Box::new(TypeRef::String)),
+                is_ref: true,
+                map_is_btree,
+                ..ParamDef::default()
+            },
+        ]
+    }
+
+    #[test]
+    fn a_promoted_borrowed_map_is_required_on_both_paths() {
+        for (map_is_btree, expected) in [
+            (false, "limit, &counts.expect(\"'counts' is required\")"),
+            (
+                true,
+                "limit, &counts.expect(\"'counts' is required\").into_iter().collect()",
+            ),
+        ] {
+            let params = optional_then_required_map(map_is_btree);
+
+            assert_eq!(gen_call_args(&params, &AHashSet::new()), expected);
+            assert_eq!(gen_call_args_with_let_bindings(&params, &AHashSet::new()), expected);
+        }
     }
 
     #[test]

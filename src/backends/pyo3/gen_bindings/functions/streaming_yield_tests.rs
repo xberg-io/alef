@@ -13,7 +13,6 @@ use crate::core::config::{AdapterConfig, AdapterParam, AdapterPattern, DtoConfig
 use crate::core::ir::{ApiSurface, FieldDef, TypeDef, TypeRef};
 
 const MODULE_NAME: &str = "_internal_bindings";
-const PACKAGE_NAME: &str = "sample_pkg";
 const ADAPTER_NAME: &str = "watch_stream";
 const ITEM_TYPE: &str = "StreamEvent";
 
@@ -89,7 +88,6 @@ fn render(api: &ApiSurface, adapter: &AdapterConfig) -> (String, String) {
     let api_py = gen_api_py(
         api,
         MODULE_NAME,
-        PACKAGE_NAME,
         &[],
         &DtoConfig::default(),
         &HashMap::new(),
@@ -101,6 +99,7 @@ fn render(api: &ApiSurface, adapter: &AdapterConfig) -> (String, String) {
     );
     let options_py = crate::backends::pyo3::gen_bindings::types::gen_options_py(
         api,
+        "test_lib",
         MODULE_NAME,
         &DtoConfig::default(),
         &[],
@@ -110,15 +109,6 @@ fn render(api: &ApiSurface, adapter: &AdapterConfig) -> (String, String) {
         false,
     );
     (api_py, options_py)
-}
-
-/// Reduce a module path to one identity, so a relative import and an absolute one that name the
-/// same module compare equal.
-fn canonical_module(module: &str) -> String {
-    module
-        .trim_start_matches('.')
-        .trim_start_matches(&format!("{PACKAGE_NAME}."))
-        .to_owned()
 }
 
 /// The module an unqualified name in `api.py` resolves to, read out of its import block.
@@ -131,7 +121,7 @@ fn resolve_module(api_py: &str, name: &str) -> String {
             continue;
         };
         if imported.split(", ").any(|item| item.trim() == name) {
-            return canonical_module(module);
+            return module.trim_start_matches('.').to_owned();
         }
     }
     panic!("`{name}` is not imported by the generated api.py:\n{api_py}");
@@ -170,7 +160,7 @@ fn yielded_class(api_py: &str, options_py: &str) -> QualifiedClass {
     let Some((converter, argument)) = yielded.split_once('(') else {
         assert_eq!(yielded, "item", "unexpected yielded expression `{yielded}`");
         return QualifiedClass {
-            module: canonical_module(MODULE_NAME),
+            module: MODULE_NAME.to_owned(),
             class: ITEM_TYPE.to_owned(),
         };
     };

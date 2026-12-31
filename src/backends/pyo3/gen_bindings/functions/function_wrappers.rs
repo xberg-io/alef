@@ -22,6 +22,7 @@ pub(super) fn emit_function_wrappers(
     bridge_param_names: &AHashSet<&str>,
     options_field_bridges: &OptionsFieldBridges<'_>,
     default_types: &AHashMap<String, &TypeDef>,
+    enum_names: &AHashSet<&str>,
     data_enum_names: &AHashSet<&str>,
     return_type_names: &AHashSet<String>,
     reexported_names: &AHashSet<&str>,
@@ -220,6 +221,25 @@ pub(super) fn emit_function_wrappers(
         for entry in &signature {
             let param = entry.param;
             let class = classify_param_type(&param.ty);
+
+            if super::map_fields::holds_map(&param.ty) {
+                let names = super::map_fields::NativeNames {
+                    dataclasses: default_types,
+                    enums: enum_names,
+                    data_enums: data_enum_names,
+                };
+                if let Some(converted) = names.convert(&param.ty, &param.name, 0) {
+                    let pname = &param.name;
+                    let var = format!("_rust_{pname}");
+                    // An `Option` type guards itself; an optional parameter of a map type does
+                    // not. ~keep
+                    let optional = (param.optional || promoted_params.contains(pname.as_str()))
+                        && !matches!(param.ty, crate::core::ir::TypeRef::Optional(_));
+                    emit_param_conversion(out, &var, pname, &converted, optional);
+                    call_args.push((pname.clone(), var));
+                    continue;
+                }
+            }
 
             if let Some((name, wrapping)) = class {
                 let pname = &param.name;

@@ -56,7 +56,7 @@ pub fn {{ func_name }}{{ lifetime }}({{ params_str }}) -> {{ ret }} {
     pyo3_async_runtimes::tokio::future_into_py(py, async move {
 {% if is_unit %}
         {{ core_call }}.await{{ err_conv }}{{ err_try }};
-        Ok(())
+        Ok(None::<()>)
 {% elif needs_wrapped_binding %}
         let result = {{ core_call }}.await{{ err_conv }}{{ err_try }};
         let wrapped_result: {{ return_type }} = {{ async_return_wrap }};

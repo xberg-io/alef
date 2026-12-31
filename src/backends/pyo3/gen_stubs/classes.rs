@@ -308,6 +308,16 @@ fn gen_type_init_stub(
 
     let shadowed = shadowed_builtins(typ, config);
 
+    let reexported = config.python.as_ref().map(|python| python.reexported_types.as_slice());
+    let mut public_dataclasses = crate::backends::pyo3::gen_bindings::natively_accepted_dataclasses(
+        api,
+        &config.dto,
+        reexported.unwrap_or_default(),
+    );
+    if public_dataclasses.contains(&typ.name) {
+        public_dataclasses.clear();
+    }
+
     let mut params: Vec<String> = fields
         .iter()
         .enumerate()
@@ -321,6 +331,7 @@ fn gen_type_init_stub(
             } else {
                 type_str
             };
+            let param_type = with_public_dataclasses(param_type, &f.ty, &public_dataclasses);
             let param_name = crate::backends::pyo3::gen_bindings::constructors::resolve_param_ident(
                 &f.name,
                 f.serde_rename.as_ref(),
@@ -374,6 +385,31 @@ fn gen_type_init_stub(
         }
         wrapped.push_str("    ) -> None: ...");
         wrapped
+    }
+}
+
+/// `annotation` or the same with each public dataclass of the field spelled from `options`. The
+/// two are alternatives, not a union inside the container, so that a `list` or `dict` of native
+/// values still matches. ~keep
+fn with_public_dataclasses(annotation: String, ty: &TypeRef, public: &std::collections::BTreeSet<String>) -> String {
+    let (base, optional) = match annotation.strip_suffix(" | None") {
+        Some(base) => (base, " | None"),
+        None => (annotation.as_str(), ""),
+    };
+    let mut named = ahash::AHashSet::new();
+    crate::backends::pyo3::gen_bindings::types::collect_named_types(ty, &mut named);
+    let spelled = public
+        .iter()
+        .filter(|name| named.contains(*name))
+        .fold(base.to_owned(), |spelled, name| {
+            let word = regex::Regex::new(&format!(r"\b{name}\b")).expect("a type name is a valid pattern");
+            word.replace_all(&spelled, format!("options.{name}").as_str())
+                .into_owned()
+        });
+    if spelled == base {
+        annotation
+    } else {
+        format!("{base} | {spelled}{optional}")
     }
 }
 

@@ -37,13 +37,14 @@ pub(in crate::backends::pyo3::gen_bindings) fn delegating_dataclass_names(
     api: &ApiSurface,
     dto: &DtoConfig,
     reexported_types: &[String],
+    core_import: &str,
 ) -> AHashSet<String> {
     let input_names = options_dataclass_type_names(api, reexported_types);
     let return_names = options_return_dataclass_names(api, dto, reexported_types);
     api.types
         .iter()
         .filter(|typ| renders_dataclass(typ, &input_names, &return_names, reexported_types))
-        .filter(|typ| !delegated_methods(typ, api).is_empty() || dataclass_comparisons(typ, api).is_some())
+        .filter(|typ| !delegated_methods(typ, api).is_empty() || dataclass_comparisons(typ, api, core_import).is_some())
         .map(|typ| typ.name.clone())
         .collect()
 }
@@ -176,9 +177,13 @@ pub(in crate::backends::pyo3::gen_bindings) fn delegated_signature_types(
 
 /// The comparison dunders of a dataclass whose Rust type implements the traits, each delegating to
 /// the native class. Without them the dataclass compares its fields instead.
-pub(in crate::backends::pyo3::gen_bindings) fn render_comparisons(typ: &TypeDef, api: &ApiSurface) -> String {
-    warn_field_wise_dataclass(typ, api);
-    let Some(comparisons) = dataclass_comparisons(typ, api) else {
+pub(in crate::backends::pyo3::gen_bindings) fn render_comparisons(
+    typ: &TypeDef,
+    api: &ApiSurface,
+    core_import: &str,
+) -> String {
+    warn_field_wise_dataclass(typ, api, core_import);
+    let Some(comparisons) = dataclass_comparisons(typ, api, core_import) else {
         return String::new();
     };
     let ordering =

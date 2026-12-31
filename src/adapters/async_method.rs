@@ -156,7 +156,10 @@ fn gen_python_body(adapter: &AdapterConfig, config: &ResolvedCrateConfig) -> any
     let core_args = core_call_args(adapter);
     let core_call = super::rust_callable::receiver_call(&adapter.core_path, "inner", "&inner", &core_args.join(", "))?;
 
-    let ok_expr = if raw_returns == "bytes::Bytes" {
+    let is_unit = raw_returns == "()";
+    let ok_expr = if is_unit {
+        format!("Ok({})", crate::codegen::generators::binding_helpers::PYO3_ASYNC_UNIT)
+    } else if raw_returns == "bytes::Bytes" {
         "Ok(result.to_vec())".to_string()
     } else {
         format!("Ok({raw_returns}::from(result))")
@@ -174,7 +177,7 @@ fn gen_python_body(adapter: &AdapterConfig, config: &ResolvedCrateConfig) -> any
         "adapters/async_python_body.rs.jinja",
         crate::alef_context! {
             let_bindings => let_bindings, core_call => core_call,
-            err_mapper => err_mapper, ok_expr => ok_expr,
+            err_mapper => err_mapper, ok_expr => ok_expr, is_unit => is_unit,
         },
     )
     .trim_end()
@@ -567,5 +570,21 @@ mod tests {
             "an optional byte payload must be wrapped inside the Option:\n{body}"
         );
         assert!(!body.contains("to_vec"), "no Vec<u8> conversion may remain:\n{body}");
+    }
+
+    #[test]
+    fn python_unit_return_resolves_to_none() {
+        let config = ResolvedCrateConfig {
+            name: "sample".into(),
+            ..ResolvedCrateConfig::default()
+        };
+        let body =
+            generate_body(&php_bytes_adapter("()"), Language::Python, &config).expect("Python body is generated");
+
+        assert!(body.contains("Ok(None::<()>)"), "{body}");
+        assert!(
+            !body.contains("let result"),
+            "a unit result must not be converted:\n{body}"
+        );
     }
 }

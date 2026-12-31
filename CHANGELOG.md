@@ -105,6 +105,30 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   call's `options_type` (#1425).
 - C#: E2E initializers write a declared scalar field, such as a `String` `model`, as a literal, whatever a
   `nested_types` or `enum_fields` entry keyed by that field name says, which did not compile (#1427).
+- Python: an `async` method of a dataclass-style struct runs the core method instead of raising
+  `NotImplementedError`, where the binding would delegate the same method if it were not `async` (#1452).
+- Python and other Rust backends: a struct field holding a list of maps of structs compiles (#1453).
+- Python: a function parameter that is a map of structs or enums compiles and accepts the public
+  dataclasses; the shared Rust backends convert the map values into their core types (#1454).
+- A required map of structs after an optional parameter panics when omitted instead of passing an
+  empty map, and NAPI, Magnus and PHP keep such a map argument intact (#1454).
+- Python: the constructor of a returned struct accepts the public dataclasses of its nested types as
+  well as the native classes, and the `.pyi` stub declares both (#1459).
+  The extension finds that package from its own `__name__`.
+- A promoted map parameter of plain values is required and is passed to the core function with the
+  borrow and map kind it declares (#1454).
+- Python and other Rust backends: a map parameter that the core declares as an `AHashMap`, or with
+  `Cow<str>` keys, is collected into that type, without the binding crate depending on `ahash`
+  (#1454).
+- Python: `api.py` imports the extension relative to its package, so a package installed only under
+  a namespace, such as `vendor.sample`, can be imported (#1461).
+- Python: a trait-bridge host receives the public dataclass the package exports, not the native object (#1463).
+- Python: a dataclass field holding a map of dataclasses or enums, including `HashMap<String, Vec<Nested>>`, converts
+  to the native class instead of raising `TypeError` (#1415).
+- Python: the accessors of a data enum with a single variant no longer emit an unreachable `_` arm, which failed the
+  binding crate under `-D warnings` (#1414).
+- Python: value comparisons judge a `#[cfg]`-gated enum variant by `core_import`, not by the configured crate name, so
+  a type holding such an enum of the core crate gets its `==` when the two differ (#1417).
 - Node: a call given an `AbortSignal` no longer overflows the JavaScript thread's stack ("Maximum call stack size
   exceeded", or a V8 abort) when its arguments are large. The cancellable sibling now holds the export's future on the
   heap (#1402).
@@ -453,6 +477,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Breaking:** PHP: a tagged enum class rejects a tag no variant has when it is deserialized, instead of panicking
   later or silently using the core default. Elixir: a resource type that cannot be registered fails the NIF load
   instead of panicking (#1444).
+- **Breaking** (Python): an awaited `async` method or function returning `()` or `Result<(), E>` gives `None`, not an
+  empty tuple (#1409).
 
 ## [1.5.0] - 2026-12-29
 

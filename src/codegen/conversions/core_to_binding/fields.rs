@@ -2,7 +2,8 @@ use crate::codegen::conversions::ConversionConfig;
 use crate::codegen::conversions::config::WasmCamelRecasedEnum;
 use crate::codegen::conversions::field_conversion_to_core;
 use crate::codegen::conversions::helpers::{
-    binding_prim_str, f32_map_conversion, is_f32_vec, is_vec_of_named, needs_f64_cast, needs_i32_cast, needs_i64_cast,
+    binding_prim_str, f32_map_conversion, is_f32_vec, is_vec_of_named, map_holds_named, needs_f64_cast, needs_i32_cast,
+    needs_i64_cast,
 };
 use crate::codegen::json_wire_types::out_pipeline_expr;
 use crate::core::ir::{PrimitiveType, TypeRef};
@@ -314,6 +315,20 @@ pub fn field_conversion_from_core(
             }
         }
         TypeRef::Optional(inner) if matches!(inner.as_ref(), TypeRef::Vec(v) if matches!(v.as_ref(), TypeRef::Map(k, value) if matches!(k.as_ref(), TypeRef::String) && matches!(value.as_ref(), TypeRef::Json))) => {
+            field_conversion_from_core(name, inner, true, false, opaque_types)
+        }
+        TypeRef::Vec(inner) if map_holds_named(inner) => {
+            // One element converts exactly as a map field of the same type does. ~keep
+            let element = field_conversion_from_core("item", inner, false, false, opaque_types)
+                .replacen("item: ", "", 1)
+                .replacen("val.item", "item", 1);
+            if optional {
+                format!("{name}: val.{name}.map(|v| v.into_iter().map(|item| {element}).collect())")
+            } else {
+                format!("{name}: val.{name}.into_iter().map(|item| {element}).collect()")
+            }
+        }
+        TypeRef::Optional(inner) if matches!(inner.as_ref(), TypeRef::Vec(vi) if map_holds_named(vi)) => {
             field_conversion_from_core(name, inner, true, false, opaque_types)
         }
         TypeRef::Vec(inner) if matches!(inner.as_ref(), TypeRef::Named(_)) => {

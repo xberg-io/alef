@@ -196,7 +196,7 @@ pub(super) fn type_comparisons_or_reason(
         }
         CoreValue::Inner
     } else {
-        if let Some(obstacle) = rebuild_obstacle(typ, api, &mut AHashSet::new()) {
+        if let Some(obstacle) = rebuild_obstacle(typ, api, &config.core_import_name(), &mut AHashSet::new()) {
             return refused(&format!(
                 "{obstacle}, so the value rebuilt from the Python object could compare equal to a different one"
             ));
@@ -229,7 +229,7 @@ pub(super) struct DataclassComparisons {
 }
 
 /// Warn when `typ` implements `PartialEq` but its dataclass still compares field by field.
-pub(super) fn warn_field_wise_dataclass(typ: &TypeDef, api: &ApiSurface) {
+pub(super) fn warn_field_wise_dataclass(typ: &TypeDef, api: &ApiSurface, core_import: &str) {
     let docs = &api.docs_only;
     let path = &typ.rust_path;
     let original = &typ.original_rust_path;
@@ -240,7 +240,7 @@ pub(super) fn warn_field_wise_dataclass(typ: &TypeDef, api: &ApiSurface) {
         .or_else(|| docs.gated_value_traits.get(path));
     let compares = ungated.is_some_and(|traits| traits.contains(&ValueTrait::PartialEq))
         || gated.is_some_and(|traits| traits.contains_key(&ValueTrait::PartialEq));
-    if compares && dataclass_comparisons(typ, api).is_none() {
+    if compares && dataclass_comparisons(typ, api, core_import).is_none() {
         tracing::warn!(
             "the dataclass `{}` compares its fields, not through the Rust implementation: the trait is gated, \
              or converting it to the native class would not keep its value",
@@ -251,7 +251,11 @@ pub(super) fn warn_field_wise_dataclass(typ: &TypeDef, api: &ApiSurface) {
 
 /// The dataclass twin of `typ` compares through the native class only where every build has the
 /// trait, and where the conversion it goes through keeps `None` apart from every other value.
-pub(super) fn dataclass_comparisons(typ: &TypeDef, api: &ApiSurface) -> Option<DataclassComparisons> {
+pub(super) fn dataclass_comparisons(
+    typ: &TypeDef,
+    api: &ApiSurface,
+    core_import: &str,
+) -> Option<DataclassComparisons> {
     let traits = api
         .docs_only
         .value_traits
@@ -260,7 +264,7 @@ pub(super) fn dataclass_comparisons(typ: &TypeDef, api: &ApiSurface) -> Option<D
     if !traits.contains(&ValueTrait::PartialEq)
         || typ.is_opaque
         || typ.is_trait
-        || !rebuilds_exactly(typ, api)
+        || !rebuilds_exactly(typ, api, core_import)
         || defaults_replace_none(typ, api, &mut AHashSet::new())
         || !crate::codegen::conversions::can_generate_conversion(
             typ,
@@ -305,12 +309,17 @@ fn reaches_replaced_default<'a>(ty: &'a TypeRef, api: &'a ApiSurface, seen: &mut
 }
 
 /// Whether the binding's mirror of `typ` keeps every field of the core value.
-pub(super) fn rebuilds_exactly(typ: &TypeDef, api: &ApiSurface) -> bool {
-    rebuild_obstacle(typ, api, &mut AHashSet::new()).is_none()
+pub(super) fn rebuilds_exactly(typ: &TypeDef, api: &ApiSurface, core_import: &str) -> bool {
+    rebuild_obstacle(typ, api, core_import, &mut AHashSet::new()).is_none()
 }
 
 /// What `typ` loses on the way through its mirror, if anything.
-fn rebuild_obstacle<'a>(typ: &'a TypeDef, api: &'a ApiSurface, seen: &mut AHashSet<&'a str>) -> Option<String> {
+fn rebuild_obstacle<'a>(
+    typ: &'a TypeDef,
+    api: &'a ApiSurface,
+    core_import: &str,
+    seen: &mut AHashSet<&'a str>,
+) -> Option<String> {
     let name = &typ.name;
     let structural = [
         (typ.is_opaque, "is opaque"),
@@ -338,25 +347,32 @@ fn rebuild_obstacle<'a>(typ: &'a TypeDef, api: &'a ApiSurface, seen: &mut AHashS
         if !kept {
             return Some(format!("field `{name}.{}` is not mirrored as it is", field.name));
         }
-        ref_obstacle(&field.ty, api, seen).map(|why| format!("field `{name}.{}`: {why}", field.name))
+        ref_obstacle(&field.ty, api, core_import, seen).map(|why| format!("field `{name}.{}`: {why}", field.name))
     })
 }
 
 /// `Duration`, `Path`, `Json` and `char` are left out: their binding form drops information.
-fn ref_obstacle<'a>(ty: &'a TypeRef, api: &'a ApiSurface, seen: &mut AHashSet<&'a str>) -> Option<String> {
+fn ref_obstacle<'a>(
+    ty: &'a TypeRef,
+    api: &'a ApiSurface,
+    core_import: &str,
+    seen: &mut AHashSet<&'a str>,
+) -> Option<String> {
     match ty {
         TypeRef::Primitive(_) | TypeRef::String | TypeRef::Bytes | TypeRef::Unit => None,
-        TypeRef::Optional(inner) | TypeRef::Vec(inner) => ref_obstacle(inner, api, seen),
-        TypeRef::Map(key, value) => ref_obstacle(key, api, seen).or_else(|| ref_obstacle(value, api, seen)),
+        TypeRef::Optional(inner) | TypeRef::Vec(inner) => ref_obstacle(inner, api, core_import, seen),
+        TypeRef::Map(key, value) => {
+            ref_obstacle(key, api, core_import, seen).or_else(|| ref_obstacle(value, api, core_import, seen))
+        }
         TypeRef::Named(name) => {
             if let Some(typ) = api.types.iter().find(|t| &t.name == name) {
-                return rebuild_obstacle(typ, api, seen);
+                return rebuild_obstacle(typ, api, core_import, seen);
             }
             let exact = api.enums.iter().find(|e| &e.name == name).is_some_and(|e| {
                 if enum_has_data_variants(e) {
                     e.is_clone
                 } else {
-                    exact_fieldless(e, is_host_owned_rust_path(&api.crate_name, &e.rust_path))
+                    exact_fieldless(e, is_host_owned_rust_path(core_import, &e.rust_path))
                 }
             });
             (!exact).then(|| format!("`{name}` does not convert back exactly"))
@@ -616,7 +632,7 @@ mod tests {
             ..EnumVariant::default()
         };
         let api = ApiSurface {
-            crate_name: "host".into(),
+            crate_name: "configured-name".into(),
             enums: vec![EnumDef {
                 name: "Mode".into(),
                 rust_path: format!("{owner}::Mode"),
@@ -634,7 +650,7 @@ mod tests {
             }],
             ..TypeDef::default()
         };
-        rebuilds_exactly(&typ, &api)
+        rebuilds_exactly(&typ, &api, "host")
     }
 
     #[test]

@@ -28,7 +28,6 @@ fn builds_from_fields(typ: &crate::core::ir::TypeDef) -> bool {
 pub(in crate::backends::pyo3::gen_bindings) fn gen_api_py(
     api: &ApiSurface,
     module_name: &str,
-    package_name: &str,
     trait_bridges: &[crate::core::config::TraitBridgeConfig],
     dto: &crate::core::config::DtoConfig,
     capsule_types: &std::collections::HashMap<String, crate::core::config::CapsuleTypeConfig>,
@@ -144,9 +143,15 @@ pub(in crate::backends::pyo3::gen_bindings) fn gen_api_py(
         }
         if let Some(typ) = default_types.get(type_name) {
             for field in binding_fields(&typ.fields) {
-                if let Some((name, _)) = classify_param_type(&field.ty)
-                    && default_types.contains_key(name)
-                {
+                let mut names = AHashSet::new();
+                if super::map_fields::holds_map(&field.ty) {
+                    collect_named_types(&field.ty, &mut names);
+                } else if let Some((name, _)) = classify_param_type(&field.ty) {
+                    names.insert(name.to_string());
+                }
+                let mut names: Vec<_> = names.into_iter().collect();
+                names.sort();
+                for name in names.iter().filter(|name| default_types.contains_key(*name)) {
                     collect_needed(name, default_types, needed, visited);
                 }
             }
@@ -175,17 +180,24 @@ pub(in crate::backends::pyo3::gen_bindings) fn gen_api_py(
         .collect();
     let mut walk_types = default_types.clone();
     walk_types.extend(rendered_types.iter().map(|(name, typ)| (name.clone(), *typ)));
-    let mut forwarding: Vec<String> =
-        crate::backends::pyo3::gen_bindings::types::delegating_dataclass_names(api, dto, reexported_types)
-            .into_iter()
-            .collect();
+    let mut forwarding: Vec<String> = crate::backends::pyo3::gen_bindings::types::delegating_dataclass_names(
+        api,
+        dto,
+        reexported_types,
+        &config.core_import_name(),
+    )
+    .into_iter()
+    .collect();
     forwarding.sort();
     let method_conversions = crate::backends::pyo3::gen_bindings::method_conversions::converted_methods(api, config);
     let method_param_types: Vec<String> = method_conversions
         .iter()
         .flat_map(|conversion| conversion.param_types().map(str::to_string))
         .collect();
-    for name in forwarding.iter().chain(&method_param_types) {
+    // A native class's constructor converts the public dataclasses it is given through these. ~keep
+    let accepted_natively =
+        crate::backends::pyo3::gen_bindings::types::natively_accepted_dataclasses(api, dto, reexported_types);
+    for name in forwarding.iter().chain(&method_param_types).chain(&accepted_natively) {
         collect_needed(name, &walk_types, &mut needed_converters, &mut visited);
     }
     let mut converter_types = default_types.clone();
@@ -197,7 +209,15 @@ pub(in crate::backends::pyo3::gen_bindings) fn gen_api_py(
 
     for func in &api.functions {
         for param in &func.params {
-            if let Some((name, _)) = classify_param_type(&param.ty) {
+            let mut names = AHashSet::new();
+            if super::map_fields::holds_map(&param.ty) {
+                collect_named_types(&param.ty, &mut names);
+            } else if let Some((name, _)) = classify_param_type(&param.ty) {
+                names.insert(name.to_string());
+            }
+            let mut names: Vec<_> = names.into_iter().collect();
+            names.sort();
+            for name in &names {
                 collect_needed(name, &default_types, &mut needed_converters, &mut visited);
             }
         }
@@ -321,7 +341,6 @@ pub(in crate::backends::pyo3::gen_bindings) fn gen_api_py(
     out.push_str(&crate::backends::pyo3::template_env::render(
         "import_as_module.jinja",
         crate::alef_context! {
-            package_name => package_name,
             module_name => module_name,
         },
     ));
@@ -471,8 +490,6 @@ pub(in crate::backends::pyo3::gen_bindings) fn gen_api_py(
     options_imports.sort_unstable();
     options_imports.dedup();
     if !native_imports.is_empty() {
-        // isort: blank line between `import X as _rust` (absolute) and `from .Y import` (relative).
-        out.push('\n');
         out.push_str(&crate::backends::pyo3::template_env::render(
             "import_from_module.jinja",
             crate::alef_context! {
@@ -537,6 +554,7 @@ pub(in crate::backends::pyo3::gen_bindings) fn gen_api_py(
         &bridge_param_names,
         &options_field_bridges,
         &default_types,
+        &enum_names,
         &data_enum_names,
         &return_type_names,
         &reexported_names,
