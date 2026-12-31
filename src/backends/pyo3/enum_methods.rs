@@ -405,14 +405,45 @@ fn is_scalar(ty: &TypeRef) -> bool {
 }
 
 /// Whether the source spells the parameter with nothing the lowering dropped beyond references,
-/// which a converted local can be borrowed as.
+/// which a converted local can be borrowed as. A converted map owns its keys and values, so one
+/// declared with borrowed ones cannot be lent.
 fn is_plain_spelling(param: &ParamDef) -> bool {
     param.original_type.as_deref().is_none_or(|source| {
         let source: String = source.chars().filter(|c| !c.is_whitespace()).collect();
-        ![
-            "Box<", "Arc<", "Rc<", "Cow<", "'static", "impl", "dyn", "&Option<", "&&",
-        ]
-        .iter()
-        .any(|wrapper| source.contains(wrapper))
+        let borrows_entries = source
+            .split_once("Map<")
+            .is_some_and(|(_, entries)| entries.contains('&'));
+        !borrows_entries
+            && ![
+                "Box<", "Arc<", "Rc<", "Cow<", "'static", "impl", "dyn", "&Option<", "&&",
+            ]
+            .iter()
+            .any(|wrapper| source.contains(wrapper))
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn spelled(source: &str) -> ParamDef {
+        ParamDef {
+            original_type: Some(source.to_string()),
+            ..ParamDef::default()
+        }
+    }
+
+    #[test]
+    fn a_map_of_borrowed_keys_or_values_cannot_be_lent_a_converted_one() {
+        for source in [
+            "&HashMap<&str, i64>",
+            "HashMap<String, &str>",
+            "Option<&BTreeMap<&'a str, i64>>",
+        ] {
+            assert!(!is_plain_spelling(&spelled(source)), "{source}");
+        }
+        for source in ["&HashMap<String, i64>", "&'a BTreeMap<String, i64>", "Option<&str>"] {
+            assert!(is_plain_spelling(&spelled(source)), "{source}");
+        }
+    }
 }
