@@ -48,17 +48,25 @@ impl Bridge<'_> {
         }
         let inner = match return_type {
             TypeRef::Optional(inner) => inner,
-            TypeRef::Vec(_) | TypeRef::Named(_) => return_type,
-            TypeRef::Path | TypeRef::Char | TypeRef::Map(..) | TypeRef::Json if wasm => return_type,
+            TypeRef::Vec(_) | TypeRef::Named(_) | TypeRef::Char | TypeRef::Duration => return_type,
+            TypeRef::Path | TypeRef::Map(..) | TypeRef::Json if wasm => return_type,
             _ => return None,
         };
+        let durations = match inner {
+            TypeRef::Duration => Some(serde_duration(value)?),
+            TypeRef::Vec(item) if **item == TypeRef::Duration => Some(Value::Array(
+                value.as_array()?.iter().map(serde_duration).collect::<Option<_>>()?,
+            )),
+            _ => None,
+        };
+        let value = durations.as_ref().unwrap_or(value);
         let fits = match inner {
             TypeRef::String | TypeRef::Char | TypeRef::Path => value.is_string(),
             TypeRef::Primitive(PrimitiveType::Bool) => value.is_boolean(),
             TypeRef::Primitive(_) => value.is_number(),
             TypeRef::Vec(_) => value.is_array(),
             TypeRef::Map(..) => wasm && value.is_object(),
-            TypeRef::Named(_) | TypeRef::Json => !value.is_null(),
+            TypeRef::Named(_) | TypeRef::Json | TypeRef::Duration => !value.is_null(),
             _ => false,
         };
         if !fits {
@@ -73,9 +81,8 @@ impl Bridge<'_> {
                 declared,
             )),
             Some(_) => Some(cast(value.to_string(), declared)),
-            None if matches!(inner, TypeRef::Vec(item) if **item == TypeRef::Duration) => {
-                Some(cast(value.to_string(), declared))
-            }
+            // The annotation counts milliseconds, the value is what serde reads. ~keep
+            None if durations.is_some() => Some(cast(value.to_string(), declared)),
             None => Some(value.to_string()),
         }
     }
@@ -217,6 +224,15 @@ fn json_text(value: &Value, declared: &str) -> String {
     } else {
         cast(literal, declared)
     }
+}
+
+/// An authored duration, milliseconds or serde's `{secs, nanos}`, in the form serde reads.
+fn serde_duration(value: &Value) -> Option<Value> {
+    let (secs, nanos) = match value.as_u64() {
+        Some(millis) => (millis / 1_000, millis % 1_000 * 1_000_000),
+        None => (value.get("secs")?.as_u64()?, value.get("nanos")?.as_u64()?),
+    };
+    Some(serde_json::json!({ "secs": secs, "nanos": nanos }))
 }
 
 #[cfg(test)]
@@ -386,5 +402,34 @@ mod tests {
         assert!(list.contains("probe(): Array<number> { return []; }"), "{list}");
         let letter = stub(TypeRef::Char, "", "");
         assert!(letter.contains(r#"probe(): string { return "a"; }"#), "{letter}");
+    }
+
+    #[test]
+    fn an_authored_char_wins_over_the_default() {
+        let node = stub(TypeRef::Char, r#""probe":"z""#, "");
+        assert!(node.contains(r#"probe(): string { return "z"; }"#), "{node}");
+        let wasm = stub(TypeRef::Char, r#""probe":"z""#, "Wasm");
+        assert!(wasm.contains(r#"return "\"z\"""#), "{wasm}");
+    }
+
+    /// A number is milliseconds, as the NAPI declarations count a duration.
+    #[test]
+    fn an_authored_duration_reaches_both_bridges_as_serde_reads_it() {
+        let optional = || TypeRef::Optional(Box::new(TypeRef::Duration));
+        let list = TypeRef::Vec(Box::new(TypeRef::Duration));
+        let read = r#"{"nanos":500000000,"secs":1}"#;
+        for authored in [r#""probe":1500"#, r#""probe":{"secs":1,"nanos":500000000}"#] {
+            for return_type in [TypeRef::Duration, optional()] {
+                let node = stub(return_type.clone(), authored, "");
+                assert!(node.contains(&format!("return {read} as unknown as number;")), "{node}");
+                let wasm = stub(return_type, authored, "Wasm");
+                assert!(wasm.contains(&read.replace('"', "\\\"")), "{wasm}");
+            }
+        }
+        let node = stub(list, r#""probe":[1500]"#, "");
+        assert!(
+            node.contains(&format!("return [{read}] as unknown as Array<number>;")),
+            "{node}"
+        );
     }
 }

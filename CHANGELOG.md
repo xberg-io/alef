@@ -50,7 +50,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   Unauthored struct and enum returns now decode too. A stub returning a tagged or data enum, or a struct that
   needs one or a flattened field, throws until the fixture authors the value, and generation warns.
   Fields serde or the NAPI DTO never needs are left out, a fieldless enum variant is a default, and NAPI
-  duration, char and optional returns type-check.
+  duration, char and optional returns type-check. An authored char or duration (milliseconds or
+  `{secs, nanos}`) is returned instead of the default.
 - Go, Java, C#, Zig, Swift and Kotlin E2E tests and snippets leave out, with a warning, a call the configured
   features compile out. The Kotlin JVM JNI bridge no longer declares externs for excluded types. Protocol fixtures, and a name an enabled method also has, are kept (#1450).
 - Extraction resolves a `Default` constant imported from another module or a sibling crate, integer arithmetic
