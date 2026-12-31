@@ -19,7 +19,9 @@ use crate::backends::wasm::WasmBackend;
 use crate::backends::zig::ZigBackend;
 use crate::core::backend::Backend;
 use crate::core::config::{ResolvedCrateConfig, new_config::NewAlefConfig};
-use crate::core::ir::{ApiSurface, FieldDef, FunctionDef, MethodDef, ParamDef, ReceiverKind, TypeDef, TypeRef};
+use crate::core::ir::{
+    ApiSurface, EnumDef, EnumVariant, FieldDef, FunctionDef, MethodDef, ParamDef, ReceiverKind, TypeDef, TypeRef,
+};
 
 fn config() -> ResolvedCrateConfig {
     let raw: NewAlefConfig = toml::from_str(
@@ -423,4 +425,89 @@ fn dart_ignores_what_stub_methods_names() {
         ..record(false)
     };
     assert_generates(&DartBackend, &function(vec![optional]), &config);
+}
+
+fn config_with(extra: &str) -> ResolvedCrateConfig {
+    let raw: NewAlefConfig = toml::from_str(&format!(
+        "[workspace]\nlanguages = [\"ffi\", \"csharp\"]\n\n[[crates]]\nname = \"test-lib\"\n\
+         sources = [\"src/lib.rs\"]\n\n{extra}"
+    ))
+    .expect("configuration");
+    raw.resolve().expect("resolved configuration").remove(0)
+}
+
+#[track_caller]
+fn assert_rejected_with(backend: &dyn Backend, api: &ApiSurface, config: &ResolvedCrateConfig, item: &str) {
+    let error = backend
+        .generate_bindings(api, config)
+        .expect_err("the writes through `&mut` would be lost");
+    assert!(error.to_string().contains(item), "{error}");
+}
+
+/// Only a streaming method has its body replaced by the adapter's in these bindings.
+#[test]
+fn an_adapter_that_replaces_no_body_does_not_hide_a_dropped_write() {
+    let list = copied_shapes().remove(0);
+    let on_function = config_with(
+        "[[crates.adapters]]\nname = \"touch_one\"\npattern = \"sync_function\"\ncore_path = \"test_lib::touch_one\"\n",
+    );
+    let on_method = config_with(
+        "[[crates.adapters]]\nname = \"touch\"\nowner_type = \"Store\"\npattern = \"async_method\"\n\
+         core_path = \"test_lib::Store::touch\"\n",
+    );
+    for backend in [&FfiBackend as &dyn Backend, &CsharpBackend] {
+        assert_rejected_with(backend, &function(vec![list.clone()]), &on_function, "touch_one");
+        assert_rejected_with(backend, &method(list.clone()), &on_method, "Store.touch");
+    }
+}
+
+#[test]
+fn ffi_rejects_a_wrapper_that_also_names_an_excluded_type() {
+    let config = config_with("[crates.ffi]\nexclude_types = [\"Record\"]\n");
+    assert_rejected_with(&FfiBackend, &list_function(), &config, "touch_all");
+    let beside = list_beside(TypeRef::Named("Record".to_string()));
+    assert_rejected_with(&FfiBackend, &function(beside.clone()), &config, "touch_one");
+    let mut api = method(record(false));
+    api.types[1].methods[0].params = beside;
+    assert_rejected_with(&FfiBackend, &api, &config, "Store.touch");
+}
+
+/// A fieldless enum crosses the C ABI as its discriminant, not as a handle.
+#[test]
+fn ffi_rejects_a_fieldless_enum_by_mut_reference() {
+    for optional in [false, true] {
+        let mode = ParamDef {
+            ty: TypeRef::Named("Mode".to_string()),
+            optional,
+            ..record(false)
+        };
+        for (mut api, item) in [
+            (function(vec![mode.clone()]), "touch_one"),
+            (method(mode.clone()), "Store.touch"),
+        ] {
+            api.enums.push(EnumDef {
+                name: "Mode".to_string(),
+                rust_path: "test_lib::Mode".to_string(),
+                variants: vec![EnumVariant {
+                    name: "Fast".to_string(),
+                    ..Default::default()
+                }],
+                ..Default::default()
+            });
+            assert_rejected_with(&FfiBackend, &api, &config_with(""), item);
+        }
+    }
+}
+
+#[test]
+fn ffi_emits_no_static_constructor_the_config_excludes() {
+    let mut api = method(copied_shapes().remove(0));
+    let open = &mut api.types[1].methods[0];
+    open.name = "open".to_string();
+    open.is_static = true;
+    open.receiver = None;
+    open.return_type = TypeRef::Named("Store".to_string());
+    let config = config_with("[crates.exclude]\nmethods = [\"Store.open\"]\n");
+    let generated = assert_generates(&FfiBackend, &api, &config);
+    assert!(!generated.contains("_store_open("), "{generated}");
 }

@@ -405,11 +405,14 @@ pub(super) fn gen_lib_rs(api: &ApiSurface, prefix: &str, config: &ResolvedCrateC
             }
         }
 
-        let reject_writes =
-            |method| FFI.reject_method(api, config, typ, method, |name| ffi_exclude_types.contains(name));
+        // A wrapper is emitted whatever types its parameters name, so none is excluded here. ~keep
+        let reject_writes = |method| FFI.reject_method(api, config, typ, method, |_| false);
+        let ffi_exclude_methods: ahash::AHashSet<String> = config.exclude.methods.iter().cloned().collect();
         if typ.is_opaque {
             for method in &typ.methods {
-                if is_static_constructor(method, &typ.name) {
+                if is_static_constructor(method, &typ.name)
+                    && !ffi_exclude_methods.contains(&format!("{}.{}", typ.name, method.name))
+                {
                     reject_writes(method)?;
                     let variants: &[bool] = if method.is_async { &[false, true] } else { &[false] };
                     for &cancellable in variants {
@@ -426,8 +429,6 @@ pub(super) fn gen_lib_rs(api: &ApiSurface, prefix: &str, config: &ResolvedCrateC
                 }
             }
         }
-
-        let ffi_exclude_methods: ahash::AHashSet<String> = config.exclude.methods.iter().cloned().collect();
 
         for method in &typ.methods {
             let method_key = format!("{}.{}", typ.name, method.name);
@@ -704,7 +705,7 @@ pub(super) fn gen_lib_rs(api: &ApiSurface, prefix: &str, config: &ResolvedCrateC
         if ffi_exclude_functions.contains(&func.name) {
             continue;
         }
-        let reject_writes = || FFI.reject_function(api, config, func, |name| ffi_exclude_types.contains(name));
+        let reject_writes = || FFI.reject_function(api, config, func, |_| false);
         if wrapped_function == Some(func.name.as_str()) {
             reject_writes()?;
             continue;

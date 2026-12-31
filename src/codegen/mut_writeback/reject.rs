@@ -3,7 +3,8 @@
 //! The PyO3 and NAPI backends reject their own, because they also know which bodies they stub.
 
 use super::{is_mut_copied_param, is_mut_dto_param, is_writeback_param, reject_unsupported_writeback};
-use crate::core::config::{AdapterConfig, ResolvedCrateConfig};
+use crate::backends::ffi::type_map::is_fieldless;
+use crate::core::config::{AdapterPattern, ResolvedCrateConfig};
 use crate::core::ir::{ApiSurface, FunctionDef, MethodDef, ParamDef, TypeDef, TypeRef};
 use ahash::AHashSet;
 
@@ -125,12 +126,12 @@ impl Binding {
             || func.sanitized
             || !func.params.iter().any(|p| p.is_mut)
             || func.params.iter().any(|p| is_excluded(p, &excluded_type))
-            || adapter_keys(&config.adapters).contains(&func.name)
         {
             return Ok(());
         }
         let dtos = dto_names(api, config);
         let others = handle_names(api, config, &dtos);
+        let discriminants = fieldless_enum_names(api);
         let first_dto = func.params.iter().find(|p| is_dto(p, &dtos, &others));
         let written_back = match first_dto {
             Some(first) if self.writes == Writes::Returned => {
@@ -140,7 +141,8 @@ impl Binding {
             _ => None,
         };
         let dropped = func.params.iter().find(|p| {
-            self.drops(p, &dtos, &others, &excluded_type) && written_back.is_none_or(|back| back.name != p.name)
+            self.drops(p, &dtos, &others, &discriminants, &excluded_type)
+                && written_back.is_none_or(|back| back.name != p.name)
         });
         match dropped {
             Some(param) => Err(self.error(
@@ -166,16 +168,17 @@ impl Binding {
             || method.sanitized
             || !method.params.iter().any(|p| p.is_mut)
             || method.params.iter().any(|p| is_excluded(p, &excluded_type))
-            || adapter_keys(&config.adapters).contains(&item)
+            || self.body_is_an_adapters(config, typ, method)
         {
             return Ok(());
         }
         let dtos = dto_names(api, config);
         let others = handle_names(api, config, &dtos);
+        let discriminants = fieldless_enum_names(api);
         match method
             .params
             .iter()
-            .find(|p| self.drops(p, &dtos, &others, &excluded_type))
+            .find(|p| self.drops(p, &dtos, &others, &discriminants, &excluded_type))
         {
             Some(param) => Err(self.error(&item, param, "exclude the method with `[crates.exclude] methods`")),
             None => Ok(()),
@@ -187,14 +190,30 @@ impl Binding {
         param: &ParamDef,
         dtos: &AHashSet<String>,
         others: &AHashSet<String>,
+        discriminants: &AHashSet<String>,
         excluded_type: &impl Fn(&str) -> bool,
     ) -> bool {
         if is_excluded(param, excluded_type) {
             return false;
         }
-        // The C ABI passes a handle for a single DTO, so only a list of them is a copy. ~keep
+        // The C ABI passes a handle for a single DTO, so only a list of them, or a fieldless enum
+        // passed as its discriminant, is a copy. ~keep
         is_mut_copied_param(param)
-            || is_dto(param, dtos, others) && (self.writes != Writes::Handle || matches!(param.ty, TypeRef::Vec(_)))
+            || is_dto(param, dtos, others)
+                && (self.writes != Writes::Handle
+                    || matches!(param.ty, TypeRef::Vec(_))
+                    || element_name(param).is_some_and(|name| discriminants.contains(name)))
+    }
+
+    /// Whether the emitted method runs an adapter's body instead of passing its parameters on.
+    fn body_is_an_adapters(&self, config: &ResolvedCrateConfig, typ: &TypeDef, method: &MethodDef) -> bool {
+        // These bindings substitute any adapter's body; the others only a streaming one. ~keep
+        let any_pattern = matches!(self.config_key, "php" | "elixir" | "wasm");
+        config.adapters.iter().any(|adapter| {
+            (any_pattern || matches!(adapter.pattern, AdapterPattern::Streaming))
+                && adapter.owner_type.as_deref() == Some(typ.name.as_str())
+                && adapter.name == method.name
+        })
     }
 
     fn error(&self, item: &str, param: &ParamDef, alternative: &str) -> anyhow::Error {
@@ -261,12 +280,10 @@ fn handle_names(api: &ApiSurface, config: &ResolvedCrateConfig, dtos: &AHashSet<
         .collect()
 }
 
-fn adapter_keys(adapters: &[AdapterConfig]) -> AHashSet<String> {
-    adapters
+fn fieldless_enum_names(api: &ApiSurface) -> AHashSet<String> {
+    api.enums
         .iter()
-        .map(|adapter| match &adapter.owner_type {
-            Some(owner) => format!("{owner}.{}", adapter.name),
-            None => adapter.name.clone(),
-        })
+        .filter(|item| is_fieldless(item))
+        .map(|item| item.name.clone())
         .collect()
 }
