@@ -78,10 +78,10 @@ const CALLING_THREAD_LOOKBEHIND_LINES: usize = 12;
 /// that no longer matches anything is a stale widening of what this scan permits, and fails.
 const HOST_OWNED_CALLING_THREADS: &[(&str, &str)] = &[
     (
-        "src/backends/magnus/templates/service_rs_async_entrypoint_call.rs.jinja",
-        "same GVL contract as the magnus free-function path: the runtime is built inside this \
-         file's own `rb_thread_call_without_gvl` callback so that GVL re-acquisition from the \
-         runtime's tasks stays valid. Host-owned thread, host-sized stack.",
+        "src/backends/php/templates/php_service_rust_function.jinja",
+        "PHP values and the handler registry are bound to the request thread, and every handler is \
+         called from the future this runtime drives, so a spawned thread would find no handler. \
+         Host-owned thread, host-sized stack.",
     ),
     (
         "src/backends/dart/templates/rust_trait_method_await_plain_spawn_blocking.jinja",
