@@ -1,7 +1,9 @@
 use crate::backends::extendr::template_env;
+use crate::codegen::conversions::helpers::map_holds_named;
 use crate::codegen::generators::RustBindingConfig;
+use crate::codegen::generators::binding_helpers::decoded_map_argument;
 use crate::codegen::type_mapper::TypeMapper;
-use crate::core::ir::{FunctionDef, TypeRef};
+use crate::core::ir::{FunctionDef, ParamDef, TypeRef};
 use ahash::AHashSet;
 
 pub fn return_type_needs_json(
@@ -32,6 +34,28 @@ pub fn return_type_needs_json(
             _ => false,
         },
         _ => false,
+    }
+}
+
+fn is_json_map(param: &ParamDef) -> bool {
+    map_holds_named(&param.ty) && !param.sanitized && param.newtype_wrapper.is_none()
+}
+
+fn json_map_signature(param: &ParamDef) -> String {
+    let ty = if param.optional { "Option<String>" } else { "String" };
+    format!("{}: {ty}", param.name)
+}
+
+/// Decode the map from JSON text into the standard map of the core's own values.
+fn json_map_preamble(param: &ParamDef, err_map: &str) -> String {
+    let name = &param.name;
+    let map = "std::collections::HashMap<String, _>";
+    if param.optional {
+        format!(
+            "let {name}: Option<{map}> = {name}.map(|json| serde_json::from_str(&json)).transpose(){err_map}?;\n    "
+        )
+    } else {
+        format!("let {name}: {map} = serde_json::from_str(&{name}){err_map}?;\n    ")
     }
 }
 
@@ -110,7 +134,10 @@ pub fn gen_extendr_json_bridged_function(
                             && !enum_names.contains(n.as_str())
                             && !extendr_incompatible_types.contains(n.as_str()))))
                     && (param.optional || !cfg.named_non_opaque_params_by_ref || return_type_requires_json));
-        if needs_json_vec {
+        if is_json_map(param) {
+            sig_params.push(json_map_signature(param));
+            body_preamble.push_str(&json_map_preamble(param, err_map));
+        } else if needs_json_vec {
             let (core_ty_path, is_optional) = match &param.ty {
                 TypeRef::Vec(inner) => match inner.as_ref() {
                     TypeRef::Named(n) => (format!("{core_import}::{n}"), false),
@@ -306,6 +333,11 @@ pub fn gen_extendr_json_bridged_function(
         .iter()
         .map(|param| {
             let argument = {
+                if is_json_map(param)
+                    && let Some(argument) = decoded_map_argument(param, &param.name, false)
+                {
+                    return argument;
+                }
                 let needs_json = match &param.ty {
                     TypeRef::Vec(inner) => match inner.as_ref() {
                         TypeRef::Named(_n) => true,
@@ -409,7 +441,8 @@ pub fn gen_extendr_json_bridged_function(
                 || !opaque_types.contains(n.as_str()))),
         _ => false,
     });
-    let effectively_fallible = func.error_type.is_some() || params_need_json_deserialize;
+    let effectively_fallible =
+        func.error_type.is_some() || params_need_json_deserialize || func.params.iter().any(is_json_map);
 
     let (ret_type, result_convert, wrap_in_result_closure) = match &func.return_type {
         TypeRef::Optional(inner) if matches!(inner.as_ref(), TypeRef::Named(_)) => {

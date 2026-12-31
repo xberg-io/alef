@@ -53,7 +53,50 @@ pub(crate) fn param_conversion_is_fallible(
     {
         return !opaque_types.contains(name.as_str()) && !enum_names.contains(name.as_str());
     }
-    matches!(p.ty, TypeRef::Json)
+    matches!(p.ty, TypeRef::Json) || crate::codegen::conversions::helpers::map_holds_named(&p.ty)
+}
+
+/// The class name of a map value that is a plain struct or a list of them, and whether it is a list.
+fn struct_map_value<'a>(
+    value: &'a TypeRef,
+    opaque_types: &AHashSet<String>,
+    enum_names: &AHashSet<String>,
+) -> Option<(&'a str, bool)> {
+    let (element, in_list) = match value {
+        TypeRef::Vec(element) => (element.as_ref(), true),
+        other => (other, false),
+    };
+    match element {
+        TypeRef::Named(name) if !opaque_types.contains(name) && !enum_names.contains(name) => Some((name, in_list)),
+        _ => None,
+    }
+}
+
+/// The argument for a map of `#[php_class]` values: the PHP array is decoded into a map of borrowed
+/// objects, and each one is cloned into the core's type.
+fn struct_map_argument(
+    p: &crate::core::ir::ParamDef,
+    php_name: &str,
+    opaque_types: &AHashSet<String>,
+) -> Option<String> {
+    let TypeRef::Map(_, value) = &p.ty else {
+        return None;
+    };
+    let (class, in_list) = struct_map_value(value, opaque_types, &AHashSet::new())?;
+    let element = format!("ext_php_rs::types::ClassRef<{class}>");
+    let value = if in_list { format!("Vec<{element}>") } else { element };
+    let decode = format!("std::collections::HashMap::<String, {value}>::try_from");
+    let refuse = format!(
+        "map_err(|e| PhpException::from_message(format!(\"invalid `{}`: {{e}}\")))?",
+        p.name
+    );
+    let mut decoded = p.clone();
+    decoded.name = if p.optional {
+        format!("{php_name}.map({decode}).transpose().{refuse}")
+    } else {
+        format!("{decode}({php_name}).{refuse}")
+    };
+    crate::codegen::generators::named_map_argument(&decoded, opaque_types, false, true)
 }
 
 /// The struct name of a `Vec<Vec<Struct>>` type whose element is a plain `#[php_class]` struct
@@ -88,9 +131,12 @@ pub(crate) fn php_json_decode_expr(php_name: &str, param: &str, optional: bool) 
     }
 }
 
-/// True when a parameter is decoded from JSON text, so its wrapper must return `PhpResult`.
+/// True when a parameter is decoded in the wrapper body, from JSON text or from a PHP array of
+/// objects, so the wrapper must return `PhpResult`.
 pub(crate) fn has_json_param(params: &[crate::core::ir::ParamDef]) -> bool {
-    params.iter().any(|p| matches!(p.ty, TypeRef::Json))
+    params
+        .iter()
+        .any(|p| matches!(p.ty, TypeRef::Json) || crate::codegen::conversions::helpers::map_holds_named(&p.ty))
 }
 
 /// Wrap a body that cannot fail so far in `Ok`, for a wrapper whose JSON decoding can fail.
@@ -183,6 +229,14 @@ pub(crate) fn gen_php_function_params(
                         "PhpBytes".to_string()
                     }
                 }
+                // A `#[php_class]` converts from PHP by reference only, so the array is decoded in the body. ~keep
+                TypeRef::Map(_, value) if struct_map_value(value, opaque_types, &mapper.enum_names).is_some() => {
+                    if p.optional {
+                        "Option<&ext_php_rs::types::ZendHashTable>".to_string()
+                    } else {
+                        "&ext_php_rs::types::ZendHashTable".to_string()
+                    }
+                }
                 // ext-php-rs decodes no `serde_json::Value`, so JSON map values arrive as strings. ~keep
                 TypeRef::Map(key, value)
                     if (p.map_is_ahash && p.map_key_is_cow)
@@ -257,6 +311,9 @@ pub(crate) fn gen_php_call_args_vec(
                 }
                 if let Some(converted) = php_newtype_argument(&php_name, p) {
                     return converted;
+                }
+                if let Some(argument) = struct_map_argument(p, &php_name, opaque_types) {
+                    return argument;
                 }
                 if let Some(argument) = map_argument(p, &php_name, true) {
                     return argument;
@@ -524,6 +581,9 @@ pub(crate) fn gen_php_call_args_with_let_bindings_vec(
                 }
                 if let Some(converted) = php_newtype_argument(&php_name, p) {
                     return converted;
+                }
+                if let Some(argument) = struct_map_argument(p, &php_name, opaque_types) {
+                    return argument;
                 }
                 if let Some(argument) = map_argument(p, &php_name, true) {
                     return argument;

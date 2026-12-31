@@ -1,6 +1,7 @@
 //! Which free functions the extendr binding exchanges as JSON text. The binding generator emits
 //! from this answer, and the R e2e generator reads it to know whether a result arrives as JSON.
 
+use crate::codegen::conversions::helpers::map_holds_named;
 use ahash::AHashSet;
 
 use crate::core::config::TraitBridgeConfig;
@@ -88,7 +89,13 @@ impl<'a> JsonBridging<'a> {
                 && !self.incompatible_types.contains(n)
                 && self.types.iter().any(|t| !t.is_opaque && !t.is_trait && t.name == *n)
         };
+        // extendr converts no map of structs, so it arrives as JSON text. ~keep
+        let map = match ty {
+            TypeRef::Optional(inner) => inner.as_ref(),
+            other => other,
+        };
         self.native_incompatible(ty)
+            || map_holds_named(map)
             || match ty {
                 TypeRef::Named(n) => {
                     self.incompatible_types.contains(n.as_str())

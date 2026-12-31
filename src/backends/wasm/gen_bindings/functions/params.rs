@@ -238,7 +238,8 @@ fn decoded_map_call_arg(param: &ParamDef) -> Option<String> {
         return None;
     }
     if rebuilds_decoded_map(param)
-        && let Some(argument) = crate::codegen::generators::binding_helpers::map_argument(param, &param.name, false)
+        && let Some(argument) =
+            crate::codegen::generators::binding_helpers::decoded_map_argument(param, &param.name, false)
     {
         return Some(argument);
     }

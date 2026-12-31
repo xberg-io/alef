@@ -74,7 +74,12 @@ pub(crate) fn apply_param_newtype_argument(expr: &str, param: &ParamDef, promote
 /// core function takes as their core types. Each value is converted on the way, and the map is
 /// collected into the type the core function declares. It is left to inference: naming it would
 /// make the binding crate depend on the map's crate, such as `ahash`.
-pub(crate) fn named_map_argument(p: &ParamDef, opaque_types: &AHashSet<String>, promoted: bool) -> Option<String> {
+pub(crate) fn named_map_argument(
+    p: &ParamDef,
+    opaque_types: &AHashSet<String>,
+    promoted: bool,
+    borrowed_values: bool,
+) -> Option<String> {
     let TypeRef::Map(_, value) = &p.ty else {
         return None;
     };
@@ -87,10 +92,11 @@ pub(crate) fn named_map_argument(p: &ParamDef, opaque_types: &AHashSet<String>, 
     if !converts || p.sanitized || p.newtype_wrapper.is_some() {
         return None;
     }
-    let value = if in_list {
-        "v.into_iter().map(Into::into).collect()"
-    } else {
-        "v.into()"
+    let value = match (in_list, borrowed_values) {
+        (true, true) => "v.into_iter().map(|item| item.clone().into()).collect()",
+        (true, false) => "v.into_iter().map(Into::into).collect()",
+        (false, true) => "v.clone().into()",
+        (false, false) => "v.into()",
     };
     let collect = |map: &str| {
         let key = if p.map_key_is_cow { "k.into()" } else { "k" };
@@ -118,12 +124,22 @@ pub(crate) fn named_map_argument(p: &ParamDef, opaque_types: &AHashSet<String>, 
     })
 }
 
-/// The argument for a map parameter held in the binding variable `name` as a `HashMap` of values
-/// that are not binding types. `None` for any other parameter, and for a `&mut` map that would have
-/// to be rebuilt, which would drop the core's writes. `json_as_text` says the binding holds JSON
-/// values as `String`.
+/// The argument a map parameter bound as `name` passes to the core, where the binding parameter holds
+/// binding values: values the core declares differently are converted, and so is the map itself.
+/// `None` for a parameter that is not a map, and for one no temporary can stand in for.
 pub(crate) fn map_argument(p: &ParamDef, name: &str, json_as_text: bool) -> Option<String> {
-    if !matches!(p.ty, TypeRef::Map(_, _)) || p.sanitized || p.newtype_wrapper.is_some() || map_holds_named(&p.ty) {
+    if map_holds_named(&p.ty) {
+        let mut named = p.clone();
+        named.name = name.to_string();
+        return named_map_argument(&named, &AHashSet::new(), false, false);
+    }
+    decoded_map_argument(p, name, json_as_text)
+}
+
+/// [`map_argument`] for a map whose values are already the core's own, as after decoding the whole
+/// map with serde: only the container and its keys change.
+pub(crate) fn decoded_map_argument(p: &ParamDef, name: &str, json_as_text: bool) -> Option<String> {
+    if !matches!(p.ty, TypeRef::Map(_, _)) || p.sanitized || p.newtype_wrapper.is_some() {
         return None;
     }
     if p.is_mut && rebuilds_map(p, json_as_text) {
@@ -168,6 +184,7 @@ fn plain_map_argument(p: &ParamDef, promoted: bool, json_as_text: bool) -> Strin
             p.name.clone()
         };
         match (p.is_ref, p.is_mut) {
+            (_, true) if !collects => format!("{{ {mapped} }}.as_mut()"),
             (_, true) => format!("{mapped}.as_mut()"),
             (true, false) => format!("{mapped}.as_ref()"),
             _ => mapped,
@@ -178,12 +195,13 @@ fn plain_map_argument(p: &ParamDef, promoted: bool, json_as_text: bool) -> Strin
         } else {
             p.name.clone()
         };
-        let borrow = match (p.is_ref, p.is_mut) {
-            (_, true) => "&mut ",
-            (true, false) => "&",
-            _ => "",
-        };
-        format!("{borrow}{}", to_core(owned))
+        let argument = to_core(owned);
+        match (p.is_ref, p.is_mut) {
+            (_, true) if !collects && !promoted => format!("&mut {{ {argument} }}"),
+            (_, true) => format!("&mut {argument}"),
+            (true, false) => format!("&{argument}"),
+            _ => argument,
+        }
     }
 }
 
@@ -222,7 +240,7 @@ fn gen_call_args_vec_inner(params: &[ParamDef], opaque_types: &AHashSet<String>,
                 {
                     return argument;
                 }
-                if let Some(argument) = named_map_argument(p, opaque_types, promoted) {
+                if let Some(argument) = named_map_argument(p, opaque_types, promoted, false) {
                     return argument;
                 }
                 if p.newtype_wrapper.is_some() {
@@ -524,7 +542,7 @@ fn gen_call_args_with_let_bindings_inner(
                 {
                     return argument;
                 }
-                if let Some(argument) = named_map_argument(p, opaque_types, promoted) {
+                if let Some(argument) = named_map_argument(p, opaque_types, promoted, false) {
                     return argument;
                 }
                 if let TypeRef::Primitive(prim) = &p.ty {

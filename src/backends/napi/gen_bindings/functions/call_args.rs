@@ -135,7 +135,7 @@ pub(in crate::backends::napi::gen_bindings) fn napi_gen_call_args(
             if let Some(converted) = f32_map_call_arg(p) {
                 return converted;
             }
-            if let Some(converted) = crate::codegen::generators::named_map_argument(p, opaque_types, false) {
+            if let Some(converted) = crate::codegen::generators::named_map_argument(p, opaque_types, false, false) {
                 return converted;
             }
             crate::codegen::borrow_shapes::rewrap(p, opaque_types, typed_call_arg(p, opaque_types))

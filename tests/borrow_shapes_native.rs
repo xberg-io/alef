@@ -615,7 +615,7 @@ fn every_rust_binding_calls_each_free_function_taking_a_map() {
         .filter_map(|line| line.strip_prefix("pub fn "))
         .filter_map(|line| line.split('(').next())
         .collect();
-    assert_eq!(names.len(), 24, "{names:?}");
+    assert_eq!(names.len(), 33, "{names:?}");
     let mut all = backends().to_vec();
     all.push((Language::Dart, &DartBackend));
     for (language, backend) in all {

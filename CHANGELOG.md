@@ -58,6 +58,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   Ruby, PHP, wasm, R, Elixir and Dart bindings: a `BTreeMap` or `AHashMap` is rebuilt from the host's map, a borrowed
   map is lent, and `serde_json::Value` entries held as strings become JSON strings. PHP takes these as string maps.
   Ruby, PHP and Elixir import `HashMap` when only a parameter or method uses a map (#1464).
+- Maps of structs or lists of structs compile as parameters in the Elixir, Dart, PHP, wasm and R bindings, and a
+  `&mut HashMap` parameter compiles in every one of these bindings; writes to it do not reach the caller. PHP takes a
+  map of objects as an array. R binds such a free function to JSON text (#1464).
 - Swift services: `config(host:port:)` applies both and throws on failure, a rejected registration throws
   `ServiceError.registrationFailed`, a `String` registration argument no longer crashes, an unreadable handler reply
   is an error, and the handler bridge follows `dispatch_extra_params` (#1434).

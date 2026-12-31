@@ -1,6 +1,11 @@
 use ahash::AHashMap;
 use std::collections::{BTreeMap, HashMap};
 
+#[derive(Clone, Default, serde::Serialize, serde::Deserialize)]
+pub struct Item {
+    pub size: u32,
+}
+
 #[derive(Clone)]
 pub struct Store;
 
@@ -104,6 +109,42 @@ impl Store {
     pub fn ahash_json_maybe_lent(&self, extra: Option<&AHashMap<String, serde_json::Value>>) -> u32 {
         extra.map_or(0, |map| map.len() as u32)
     }
+
+    pub fn items_owned(&self, extra: AHashMap<String, Item>) -> u32 {
+        extra.len() as u32
+    }
+
+    pub fn items_lent(&self, extra: &AHashMap<String, Item>) -> u32 {
+        extra.len() as u32
+    }
+
+    pub fn items_maybe_owned(&self, extra: Option<AHashMap<String, Item>>) -> u32 {
+        extra.map_or(0, |map| map.len() as u32)
+    }
+
+    pub fn items_maybe_lent(&self, extra: Option<&AHashMap<String, Item>>) -> u32 {
+        extra.map_or(0, |map| map.len() as u32)
+    }
+
+    pub fn item_lists_owned(&self, extra: AHashMap<String, Vec<Item>>) -> u32 {
+        extra.len() as u32
+    }
+
+    pub fn item_lists_lent(&self, extra: &AHashMap<String, Vec<Item>>) -> u32 {
+        extra.len() as u32
+    }
+
+    pub fn item_lists_maybe_owned(&self, extra: Option<AHashMap<String, Vec<Item>>>) -> u32 {
+        extra.map_or(0, |map| map.len() as u32)
+    }
+
+    pub fn item_lists_maybe_lent(&self, extra: Option<&AHashMap<String, Vec<Item>>>) -> u32 {
+        extra.map_or(0, |map| map.len() as u32)
+    }
+
+    pub fn hash_in_place(&self, extra: &mut HashMap<String, String>) -> u32 {
+        extra.len() as u32
+    }
 }
 
 pub fn free_tree_owned(extra: BTreeMap<String, String>) -> u32 {
@@ -200,4 +241,40 @@ pub fn free_ahash_json_maybe_owned(extra: Option<AHashMap<String, serde_json::Va
 
 pub fn free_ahash_json_maybe_lent(extra: Option<&AHashMap<String, serde_json::Value>>) -> u32 {
     extra.map_or(0, |map| map.len() as u32)
+}
+
+pub fn free_items_owned(extra: AHashMap<String, Item>) -> u32 {
+    extra.len() as u32
+}
+
+pub fn free_items_lent(extra: &AHashMap<String, Item>) -> u32 {
+    extra.len() as u32
+}
+
+pub fn free_items_maybe_owned(extra: Option<AHashMap<String, Item>>) -> u32 {
+    extra.map_or(0, |map| map.len() as u32)
+}
+
+pub fn free_items_maybe_lent(extra: Option<&AHashMap<String, Item>>) -> u32 {
+    extra.map_or(0, |map| map.len() as u32)
+}
+
+pub fn free_item_lists_owned(extra: AHashMap<String, Vec<Item>>) -> u32 {
+    extra.len() as u32
+}
+
+pub fn free_item_lists_lent(extra: &AHashMap<String, Vec<Item>>) -> u32 {
+    extra.len() as u32
+}
+
+pub fn free_item_lists_maybe_owned(extra: Option<AHashMap<String, Vec<Item>>>) -> u32 {
+    extra.map_or(0, |map| map.len() as u32)
+}
+
+pub fn free_item_lists_maybe_lent(extra: Option<&AHashMap<String, Vec<Item>>>) -> u32 {
+    extra.map_or(0, |map| map.len() as u32)
+}
+
+pub fn free_hash_in_place(extra: &mut HashMap<String, String>) -> u32 {
+    extra.len() as u32
 }
