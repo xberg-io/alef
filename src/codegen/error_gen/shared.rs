@@ -120,16 +120,24 @@ pub(crate) fn variant_dispatch_prefix(variant: &ErrorVariant) -> Option<String> 
 
 /// Every variant without a stable `error_code` that its message prefix identifies, as
 /// `(declaring error, variant, prefix)`. The C ABI reports these all as "unknown", so the message
-/// is what is left. Longer prefixes come first, so a prefix never shadows a more specific one;
-/// variants sharing a class name and prefix appear once. ~keep
+/// is what is left. A prefix that two classes claim identifies neither and is dropped. Longer
+/// prefixes come first, so a prefix never shadows a more specific one; variants sharing a class
+/// name and prefix appear once. ~keep
 pub(crate) fn uncoded_variant_prefixes(errors: &[ErrorDef]) -> Vec<(&ErrorDef, &ErrorVariant, String)> {
+    let candidates: Vec<(&ErrorDef, &ErrorVariant, String)> =
+        crate::codegen::binding_projection::visible_errors(errors)
+            .flat_map(|error| error.variants.iter().map(move |variant| (error, variant)))
+            .filter(|(_, variant)| variant.error_code.is_none())
+            .filter_map(|(error, variant)| variant_dispatch_prefix(variant).map(|prefix| (error, variant, prefix)))
+            .collect();
+    let mut claimants = std::collections::HashMap::<String, std::collections::HashSet<&str>>::new();
+    for (_, variant, prefix) in &candidates {
+        claimants.entry(prefix.clone()).or_default().insert(&variant.name);
+    }
     let mut seen = std::collections::HashSet::new();
-    let mut matches: Vec<(&ErrorDef, &ErrorVariant, String)> = errors
-        .iter()
-        .flat_map(|error| error.variants.iter().map(move |variant| (error, variant)))
-        .filter(|(_, variant)| variant.error_code.is_none())
-        .filter_map(|(error, variant)| variant_dispatch_prefix(variant).map(|prefix| (error, variant, prefix)))
-        .filter(|(_, variant, prefix)| seen.insert((variant.name.clone(), prefix.clone())))
+    let mut matches: Vec<(&ErrorDef, &ErrorVariant, String)> = candidates
+        .into_iter()
+        .filter(|(_, _, prefix)| claimants[prefix].len() == 1 && seen.insert(prefix.clone()))
         .collect();
     matches.sort_by_key(|(_, _, prefix)| std::cmp::Reverse(prefix.len()));
     matches

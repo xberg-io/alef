@@ -58,6 +58,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Java: an error variant without `#[alef(error_code = N)]` whose `#[error("...")]` message starts with literal text
   throws its own exception class, as in C#, instead of `CoreErrorException`; catch the variant's class where you
   caught that one (#1470).
+- Java and C#: a message prefix that two error variants of different names share identifies neither, so both reach
+  the base exception instead of the first variant's class, and generated tests no longer expect either class (#1470).
 - Generated C# and Zig tests that use the mock server fail when `MOCK_SERVER_URL` is not set, instead of calling
   `http://localhost:8080` or a relative URL (#1471).
 - Rust documentation snippets no longer fail on an unused dependency of the scratch crate when cargo's

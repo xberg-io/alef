@@ -342,6 +342,42 @@ mod tests {
     }
 
     #[test]
+    fn a_message_prefix_two_classes_share_dispatches_to_neither() {
+        let error = |name: &str, variants| crate::core::ir::ErrorDef {
+            name: name.to_string(),
+            variants,
+            exception_base: None,
+            rust_path: format!("lib::{name}"),
+            original_rust_path: String::new(),
+            doc: String::new(),
+            methods: Vec::new(),
+            binding_excluded: false,
+            binding_exclusion_reason: None,
+            version: Default::default(),
+        };
+        let errors = [
+            error(
+                "ReadError",
+                vec![
+                    variant("Authentication", Some("request failed: {reason}")),
+                    variant("Missing", Some("not found: {path}")),
+                ],
+            ),
+            error(
+                "WriteError",
+                vec![
+                    variant("Timeout", Some("request failed: {seconds}")),
+                    variant("Missing", Some("not found: {path}")),
+                ],
+            ),
+        ];
+        let (_, _, lines) = super::compute_variant_dispatch(&errors);
+        let lines = lines.join("\n");
+        assert!(!lines.contains("request failed:"), "{lines}");
+        assert_eq!(lines.matches("new MissingException").count(), 1, "{lines}");
+    }
+
+    #[test]
     fn variant_dispatch_prefix_takes_the_literal_text_before_the_first_placeholder() {
         assert_eq!(
             variant_dispatch_prefix(&variant("Authentication", Some("Authentication failed: {reason}"))),

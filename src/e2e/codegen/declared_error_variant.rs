@@ -70,7 +70,9 @@ pub(crate) fn classify<'a>(lang: &str, fixture: &'a Fixture, errors: &[ErrorDef]
     };
     match declared_variant(fixture, errors) {
         None => DeclaredErrorAssertion::Assert(declared),
-        Some((_, variant)) if substantiates_variant_identity(lang, variant) => DeclaredErrorAssertion::Assert(declared),
+        Some((_, variant)) if substantiates_variant_identity(lang, variant, errors) => {
+            DeclaredErrorAssertion::Assert(declared)
+        }
         Some(_) => DeclaredErrorAssertion::Unsubstantiable(declared),
     }
 }
@@ -110,7 +112,7 @@ pub(crate) fn declared_variant<'a>(
 ///   collapses to a generic wrapper (Go: `*errors.errorString`; Java: the flat infra exception;
 ///   Zig: `error.UnknownFfiError`). Conditional on `variant.error_code`, except that Java also
 ///   recognises an uncoded variant by a literal message prefix
-///   (`codegen::error_gen::uncoded_variant_prefixes`).
+///   (`codegen::error_gen::uncoded_variant_prefixes`), unless another class claims that prefix.
 /// - `c`: the C ABI records the variant name of the last typed error beside its message and
 ///   reads it back through `{prefix}_last_error_variant()`, so the generated test compares the
 ///   name itself (`e2e/codegen/c/test_function.rs`, `emit_c_error_epilogue`). Always
@@ -154,12 +156,15 @@ pub(crate) fn declared_variant<'a>(
 ///
 /// Any language absent from this match keeps today's behaviour (`true`), so a backend this fix
 /// did not audit and rewrite is never silently weakened.
-pub(crate) fn substantiates_variant_identity(lang: &str, variant: &ErrorVariant) -> bool {
+pub(crate) fn substantiates_variant_identity(lang: &str, variant: &ErrorVariant, errors: &[ErrorDef]) -> bool {
     match lang {
         "python" | "dart" | "ruby" | "c" => true,
         "go" | "zig" => variant.error_code.is_some(),
-        "java" => variant.error_code.is_some() || crate::codegen::error_gen::variant_dispatch_prefix(variant).is_some(),
-        "csharp" => crate::codegen::error_gen::variant_dispatch_prefix(variant).is_some(),
+        "java" => variant.error_code.is_some() || dispatches_by_message(variant, errors),
+        "csharp" if variant.error_code.is_some() => {
+            crate::codegen::error_gen::variant_dispatch_prefix(variant).is_some()
+        }
+        "csharp" => dispatches_by_message(variant, errors),
         // The shared TypeScript renderer passes `node` or `wasm` through its `lang` parameter.
         // `"typescript"` here was dead: it never matched what the backend actually threads
         // through, so the wiring silently fell through to the `true` default below. ~keep
@@ -167,6 +172,17 @@ pub(crate) fn substantiates_variant_identity(lang: &str, variant: &ErrorVariant)
         "php" | "swift" | "elixir" | "gleam" | "r" => false,
         _ => true,
     }
+}
+
+/// Whether the message prefix of this uncoded variant leads to its class: two classes claiming one
+/// prefix get no dispatch arm. ~keep
+fn dispatches_by_message(variant: &ErrorVariant, errors: &[ErrorDef]) -> bool {
+    crate::codegen::error_gen::uncoded_variant_prefixes(errors)
+        .iter()
+        .any(|(_, candidate, prefix)| {
+            candidate.name == variant.name
+                && crate::codegen::error_gen::variant_dispatch_prefix(variant).as_ref() == Some(prefix)
+        })
 }
 
 /// Whether a backend's `Unsubstantiable` verdict is a real ABI/toolchain property no amount of
@@ -467,6 +483,24 @@ mod tests {
                 DeclaredErrorAssertion::Unsubstantiable("Authentication"),
                 "{lang}"
             );
+        }
+    }
+
+    /// Two classes with one message prefix cannot be told apart by it. ~keep
+    #[test]
+    fn a_message_prefix_two_variants_share_substantiates_neither() {
+        let errors = vec![error_def(vec![
+            variant_with_template("Authentication", Some("request failed: {reason}")),
+            variant_with_template("Timeout", Some("request failed: {seconds}")),
+        ])];
+        for name in ["Authentication", "Timeout"] {
+            for lang in ["java", "csharp"] {
+                assert_eq!(
+                    classify(lang, &fixture_with(name), &errors),
+                    DeclaredErrorAssertion::Unsubstantiable(name),
+                    "{lang}"
+                );
+            }
         }
     }
 
