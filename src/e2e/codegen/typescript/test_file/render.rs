@@ -606,13 +606,13 @@ pub fn render_test_file(
                 );
                 for arg in fixture.resolved_args(call) {
                     if arg.arg_type == "test_backend"
-                        && let Some(trait_name) = arg.trait_name.as_ref()
+                        && let Some(unregister_fn) = arg
+                            .trait_name
+                            .as_deref()
+                            .and_then(|trait_name| node_unregister_name(config, trait_name))
+                        && !imports.contains(&unregister_fn)
                     {
-                        // The ArgMapping.trait_name specifies the trait name (e.g., "OcrBackend")
-                        let unregister_fn = format!("unregister{}", trait_name);
-                        if !imports.contains(&unregister_fn) {
-                            imports.push(unregister_fn);
-                        }
+                        imports.push(unregister_fn);
                     }
                 }
             }

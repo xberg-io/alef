@@ -129,12 +129,18 @@ pub(in crate::e2e::codegen) fn emit_test_backend_with_opaque_types(
 
     let _ = writeln!(setup, "}}");
 
-    // Emit teardown: unregister call to prevent test backends from leaking into subsequent tests.
-    // Use the actual plugin_name that the stub declares via its `name` property, not a
-    // generic adapter name. This ensures the unregister matches what was registered.
-    let unregister_fn = format!("unregister{}", trait_bridge.trait_name.to_upper_camel_case());
-    // Emit without module qualification: caller will add it when needed.
-    let teardown = format!("try? {unregister_fn}(\"{}\")", escape_swift(&plugin_name));
+    // The stub's own `name`, so that the unregister matches what was registered. Without module
+    // qualification: the caller adds it. No forwarder exists without `unregister_fn`.
+    let teardown = trait_bridge
+        .unregister_fn
+        .as_deref()
+        .map_or_else(String::new, |unregister_fn| {
+            format!(
+                "try? {}(\"{}\")",
+                crate::backends::swift::swift_trait_forwarder_name(unregister_fn),
+                escape_swift(&plugin_name)
+            )
+        });
 
     TestBackendEmission {
         setup_block: setup,

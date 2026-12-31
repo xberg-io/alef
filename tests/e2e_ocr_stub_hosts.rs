@@ -22,6 +22,11 @@ fn generate(language: &str, test_file: &str) -> String {
 }
 
 fn generate_with(language: &str, test_file: &str, host_config: &str) -> String {
+    // Not `unregister_backend`: a host that derives the name from the trait must not match by luck.
+    generate_bridge(language, test_file, "unregister_fn = \"remove_backend\"", host_config)
+}
+
+fn generate_bridge(language: &str, test_file: &str, unregister: &str, host_config: &str) -> String {
     let directory = tempfile::tempdir().expect("tempdir");
     let fixtures = directory.path().join("fixtures/contract");
     std::fs::create_dir_all(&fixtures).expect("fixtures directory");
@@ -39,7 +44,7 @@ sources = ["src/lib.rs"]
 trait_name = "Backend"
 super_trait = "Plugin"
 register_fn = "register_backend"
-unregister_fn = "unregister_backend"
+{unregister}
 
 {host_config}
 [crates.e2e]
@@ -264,7 +269,7 @@ public func registerBackend(_ backend: any SwiftBackendBridge) throws {{
     record("register \(backend.name)")
 }}
 
-public func unregisterBackend(_ name: String) throws {{
+public func removeBackend(_ name: String) throws {{
     registered = nil
     record("unregister \(name)")
 }}
@@ -471,4 +476,27 @@ fn kotlin_jvm_registers_a_java_stub_through_the_java_facade() {
         source.contains(".registerBackend(TestStubInvokesBackend())"),
         "{source}"
     );
+}
+
+#[test]
+fn teardown_calls_the_forwarder_named_by_unregister_fn() {
+    for (language, file) in [("swift", "ContractTests.swift"), ("node", "contract.test.ts")] {
+        let source = generate(language, file);
+        assert!(source.contains("removeBackend("), "{language}\n{source}");
+        assert!(!source.contains("unregisterBackend"), "{language}\n{source}");
+    }
+}
+
+/// No binding exports an unregister function when `unregister_fn` is unset.
+#[test]
+fn teardown_is_left_out_without_unregister_fn() {
+    for (language, file) in [
+        ("swift", "ContractTests.swift"),
+        ("node", "contract.test.ts"),
+        ("csharp", "ContractTests.cs"),
+    ] {
+        let source = generate_bridge(language, file, "", "");
+        assert!(!source.contains("nregisterBackend"), "{language}\n{source}");
+        assert!(!source.contains("removeBackend"), "{language}\n{source}");
+    }
 }

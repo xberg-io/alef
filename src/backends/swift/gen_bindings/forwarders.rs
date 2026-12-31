@@ -797,7 +797,7 @@ pub(super) fn render_async_forwarder(
 /// (`gen_rust_crate::plugin_inbound::inbound_externs`), or the forwarder calls a `RustBridge`
 /// symbol that does not exist. `SwiftBackend::trait_bridge_registration_surface` reports through
 /// this helper so the reference docs cannot name a forwarder Swift never declares. ~keep
-pub(super) fn swift_trait_forwarder_name(configured_fn: &str) -> String {
+pub(crate) fn swift_trait_forwarder_name(configured_fn: &str) -> String {
     configured_fn.to_lower_camel_case()
 }
 

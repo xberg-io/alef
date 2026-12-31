@@ -665,7 +665,7 @@ fn render_call(
 
     // For NAPI (Node.js) trait bridge tests, generate cleanup to dispose bridges
     let bridge_cleanup = if lang == "node" && has_trait_bridge {
-        extract_bridge_cleanup(&setup_lines)
+        extract_bridge_cleanup(&setup_lines, args, config)
     } else {
         String::new()
     };

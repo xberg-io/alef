@@ -1,7 +1,6 @@
 //! Unregister the stub backends a test registers, also when it fails or throws.
 
-use heck::ToUpperCamelCase;
-
+use crate::backends::swift::swift_trait_forwarder_name;
 use crate::core::config::{Language, ResolvedCrateConfig};
 use crate::e2e::codegen::{stub_returns, with_follow_up_steps};
 use crate::e2e::config::E2eConfig;
@@ -29,10 +28,10 @@ pub(super) fn deferred(
             let bridge = config
                 .trait_bridges_for(Language::Swift)
                 .find(|bridge| Some(&bridge.trait_name) == arg.trait_name.as_ref());
-            let Some(bridge) = bridge else {
+            let Some(unregister_fn) = bridge.and_then(|bridge| bridge.unregister_fn.as_deref()) else {
                 continue;
             };
-            let unregister = format!("unregister{}", bridge.trait_name.to_upper_camel_case());
+            let unregister = swift_trait_forwarder_name(unregister_fn);
             let name = escape_swift(&stub_returns::backend_name(&step));
             let line = format!("defer {{ try? {module_name}.{unregister}(\"{name}\") }}");
             if !lines.contains(&line) {

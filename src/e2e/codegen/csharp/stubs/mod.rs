@@ -386,7 +386,10 @@ pub(super) fn emit_test_backend_with_class_name(
     // pollutes subsequent tests in the same xUnit test run. Emit a cleanup unregister
     // keyed by the stub's Name property — same value we wrote into the stub above.
     let escaped_plugin_name = plugin_name.replace('\\', "\\\\").replace('"', "\\\"");
-    let teardown_block = format!("{class_name}.Unregister{trait_pascal}(\"{escaped_plugin_name}\");");
+    // The facade has no `Unregister<Trait>` without `unregister_fn`.
+    let teardown_block = trait_bridge.unregister_fn.as_ref().map_or_else(String::new, |_| {
+        format!("{class_name}.Unregister{trait_pascal}(\"{escaped_plugin_name}\");")
+    });
 
     TestBackendEmission {
         setup_block: setup,
