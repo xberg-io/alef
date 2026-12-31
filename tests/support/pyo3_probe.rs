@@ -60,7 +60,7 @@ pub(crate) fn run_installed(
     write(
         root,
         "core/Cargo.toml",
-        "[package]\nname='sample-core'\nversion='0.0.0'\nedition='2024'\n[features]\nextra=[]\n[dependencies]\nserde={version='1',features=['derive']}\nserde_json='1'\n",
+        "[package]\nname='sample-core'\nversion='0.0.0'\nedition='2024'\n[features]\nextra=[]\n[dependencies]\nserde={version='1',features=['derive']}\nserde_json='1'\nahash='0.8'\n",
     );
     write(root, "core/src/lib.rs", core_rs);
     let source = root.join("core/src/lib.rs");
@@ -72,7 +72,7 @@ pub(crate) fn run_installed(
         root,
         "py/Cargo.toml",
         &format!(
-            "[package]\nname='{name}-probe'\nversion='0.0.0'\nedition='2024'\n[dependencies]\nsample-core={{path='../core'}}\npyo3={{version='0.30',features=['auto-initialize']}}\nserde={{version='1',features=['derive']}}\nserde_json='1'\ntokio={{version='1',features=['rt-multi-thread']}}\npyo3-async-runtimes={{version='0.30',features=['tokio-runtime']}}\n[features]\nextra=['sample-core/extra']\n"
+            "[package]\nname='{name}-probe'\nversion='0.0.0'\nedition='2024'\n[dependencies]\nsample-core={{path='../core'}}\npyo3={{version='0.30',features=['auto-initialize']}}\nserde={{version='1',features=['derive']}}\nserde_json='1'\ntokio={{version='1',features=['rt-multi-thread']}}\npyo3-async-runtimes={{version='0.30',features=['tokio-runtime']}}\nahash='0.8'\n[features]\nextra=['sample-core/extra']\n"
         ),
     );
     let binding = &Pyo3Backend.generate_bindings(&api, &config).unwrap()[0].content;

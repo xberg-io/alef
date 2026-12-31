@@ -1,4 +1,7 @@
+use std::borrow::Cow;
 use std::collections::{BTreeMap, HashMap};
+
+use ahash::AHashMap;
 
 #[derive(Clone, Default, serde::Serialize, serde::Deserialize)]
 pub struct Retry {
@@ -62,4 +65,32 @@ pub fn tally_maybe(counts: Option<&BTreeMap<String, u32>>) -> u32 {
 
 pub fn tally_beside(limit: Option<u32>, counts: &BTreeMap<String, u32>, retry: Retry) -> u32 {
     tally_ordered(limit, counts) + retry.attempts
+}
+
+pub fn tally_hashed(counts: &AHashMap<String, u32>) -> u32 {
+    counts.values().sum()
+}
+
+pub fn tally_hashed_owned(counts: AHashMap<String, u32>) -> u32 {
+    counts.into_values().sum()
+}
+
+pub fn tally_hashed_maybe(counts: Option<&AHashMap<String, u32>>) -> u32 {
+    counts.map_or(0, |counts| counts.values().sum())
+}
+
+pub fn tally_hashed_after(limit: Option<u32>, counts: AHashMap<String, u32>) -> u32 {
+    counts.into_values().sum::<u32>().min(limit.unwrap_or(u32::MAX))
+}
+
+pub fn tally_interned(counts: &AHashMap<Cow<'static, str>, u32>) -> u32 {
+    counts.values().sum()
+}
+
+pub fn count_hashed(retries: &AHashMap<String, Retry>) -> u32 {
+    sum(retries.values())
+}
+
+pub fn count_interned(retries: HashMap<Cow<'static, str>, Retry>) -> u32 {
+    sum(retries.values())
 }

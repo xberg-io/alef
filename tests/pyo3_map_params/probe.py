@@ -41,3 +41,12 @@ for omitted in (_sample.tally, _sample.tally_ordered, _sample.tally_owned):
         assert "'counts' is required" in str(error), error
     else:
         raise AssertionError("an omitted required map was accepted")
+
+assert sample.tally_hashed(counts) == 5
+assert sample.tally_hashed_owned(counts) == 5
+assert sample.tally_hashed_maybe(counts) == 5
+assert sample.tally_hashed_maybe() == 0
+assert sample.tally_hashed_after(counts=counts) == 5
+assert sample.tally_interned(counts) == 5
+assert sample.count_hashed(retries) == 5
+assert sample.count_interned(retries) == 5

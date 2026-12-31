@@ -92,14 +92,9 @@ pub(crate) fn named_map_argument(p: &ParamDef, opaque_types: &AHashSet<String>, 
         "v.into()"
     };
     let collect = |map: &str| {
-        let kind = if p.map_is_btree {
-            "std::collections::BTreeMap"
-        } else if p.map_is_ahash {
-            "ahash::AHashMap"
-        } else {
-            "std::collections::HashMap"
-        };
-        format!("{map}.into_iter().map(|(k, v)| (k, {value})).collect::<{kind}<_, _>>()")
+        let key = if p.map_key_is_cow { "k.into()" } else { "k" };
+        let kind = core_map_kind(p);
+        format!("{map}.into_iter().map(|(k, v)| ({key}, {value})).collect::<{kind}<_, _>>()")
     };
     let borrow = match (p.is_ref, p.is_mut) {
         (true, true) => "&mut ",
@@ -123,18 +118,35 @@ pub(crate) fn named_map_argument(p: &ParamDef, opaque_types: &AHashSet<String>, 
     })
 }
 
-/// The argument for a map whose values cross as they are: collected into a `BTreeMap` where the
-/// core declares one, borrowed as it declares, and required where the signature promoted it.
+/// The map type the core function declares, where the binding holds a `HashMap<String, _>`.
+fn core_map_kind(p: &ParamDef) -> &'static str {
+    if p.map_is_btree {
+        "std::collections::BTreeMap"
+    } else if p.map_is_ahash {
+        "ahash::AHashMap"
+    } else {
+        "std::collections::HashMap"
+    }
+}
+
+/// The argument for a map whose values cross as they are: collected where the core declares
+/// another kind of map or key, borrowed as it declares, and required where the signature
+/// promoted it.
 fn plain_map_argument(p: &ParamDef, promoted: bool) -> String {
+    let collects = p.map_is_btree || p.map_is_ahash || p.map_key_is_cow;
     let to_core = |map: String| {
-        if p.map_is_btree {
-            format!("{map}.into_iter().collect::<std::collections::BTreeMap<_, _>>()")
-        } else {
-            map
+        if !collects {
+            return map;
         }
+        let keys = if p.map_key_is_cow {
+            ".map(|(k, v)| (k.into(), v))"
+        } else {
+            ""
+        };
+        format!("{map}.into_iter(){keys}.collect::<{}<_, _>>()", core_map_kind(p))
     };
     if p.optional && !promoted {
-        let mapped = if p.map_is_btree {
+        let mapped = if collects {
             format!("{}.map(|m| {})", p.name, to_core("m".to_string()))
         } else {
             p.name.clone()
