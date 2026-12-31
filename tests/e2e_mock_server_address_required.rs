@@ -193,6 +193,19 @@ fn elixir_address_arguments_raise_when_the_address_is_unset() {
 }
 
 #[test]
+fn java_url_lists_have_no_built_in_address() {
+    let out = suite(
+        &JavaCodegen,
+        "java",
+        ADDRESS_ARGS,
+        "",
+        address_fixture(serde_json::json!({})),
+    );
+    assert!(out.contains("String urlsBase = "), "{out}");
+    assert!(!out.contains("localhost:8000"), "{out}");
+}
+
+#[test]
 fn ruby_client_factories_raise_when_the_address_is_unset() {
     let factory = "[crates.e2e.call.overrides.ruby]\nclient_factory = \"create_client\"";
     for streaming in ["", "streaming = true\n"] {
