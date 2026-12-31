@@ -213,14 +213,7 @@ impl Backend for MagnusBackend {
             builder.add_import(&trait_path);
         }
 
-        let has_maps = api.types.iter().any(|t| {
-            t.fields
-                .iter()
-                .any(|f| matches!(&f.ty, crate::core::ir::TypeRef::Map(_, _)))
-        }) || api
-            .functions
-            .iter()
-            .any(|f| matches!(&f.return_type, crate::core::ir::TypeRef::Map(_, _)));
+        let has_maps = crate::codegen::generators::binding_helpers::api_has_maps(api);
         if has_maps {
             builder.add_import("std::collections::HashMap");
         }

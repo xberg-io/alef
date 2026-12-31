@@ -8,12 +8,15 @@ fn poly_toml(page: &str) -> String {
     let config_path = dir.path().join("alef.toml");
     std::fs::write(&config_path, "").expect("write config");
     std::fs::write(dir.path().join("guide.md"), page).expect("write page");
+    std::fs::write(dir.path().join("LICENSE"), "MIT License\n").expect("write licence");
     let raw: NewAlefConfig = toml::from_str(
         "[workspace]\nlanguages = [\"python\"]\n[[crates]]\nname = \"demo\"\nsources = [\"src/lib.rs\"]\n\
          [crates.package_metadata]\nlicense = \"MIT\"\n",
     )
     .expect("configuration");
-    let config = raw.resolve().expect("resolves").remove(0);
+    let mut config = raw.resolve().expect("resolves").remove(0);
+    // Without it the licence is looked up in the process working directory, which other tests change. ~keep
+    config.workspace_root = Some(dir.path().to_path_buf());
     scaffold(&ApiSurface::default(), &config, &[Language::Python], &config_path)
         .expect("scaffold")
         .into_iter()

@@ -510,7 +510,6 @@ pub(super) const TRAIT_METHOD_NAMES: &[&str] = &[
     "neg", "not", "index", "deref",
 ];
 
-pub(crate) use binding_helpers::named_map_argument;
 pub use binding_helpers::{
     can_auto_delegate_function_with_named_let_bindings, core_bytes_from_owned, gen_async_body, gen_call_args,
     gen_call_args_no_promote, gen_call_args_with_let_bindings, gen_call_args_with_let_bindings_json_str,
@@ -521,6 +520,7 @@ pub use binding_helpers::{
     gen_serde_let_bindings, gen_unimplemented_body, has_named_params, is_simple_non_opaque_param, wrap_return,
     wrap_return_with_mutex, wrap_return_with_mutex_mapped,
 };
+pub(crate) use binding_helpers::{map_values_argument, named_map_argument};
 pub use dto_coercion::{
     CoercibleShape, PYO3_DTO_COERCE_HELPER, coercible_payload, data_enum_needs_dto_coercion,
     pyo3_wire_schema_const_name,

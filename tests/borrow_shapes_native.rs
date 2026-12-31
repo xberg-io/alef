@@ -1,6 +1,7 @@
 //! Compile the binding crate each backend generates for functions and methods taking `&[&String]`,
 //! `&[&char]`, `&Vec<Struct>` and their `Option` and `&Vec` forms, and the PHP binding of unit enum returns.
 
+use alef::backends::dart::DartBackend;
 use alef::backends::extendr::ExtendrBackend;
 use alef::backends::magnus::MagnusBackend;
 use alef::backends::napi::NapiBackend;
@@ -41,11 +42,12 @@ fn generate_with(root: &Path, language: Language, backend: &dyn Backend, core: &
     write(
         &root.join("crates/sample-core/Cargo.toml"),
         "[package]\nname = \"sample-core\"\nversion = \"0.1.0\"\nedition = \"2024\"\n\
-         [dependencies]\nserde = { version = \"1\", features = [\"derive\"] }\n",
+         [dependencies]\nserde = { version = \"1\", features = [\"derive\"] }\n\
+         ahash = \"0.8\"\nserde_json = \"1\"\n",
     );
     let api = alef::extract::extractor::extract(&[source.as_path()], "sample_core", "0.1.0", None).expect("extracts");
     let raw: NewAlefConfig = toml::from_str(&format!(
-        "[workspace]\nlanguages = [\"python\", \"node\", \"ruby\", \"php\", \"wasm\", \"r\", \"elixir\"]\n\
+        "[workspace]\nlanguages = [\"python\", \"node\", \"ruby\", \"php\", \"wasm\", \"r\", \"elixir\", \"dart\"]\n\
          [[crates]]\nname = \"sample-core\"\nsources = [\"crates/sample-core/src/lib.rs\"]\n\
          [crates.package_metadata]\nauthors = [\"Sample Author\"]\nlicense = \"MIT\"\n{crate_config}",
     ))
@@ -72,7 +74,12 @@ fn generate_with(root: &Path, language: Language, backend: &dyn Backend, core: &
         }
     }
     assert_eq!(manifests.len(), 1, "{language:?}: {manifests:?}");
-    manifests.remove(0)
+    let manifest = manifests.remove(0);
+    if language == Language::Dart {
+        // flutter_rust_bridge_codegen writes this module; the bridge functions compile without it. ~keep
+        write(&manifest.with_file_name("src").join("frb_generated.rs"), "");
+    }
+    manifest
 }
 
 /// Every Rust source below `directory`, concatenated. Empty when it does not exist.
@@ -293,6 +300,42 @@ fn every_rust_binding_keeps_the_string_and_vector_borrows_it_can_lend() {
                 "{language:?} does not call {function}"
             );
         }
+    }
+}
+
+const AHASH_MAPS: &str = include_str!("fixtures/borrow_shapes/ahash_maps.rs");
+
+compiles_lifetimes! { AHASH_MAPS:
+    python_ahash_maps, Python, Pyo3Backend, None;
+    node_ahash_maps, Node, NapiBackend, None;
+    wasm_ahash_maps, Wasm, WasmBackend, Some("wasm32-unknown-unknown");
+    ruby_ahash_maps, Ruby, MagnusBackend, None;
+    php_ahash_maps, Php, PhpBackend, None;
+    r_ahash_maps, R, ExtendrBackend, None;
+    elixir_ahash_maps, Elixir, RustlerBackend, None;
+    dart_ahash_maps, Dart, DartBackend, None;
+}
+
+#[test]
+fn each_binding_converts_every_ahash_map_argument() {
+    // The fixture has ten callables. Ruby and PHP bind no static `detached`; R binds the free functions only.
+    let converting: [(Language, &dyn Backend, usize); 6] = [
+        (Language::Python, &Pyo3Backend, 10),
+        (Language::Ruby, &MagnusBackend, 9),
+        (Language::Php, &PhpBackend, 9),
+        (Language::R, &ExtendrBackend, 4),
+        (Language::Elixir, &RustlerBackend, 10),
+        (Language::Dart, &DartBackend, 10),
+    ];
+    for (language, backend, expected) in converting {
+        let root = tempfile::tempdir().expect("tempdir");
+        generate(root.path(), language, backend, AHASH_MAPS);
+        let binding = binding_sources(root.path());
+        let converted = binding.matches("(k.into(), v.into())").count();
+        assert!(
+            converted >= expected,
+            "{language:?}: {converted} of {expected}\n{binding}"
+        );
     }
 }
 
@@ -550,4 +593,53 @@ fn every_rust_binding_calls_each_constructor_and_omits_a_type_without_one() {
             assert!(!calls(name), "{language:?} lends {name}");
         }
     }
+}
+
+const MAPS: &str = include_str!("fixtures/borrow_shapes/maps.rs");
+
+compiles_lifetimes! { MAPS:
+    python_maps, Python, Pyo3Backend, None;
+    node_maps, Node, NapiBackend, None;
+    ruby_maps, Ruby, MagnusBackend, None;
+    php_maps, Php, PhpBackend, None;
+    wasm_maps, Wasm, WasmBackend, Some("wasm32-unknown-unknown");
+    r_maps, R, ExtendrBackend, None;
+    elixir_maps, Elixir, RustlerBackend, None;
+    dart_maps, Dart, DartBackend, None;
+}
+
+#[test]
+fn every_rust_binding_calls_each_free_function_taking_a_map() {
+    let names: Vec<&str> = MAPS
+        .lines()
+        .filter_map(|line| line.strip_prefix("pub fn "))
+        .filter_map(|line| line.split('(').next())
+        .collect();
+    assert_eq!(names.len(), 33, "{names:?}");
+    let mut all = backends().to_vec();
+    all.push((Language::Dart, &DartBackend));
+    for (language, backend) in all {
+        let root = tempfile::tempdir().expect("tempdir");
+        generate(root.path(), language, backend, MAPS);
+        let binding = binding_sources(root.path());
+        for name in &names {
+            assert!(
+                binding.contains(&format!("sample_core::{name}(")),
+                "{language:?} does not call {name}"
+            );
+        }
+    }
+}
+
+const ENUM_MAPS: &str = include_str!("fixtures/borrow_shapes/enum_maps.rs");
+
+compiles_lifetimes! { ENUM_MAPS:
+    python_enum_maps, Python, Pyo3Backend, None;
+    node_enum_maps, Node, NapiBackend, None;
+    ruby_enum_maps, Ruby, MagnusBackend, None;
+    php_enum_maps, Php, PhpBackend, None;
+    wasm_enum_maps, Wasm, WasmBackend, Some("wasm32-unknown-unknown");
+    r_enum_maps, R, ExtendrBackend, None;
+    elixir_enum_maps, Elixir, RustlerBackend, None;
+    dart_enum_maps, Dart, DartBackend, None;
 }

@@ -258,6 +258,9 @@ fn vec_call_arg(p: &ParamDef) -> String {
 }
 
 fn map_call_arg(p: &ParamDef) -> String {
+    if let Some(argument) = crate::codegen::generators::binding_helpers::map_argument(p, &p.name, false) {
+        return argument;
+    }
     if p.optional {
         if p.is_ref {
             format!("{}.as_ref()", p.name)

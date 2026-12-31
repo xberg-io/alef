@@ -1,10 +1,16 @@
 //! Which free functions the extendr binding exchanges as JSON text. The binding generator emits
 //! from this answer, and the R e2e generator reads it to know whether a result arrives as JSON.
 
+use crate::codegen::conversions::helpers::map_holds_named;
 use ahash::AHashSet;
 
 use crate::core::config::TraitBridgeConfig;
-use crate::core::ir::{EnumDef, FunctionDef, TypeDef, TypeRef};
+use crate::core::ir::{EnumDef, FunctionDef, ParamDef, TypeDef, TypeRef};
+
+/// Whether `param` is a map of named values, which a bridged function takes as JSON text.
+pub(super) fn is_json_map(param: &ParamDef) -> bool {
+    map_holds_named(&param.ty) && !param.sanitized && param.newtype_wrapper.is_none()
+}
 
 /// Opaque types a trait bridge hands around as a handle, which extendr cannot hold in a `Vec`.
 pub(super) fn arc_incompatible_opaque_types(types: &[TypeDef], bridges: &[TraitBridgeConfig]) -> AHashSet<String> {
@@ -88,7 +94,13 @@ impl<'a> JsonBridging<'a> {
                 && !self.incompatible_types.contains(n)
                 && self.types.iter().any(|t| !t.is_opaque && !t.is_trait && t.name == *n)
         };
+        // extendr converts no map of structs, so it arrives as JSON text. ~keep
+        let map = match ty {
+            TypeRef::Optional(inner) => inner.as_ref(),
+            other => other,
+        };
         self.native_incompatible(ty)
+            || map_holds_named(map)
             || match ty {
                 TypeRef::Named(n) => {
                     self.incompatible_types.contains(n.as_str())

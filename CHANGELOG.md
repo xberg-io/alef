@@ -55,6 +55,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - The generated Rust e2e crate allows Cargo's `unused_dependencies` lint, so it builds under Rust 1.100 with
   `build.warnings = "deny"`, as the generated binding crates already do.
+- The MkDocs `poly.toml` scaffold test no longer depends on the process working directory for its licence file.
+- Map parameters, on methods and free functions, required or `Option`, owned or borrowed, compile in the Python, Node,
+  Ruby, PHP, wasm, R, Elixir and Dart bindings: a `BTreeMap` or `AHashMap` is rebuilt from the host's map, a borrowed
+  map is lent, and `serde_json::Value` entries held as strings become JSON strings. PHP takes these as string maps.
+  Ruby, PHP and Elixir import `HashMap` when only a parameter or method uses a map (#1464).
+- Maps of structs or lists of structs compile as parameters in the Elixir, Dart, PHP, wasm and R bindings, and a
+  `&mut HashMap` parameter compiles in every one of these bindings; writes to it do not reach the caller. PHP takes a
+  map of objects as an array. R binds such a free function to JSON text (#1464).
+- PHP map parameters whose values are enums or lists of enums compile, as do Dart map parameters whose values are
+  enums or structs. The R documentation of a map passed as JSON text says so (#1464).
 - Swift services: `config(host:port:)` applies both and throws on failure, a rejected registration throws
   `ServiceError.registrationFailed`, a `String` registration argument no longer crashes, an unreadable handler reply
   is an error, and the handler bridge follows `dispatch_extra_params` (#1434).
