@@ -47,18 +47,8 @@ pub(super) fn emit_typed_test_backend(
     // correct for standalone e2e fixtures not tied to a specific crate namespace.
     let effective_nif_module = if nif_module.is_empty() { "Native" } else { nif_module };
 
-    // Derive the plugin name from the first argument's input field structure.
-    // For "register_document_extractor_trait_bridge" with input { extractor: { name: "test-extractor" } },
-    // we need to extract input.extractor.name.
-    // Pattern: fixture.input has a single key (the argument name), which is an object containing "name".
-    let plugin_name = fixture
-        .input
-        .as_object()
-        .and_then(|obj| obj.values().next()) // Get the first value (should be the argument object)
-        .and_then(|arg_obj| arg_obj.get("name"))
-        .and_then(|v| v.as_str())
-        .unwrap_or(&fixture.id)
-        .to_string();
+    // The registration and the teardown name the backend the same way. ~keep
+    let plugin_name = extract_backend_name_from_input(&fixture.input, &fixture.id);
 
     // Use a fully-qualified E2e.TestStubs namespace so the module name is unique
     // and well-scoped. Guard the definition with Code.ensure_loaded?/1 so that
@@ -219,6 +209,40 @@ pub(super) fn emit_typed_test_backend(
         type_imports: Vec::new(),
         teardown_block,
     }
+}
+
+/// Stub modules take their names from the fixture id, which every call of a fixture shares, so a
+/// `follow_up` call that registers gets names of its own.
+pub(super) fn name_step_stubs(source: &str, fixture: &crate::e2e::fixture::Fixture, step: usize) -> String {
+    use heck::ToUpperCamelCase;
+
+    let stub = format!("TestStub{}", fixture.id.to_upper_camel_case());
+    source.replace(&stub, &format!("{stub}Then{step}"))
+}
+
+/// Extract the backend name from fixture input for register_fn traits.
+///
+/// Looks for a "name" field at the root or nested one level deep,
+/// then falls back to the first string value encountered, then to the fallback.
+pub(super) fn extract_backend_name_from_input(input: &serde_json::Value, fallback: &str) -> String {
+    if let Some(obj) = input.as_object() {
+        if let Some(s) = obj.get("name").and_then(|v| v.as_str()) {
+            return s.to_string();
+        }
+        for v in obj.values() {
+            if let Some(inner) = v.as_object()
+                && let Some(s) = inner.get("name").and_then(|v| v.as_str())
+            {
+                return s.to_string();
+            }
+        }
+        for v in obj.values() {
+            if let Some(s) = v.as_str() {
+                return s.to_string();
+            }
+        }
+    }
+    fallback.to_string()
 }
 
 #[cfg(test)]
@@ -492,6 +516,21 @@ mod test_backend_tests {
                 .contains(&format!("{{:ok, {}}}", emission.arg_expr)),
             "setup_block must start GenServer and assign its PID to the arg_expr variable, got:\n{}",
             emission.setup_block
+        );
+    }
+
+    #[test]
+    fn elixir_stub_unregisters_the_name_it_registers_under() {
+        let mut bridge = make_trait_bridge("TestTrait");
+        bridge.unregister_fn = Some("unregister_test".to_string());
+        let mut fixture = make_fixture("my_test_fixture");
+        fixture.input = serde_json::json!({ "name": "top-backend", "backend": { "process": 1 } });
+
+        let emission = emit_test_backend(&bridge, &[], &fixture, "", "Sample");
+
+        assert_eq!(
+            emission.teardown_block,
+            "on_exit(fn -> Sample.unregister_test(\"top-backend\") end)\n"
         );
     }
 }

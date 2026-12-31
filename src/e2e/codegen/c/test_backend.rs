@@ -27,6 +27,15 @@ pub(super) fn vtable_name(fixture_id: &str) -> String {
     format!("alef_{}_vtable", sanitize_ident(fixture_id))
 }
 
+/// The id the stub of a fixture's `step`th call takes its symbols from: every call of a fixture
+/// shares its id, and the stubs are all at file scope. 0 is the main call.
+pub(super) fn stub_id(fixture_id: &str, step: usize) -> String {
+    match step {
+        0 => fixture_id.to_string(),
+        step => format!("{fixture_id}_then{step}"),
+    }
+}
+
 /// The name the stub registers under: `input.backend.name`, `input.name`, or `test-backend`.
 pub(super) fn backend_name(fixture: &Fixture) -> String {
     fixture
@@ -97,7 +106,8 @@ impl<'a> Stubs<'a> {
     /// it, and the unregistration still follows. ~keep
     fn append(&self, out: &mut String, definitions: &mut String, fixture: &Fixture) -> anyhow::Result<()> {
         let mut unregister = String::new();
-        for call_fixture in crate::e2e::codegen::follow_up::with_follow_up_steps(fixture) {
+        let calls = crate::e2e::codegen::follow_up::with_follow_up_steps(fixture);
+        for (step, mut call_fixture) in calls.enumerate() {
             let call = self.e2e_config.resolve_call_for_fixture(
                 call_fixture.call.as_deref(),
                 &call_fixture.id,
@@ -106,7 +116,9 @@ impl<'a> Stubs<'a> {
                 &call_fixture.input,
             );
             let prefix = effective_c_prefix(call, self.config);
-            for arg in call_fixture.resolved_args(call) {
+            let args = call_fixture.resolved_args(call).to_vec();
+            call_fixture.id = stub_id(&fixture.id, step);
+            for arg in &args {
                 if arg.arg_type != "test_backend" {
                     continue;
                 }

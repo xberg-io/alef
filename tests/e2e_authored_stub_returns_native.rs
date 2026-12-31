@@ -8,9 +8,19 @@ mod authored_stub_support;
 use std::path::Path;
 use std::process::Output;
 
-use authored_stub_support::{RECEIPT, available, generate, generate_files, receipt_methods, run, write};
+use authored_stub_support::{RECEIPT, available, generate, generate_files, generate_for, receipt_methods, run, write};
 
 const RECEIPT_TEXT: &str = "receipt from the stub";
+
+/// A follow-up call registers a second backend of the same trait, and the extraction reads it.
+const TWO_BACKENDS: &str = r#"{"id":"invokes_backend","description":"the second backend is called",
+  "call":"register_backend",
+  "input":{"backend":{"name":"test-backend","supports_language":true,"process_image":{"content":"first"}}},
+  "follow_up":[
+    {"call":"register_backend","input":{"backend":{"name":"second-backend","supports_language":true,
+      "process_image":{"content":"receipt from the stub"}}}},
+    {"call":"extract","input":{"path":"page.png"},
+     "assertions":[{"type":"equals","value":"receipt from the stub"}]}]}"#;
 
 /// The run passes against a binding that calls the backend, fails against one that never does,
 /// and unregisters the backend either way.
@@ -36,7 +46,16 @@ fn assert_receipt_and_teardown(tool: &str, source: &str, outcome: impl Fn(&Path,
 
 #[test]
 fn elixir_stub_returns_the_authored_receipt() {
-    let source = generate("elixir", "contract_test.exs");
+    assert_elixir_receipt(RECEIPT);
+}
+
+#[test]
+fn elixir_steps_that_register_get_stubs_of_their_own() {
+    assert_elixir_receipt(TWO_BACKENDS);
+}
+
+fn assert_elixir_receipt(fixture: &str) {
+    let source = generate_for("elixir", "contract_test.exs", fixture, receipt_methods(), &[]);
     if !available("elixir", &["--version"]) {
         return;
     }
@@ -376,7 +395,18 @@ void sample_free_string(char *value);
 #[test]
 #[cfg(unix)]
 fn c_stub_returns_the_authored_receipt() {
-    let files = generate_files("c", RECEIPT, receipt_methods(), &[]);
+    assert_c_receipt(RECEIPT);
+}
+
+#[test]
+#[cfg(unix)]
+fn c_steps_that_register_get_stubs_of_their_own() {
+    assert_c_receipt(TWO_BACKENDS);
+}
+
+#[cfg(unix)]
+fn assert_c_receipt(fixture: &str) {
+    let files = generate_files("c", fixture, receipt_methods(), &[]);
     let source = files
         .iter()
         .find(|(path, _)| path.ends_with("test_contract.c"))

@@ -65,7 +65,7 @@ fn python_stub_returns_the_authored_receipt() {
             "sample.py",
             &format!(
                 "registry = []\ndef register_backend(backend):\n    registry.append(backend)\n\
-                 def unregister_backend(name):\n    registry.clear()\n\
+                 def unregister_backend(name):\n    print('unregistered', name)\n\
                  def extract(path):\n    backend = registry[0]\n{body}"
             ),
         );
@@ -101,7 +101,7 @@ fn ruby_stub_returns_the_authored_receipt() {
             "sample.rb",
             &format!(
                 "module Sample\n  def self.register_backend(backend, *)\n    @backend = backend\n  end\n\
-                 def self.unregister_backend(_name)\n    @backend = nil\n  end\n\
+                 def self.unregister_backend(name)\n    puts \"unregistered #{{name}}\"\n  end\n\
                  def self.extract(_path)\n{body}\n  end\nend\n"
             ),
         );
@@ -114,7 +114,16 @@ fn ruby_stub_returns_the_authored_receipt() {
 
 #[test]
 fn node_stub_returns_the_authored_receipt() {
-    let source = generate("node", "contract.test.ts");
+    assert_typescript_receipt("node", "", "registry[0].processImage(null).content");
+}
+
+#[test]
+fn wasm_stub_returns_the_authored_receipt() {
+    assert_typescript_receipt("wasm", "Wasm", "JSON.parse(registry[0].processImage(null)).content");
+}
+
+fn assert_typescript_receipt(language: &str, prefix: &str, receipt: &str) {
+    let source = generate(language, "contract.test.ts");
     if !available("node", &["--version"]) {
         return;
     }
@@ -122,15 +131,14 @@ fn node_stub_returns_the_authored_receipt() {
         let directory = tempfile::tempdir().expect("tempdir");
         let root = directory.path();
         let body = if calls_backend {
-            "if (!registry[0].supportsLanguage('xx')) throw new Error('declined');\n\
-             return registry[0].processImage(null).content;"
+            format!("if (!registry[0].supportsLanguage('xx')) throw new Error('declined');\nreturn {receipt};")
         } else {
-            "return 'plain text';"
+            "return 'plain text';".to_string()
         };
         let sample = format!(
-            "const registry = [];\nexport const Document = null;\n\
+            "const registry = [];\nexport const {prefix}Document = null;\n\
              export function registerBackend(backend) {{ registry.push(backend); }}\n\
-             export function unregisterBackend() {{ registry.length = 0; }}\n\
+             export function unregisterBackend(name) {{ console.log(`unregistered ${{name}}`); }}\n\
              export function extract() {{ {body} }}\n"
         );
         write_node_project(root, &source, &sample, "");

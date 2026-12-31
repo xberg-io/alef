@@ -76,6 +76,11 @@ fn authored_expression(value: &serde_json::Value, method: &MethodDef) -> String 
     let literal = match (&method.return_type, value) {
         (TypeRef::String, Value::String(text)) if method.returns_ref => Some(format!("{text:?}")),
         (TypeRef::String, Value::String(text)) => Some(format!("{text:?}.to_string()")),
+        (TypeRef::Bytes, Value::String(text)) if method.returns_ref => Some(format!("{text:?}.as_bytes()")),
+        (TypeRef::Bytes, Value::String(text)) => Some(format!("{text:?}.as_bytes().to_vec()")),
+        (TypeRef::Optional(inner), Value::String(text)) if **inner == TypeRef::Bytes && !method.returns_ref => {
+            Some(format!("Some({text:?}.as_bytes().to_vec())"))
+        }
         (TypeRef::Primitive(PrimitiveType::Bool), Value::Bool(flag)) => Some(flag.to_string()),
         (TypeRef::Primitive(PrimitiveType::F32 | PrimitiveType::F64), Value::Number(number)) => {
             number.as_f64().map(|number| format!("{number:?}"))

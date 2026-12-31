@@ -136,6 +136,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - Elixir stubs no longer reply `{:ok, value}`, which the bridge cannot encode.
   - Zig compares an expected string with `expectEqualStrings` when the result is a plain value.
   - Ruby passes authored JSON-typed values as JSON text and runs teardown in `ensure`.
+  - Python, Node and WASM suites unregister their backends in `finally`, also after a failed assertion. Node and
+    WASM call the configured `unregister_fn` for any trait and any follow-up call; WASM suites never unregistered.
+  - A follow-up call that registers a backend gets its own C callbacks and vtable and its own Elixir modules.
+    Elixir unregisters the name it registered. Rust stubs return authored text for a bytes method.
 - Go, Java, C#, Zig, Swift and Kotlin E2E tests and snippets leave out, with a warning, a call the configured
   features compile out. The Kotlin JVM JNI bridge no longer declares externs for excluded types. Protocol fixtures, and a name an enabled method also has, are kept (#1450).
 - Extraction resolves a `Default` constant imported from another module or a sibling crate, integer arithmetic

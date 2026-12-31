@@ -215,7 +215,8 @@ pub fn run(root: &Path, tool: &str, arguments: &[&str]) -> Output {
         .unwrap_or_else(|error| panic!("run {tool}: {error}"))
 }
 
-/// The run passes against a binding that calls the backend and fails against one that never does.
+/// The run passes against a binding that calls the backend and fails against one that never does,
+/// and unregisters the backend either way.
 pub fn assert_receipt(tool: &str, source: &str, outcome: impl Fn(bool) -> Output) {
     for calls_backend in [true, false] {
         let output = outcome(calls_backend);
@@ -225,6 +226,10 @@ pub fn assert_receipt(tool: &str, source: &str, outcome: impl Fn(bool) -> Output
             String::from_utf8_lossy(&output.stderr)
         );
         assert_eq!(output.status.success(), calls_backend, "{tool}\n{report}\n{source}");
+        assert!(
+            report.contains("unregistered test-backend"),
+            "{tool}\n{report}\n{source}"
+        );
         if !calls_backend {
             assert!(report.contains("receipt from the stub"), "{tool}\n{report}");
         }

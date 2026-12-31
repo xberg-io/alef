@@ -5,7 +5,7 @@ use crate::e2e::escape::escape_elixir;
 use heck::ToSnakeCase;
 use std::collections::HashMap;
 
-use super::stubs::emit_typed_test_backend;
+use super::stubs::{emit_typed_test_backend, extract_backend_name_from_input};
 use super::values::json_to_elixir;
 
 mod typed_struct;
@@ -900,29 +900,4 @@ fn emit_tagged_enum_array(
         elements.push(format!("{{{variant_atom}, %{{{map_body}}}}}"));
     }
     format!("[{}]", elements.join(", "))
-}
-
-/// Extract the backend name from fixture input for register_fn traits.
-///
-/// Looks for a "name" field at the root or nested one level deep,
-/// then falls back to the first string value encountered, then to the fallback.
-fn extract_backend_name_from_input(input: &serde_json::Value, fallback: &str) -> String {
-    if let Some(obj) = input.as_object() {
-        if let Some(s) = obj.get("name").and_then(|v| v.as_str()) {
-            return s.to_string();
-        }
-        for v in obj.values() {
-            if let Some(inner) = v.as_object()
-                && let Some(s) = inner.get("name").and_then(|v| v.as_str())
-            {
-                return s.to_string();
-            }
-        }
-        for v in obj.values() {
-            if let Some(s) = v.as_str() {
-                return s.to_string();
-            }
-        }
-    }
-    fallback.to_string()
 }
