@@ -116,6 +116,8 @@ fn test_apply_serde_rename_all_camel_case() {
 #[test]
 fn test_gen_unit_enum_type_produces_type_string_and_const_block() {
     let enum_def = EnumDef {
+        serde_deny_unknown_fields: false,
+        serde_variant_field_aliases: Default::default(),
         is_non_exhaustive: false,
         name: "Status".to_string(),
         rust_path: String::new(),
@@ -205,6 +207,8 @@ fn test_gen_struct_type_emits_json_tags() {
 #[test]
 fn test_gen_data_enum_sealed_interface() {
     let enum_def = EnumDef {
+        serde_deny_unknown_fields: false,
+        serde_variant_field_aliases: Default::default(),
         is_non_exhaustive: false,
         name: "AuthConfig".to_string(),
         rust_path: String::new(),
@@ -511,6 +515,8 @@ fn test_gen_config_options_emitted_when_in_allowlist() {
 /// and one Vec<Named>, which routes to gen_passthrough_raw_message_enum.
 fn make_passthrough_enum() -> EnumDef {
     EnumDef {
+        serde_deny_unknown_fields: false,
+        serde_variant_field_aliases: Default::default(),
         is_non_exhaustive: false,
         name: "AssistantContent".to_string(),
         rust_path: String::new(),
@@ -632,6 +638,8 @@ fn make_unit_variant(name: &str, serde_rename: Option<&str>) -> EnumVariant {
 
 fn make_unit_enum(name: &str, rename_all: Option<&str>, variants: Vec<EnumVariant>) -> EnumDef {
     EnumDef {
+        serde_deny_unknown_fields: false,
+        serde_variant_field_aliases: Default::default(),
         is_non_exhaustive: false,
         name: name.to_string(),
         rust_path: String::new(),
@@ -746,6 +754,8 @@ fn make_tuple_variant(name: &str, serde_rename: Option<&str>) -> EnumVariant {
 
 fn make_newtype_tuple_enum(name: &str, rename_all: Option<&str>, variants: Vec<EnumVariant>) -> EnumDef {
     EnumDef {
+        serde_deny_unknown_fields: false,
+        serde_variant_field_aliases: Default::default(),
         is_non_exhaustive: false,
         name: name.to_string(),
         rust_path: String::new(),
@@ -1239,6 +1249,8 @@ fn gen_data_enum_sealed_interface_doc_lists_all_variants_with_go_casing() {
         version: Default::default(),
     };
     let enum_def = EnumDef {
+        serde_deny_unknown_fields: false,
+        serde_variant_field_aliases: Default::default(),
         is_non_exhaustive: false,
         name: "ContentPart".to_string(),
         rust_path: String::new(),
@@ -1680,6 +1692,8 @@ fn gen_data_enum_type_externally_tagged_round_trip_matches_serde_wire_shape() {
     );
 
     let enum_def = EnumDef {
+        serde_deny_unknown_fields: false,
+        serde_variant_field_aliases: Default::default(),
         is_non_exhaustive: false,
         name: "AuthConfig".to_string(),
         rust_path: String::new(),

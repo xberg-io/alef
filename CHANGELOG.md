@@ -110,6 +110,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   in a constant, and a constant array turned into a `Vec`. A constant whose `cfg` variants differ stays
   unresolved, as do another type's associated constant and a shift that loses bits. Modules that glob re-export
   each other no longer hang extraction, nor leave a constant unresolved depending on what was read first (#1423).
+- Swift: the `Codable` conformance of a data enum reads and writes the fields of an externally tagged struct variant
+  under `rename_all_fields`, and accepts `serde(alias)` names of variant fields (#1455).
+- Kotlin: the fields of a sealed struct variant carry their `serde(rename)` and `rename_all_fields` wire names, as do
+  names such as `kClusters` that Jackson would mangle, and a flattened map is read as extra properties (#1462).
+- Dart (`ffi` style): optional `bool`, numeric, `Duration`, `char` and string arguments, and `bool` arguments, match the
+  C signatures, as do `bool`, `u64`, `Duration` and `char` returns (#1410).
+- Dart (`ffi` style): a package without data classes no longer needs `build_runner` (#1410).
+- Dart (`ffi` style): the library is loaded by absolute path from `{PREFIX}_LIB_DIR`, the package's
+  `lib/src/native/<os>-<arch>/` or the executable's directory when one holds it, since a hardened macOS Dart VM refuses
+  a bare name (#1410).
 - Dart e2e tests pass `dart analyze` with trait-bridge stubs: a numeric vector return is a typed list,
   an optional parameter is nullable, `Uint64List` comes from flutter_rust_bridge and `dart:typed_data` is imported
   only when used. Error field checks compare `u64` and `usize` values as `BigInt`.
@@ -293,7 +303,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Every Rust binding: `&[&String]` and `&[&char]` parameters, their `Option` and `&Vec` forms, compile (#1368).
 - PHP: a `&Vec<Struct>` parameter compiles (#1368).
 - PHP: a function or method returning a unit enum no longer requires `Debug`, and one without serde no longer requires
-  `Serialize` (#1381). Data enums are unchanged.
+  `Serialize` (#1381).
 - PHP: a `&[Enum]` or `Vec<Enum>` parameter compiles; each value is decoded as a single enum parameter is.
 - Python, Node, Ruby, PHP, Elixir, WebAssembly and R: `&[&T]`, `&[Box<T>]`, `&[Arc<T>]`, `&Box<T>`, `&Arc<T>`,
   `&Option<T>`, `Option<&Vec<T>>` and the `Option` forms of these, where `T` is a struct or enum, compile (#1368).
@@ -314,7 +324,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `System.Collections.Generic`, `System.Linq` and `System.Text.Json` when only inline arguments need them (#1394).
 - `alef all` validates the Rust call module and function that the generated tests import (#1379).
 - Generated e2e tests and snippets no longer declare `result` twice when a fixture argument is also named `result`
-  (#1387).
+  (#1387, #1451).
 - Dart e2e tests and snippets pass a typed `config` object by name when the wrapper declares `{T? config}` (#1393).
 - Dart e2e builds `u64` and `usize` lists as `Uint64List` with `BigInt` elements, opaque methods returning `Option` or
   `Vec` of widened integers convert them, and the Dart API docs show `BigInt` for `u64`.
@@ -399,6 +409,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Breaking** (Go): an error is returned as the Go type of the Rust error that raised it, not always as the crate's main
   error type, so `errors.As` and `errors.Is` work for every declared error (#1443). The FFI crate exports
   `<prefix>_last_error_type` for this: regenerate and rebuild it together with the Go package.
+- **Breaking** (every binding): a variant's own `serde(rename_all)` cases its field names instead of being read as the
+  variant's name (#1455). Migration: a tag or NAPI tuple property named after the rule now takes the variant name, so
+  regenerate and rename its uses.
+- **Breaking** (Swift): the `Codable` decoder of a data enum with `serde(deny_unknown_fields)` throws for a key the
+  Rust enum rejects instead of dropping it. List the enum in `[crates.swift] lenient_serde_types` to keep ignoring
+  unknown keys (#1455).
+- **Breaking** (Rust API): `EnumDef` gains the public fields `serde_deny_unknown_fields` and
+  `serde_variant_field_aliases` (#1455).
+- **Breaking** (Dart, `ffi` style): an optional integer argument outside the range of its C type, or equal to the value
+  that means absent, throws `RangeError` instead of being truncated (#1410).
+- **Breaking** (PHP): a function or method returning an externally tagged data enum with serde returns its serde JSON, as `Option` and
+  `Vec` returns already did, and needs no `Debug` (#1412).
 - **Breaking** (Rust API): `SerdeDeserializationPolicy` gains the public fields `static_borrow_fields` (#1323),
   `unassignable_fields` (#1325), `opaque_fields` (#1367), and `wrapped_value_fields` (#1325). Migration: end a struct literal with `..Default::default()`.
 - **Breaking** (Rust API): `PackageMetadataConfig` gains the public field `notice_files`, `DocsOnly` gains

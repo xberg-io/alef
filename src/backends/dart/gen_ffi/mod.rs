@@ -6,6 +6,8 @@ mod components;
 mod enum_declaration_parity_tests;
 mod error_helpers;
 mod functions;
+#[cfg(test)]
+mod native_call_tests;
 mod result_presence;
 mod type_map;
 mod types;
@@ -38,11 +40,19 @@ pub(crate) fn emit(api: &ApiSurface, config: &ResolvedCrateConfig) -> anyhow::Re
     let error_code_symbol = c_consumer::last_error_code_symbol(&prefix);
     let error_context_symbol = c_consumer::last_error_context_symbol(&prefix);
 
-    let mut content = String::new();
-    let header = ffi_file_header(config, &module_name);
-    content.push_str(&header);
+    let mut declarations = String::new();
+    emit_declarations(
+        api,
+        config,
+        &prefix,
+        &free_symbol,
+        &error_code_symbol,
+        &mut declarations,
+    );
 
-    emit_lib_loader(&lib_name, &mut content);
+    let mut content = ffi_file_header(config, &module_name, declarations.contains("@freezed"));
+    let lib_dir_variable = format!("{}_LIB_DIR", prefix.to_uppercase());
+    emit_lib_loader(&lib_name, &config.dart_pubspec_name(), &lib_dir_variable, &mut content);
 
     emit_error_helpers(
         &prefix,
@@ -55,7 +65,7 @@ pub(crate) fn emit(api: &ApiSurface, config: &ResolvedCrateConfig) -> anyhow::Re
         components::emit(&prefix, &mut content);
     }
 
-    emit_declarations(api, config, &prefix, &free_symbol, &error_code_symbol, &mut content);
+    content.push_str(&declarations);
     support_bytes(&mut content);
     support_arguments(&mut content);
 
@@ -96,11 +106,13 @@ pub(crate) fn emit(api: &ApiSurface, config: &ResolvedCrateConfig) -> anyhow::Re
     ])
 }
 
-fn ffi_file_header(config: &ResolvedCrateConfig, module_name: &str) -> String {
+/// `freezed` adds the `part` directives, which make the package need `build_runner`.
+fn ffi_file_header(config: &ResolvedCrateConfig, module_name: &str, freezed: bool) -> String {
     let mut header = crate::backends::dart::template_env::render(
         "dart_ffi_file_header.jinja",
         crate::alef_context! {
             module_name => module_name,
+            freezed => freezed,
         },
     );
     if !config.components.is_empty() {
@@ -116,12 +128,6 @@ fn support_arguments(content: &mut String) {
         content.push_str(&crate::backends::dart::template_env::render(
             "dart_ffi_unsigned_argument.jinja",
             crate::alef_context! { optional },
-        ));
-    }
-    if content.contains("_alefOptional<") {
-        content.push_str(&crate::backends::dart::template_env::render(
-            "dart_ffi_optional_argument.jinja",
-            crate::alef_context! {},
         ));
     }
 }
@@ -203,13 +209,13 @@ fn emit_declarations(
     }
 }
 
-/// Emit the private `_lib` singleton and `_libraryPath()` helper.
-fn emit_lib_loader(lib_name: &str, out: &mut String) {
+/// Emit the private `_lib` singleton and the helpers that locate the native library.
+fn emit_lib_loader(lib_name: &str, package_name: &str, lib_dir_variable: &str, out: &mut String) {
     out.push_str("/// Private singleton: the loaded native library.\n");
     out.push_str("final DynamicLibrary _lib = DynamicLibrary.open(_libraryPath());\n\n");
 
-    out.push_str("/// Resolve the platform-specific path for the native shared library.\n");
-    out.push_str("String _libraryPath() {\n");
+    out.push_str("/// The platform-specific file name of the native shared library.\n");
+    out.push_str("String _libraryName() {\n");
     out.push_str("  if (Platform.isMacOS) {\n");
     out.push_str(&crate::backends::dart::template_env::render(
         "ffi_lib_path_macos_return.jinja",
@@ -233,6 +239,13 @@ fn emit_lib_loader(lib_name: &str, out: &mut String) {
     ));
     out.push_str("  }\n");
     out.push_str("}\n\n");
+    out.push_str(&crate::backends::dart::template_env::render(
+        "ffi_library_path.jinja",
+        crate::alef_context! {
+            package_name => package_name,
+            lib_dir_variable => lib_dir_variable,
+        },
+    ));
 }
 
 #[cfg(test)]
@@ -242,7 +255,7 @@ mod tests {
     #[test]
     fn lib_loader_contains_platform_branches() {
         let mut out = String::new();
-        emit_lib_loader("my_lib", &mut out);
+        emit_lib_loader("my_lib", "my_package", "MY_LIB_DIR", &mut out);
         assert!(out.contains("Platform.isMacOS"), "missing macOS branch");
         assert!(out.contains("Platform.isWindows"), "missing Windows branch");
         assert!(out.contains("libmy_lib.dylib"), "missing dylib");

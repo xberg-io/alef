@@ -107,11 +107,13 @@ pub(super) fn generate_bindings(api: &ApiSurface, config: &ResolvedCrateConfig) 
         .cloned()
         .collect();
 
-    // Only a plain unit enum with serde serializes to a string; `variant_names` covers the others. ~keep
+    // A plain unit enum with serde serializes to its variant string and a data enum with serde to
+    // JSON; `variant_names` covers the others. ~keep
     let debug_enum_names: AHashSet<String> = api
         .enums
         .iter()
         .filter(|e| all_string_enums.contains(&e.name) && !serializes_as_variant_string(e))
+        .filter(|e| !(e.has_serde && json_string_enum_names.contains(&e.name)))
         .map(|e| e.name.clone())
         .collect();
 
@@ -466,10 +468,13 @@ pub(super) fn generate_bindings(api: &ApiSurface, config: &ResolvedCrateConfig) 
     }
     for enum_def in &api.enums {
         let is_host_enum = crate::codegen::cfg::is_host_owned_rust_path(&core_import, &enum_def.rust_path);
-        // Only a returned enum is named, and a data enum, whose name needs `Debug`, only when it is
-        // returned by itself: an `Option` or `Vec` of one is written as JSON. ~keep
+        // Only a returned enum is named. A data enum, whose name needs `Debug`, is named only without
+        // serde and returned by itself: with serde, or in an `Option` or `Vec`, it is written as JSON. ~keep
         let unit = !mapper.json_string_enum_names.contains(&enum_def.name);
-        if mapper.enum_names.contains(&enum_def.name) && returns_enum(api, &enum_def.name, unit) {
+        if mapper.enum_names.contains(&enum_def.name)
+            && (unit || !enum_def.has_serde)
+            && returns_enum(api, &enum_def.name, unit)
+        {
             let serialize = enum_def.has_serde || derives_serialize(api, enum_def);
             builder.add_item(&variant_name_impl(
                 enum_def,

@@ -34,6 +34,7 @@ mod owned_returns;
 pub mod plugin_marshal;
 pub mod service_api;
 mod streaming;
+mod strict_enum;
 mod struct_references;
 mod text_value_accessors;
 pub mod trait_bridge;

@@ -183,6 +183,8 @@ fn tagged_enum_api_surface_page_action() -> crate::core::ir::EnumDef {
     use crate::core::ir::{EnumDef, EnumVariant, FieldDef, PrimitiveType, TypeRef};
 
     EnumDef {
+        serde_deny_unknown_fields: false,
+        serde_variant_field_aliases: Default::default(),
         is_non_exhaustive: false,
         is_clone: false,
         name: "PageAction".to_string(),

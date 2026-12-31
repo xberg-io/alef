@@ -2,7 +2,7 @@
         case {{ tag_ident }} = "{{ tag_wire }}"
 {{ coding_key_cases }}    }
 
-    public init(from decoder: Decoder) throws {
+{{ strict_members }}    public init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         let type = try container.decode(String.self, forKey: .{{ tag_ident }})
         switch type {

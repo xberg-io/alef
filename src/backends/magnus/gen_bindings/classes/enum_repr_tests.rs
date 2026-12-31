@@ -337,6 +337,8 @@ use crate::core::ir::MethodDef;
 
 fn shape_enum() -> EnumDef {
     EnumDef {
+        serde_deny_unknown_fields: false,
+        serde_variant_field_aliases: Default::default(),
         is_non_exhaustive: false,
         name: "Shape".to_string(),
         rust_path: "test_lib::Shape".to_string(),
@@ -390,6 +392,8 @@ fn variant_constructors_emit_singleton_per_struct_variant() {
 #[test]
 fn variant_constructors_use_serde_shaped_named_field_type() {
     let def = EnumDef {
+        serde_deny_unknown_fields: false,
+        serde_variant_field_aliases: Default::default(),
         is_non_exhaustive: false,
         name: "Wrapper".to_string(),
         rust_path: "test_lib::Wrapper".to_string(),

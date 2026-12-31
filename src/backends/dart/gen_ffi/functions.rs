@@ -1,11 +1,12 @@
 use crate::codegen::naming::{PublicIdentifierKind, public_host_identifier};
 use crate::core::config::Language;
-use crate::core::ir::{FunctionDef, ParamDef, PrimitiveType, TypeRef};
+use crate::core::ir::{FunctionDef, ParamDef, TypeRef};
 
 use super::result_presence::{PrimarySignature, emit_presence_lookup, indent_fragment, presence_gate};
 use super::type_map::{
-    absent_value, call_arg_name, dart_callable_return, dart_callable_type, dart_param_name, dart_public_return,
-    dart_wrapper_param, native_param_type, native_return_type, optional_scalar, unsigned_param, unwrap_return_expr,
+    argument_check, call_arg_name, dart_callable_return, dart_callable_type, dart_param_name, dart_public_return,
+    dart_wrapper_param, is_string_param, native_param_type, native_return_type, param_shape, unsigned_param,
+    unwrap_return_expr,
 };
 
 /// Emit a Dart function that resolves its C symbol via `_lib.lookupFunction`.
@@ -114,7 +115,7 @@ pub(super) fn emit_function(
         },
     ));
 
-    emit_params_setup(&f.params, out);
+    emit_param_setup(&f.params, out);
 
     let call_args: Vec<String> = f.params.iter().map(call_arg_name).collect();
     let call_args_str = call_args.join(", ");
@@ -165,9 +166,13 @@ pub(super) fn emit_function(
     out.push_str("}\n");
 }
 
-/// Range-check the unsigned arguments and encode the optional numbers, then allocate the native strings: a refused argument must
-/// not leave an allocation behind.
-fn emit_params_setup(params: &[ParamDef], out: &mut String) {
+/// Refuse out-of-range arguments, converting each `BigInt` on the way, then allocate a native UTF-8
+/// string for each string parameter. Every check comes first, so a refusal leaks nothing.
+fn emit_param_setup(params: &[ParamDef], out: &mut String) {
+    use crate::backends::dart::template_env;
+    for check in params.iter().filter_map(argument_check) {
+        out.push_str(&check);
+    }
     for p in params {
         if let Some((bits, optional)) = unsigned_param(p) {
             let name = dart_param_name(&p.name);
@@ -177,55 +182,31 @@ fn emit_params_setup(params: &[ParamDef], out: &mut String) {
                 "_alefUnsigned"
             };
             out.push_str(&format!("  final {name}Native = {check}({name}, '{name}', {bits});\n"));
-        } else if let Some(prim) = optional_scalar(p) {
-            let name = dart_param_name(&p.name);
-            let absent = absent_value(prim);
-            let value = match prim {
-                PrimitiveType::Bool => format!("{name} == null ? {absent} : ({name} ? 1 : 0)"),
-                PrimitiveType::F32 | PrimitiveType::F64 => format!("_alefOptional<double>({name}, '{name}', {absent})"),
-                _ => format!("_alefOptional<int>({name}, '{name}', {absent})"),
-            };
-            out.push_str(&format!("  final {name}Native = {value};\n"));
         }
     }
-    for p in params {
-        emit_param_alloc(p, out);
-    }
-}
-
-/// Allocate a native UTF-8 string for a string/path parameter.
-fn emit_param_alloc(p: &ParamDef, out: &mut String) {
-    use crate::backends::dart::template_env;
-    let name = dart_param_name(&p.name);
-    match &p.ty {
-        TypeRef::String | TypeRef::Path | TypeRef::Json | TypeRef::Vec(_) | TypeRef::Map(_, _) => {
-            out.push_str(&template_env::render(
-                "ffi_param_alloc_string.jinja",
-                crate::alef_context! {
-                    name => name.as_str(),
-                },
-            ));
-        }
-        _ => {}
+    for p in params.iter().filter(|p| is_string_param(p)) {
+        let name = dart_param_name(&p.name);
+        out.push_str(&template_env::render(
+            "ffi_param_alloc_string.jinja",
+            crate::alef_context! {
+                name => name.as_str(),
+                optional => param_shape(p).1,
+            },
+        ));
     }
 }
 
 /// Free all previously allocated native strings.
 fn emit_param_free_all(params: &[ParamDef], out: &mut String) {
     use crate::backends::dart::template_env;
-    for p in params {
+    for p in params.iter().filter(|p| is_string_param(p)) {
         let name = dart_param_name(&p.name);
-        match &p.ty {
-            TypeRef::String | TypeRef::Path | TypeRef::Json | TypeRef::Vec(_) | TypeRef::Map(_, _) => {
-                out.push_str(&template_env::render(
-                    "ffi_param_free_string.jinja",
-                    crate::alef_context! {
-                        name => name.as_str(),
-                    },
-                ));
-            }
-            _ => {}
-        }
+        out.push_str(&template_env::render(
+            "ffi_param_free_string.jinja",
+            crate::alef_context! {
+                name => name.as_str(),
+            },
+        ));
     }
 }
 
@@ -322,7 +303,7 @@ fn emit_capsule_function(
         },
     ));
 
-    emit_params_setup(&f.params, out);
+    emit_param_setup(&f.params, out);
 
     let call_args: Vec<String> = f.params.iter().map(call_arg_name).collect();
     let call_args_str = call_args.join(", ");

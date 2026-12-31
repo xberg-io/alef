@@ -188,26 +188,28 @@ fn param_def_field_coverage_witness(value: ParamDef) {
 fn enum_def_field_coverage_witness(value: EnumDef) {
     let EnumDef {
         is_non_exhaustive: _,
-        name: _,                     // identifier; every backend reads it directly
-        rust_path: _,                // qualified path for From/Into codegen
-        original_rust_path: _,       // From-impl target when core_import re-exports
-        variants: _,                 // drives the whole variant codegen loop
-        methods: _,                  // extraction bookkeeping only; no backend forwards this into codegen ~keep
-        doc: _,                      // doc-comment emission
-        cfg: _,                      // conditional `#[cfg]` propagation
-        is_copy: _,                  // gates Copy-vs-clone (avoids clippy::clone_on_copy)
-        is_clone: _,                 // gates Clone eligibility for core-typed carried fields
-        has_serde: _,                // gates Codable/serde-bridge conformance emission
-        has_default: _,              // gates delegating `impl Default` emission
-        serde_tag: _,                // internally-tagged enum property name
-        serde_content: _,            // adjacently-tagged enum payload property name
-        serde_untagged: _,           // untagged-enum handling
-        serde_rename_all: _,         // variant renaming strategy
-        rename_all_fields: _,        // struct-variant field renaming strategy; independent of serde_rename_all
-        binding_excluded: _,         // excludes the enum from generated surfaces
-        binding_exclusion_reason: _, // diagnostics only; deliberately not codegen input
-        excluded_variants: _,        // retained so exhaustive Rust matches emit unreachable!()
-        version: _,                  // since/deprecated annotation emission
+        name: _,                        // identifier; every backend reads it directly
+        rust_path: _,                   // qualified path for From/Into codegen
+        original_rust_path: _,          // From-impl target when core_import re-exports
+        variants: _,                    // drives the whole variant codegen loop
+        methods: _,                     // extraction bookkeeping only; no backend forwards this into codegen ~keep
+        doc: _,                         // doc-comment emission
+        cfg: _,                         // conditional `#[cfg]` propagation
+        is_copy: _,                     // gates Copy-vs-clone (avoids clippy::clone_on_copy)
+        is_clone: _,                    // gates Clone eligibility for core-typed carried fields
+        serde_deny_unknown_fields: _,   // Swift decoders reject undeclared keys
+        serde_variant_field_aliases: _, // Swift decoders accept declared aliases
+        has_serde: _,                   // gates Codable/serde-bridge conformance emission
+        has_default: _,                 // gates delegating `impl Default` emission
+        serde_tag: _,                   // internally-tagged enum property name
+        serde_content: _,               // adjacently-tagged enum payload property name
+        serde_untagged: _,              // untagged-enum handling
+        serde_rename_all: _,            // variant renaming strategy
+        rename_all_fields: _,           // struct-variant field renaming strategy; independent of serde_rename_all
+        binding_excluded: _,            // excludes the enum from generated surfaces
+        binding_exclusion_reason: _,    // diagnostics only; deliberately not codegen input
+        excluded_variants: _,           // retained so exhaustive Rust matches emit unreachable!()
+        version: _,                     // since/deprecated annotation emission
     } = value;
 }
 
