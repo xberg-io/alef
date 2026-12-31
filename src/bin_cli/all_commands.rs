@@ -862,13 +862,7 @@ pub(crate) fn handle(command: Commands, context: &DispatchContext) -> Result<Opt
                 && e2e_stage_error.is_none()
                 && readme_stage_error.is_none()
                 && docs_stage_error.is_none();
-            fresh_orphans.finish(
-                &crates_to_process,
-                config_path,
-                &base_dir,
-                &refusals.refused_paths,
-                stages_succeeded,
-            )?;
+            fresh_orphans.finish(&crates_to_process, config_path, &base_dir, &refusals, stages_succeeded)?;
 
             pipeline::install_poly_hooks(&base_dir);
 

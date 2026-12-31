@@ -163,9 +163,9 @@ impl WriteReport {
     /// public API, scaffolding — each returning its own report. The refusal summary is a
     /// run-level fact addressed to an operator, so reporting per phase understates it: the
     /// reader works the list they were shown and is left with the refusals from every other
-    /// phase, unlisted and with no remaining signal that they exist. Only `refused_paths`
-    /// merges; the changed and expected sets stay per-phase because their counts are reported
-    /// per phase and summing them would double-count a path two phases both intended.
+    /// phase, unlisted and with no remaining signal that they exist. The expected set stays
+    /// per-phase; `changed_paths` merges as the run's record of what it wrote, and the changed
+    /// count is still reported per phase.
     ///
     /// Folds BOTH not-written sets -- refusals and declared user-owned skips -- through this
     /// one call rather than adding a second method beside it, so the ~13 `absorb_unwritten`
@@ -176,6 +176,7 @@ impl WriteReport {
     /// the same reason and in the same call: a per-phase split of the refusal tally would let
     /// one phase's stale withheld content vanish from the run-level report. ~keep
     pub fn absorb_unwritten(&mut self, other: &WriteReport) {
+        self.changed_paths.extend(other.changed_paths.iter().cloned());
         self.refused_paths.extend(other.refused_paths.iter().cloned());
         self.refused_drifted_paths
             .extend(other.refused_drifted_paths.iter().cloned());
