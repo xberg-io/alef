@@ -219,12 +219,15 @@ pub(super) fn insert_unregister_defers(
     if defers.is_empty() {
         return;
     }
-    let Some(header) = out[start..].find("test \"").map(|at| start + at) else {
-        return;
-    };
-    let Some(body) = out[header..].find('\n').map(|at| header + at + 1) else {
-        return;
-    };
+    let body = out[start..]
+        .find("test \"")
+        .and_then(|header| out[start + header..].find('\n').map(|end| start + header + end + 1))
+        .unwrap_or_else(|| {
+            panic!(
+                "fixture `{}`: cannot emit the unregistration of its backends, no test body was rendered",
+                fixture.id
+            )
+        });
     out.insert_str(body, &defers.concat());
 }
 

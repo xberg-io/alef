@@ -12,8 +12,8 @@ use crate::e2e::fixture::Fixture;
 pub(crate) const ISOLATED_TEST_ENV: &str = "ALEF_ISOLATED_TEST";
 
 /// Whether running `fixture`, or one of its follow-up steps, clears a plugin registry: it calls
-/// a bridge's `clear_fn`, or it registers a backend in a suite whose teardown clears the
-/// registry (Dart and Go; the others unregister only what they added).
+/// a bridge's `clear_fn`, or (Dart and Go) it registers a backend that no `unregister_fn` can
+/// remove, which would otherwise stay registered for the rest of the suite.
 pub(crate) fn clears_a_registry(
     fixture: &Fixture,
     e2e_config: &E2eConfig,
@@ -21,7 +21,7 @@ pub(crate) fn clears_a_registry(
     language: Language,
     lang: &str,
 ) -> bool {
-    let teardown_clears = matches!(language, Language::Dart | Language::Go);
+    let shares_registrations = matches!(language, Language::Dart | Language::Go);
     std::iter::once(fixture.clone())
         .chain(fixture.follow_up_fixtures())
         .any(|step| {
@@ -36,11 +36,12 @@ pub(crate) fn clears_a_registry(
                 let clears = bridge.clear_fn.as_deref().is_some_and(|clear| {
                     step.call.as_deref() == Some(clear) || call.core_lookup_name(lang).as_deref() == Some(clear)
                 });
-                let registers = bridge
-                    .register_fn
-                    .as_deref()
-                    .is_some_and(|register| step.id.contains(register));
-                clears || teardown_clears && registers
+                let leaves_registered = bridge.unregister_fn.is_none()
+                    && bridge
+                        .register_fn
+                        .as_deref()
+                        .is_some_and(|register| step.id.contains(register));
+                clears || shares_registrations && leaves_registered
             })
         })
 }

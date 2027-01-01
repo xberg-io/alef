@@ -24,7 +24,11 @@ pub(super) fn deferred(
             &step.tags,
             &step.input,
         );
-        for arg in call.args.iter().filter(|arg| arg.arg_type == "test_backend") {
+        for arg in step
+            .resolved_args(call)
+            .iter()
+            .filter(|arg| arg.arg_type == "test_backend")
+        {
             let bridge = config
                 .trait_bridges_for(Language::Swift)
                 .find(|bridge| Some(&bridge.trait_name) == arg.trait_name.as_ref());

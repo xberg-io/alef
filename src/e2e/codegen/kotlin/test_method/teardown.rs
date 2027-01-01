@@ -22,7 +22,11 @@ pub(super) fn statements(
             &step.tags,
             &step.input,
         );
-        for arg in call.args.iter().filter(|arg| arg.arg_type == "test_backend") {
+        for arg in step
+            .resolved_args(call)
+            .iter()
+            .filter(|arg| arg.arg_type == "test_backend")
+        {
             let registered = config
                 .trait_bridges_for(Language::Kotlin)
                 .filter(|bridge| Some(&bridge.trait_name) == arg.trait_name.as_ref())
@@ -55,17 +59,20 @@ pub(super) fn statements(
 }
 
 /// Run the body of the test method that `out` holds from `start` inside `try`, then `statements`
-/// inside `finally`.
-pub(super) fn guard(out: &mut String, start: usize, statements: &[String]) {
+/// inside `finally`. Fails when the method has no body to wrap, rather than drop the cleanup.
+pub(super) fn guard(out: &mut String, start: usize, statements: &[String]) -> anyhow::Result<()> {
     if statements.is_empty() {
-        return;
+        return Ok(());
     }
     let method = &out[start..];
     let body_start = method
         .find("    fun ")
         .and_then(|at| method[at..].find("{\n").map(|brace| at + brace + 2));
     let (Some(body_start), Some(end)) = (body_start, method.rfind("\n    }\n")) else {
-        return;
+        anyhow::bail!(
+            "cannot emit `{}`: the test method has no body to guard",
+            statements.join("; ")
+        );
     };
     let (body_start, end) = (start + body_start, start + end + 1);
     let mut block = String::from("        try {\n");
@@ -82,4 +89,5 @@ pub(super) fn guard(out: &mut String, start: usize, statements: &[String]) {
     }
     block.push_str("        }\n");
     out.replace_range(body_start..end, &block);
+    Ok(())
 }

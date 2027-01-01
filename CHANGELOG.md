@@ -76,6 +76,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- E2E registration tests remove only what they registered. Go and Dart suites no longer also call a `clear_*` function
+  chosen from a hard-coded list of trait names, which wiped the built-in entries later list tests expect; cleanup comes
+  from each bridge's `unregister_fn`. A Go or Dart bridge without one runs its registration in a process of its own
+  (#1535).
+- Swift, Kotlin and Kotlin Android E2E tests also unregister a stub whose `test_backend` argument the fixture declares
+  in its own `args`. WASM generation now fails, instead of leaving out the cleanup, when `[crates.wasm]
+  exclude_functions` lists the `unregister_fn` of a backend a fixture registers; export it or skip the fixture for
+  WASM (#1534).
 - A service configurator, registration, variant or entrypoint with an `Option<String>`, `Option<&str>` or
   `Option<primitive>` parameter generates an FFI crate that compiles. An absent value crosses the C ABI as a null string,
   `-1` for `bool`, `NaN` for a float and the type's maximum for an integer; the Go service takes a pointer, and `nil` is
@@ -102,8 +110,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - E2E suites unregister a fixture backend also when the test fails: PHP runs it from `finally`, and PHP, Python, C#
   and R tests that expect an error no longer leave it registered (#1510).
 - Generated Swift, TypeScript and C# tests unregister a stub backend through the function the binding exports for `unregister_fn`, and emit no unregister call when it is unset.
-- TypeScript E2E tests that expect an error also unregister their backends in `finally`, and WASM suites leave out an
-  unregister function listed in `[crates.wasm] exclude_functions` (#1403).
+- TypeScript E2E tests that expect an error also unregister their backends in `finally` (#1403).
 - `alef all` removes orphaned binding files on a fresh checkout (#1487). It records the files it writes under the
   language output directories in `.alef-outputs.toml`, which you must commit. A listed file is deleted only if it was
   committed without changes, its content matches the hash recorded for it, and nothing generates it now; nothing is deleted under
