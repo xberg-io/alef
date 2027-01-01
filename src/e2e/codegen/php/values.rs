@@ -122,46 +122,18 @@ fn render_native_php_value(
 ///
 /// Emit PHP object array elements for a typed `json_object` array.
 pub(super) fn emit_php_object_array(arr: &serde_json::Value, elem_type: &str) -> String {
-    emit_php_object_array_with_mock_base(arr, elem_type, None)
-}
-
-/// Render a PHP object array and optionally replace `$mock_url` at runtime.
-pub(super) fn emit_php_object_array_with_mock_base(
-    arr: &serde_json::Value,
-    elem_type: &str,
-    mock_base_var: Option<&str>,
-) -> String {
-    if let Some(items) = arr.as_array() {
-        let item_strs: Vec<String> = items
-            .iter()
-            .filter_map(|item| {
-                if let Some(obj) = item.as_object() {
-                    let json_str = serde_json::to_string(&serde_json::Value::Object(obj.clone()))
-                        .unwrap_or_else(|_| "{}".to_string());
-                    let php_literal = json_str.replace('\\', "\\\\").replace('\'', "\\'");
-                    if let Some(base_var) = mock_base_var.filter(|_| {
-                        crate::e2e::codegen::value_contains_mock_url_placeholder(&serde_json::Value::Object(
-                            obj.clone(),
-                        ))
-                    }) {
-                        Some(format!(
-                            "{}::from_json(str_replace('{}', ${base_var}, '{}'))",
-                            elem_type,
-                            crate::e2e::codegen::MOCK_URL_PLACEHOLDER,
-                            php_literal
-                        ))
-                    } else {
-                        Some(format!("{}::from_json('{}')", elem_type, php_literal))
-                    }
-                } else {
-                    None
-                }
-            })
-            .collect();
-        format!("[{}]", item_strs.join(", "))
-    } else {
-        "[]".to_string()
-    }
+    let items: Vec<String> = arr
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter(|item| item.is_object())
+        .map(|item| {
+            let json_str = serde_json::to_string(item).unwrap_or_else(|_| "{}".to_string());
+            let php_literal = json_str.replace('\\', "\\\\").replace('\'', "\\'");
+            format!("{elem_type}::from_json('{php_literal}')")
+        })
+        .collect();
+    format!("[{}]", items.join(", "))
 }
 
 /// Find the `FieldDef` on `struct_name` that fixture key `key` refers to, matching either the

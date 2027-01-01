@@ -1,5 +1,6 @@
 //! Go argument and setup rendering.
 
+use crate::e2e::codegen::literal_splice::ArgStart;
 use crate::e2e::escape::go_string_literal;
 
 use super::json_values::{json_to_go, json_to_go_yields_string_literal};
@@ -531,7 +532,9 @@ pub(super) fn build_args_and_setup(
     let mut setup_lines: Vec<String> = Vec::new();
     let mut parts: Vec<String> = Vec::new();
 
+    let mut starts = Vec::new();
     for (arg_index, arg) in args.iter().enumerate() {
+        starts.push(ArgStart::new(arg_index, &setup_lines, &parts));
         if arg.arg_type == "mock_url" {
             args::render_mock_url_arg(arg, fixture, fixture_id, &mut setup_lines, &mut parts);
             continue;
@@ -559,6 +562,8 @@ pub(super) fn build_args_and_setup(
         };
         render_data_argument(arg, arg_index, fixture, context, &mut sink)?;
     }
+
+    args::splice_arguments(fixture, args, &starts, &mut package_decls, &mut setup_lines, &mut parts);
 
     Ok((package_decls, setup_lines, parts.join(", ")))
 }

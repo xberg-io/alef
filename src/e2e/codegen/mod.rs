@@ -70,6 +70,7 @@ pub mod java;
 mod java_mvnw;
 pub mod kotlin;
 pub mod kotlin_android;
+pub(crate) mod literal_splice;
 pub(crate) mod loop_binding;
 pub(crate) mod mock_assertions;
 mod mock_url;

@@ -9,6 +9,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Generated e2e tests substitute the mock server address for `$mock_url` wherever a fixture value is rendered, including
+  JSON documents, typed objects and list items (C#, Dart, Elixir, Go, Java, Kotlin, Node, PHP, Ruby, Swift) (#1553,
+  #1562).
+- Snippets read `docs.presentation.files` entries inside arrays and nested objects instead of emitting the path string
+  (C#, Dart, Elixir, Go, Java, Kotlin, PHP, R, Ruby, Swift) (#1556).
 - C# e2e tests run from the fixture documents directory again under xunit v3, which resets the working directory after
   module initializers (#1561).
 - WASM and PHP e2e tests that clear a plugin registry run in a process of their own (#1560).
