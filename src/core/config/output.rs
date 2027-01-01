@@ -731,6 +731,9 @@ pub struct TestConfig {
     /// `target/coverage/<crate>/go-*.coverprofile`. Not needed for Go, which has a built-in
     /// command, or for C#, Java, Python and Ruby, whose `e2e` commands alef instruments.
     pub e2e_coverage: Option<StringOrVec>,
+    /// Lowest line coverage, in percent, that `alef coverage` accepts for this language. It
+    /// fails below it or without data, and takes precedence over `--min`.
+    pub coverage_min: Option<u8>,
 }
 
 /// Per-language output path templates for multi-crate workspaces.

@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- `[[workspace.poly.file-safety-jobs]]` scopes poly's `file_safety` checks in the generated `poly.toml`, so a file can
+  be exempt from one check and keep the others (#1514).
+- `[crates.test.<lang>] coverage_min` sets a line-coverage target per language for `alef coverage` (#1297).
+
 ## [1.6.0] - 2027-01-01
 
 ### Added

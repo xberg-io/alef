@@ -261,3 +261,38 @@ fn omits_workspace_table_when_not_configured() {
         "poly.toml must not emit a [workspace] table by default, got:\n{content}"
     );
 }
+
+#[test]
+fn poly_toml_file_safety_jobs_keep_unset_and_empty_keys_apart() {
+    let config = test_config_with_poly(
+        r#"
+[[workspace.poly.file-safety-jobs]]
+name = "file-safety"
+
+[[workspace.poly.file-safety-jobs]]
+name = "file-safety-generated"
+checks = ["merge_conflict", "private_key"]
+files = ["pkg/index.d.ts"]
+exclude = []
+"#,
+    );
+    let files = scaffold(&test_api(), &config, &[Language::Python]).unwrap();
+    let parsed: toml::Value = toml::from_str(&poly_toml(&files).content).expect("poly.toml parses");
+
+    let jobs = parsed["hooks"]["builtin"]["file_safety"]["jobs"]
+        .as_array()
+        .expect("jobs");
+    assert_eq!(
+        jobs,
+        &toml::from_str::<toml::Value>(
+            r#"jobs = [
+  { name = "file-safety" },
+  { name = "file-safety-generated", checks = ["merge_conflict", "private_key"], files = ["pkg/index.d.ts"], exclude = [] },
+]"#
+        )
+        .unwrap()["jobs"]
+            .as_array()
+            .unwrap()
+            .clone()
+    );
+}

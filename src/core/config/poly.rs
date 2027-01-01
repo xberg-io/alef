@@ -173,6 +173,31 @@ impl Default for ShellFormatterConfig {
     }
 }
 
+/// One entry of `[[workspace.poly.file-safety-jobs]]`. The keys are those of a poly
+/// `file_safety` job; poly validates the check names.
+#[derive(Debug, Clone, Default, Deserialize, Serialize, JsonSchema, PartialEq)]
+#[serde(deny_unknown_fields, rename_all = "kebab-case")]
+pub struct FileSafetyJobConfig {
+    /// Hook name shown in the report.
+    #[serde(default)]
+    pub name: Option<String>,
+    /// Stages this job runs in.
+    #[serde(default)]
+    pub stages: Vec<String>,
+    /// The checks this job runs, such as `merge_conflict`. Empty runs every enabled check.
+    #[serde(default)]
+    pub checks: Vec<String>,
+    /// File include globs, as poly matches hook files.
+    #[serde(default)]
+    pub files: Option<Vec<String>>,
+    /// File exclude globs. `[]` excludes nothing; leaving it out keeps the builtin's excludes.
+    #[serde(default)]
+    pub exclude: Option<Vec<String>>,
+    /// Lower values run first.
+    #[serde(default)]
+    pub priority: Option<i64>,
+}
+
 /// Repo-specific `poly.toml` overrides merged into the emitter's generated
 /// output.
 ///
@@ -228,6 +253,28 @@ pub struct PolyConfig {
     /// these extra globs follow in the order given here.
     #[serde(default)]
     pub file_safety_exclude: Vec<String>,
+
+    /// Scoped runs of the `file_safety` checks, emitted as `jobs` of that builtin.
+    ///
+    /// Each entry is one poly hook; a key it leaves out falls back to the builtin's own, so an
+    /// entry with only a `name` keeps every check and the excludes above. Use it to drop one
+    /// check for a few files while the others still run on them.
+    ///
+    /// ```toml
+    /// [workspace.poly]
+    /// file-safety-exclude = ["pkg/index.d.ts"]
+    ///
+    /// [[workspace.poly.file-safety-jobs]]
+    /// name = "file-safety"
+    ///
+    /// [[workspace.poly.file-safety-jobs]]
+    /// name = "file-safety-generated"
+    /// checks = ["merge_conflict", "private_key"]
+    /// files = ["pkg/index.d.ts"]
+    /// exclude = []
+    /// ```
+    #[serde(default)]
+    pub file_safety_jobs: Vec<FileSafetyJobConfig>,
 
     /// Typos spell-checker word and identifier allowlists.
     ///
