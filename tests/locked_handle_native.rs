@@ -141,7 +141,7 @@ fn wasm_locked_handles_neither_trap_nor_deadlock() {
 
 #[test]
 #[ignore = "requires Ruby with development headers"]
-fn ruby_synchronous_methods_raise_while_an_async_call_holds_the_handle() {
+fn ruby_synchronous_methods_wait_while_an_async_call_holds_the_handle() {
     let root = tempfile::tempdir().expect("tempdir");
     generate(root.path(), Language::Ruby, &MagnusBackend, CORE);
     let binding = root.path().join("packages/ruby/ext/sample_core_rb/native");

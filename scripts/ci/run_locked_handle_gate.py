@@ -10,7 +10,7 @@ NODE_AND_WASM = (
     "node_locked_handles_neither_block_the_event_loop_nor_deadlock",
     "wasm_locked_handles_neither_trap_nor_deadlock",
 )
-RUBY = "ruby_synchronous_methods_raise_while_an_async_call_holds_the_handle"
+RUBY = "ruby_synchronous_methods_wait_while_an_async_call_holds_the_handle"
 
 
 def expected_tests(platform):

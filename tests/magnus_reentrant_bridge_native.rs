@@ -105,6 +105,11 @@ pub fn apply(processor: Arc<dyn Processor>, registry: &Registry) -> String {
     format!("{text} ({})", registry.count())
 }
 
+pub fn apply_both(processor: Arc<dyn Processor>, first: &Registry, second: &Registry) -> String {
+    let text = processor.process("pair".to_string());
+    format!("{text} {}", first.count() + second.count())
+}
+
 pub fn render(registry: &Registry, options: RenderOptions) -> String {
     let text = options.visitor.map_or_else(String::new, |visitor| {
         visitor
@@ -117,6 +122,8 @@ pub fn render(registry: &Registry, options: RenderOptions) -> String {
 "#;
 
 const PROBE: &str = r##"require File.expand_path(ARGV.fetch(0))
+
+require "timeout"
 
 BUSY = "the object is busy with another call"
 
@@ -186,6 +193,21 @@ seen = nil
 outer.register(Reentrant.new { seen = other.count })
 result = with_running(other) { outer.run("outer") }
 check("concurrent call from a callback", [result, seen], [["outer: waited", held], 1])
+
+# An interrupt that arrives while a call waits for one of two handles leaves neither locked. The
+# handles are locked in address order, so holding each in turn covers a wait behind a held lock.
+[0, 1].each do |busy|
+  pair = [Sample.registry, Sample.registry]
+  interrupted, ran = with_running(pair[busy]) do
+    Timeout.timeout(0.05) { Sample.apply_both(Reentrant.new { "unused" }, pair[0], pair[1]) }
+    "returned"
+  rescue Timeout::Error
+    "interrupted"
+  end
+  check("interrupted wait #{busy}", [interrupted, ran], ["interrupted", held])
+  check("after interrupt #{busy}", Sample.apply_both(Reentrant.new { "free" }, pair[0], pair[1]), "pair: waited 1")
+  check("after interrupt #{busy} elsewhere", Thread.new { pair.map(&:count) }.value.sum, 1)
+end
 "##;
 
 fn write(path: &Path, content: &str) {
@@ -295,5 +317,5 @@ fn should_raise_when_a_callback_reenters_the_object_running_it() {
         "{failed:#?}\n{}",
         String::from_utf8_lossy(&output.stderr)
     );
-    assert_eq!(report.lines().count(), 20, "{report}");
+    assert_eq!(report.lines().count(), 26, "{report}");
 }

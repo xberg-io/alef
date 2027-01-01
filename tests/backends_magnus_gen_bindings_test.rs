@@ -994,7 +994,7 @@ fn test_async_function() {
     );
 
     assert_eq!(
-        content.matches("rb_sys::rb_thread_call_without_gvl").count(),
+        content.matches("rb_sys::rb_thread_call_without_gvl(").count(),
         1,
         "Should emit one shared without-GVL helper"
     );

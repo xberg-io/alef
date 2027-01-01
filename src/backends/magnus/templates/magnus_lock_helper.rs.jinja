@@ -3,6 +3,9 @@ std::thread_local! {
     #[allow(dead_code)]
     static ALEF_MAGNUS_HELD: std::cell::RefCell<std::collections::BTreeSet<usize>> =
         const { std::cell::RefCell::new(std::collections::BTreeSet::new()) };
+    /// An interrupt that ended a wait, raised by `alef_magnus_busy` once the guards are dropped.
+    #[allow(dead_code)]
+    static ALEF_MAGNUS_INTERRUPT: std::cell::Cell<Option<magnus::Error>> = const { std::cell::Cell::new(None) };
 }
 
 /// The lock of a handle, recorded for the thread that took it.
@@ -30,8 +33,30 @@ impl<T> Drop for AlefMagnusHeld<'_, T> {
     }
 }
 
+/// Wait with the GVL released until the handle was free once. Ruby's ordinary release raises a
+/// pending interrupt here, jumping over the guards of locks already taken; this one defers it. ~keep
+#[allow(dead_code)]
+fn alef_magnus_await_handle<T>(handle: &std::sync::Mutex<T>) {
+    unsafe extern "C" fn wait<T>(data: *mut std::ffi::c_void) -> *mut std::ffi::c_void {
+        // SAFETY: `data` is the caller's handle, borrowed until Ruby returns from this call.
+        let handle = unsafe { &*data.cast_const().cast::<std::sync::Mutex<T>>() };
+        drop(handle.lock());
+        std::ptr::null_mut()
+    }
+    // SAFETY: the callback only locks and unlocks a Rust mutex, which cannot unwind.
+    unsafe {
+        rb_sys::rb_thread_call_without_gvl2(
+            Some(wait::<T>),
+            std::ptr::from_ref(handle).cast_mut().cast(),
+            None,
+            std::ptr::null_mut(),
+        );
+    }
+}
+
 /// Lock a handle, waiting for other threads with the GVL released. `None` means waiting could never
-/// end: this thread already holds it, or it is serving a callback for a thread that may. ~keep
+/// end, because this thread already holds it or is serving a callback for a thread that may, or that
+/// an interrupt ended the wait. ~keep
 #[allow(dead_code)]
 fn alef_magnus_lock<T>(handle: &std::sync::Arc<std::sync::Mutex<T>>) -> Option<AlefMagnusHeld<'_, T>> {
     let key = std::sync::Arc::as_ptr(handle).addr();
@@ -43,14 +68,17 @@ fn alef_magnus_lock<T>(handle: &std::sync::Arc<std::sync::Mutex<T>>) -> Option<A
             Ok(guard) => break guard,
             Err(std::sync::TryLockError::Poisoned(poisoned)) => break poisoned.into_inner(),
             Err(std::sync::TryLockError::WouldBlock) if alef_magnus_in_dispatched_callback() => return None,
-            // `Ruby::get` succeeds only on a thread holding the GVL, which the holder may need. No
-            // guard crosses back: a pending interrupt can unwind past it and leave the handle locked. ~keep
-            Err(std::sync::TryLockError::WouldBlock) if magnus::Ruby::get().is_ok() => {
-                alef_magnus_run_without_gvl(|| drop(handle.lock()));
-            }
-            Err(std::sync::TryLockError::WouldBlock) => {
-                break handle.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
-            }
+            // `Ruby::get` succeeds only on a thread holding the GVL, which the holder may need.
+            Err(std::sync::TryLockError::WouldBlock) => match magnus::Ruby::get() {
+                Ok(ruby) => {
+                    alef_magnus_await_handle(handle);
+                    if let Err(interrupt) = ruby.thread_check_ints() {
+                        ALEF_MAGNUS_INTERRUPT.set(Some(interrupt));
+                        return None;
+                    }
+                }
+                Err(_) => break handle.lock().unwrap_or_else(std::sync::PoisonError::into_inner),
+            },
         }
     };
     ALEF_MAGNUS_HELD.with(|held| held.borrow_mut().insert(key));
@@ -59,6 +87,9 @@ fn alef_magnus_lock<T>(handle: &std::sync::Arc<std::sync::Mutex<T>>) -> Option<A
 
 #[allow(dead_code)]
 fn alef_magnus_busy() -> magnus::Error {
+    if let Some(interrupt) = ALEF_MAGNUS_INTERRUPT.take() {
+        return interrupt;
+    }
     // SAFETY: only called by a Ruby method outside `alef_magnus_run_without_gvl`, holding the GVL.
     let ruby = unsafe { magnus::Ruby::get_unchecked() };
     magnus::Error::new(ruby.exception_runtime_error(), "the object is busy with another call".to_string())
