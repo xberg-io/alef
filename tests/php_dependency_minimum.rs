@@ -57,23 +57,23 @@ fn dependency_requirement(manifest: &str) -> String {
 fn new_php_manifest_requires_ext_php_rs_with_the_fixed_zip_dependency() {
     let manifest = scaffold_php_manifest(None);
     let requirement = dependency_requirement(&manifest);
-    assert_eq!(requirement, "0.17.0", "generated PHP manifest:\n{manifest}");
+    assert_eq!(requirement, "0.17.4", "generated PHP manifest:\n{manifest}");
     let requirement = VersionReq::parse(&requirement).expect("valid Cargo requirement");
     for patch in [0, 4, 9] {
         assert!(!requirement.matches(&Version::new(0, 16, patch)));
     }
-    assert!(requirement.matches(&Version::new(0, 17, 0)));
-    assert!(requirement.matches(&Version::new(0, 17, 1)));
+    assert!(requirement.matches(&Version::new(0, 17, 4)));
+    assert!(requirement.matches(&Version::new(0, 17, 5)));
 }
 
 #[test]
 fn regenerated_php_manifest_raises_an_older_ext_php_rs_requirement() {
     let manifest = scaffold_php_manifest(Some("0.16.4"));
-    assert_eq!(dependency_requirement(&manifest), "0.17.0", "{manifest}");
+    assert_eq!(dependency_requirement(&manifest), "0.17.4", "{manifest}");
 }
 
 #[test]
 fn regenerated_php_manifest_preserves_a_newer_ext_php_rs_requirement() {
-    let manifest = scaffold_php_manifest(Some("0.17.1"));
-    assert_eq!(dependency_requirement(&manifest), "0.17.1", "{manifest}");
+    let manifest = scaffold_php_manifest(Some("0.17.5"));
+    assert_eq!(dependency_requirement(&manifest), "0.17.5", "{manifest}");
 }

@@ -19,7 +19,7 @@ pub fn build_php_extension(fixture: &Path, source: &str) -> std::path::PathBuf {
     std::fs::write(
         fixture.join("Cargo.toml"),
         "[package]\nname = \"alef-php-shared-probe\"\nversion = \"0.0.0\"\nedition = \"2024\"\n[lib]\n\
-         crate-type = [\"cdylib\"]\n[dependencies]\next-php-rs = \"=0.16.3\"\n",
+         crate-type = [\"cdylib\"]\n[dependencies]\next-php-rs = \"=0.17.4\"\n",
     )
     .unwrap();
     std::fs::write(

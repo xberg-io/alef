@@ -208,6 +208,8 @@ fn generate_all_content(codegen: &dyn E2eCodegen) -> String {
         .unwrap_or_else(|error| panic!("{} generation failed: {error:#}", codegen.language_name()));
     files
         .iter()
+        // The vendored Maven wrapper scripts trim their own properties and hold no assertions. ~keep
+        .filter(|f| !f.path.file_name().is_some_and(|name| name == "mvnw" || name == "mvnw.cmd"))
         .map(|f| f.content.as_str())
         .collect::<Vec<_>>()
         .join("\n----\n")

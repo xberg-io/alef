@@ -22,16 +22,16 @@ pub mod npm {
     pub const NODE_ENGINE: &str = ">= 22";
 
     // renovate: datasource=npm depName=@napi-rs/cli
-    pub const NAPI_RS_CLI_DEVDEPS: &str = "^3.10.9";
+    pub const NAPI_RS_CLI_DEVDEPS: &str = "^3.13.0";
 
     // renovate: datasource=npm depName=@napi-rs/cli
-    pub const NAPI_RS_CLI_CRATE: &str = "^3.10.9";
+    pub const NAPI_RS_CLI_CRATE: &str = "^3.13.0";
 
     // renovate: datasource=npm depName=typescript
-    pub const TYPESCRIPT: &str = "^7.0.2";
+    pub const TYPESCRIPT: &str = "^7.1.2";
 
     // renovate: datasource=npm depName=vitest
-    pub const VITEST: &str = "^5.0.5";
+    pub const VITEST: &str = "^5.1.2";
 
     // ~keep `@vitest/coverage-v8` ships one release per vitest core release and declares an
     // exact-match peerDependency on that same version (npm rejects installing a mismatched
@@ -39,10 +39,10 @@ pub mod npm {
     // identical value to VITEST above -- if a Renovate run ever bumps one without the other,
     // realign them by hand before merging rather than letting the pair drift apart.
     // renovate: datasource=npm depName=@vitest/coverage-v8
-    pub const VITEST_COVERAGE_V8: &str = "^5.0.5";
+    pub const VITEST_COVERAGE_V8: &str = "^5.1.2";
 
     // renovate: datasource=npm depName=@types/node
-    pub const TYPES_NODE: &str = "^26.6.6";
+    pub const TYPES_NODE: &str = "^26.6.12";
 
     /// Filename `napi build` writes its own auto-derived type declarations to.
     ///
@@ -57,7 +57,7 @@ pub mod npm {
     pub const NAPI_AUTO_DTS_FILENAME: &str = "index.native.d.ts";
 
     // renovate: datasource=npm depName=rollup
-    pub const ROLLUP: &str = "^5.0.0";
+    pub const ROLLUP: &str = "^5.2.1";
 
     // renovate: datasource=npm depName=vite-plugin-top-level-await
     pub const VITE_PLUGIN_TOP_LEVEL_AWAIT: &str = "^1.6.0";
@@ -93,7 +93,7 @@ pub mod cargo {
     pub const PYO3_ASYNC_RUNTIMES: &str = "0.30";
 
     // renovate: datasource=crate depName=magnus
-    pub const MAGNUS: &str = "0.9";
+    pub const MAGNUS: &str = "0.10";
 
     // ~keep The FLOOR is the guard, not a ceiling. 0.9.128 shipped a mingw sysroot bug, and the
     // constraint used to cap BELOW it (`>=0.9, <0.9.128`), which also locked every consumer out
@@ -105,7 +105,7 @@ pub mod cargo {
     pub const RB_SYS: &str = ">=0.9.130, <0.10";
 
     // renovate: datasource=crate depName=ext-php-rs
-    pub const EXT_PHP_RS: &str = "0.17.0";
+    pub const EXT_PHP_RS: &str = "0.17.4";
 
     // renovate: datasource=crate depName=js-sys
     pub const JS_SYS: &str = "0.3";
@@ -205,7 +205,7 @@ pub mod cargo {
     pub const ALLOC_STDLIB: &str = "0.3.0";
 
     // renovate: datasource=crate depName=brotli-decompressor
-    pub const BROTLI_DECOMPRESSOR: &str = "6.2.0";
+    pub const BROTLI_DECOMPRESSOR: &str = "6.4.2";
 
     // renovate: datasource=crate depName=tokio-stream
     pub const TOKIO_STREAM: &str = "0.1";
@@ -264,7 +264,7 @@ pub mod pypi {
     // ~keep No `renovate:` marker: this is a compound range, and Renovate's regex custom manager
     // derives no range strategy for one, so the entry would be tracked and never updated -- the
     // same limitation documented on `gem`'s constraints. The floor admits every 1.x at build time.
-    pub const MATURIN_BUILD_REQUIRES: &str = "maturin>=1.0,<2.0";
+    pub const MATURIN_BUILD_REQUIRES: &str = "maturin>=1.17,<2.0";
 
     // Floor raised from >=1.2.0 in response to alef issue #457: pyrefly 1.2.0 and 1.2.1 report
     // zero errors for an open (non-PEP-728) kwargs `TypedDict` unpacked with `**helper(...)` even
@@ -279,22 +279,22 @@ pub mod pypi {
     // dependency from Renovate. `tests/template_versions_renovate_coverage.rs` caught exactly
     // that when this comment was first written in the wrong place.
     // renovate: datasource=pypi depName=pyrefly
-    pub const PYREFLY: &str = ">=1.3.0";
+    pub const PYREFLY: &str = ">=1.5.3";
 
     // renovate: datasource=pypi depName=pytest
-    pub const PYTEST: &str = ">=7.4";
+    pub const PYTEST: &str = ">=9.2";
 
     // renovate: datasource=pypi depName=pytest-asyncio
-    pub const PYTEST_ASYNCIO: &str = ">=0.23";
+    pub const PYTEST_ASYNCIO: &str = ">=1.5";
 
     // renovate: datasource=pypi depName=pytest-cov
-    pub const PYTEST_COV: &str = ">=7.0";
+    pub const PYTEST_COV: &str = ">=7.1";
 
     // renovate: datasource=pypi depName=pytest-timeout
-    pub const PYTEST_TIMEOUT: &str = ">=2.1";
+    pub const PYTEST_TIMEOUT: &str = ">=2.4";
 
     // renovate: datasource=pypi depName=setuptools
-    pub const SETUPTOOLS: &str = ">=68";
+    pub const SETUPTOOLS: &str = ">=84.2";
 }
 
 pub mod gem {
@@ -313,15 +313,15 @@ pub mod gem {
 
     pub const SORBET_RUNTIME: &str = "~> 0.6";
 
-    pub const RAKE_COMPILER: &str = "~> 1.2";
+    pub const RAKE_COMPILER: &str = "~> 1.3";
 
-    pub const RSPEC_SCAFFOLD: &str = "~> 3.0";
+    pub const RSPEC_SCAFFOLD: &str = "~> 3.13";
 
     pub const RSPEC_E2E: &str = "~> 3.13";
 
-    pub const STEEP: &str = "~> 2.1";
+    pub const STEEP: &str = "~> 2.2";
 
-    pub const FARADAY: &str = "~> 2.0";
+    pub const FARADAY: &str = "~> 2.17";
 }
 
 pub mod packagist {
@@ -369,11 +369,11 @@ pub mod github_release {
     // Pinning at all is the point: the generated `install.sh` used to fetch
     // `releases/latest/download/pie.phar`, so whatever was published upstream at run time was
     // executed with no integrity check and no way to reproduce a past run.
-    pub const PIE_VERSION: &str = "1.5.5";
+    pub const PIE_VERSION: &str = "1.6.4";
 
     /// SHA-256 of the `pie.phar` asset of [`PIE_VERSION`]. Verified against a real download of
-    /// `https://github.com/php/pie/releases/download/1.5.5/pie.phar` (9289244 bytes).
-    pub const PIE_PHAR_SHA256: &str = "2ca0dff6868f1b53c095625674deef38ac698588e0a25e4321cd834a5b7553bc";
+    /// `https://github.com/php/pie/releases/download/1.6.4/pie.phar` (9778965 bytes).
+    pub const PIE_PHAR_SHA256: &str = "16e87b4e3870dc3045690afaf0b6833dab4af23b418cebd121aedb96ffe1946d";
 }
 
 pub mod maven {
@@ -381,7 +381,7 @@ pub mod maven {
     pub const JACOCO: &str = "0.8.16";
 
     // renovate: datasource=maven depName=org.apache.maven.plugins:maven-dependency-plugin
-    pub const MAVEN_DEPENDENCY_PLUGIN: &str = "3.9.0";
+    pub const MAVEN_DEPENDENCY_PLUGIN: &str = "3.11.0";
 
     // renovate: datasource=maven depName=org.junit:junit-bom
     pub const JUNIT: &str = "6.1.3";
@@ -593,7 +593,7 @@ pub mod hex {
 /// pub.dev (Dart) ecosystem.
 pub mod pub_dev {
     // renovate: datasource=dart depName=test
-    pub const TEST_PACKAGE: &str = "^1.33.0";
+    pub const TEST_PACKAGE: &str = "^1.34.0";
 
     // renovate: datasource=dart depName=lints
     pub const LINTS: &str = "^6.1.0";
@@ -602,7 +602,7 @@ pub mod pub_dev {
     pub const FFI_PACKAGE: &str = "^2.2.0";
 
     // renovate: datasource=dart depName=http
-    pub const HTTP_PACKAGE: &str = "^1.6.0";
+    pub const HTTP_PACKAGE: &str = "^1.7.0";
 
     // renovate: datasource=dart depName=crypto
     pub const CRYPTO: &str = "^3.0.8";
@@ -617,13 +617,16 @@ pub mod pub_dev {
     pub const FREEZED: &str = "^4.0.3";
 
     // renovate: datasource=dart depName=build_runner
-    pub const BUILD_RUNNER: &str = "^2.17.1";
+    pub const BUILD_RUNNER: &str = "^2.17.2";
 
     // renovate: datasource=dart depName=json_serializable
     pub const JSON_SERIALIZABLE: &str = "^6.15.2";
 
-    // renovate: datasource=dart depName=native_assets_cli
-    pub const NATIVE_ASSETS_CLI: &str = "^0.18.0";
+    // renovate: datasource=dart depName=hooks
+    pub const HOOKS: &str = "^2.2.0";
+
+    // renovate: datasource=dart depName=code_assets
+    pub const CODE_ASSETS: &str = "^2.2.0";
 }
 
 /// Platform / toolchain pins. None of these auto-bump; track manually.

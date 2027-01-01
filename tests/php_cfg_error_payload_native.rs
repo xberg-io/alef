@@ -104,7 +104,7 @@ crate-type = ["cdylib"]
 [features]
 http = []
 [dependencies]
-ext-php-rs = "=0.16.3"
+ext-php-rs = "=0.17.4"
 "#,
     )
     .unwrap();

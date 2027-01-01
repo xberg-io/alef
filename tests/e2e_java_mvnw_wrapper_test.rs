@@ -108,7 +108,7 @@ fn test_java_mvnw_wrapper_files_emitted() {
         }
         if file.path.ends_with("maven-wrapper.properties") {
             assert!(
-                file.content.contains("wrapperVersion=3.3.4"),
+                file.content.contains("wrapperVersion=3.4.0"),
                 "maven-wrapper.properties should contain wrapperVersion"
             );
             assert!(

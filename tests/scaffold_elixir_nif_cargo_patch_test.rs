@@ -50,8 +50,8 @@ fn scaffold_elixir_nif_cargo_pins_brotli_allocator_crates_as_direct_deps() {
         "NIF Cargo.toml must pin alloc-stdlib = 0.3.0 for resolution, got:\n{content}"
     );
     assert!(
-        content.contains("brotli-decompressor = \"=6.2.0\""),
-        "NIF Cargo.toml must pin brotli-decompressor = 6.2.0 for resolution, got:\n{content}"
+        content.contains("brotli-decompressor = \"=6.4.2\""),
+        "NIF Cargo.toml must pin brotli-decompressor = 6.4.2 for resolution, got:\n{content}"
     );
 
     assert!(
@@ -72,7 +72,7 @@ fn scaffold_elixir_nif_cargo_pins_brotli_allocator_crates_as_direct_deps() {
     for pin in [
         "alloc-no-stdlib = \"=3.0.0\"",
         "alloc-stdlib = \"=0.3.0\"",
-        "brotli-decompressor = \"=6.2.0\"",
+        "brotli-decompressor = \"=6.4.2\"",
     ] {
         assert!(
             pins_section.contains(pin) && !deps_section.contains(pin),

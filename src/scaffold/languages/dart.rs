@@ -27,7 +27,8 @@ pub(crate) fn scaffold_dart(api: &ApiSurface, config: &ResolvedCrateConfig) -> a
     let freezed = pub_dev::FREEZED;
     let build_runner = pub_dev::BUILD_RUNNER;
     let json_serializable = pub_dev::JSON_SERIALIZABLE;
-    let native_assets_cli = pub_dev::NATIVE_ASSETS_CLI;
+    let hooks = pub_dev::HOOKS;
+    let code_assets = pub_dev::CODE_ASSETS;
     let http_package = pub_dev::HTTP_PACKAGE;
     let crypto_package = pub_dev::CRYPTO;
     let style = dart_style(config);
@@ -54,13 +55,15 @@ pub(crate) fn scaffold_dart(api: &ApiSurface, config: &ResolvedCrateConfig) -> a
             r#"  # Raw dart:ffi bindings use package:ffi for native memory helpers.
   ffi: '{ffi_package}'
   # Native-assets build hook resolves the FFI shared library at consumer build time (Dart 3.0+).
-  native_assets_cli: '{native_assets_cli}'
+  hooks: '{hooks}'
+  code_assets: '{code_assets}'
   # Product-type DTOs use @freezed annotation for code generation.
   freezed_annotation: '{freezed_annotation}'
   json_annotation: '{json_annotation}'
 "#,
             ffi_package = ffi_package,
-            native_assets_cli = native_assets_cli,
+            hooks = hooks,
+            code_assets = code_assets,
             freezed_annotation = freezed_annotation,
             json_annotation = json_annotation,
         ),
@@ -374,14 +377,18 @@ Future<void> main() async {{
 // See: https://dart.dev/interop/c-interop#native-assets
 
 import 'dart:io' as io;
-import 'package:native_assets_cli/native_assets_cli.dart';
+import 'package:code_assets/code_assets.dart';
+import 'package:hooks/hooks.dart';
 
 const _crateName = '{crate_name}';
 const _packageName = '{pubspec_name}';
 
 Future<void> main(List<String> args) async {{
   await build(args, (input, output) async {{
-    final libFile = input.config.targetOS.dylibFileName(_crateName);
+    if (!input.config.buildCodeAssets) {{
+      return;
+    }}
+    final libFile = input.config.code.targetOS.dylibFileName(_crateName);
     final repoRoot = _findRepoRoot(io.Directory.current);
     final candidates = <io.File>[
       io.File('${{repoRoot.path}}/target/release/$libFile'),
@@ -390,13 +397,11 @@ Future<void> main(List<String> args) async {{
     ];
     for (final candidate in candidates) {{
       if (candidate.existsSync()) {{
-        output.addAsset(NativeCodeAsset(
+        output.assets.code.add(CodeAsset(
           package: _packageName,
           name: '${{_packageName}}.dart',
           file: candidate.uri,
           linkMode: DynamicLoadingBundled(),
-          os: input.config.targetOS,
-          architecture: input.config.targetArchitecture,
         ));
         return;
       }}
