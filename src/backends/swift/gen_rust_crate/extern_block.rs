@@ -9,7 +9,7 @@ use crate::backends::swift::gen_rust_crate::default_construction::EnumKinds;
 use crate::backends::swift::gen_rust_crate::owned_vec;
 use crate::backends::swift::gen_rust_crate::type_bridge::{
     bridge_result_ok_type_with_handles, bridge_type_enum_and_serde_struct_aware, bridge_type_enum_aware,
-    bridge_type_enum_aware_ref, bridge_type_with_handles, field_needs_json_bridge, forces_fallible_enum_bridge,
+    bridge_type_enum_aware_ref, bridge_type_with_handles, field_needs_json_bridge, forces_fallible_argument_bridge,
     is_vec_of_enum, method_bridge_param_type, needs_json_bridge,
 };
 use crate::backends::swift::gen_rust_crate::wrappers::is_unbridgeable_getter;
@@ -237,7 +237,6 @@ pub(crate) fn type_method_bridge_fn(
     method: &crate::core::ir::MethodDef,
     handle_returned_types: &HashSet<String>,
     enum_names: &HashSet<&str>,
-    unit_enum_names: &HashSet<&str>,
 ) -> BridgeFn {
     let type_snake = ty.name.to_snake_case();
     let method_snake = method.name.to_snake_case();
@@ -257,12 +256,12 @@ pub(crate) fn type_method_bridge_fn(
 
     // This declaration must describe the same forced-fallible signature
     // `emit_type_method_shims` builds for the matching `pub fn`, or swift-bridge reports
-    // `error[E0308]`. Both call `forces_fallible_enum_bridge` rather than deciding
+    // `error[E0308]`. Both call `forces_fallible_argument_bridge` rather than deciding
     // separately -- see its doc comment for why. An async method is forced fallible as well:
     // its work runs as a spawned task whose `JoinError` must cross the bridge as `Err(String)`
     // rather than leave the Swift continuation unresumed. ~keep
-    let forced_fallible =
-        method.is_async || forces_fallible_enum_bridge(&method.params, method.error_type.as_ref(), unit_enum_names);
+    let forced_fallible = method.is_async
+        || forces_fallible_argument_bridge(&method.params, method.error_type.as_ref(), |n| enum_names.contains(n));
 
     let return_ty = if method.error_type.is_some() || forced_fallible {
         let ok_ty = bridge_result_ok_type_with_handles(&method.return_type, handle_returned_types);
@@ -295,7 +294,6 @@ pub(crate) fn function_bridge_fn(
     f: &FunctionDef,
     handle_returned_types: &HashSet<String>,
     enum_names: &HashSet<String>,
-    unit_enum_names: &HashSet<&str>,
     capsule_types: &std::collections::HashMap<String, crate::core::config::HostCapsuleTypeConfig>,
     opaque_types: &ahash::AHashSet<String>,
 ) -> anyhow::Result<BridgeFn> {
@@ -326,7 +324,8 @@ pub(crate) fn function_bridge_fn(
     // builds for the matching `pub fn`, or swift-bridge reports `error[E0308]`. Both call
     // Async shims are also forced fallible so a spawned task's JoinError crosses the bridge
     // as `Err(String)`. Keep this predicate identical to `emit_function_shim`. ~keep
-    let forced_fallible = f.is_async || forces_fallible_enum_bridge(&f.params, f.error_type.as_ref(), unit_enum_names);
+    let forced_fallible =
+        f.is_async || forces_fallible_argument_bridge(&f.params, f.error_type.as_ref(), |n| enum_names.contains(n));
 
     let return_ty = if is_capsule_return {
         if forced_fallible {
@@ -492,7 +491,6 @@ pub(crate) fn emit_extern_block_for_type_methods(
     ty: &TypeDef,
     handle_returned_types: &std::collections::HashSet<String>,
     enum_names: &std::collections::HashSet<&str>,
-    unit_enum_names: &std::collections::HashSet<&str>,
 ) -> Option<String> {
     let bridgeable: Vec<_> = ty.methods.iter().filter(|m| !m.sanitized && !m.is_static).collect();
     if bridgeable.is_empty() {
@@ -503,7 +501,7 @@ pub(crate) fn emit_extern_block_for_type_methods(
     block.push_str("    extern \"Rust\" {\n");
 
     for method in &bridgeable {
-        let bridge_fn = type_method_bridge_fn(ty, method, handle_returned_types, enum_names, unit_enum_names);
+        let bridge_fn = type_method_bridge_fn(ty, method, handle_returned_types, enum_names);
         push_bridge_fn(&mut block, &bridge_fn);
     }
 
@@ -624,7 +622,6 @@ pub(crate) fn emit_extern_block_for_functions(
     functions: &[FunctionDef],
     handle_returned_types: &HashSet<String>,
     enum_names: &HashSet<String>,
-    unit_enum_names: &HashSet<&str>,
     deferred_empty_handle_types: &BTreeSet<String>,
     capsule_types: &std::collections::HashMap<String, crate::core::config::HostCapsuleTypeConfig>,
     opaque_types: &ahash::AHashSet<String>,
@@ -657,14 +654,7 @@ pub(crate) fn emit_extern_block_for_functions(
     }
 
     for f in functions {
-        let bridge_fn = function_bridge_fn(
-            f,
-            handle_returned_types,
-            enum_names,
-            unit_enum_names,
-            capsule_types,
-            opaque_types,
-        )?;
+        let bridge_fn = function_bridge_fn(f, handle_returned_types, enum_names, capsule_types, opaque_types)?;
         push_bridge_fn(&mut block, &bridge_fn);
     }
 

@@ -12,14 +12,22 @@ fn write(path: &Path, content: &str) {
 }
 
 /// Write the core crate and the binding crate of `language`, and return the latter's manifest.
-fn generate(root: &Path, language: Language, backend: &dyn Backend, core: &str) -> PathBuf {
+pub fn generate(root: &Path, language: Language, backend: &dyn Backend, core: &str) -> PathBuf {
     let source = root.join("crates/sample-core/src/lib.rs");
     write(&source, core);
+    // A core that gates anything on `turbo` declares the feature.
+    let features = if core.contains("feature = \"turbo\"") {
+        "[features]\nturbo = []\n"
+    } else {
+        ""
+    };
     write(
         &root.join("crates/sample-core/Cargo.toml"),
-        "[package]\nname = \"sample-core\"\nversion = \"0.1.0\"\nedition = \"2024\"\n\
-         [dependencies]\nserde = { version = \"1\", features = [\"derive\"] }\n\
-         ahash = \"0.8\"\nserde_json = \"1\"\n",
+        &format!(
+            "[package]\nname = \"sample-core\"\nversion = \"0.1.0\"\nedition = \"2024\"\n\
+             [dependencies]\nserde = {{ version = \"1\", features = [\"derive\"] }}\n\
+             ahash = \"0.8\"\nserde_json = \"1\"\n{features}"
+        ),
     );
     let api = alef::extract::extractor::extract(&[source.as_path()], "sample-core", "0.1.0", None).expect("extracts");
     let raw: NewAlefConfig = toml::from_str(

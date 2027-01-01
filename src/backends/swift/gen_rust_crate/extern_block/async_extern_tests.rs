@@ -27,7 +27,6 @@ fn function_block(f: &FunctionDef) -> String {
         std::slice::from_ref(f),
         &HashSet::new(),
         &HashSet::new(),
-        &HashSet::new(),
         &BTreeSet::new(),
         &HashMap::new(),
         &ahash::AHashSet::default(),
@@ -57,7 +56,7 @@ fn method(is_async: bool, error_type: Option<&str>) -> MethodDef {
 }
 
 fn method_block(m: MethodDef) -> String {
-    emit_extern_block_for_type_methods(&client_with(m), &HashSet::new(), &HashSet::new(), &HashSet::new())
+    emit_extern_block_for_type_methods(&client_with(m), &HashSet::new(), &HashSet::new())
         .expect("emit_extern_block_for_type_methods")
 }
 

@@ -49,15 +49,10 @@ pub(super) fn emit_capsule_free_function_forwarder(
         .any(|param| param_conversion_throws(&param.ty, types.known_dto_names));
     // A capsule return crosses as a raw pointer with a 0 error sentinel, so the synchronous
     // bridge shim is `usize` and non-throwing even when the core function returns a `Result`:
-    // the error arrives through the sentinel, not as a Swift throw. Only a unit-enum parameter
+    // the error arrives through the sentinel, not as a Swift throw. Only a rejectable argument
     // forces the shim into a `Result` shape. Wrapping the call in `try` when the shim cannot
     // throw is a Swift compile error ("no calls to throwing functions occur within 'try'"). ~keep
-    let unit_enums: HashSet<&str> = types.enums.unit.iter().map(String::as_str).collect();
-    let bridge_throws = crate::backends::swift::gen_rust_crate::type_bridge::forces_fallible_enum_bridge(
-        &func.params,
-        func.error_type.as_ref(),
-        &unit_enums,
-    );
+    let bridge_throws = rejects_arguments(func, types.enums);
     let mut sig_params: Vec<String> = Vec::new();
     let mut conversion_lines = String::new();
     let mut c_args: Vec<String> = Vec::new();
