@@ -206,7 +206,7 @@ edition = "2024"
 [lib]
 crate-type = ["cdylib"]
 [dependencies]
-ext-php-rs = "=0.16.3"
+ext-php-rs = "=0.17.4"
 futures-util = "0.3"
 serde_json = "1"
 anyhow = "1"

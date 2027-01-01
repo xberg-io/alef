@@ -165,7 +165,7 @@ edition = "2024"
 crate-type = ["cdylib"]
 
 [dependencies]
-magnus = "0.9"
+magnus = "0.10"
 rb-sys = "0.9"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"

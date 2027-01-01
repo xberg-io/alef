@@ -119,11 +119,7 @@ fn template_versions_floor_rejects_the_two_pyrefly_releases_that_missed_open_unp
         "1.2.1 does not promote `[open-unpacking]` under `strict` and must be rejected"
     );
     assert!(
-        requirement.matches(&semver::Version::new(1, 3, 0)),
-        "1.3.0 is the first release that promotes `[open-unpacking]` under `strict` and must be accepted"
-    );
-    assert!(
-        requirement.matches(&semver::Version::new(1, 3, 1)),
-        "1.3.1 must be accepted -- this is the version installed on the machine the fix was verified on"
+        requirement.matches(&semver::Version::new(1, 5, 3)),
+        "the current release, which promotes `[open-unpacking]` under `strict`, must be accepted"
     );
 }

@@ -49,7 +49,7 @@ pub(super) fn render_description(
 Title: E2E Tests for {pkg_name}
 Version: 0.1.0
 Description: End-to-end test suite.
-{dep_line}Suggests: testthat (>= 3.0.0)
+{dep_line}Suggests: testthat (>= 3.3.2)
 Config/testthat/edition: 3
 "#
     )

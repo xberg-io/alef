@@ -62,6 +62,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- Dependency and tool versions in generated bindings, e2e suites, test apps and scaffolds move to the current releases:
+  Rust `magnus` 0.10, `ext-php-rs` 0.17.4 and `brotli-decompressor` 6.4.2; npm `@napi-rs/cli` 3.13, TypeScript 7.1,
+  Vitest 5.1; Python floors `maturin` 1.17, `pyrefly` 1.5.3, `pytest` 9.2, `pytest-asyncio` 1.5, `setuptools` 84.2;
+  Ruby `rspec` 3.13, `steep` 2.2, `faraday` 2.17, `rake-compiler` 1.3; Dart `test` 1.34, `http` 1.7; R `testthat` 3.3.2;
+  `maven-dependency-plugin` 3.11.0; PIE 1.6.4. The Gradle wrapper is now 9.9.4 (was the 8.5 jar and scripts), and the
+  Maven wrapper 3.4.0 with Maven 3.10.3.
+- **Breaking:** the Dart `ffi` style build hook uses `package:hooks` and `package:code_assets` in place of the
+  discontinued `native_assets_cli`. `hook/build.dart` and `pubspec.yaml` are create-once files: delete them and
+  scaffold again to move an existing package.
 - **Breaking:** generation fails, naming the item, for a `&mut` DTO parameter whose writes the binding would drop.
   Before, the binding built (or generated code that did not compile) and the core's changes never reached the caller.
   This covers every method taking a DTO by `&mut`; every free function doing so in the Ruby, wasm, R, Elixir, Kotlin

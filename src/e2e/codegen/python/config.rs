@@ -698,7 +698,7 @@ mod tests {
         // Multi-item arrays must use the multi-line, one-element-per-line shape
         // with a trailing comma — verified on `requires` (2 elements).
         assert!(
-            out.contains("requires = [\n  \"setuptools>=68\",\n  \"wheel\",\n]"),
+            out.contains("requires = [\n  \"setuptools>=84.2\",\n  \"wheel\",\n]"),
             "requires should be emitted as a multi-line array. got: {out}"
         );
 
@@ -707,9 +707,9 @@ mod tests {
         let deps_start = out.find("dependencies = [").expect("dependencies array");
         let deps_block = &out[deps_start..];
         let pkg_idx = deps_block.find("\"my-pkg\"").unwrap();
-        let pytest_idx = deps_block.find("\"pytest>=7.4\"").unwrap();
-        let asyncio_idx = deps_block.find("\"pytest-asyncio>=0.23\"").unwrap();
-        let timeout_idx = deps_block.find("\"pytest-timeout>=2.1\"").unwrap();
+        let pytest_idx = deps_block.find("\"pytest>=9.2\"").unwrap();
+        let asyncio_idx = deps_block.find("\"pytest-asyncio>=1.5\"").unwrap();
+        let timeout_idx = deps_block.find("\"pytest-timeout>=2.4\"").unwrap();
         assert!(
             pkg_idx < pytest_idx && pytest_idx < asyncio_idx && asyncio_idx < timeout_idx,
             "dependencies should be alphabetically sorted: my-pkg, pytest, pytest-asyncio, pytest-timeout. got: {deps_block}",
@@ -723,7 +723,7 @@ mod tests {
 
         // Multi-item arrays must use the multi-line, one-element-per-line shape.
         assert!(
-            out.contains("requires = [\n  \"setuptools>=68\",\n  \"wheel\",\n]"),
+            out.contains("requires = [\n  \"setuptools>=84.2\",\n  \"wheel\",\n]"),
             "requires should be emitted as a multi-line array. got: {out}"
         );
 
@@ -735,7 +735,7 @@ mod tests {
             "registry mode should include version specifier. got: {deps_block}",
         );
         let pkg_idx = deps_block.find("\"my-pkg==0.5.0\"").unwrap();
-        let pytest_idx = deps_block.find("\"pytest>=7.4\"").unwrap();
+        let pytest_idx = deps_block.find("\"pytest>=9.2\"").unwrap();
         assert!(
             pkg_idx < pytest_idx,
             "my-pkg should come before pytest. got: {deps_block}",

@@ -51,7 +51,7 @@ License: {license}
 Depends: R (>= {r_min})
 Imports: jsonlite
 Suggests:
-    testthat (>= 3.0.0),
+    testthat (>= 3.3.2),
     withr,
     roxygen2
 SystemRequirements: Cargo (Rust's package manager), rustc (>= {rust_min})
