@@ -7,11 +7,11 @@
 //!   - converts the return value back to a bridge type
 //!   - for async fns, emits an `async fn` that spawns the work onto the process-wide Tokio runtime
 
-use super::json_params::{is_json_container, json_argument};
+use super::json_params::{bind_decoded, is_json_container, json_argument};
 use crate::backends::swift::gen_rust_crate::bridge_error::result_type;
 use crate::backends::swift::gen_rust_crate::type_bridge::{
     apply_return_newtype, bridge_result_ok_type_with_handles, bridge_type_enum_aware_ref, bridge_type_with_handles,
-    enum_from_string_fn_name, forces_fallible_enum_bridge, needs_json_bridge, needs_json_bridge_with_handles,
+    enum_from_string_fn_name, forces_fallible_argument_bridge, needs_json_bridge, needs_json_bridge_with_handles,
     result_ok_needs_json_bridge_with_handles, swift_bridge_rust_type,
 };
 use crate::backends::swift::naming::swift_rust_shim_ident as swift_ident;
@@ -298,13 +298,12 @@ pub(crate) fn swift_call_arg(
     }) {
         let binding_expr = if needs_json_bridge(&p.ty) {
             let binding_ty = swift_bridge_rust_type(&p.ty);
-            if p.optional {
-                format!(
-                    "{name}.map(|json| ::serde_json::from_str::<{binding_ty}>(&json){redact}.expect(\"valid JSON for {name}\"))"
-                )
+            let decoded = if p.optional {
+                format!("{name}.map(|json| ::serde_json::from_str::<{binding_ty}>(&json){redact}).transpose()")
             } else {
-                format!("::serde_json::from_str::<{binding_ty}>(&{name}){redact}.expect(\"valid JSON for {name}\")")
-            }
+                format!("::serde_json::from_str::<{binding_ty}>(&{name}){redact}")
+            };
+            bind_decoded(pre_call_bindings, &name, false, &decoded)
         } else {
             name.clone()
         };
@@ -347,28 +346,20 @@ pub(crate) fn swift_call_arg(
         && tagged_enum_names.contains(n.as_str())
     {
         let native_ty = source_type(n);
-        let deserialize = |value: &str| {
-            format!("::serde_json::from_str::<{native_ty}>({value}){redact}.expect(\"valid JSON for {name}\")")
+        let deserialize = |value: &str| format!("::serde_json::from_str::<{native_ty}>({value}){redact}");
+        let decoded = if p.optional {
+            format!("{name}.as_ref().map(|value| {}).transpose()", deserialize("value"))
+        } else {
+            deserialize(&format!("&{name}"))
         };
-        if p.optional {
-            let converted = format!("{name}.as_ref().map(|value| {})", deserialize("value"));
-            if p.is_ref {
-                return if p.is_mut {
-                    format!("{converted}.as_mut()")
-                } else {
-                    format!("{converted}.as_ref()")
-                };
-            }
-            return converted;
-        }
-        let converted = deserialize(&format!("&{name}"));
-        if p.is_ref {
-            if p.is_mut {
-                return format!("&mut {converted}");
-            }
-            return format!("&{converted}");
-        }
-        return converted;
+        let bound = bind_decoded(pre_call_bindings, &name, p.is_ref && p.is_mut, &decoded);
+        return match (p.is_ref, p.is_mut, p.optional) {
+            (true, true, true) => format!("{bound}.as_mut()"),
+            (true, false, true) => format!("{bound}.as_ref()"),
+            (true, true, false) => format!("&mut {bound}"),
+            (true, false, false) => format!("&{bound}"),
+            _ => bound,
+        };
     }
 
     if let TypeRef::Vec(inner) = &p.ty
@@ -399,17 +390,21 @@ pub(crate) fn swift_call_arg(
         if tagged_enum_names.contains(n.as_str()) {
             let native_ty = source_type(n);
             let map_expr = format!(
-                "values.into_iter().map(|s| ::serde_json::from_str::<{native_ty}>(&s){redact}.expect(\"valid JSON for {name} element\")).collect::<Vec<_>>()"
+                "values.into_iter().map(|s| ::serde_json::from_str::<{native_ty}>(&s){redact}).collect::<Result<Vec<_>, _>>()"
             );
-            let converted = if p.optional {
-                format!("{name}.map(|values| {map_expr})")
+            let decoded = if p.optional {
+                format!("{name}.map(|values| {map_expr}).transpose()")
             } else {
                 format!("{{ let values = {name}; {map_expr} }}")
             };
-            if p.is_ref && !p.optional {
-                return format!("&{{ let values = {name}; {map_expr} }}");
-            }
-            return converted;
+            let bound = bind_decoded(pre_call_bindings, &name, p.is_ref && p.is_mut, &decoded);
+            return match (p.is_ref, p.is_mut, p.optional) {
+                (true, true, true) => format!("{bound}.as_deref_mut()"),
+                (true, false, true) => format!("{bound}.as_deref()"),
+                (true, true, false) => format!("&mut {bound}"),
+                (true, false, false) => format!("&{bound}"),
+                _ => bound,
+            };
         }
     }
 
@@ -428,16 +423,17 @@ pub(crate) fn swift_call_arg(
     }
 
     if needs_json_bridge(&p.ty) && is_json_container(&p.ty) {
-        return json_argument(p, &name, &redact, p.optional);
+        return json_argument(p, &name, &redact, p.optional, pre_call_bindings);
     }
 
     if needs_json_bridge(&p.ty) {
         let native_ty = swift_bridge_rust_type(&p.ty);
-        let deser = format!("::serde_json::from_str::<{native_ty}>(&{name}){redact}.expect(\"valid JSON for {name}\")");
+        let decoded = format!("::serde_json::from_str::<{native_ty}>(&{name}){redact}");
+        let bound = bind_decoded(pre_call_bindings, &name, false, &decoded);
         if p.is_ref {
-            return format!("&{deser}");
+            return format!("&{bound}");
         }
-        return deser;
+        return bound;
     }
 
     if matches!(p.ty, TypeRef::Path) {
@@ -539,9 +535,14 @@ pub(crate) fn emit_function_shim(f: &FunctionDef, context: &FunctionShimContext<
     // rejection above already ruled out every other `&mut` DTO shape. The swift-bridge
     // wrapper newtype's Swift-side identifier is the same `swift_ident(snake_case(name))`
     // used to declare and reference the parameter everywhere else in this function. ~keep
+    // A data enum arrives as JSON text, so what the core wrote is in the decoded local. ~keep
     let writeback_return_expr: Option<String> =
-        crate::codegen::mut_writeback::writeback_param(&f.params, &f.return_type, opaque_types)
-            .map(|p| swift_ident(&p.name.to_snake_case()));
+        crate::codegen::mut_writeback::writeback_param(&f.params, &f.return_type, opaque_types).map(|p| match &p.ty {
+            TypeRef::Named(n) if tagged_enum_names.contains(n.as_str()) => {
+                format!("{n}::from(__{}_json)", p.name.to_snake_case())
+            }
+            _ => swift_ident(&p.name.to_snake_case()),
+        });
     let effective_return_type: TypeRef =
         crate::codegen::mut_writeback::effective_return_type(&f.params, &f.return_type, opaque_types)
             .unwrap_or_else(|| f.return_type.clone());
@@ -568,7 +569,7 @@ pub(crate) fn emit_function_shim(f: &FunctionDef, context: &FunctionShimContext<
             let needs_mut = p.is_ref
                 && p.is_mut
                 && !p.optional
-                && matches!(&p.ty, TypeRef::Named(n) if !unit_enum_names.contains(n.as_str()));
+                && matches!(&p.ty, TypeRef::Named(n) if !all_enum_names.contains(n.as_str()));
             if needs_mut {
                 format!("mut {name}: {bridge_ty}")
             } else {
@@ -581,8 +582,8 @@ pub(crate) fn emit_function_shim(f: &FunctionDef, context: &FunctionShimContext<
     let is_capsule_return =
         matches!(&effective_return_type, TypeRef::Named(n) if capsule_types.contains_key(n.as_str()));
 
-    // A unit-enum parameter's binding->core conversion can fail on an unrecognised wire string
-    // (see `swift_call_arg`'s `?`-based pre_call_bindings). When the underlying core call is
+    // An argument decoded from Swift's text can be rejected (see `swift_call_arg`'s `?`-based
+    // pre_call_bindings). When the underlying core call is
     // already fallible (`f.error_type.is_some()`) that failure rides the existing `Result`; when
     // it is not, the shim's own return type must become `Result<_, String>` purely to carry this
     // one failure mode, or the `?` in `pre_call_bindings` has nothing to propagate into.
@@ -593,7 +594,8 @@ pub(crate) fn emit_function_shim(f: &FunctionDef, context: &FunctionShimContext<
     // undefined behavior, so that `JoinError` must also become an `Err(String)`, not a `panic!`
     // -- which means every async shim needs a `Result`-shaped return type even when the wrapped
     // core call itself is infallible and has no enum param to force one. ~keep
-    let forced_fallible = f.is_async || forces_fallible_enum_bridge(&f.params, f.error_type.as_ref(), unit_enum_names);
+    let forced_fallible =
+        f.is_async || forces_fallible_argument_bridge(&f.params, f.error_type.as_ref(), |n| all_enum_names.contains(n));
 
     let (return_ty, has_explicit_return) = if is_capsule_return {
         if forced_fallible {
@@ -635,7 +637,7 @@ pub(crate) fn emit_function_shim(f: &FunctionDef, context: &FunctionShimContext<
                     let bound_name = format!("__{}_ahash", p.name);
                     let name = p.name.to_snake_case();
                     pre_call_bindings.push(format!(
-                        "    let {bound_name} = {name}.map(|json_str| {{ let hm = ::serde_json::from_str::<std::collections::HashMap<String, String>>(&json_str).expect(\"valid JSON for {name}\"); hm.into_iter().map(|(k, v)| (std::borrow::Cow::Owned(k), serde_json::Value::String(v))).collect::<ahash::AHashMap<std::borrow::Cow<'static, str>, serde_json::Value>>() }});"
+                        "    let {bound_name} = {name}.map(|json_str| ::serde_json::from_str::<std::collections::HashMap<String, String>>(&json_str).map(|hm| hm.into_iter().map(|(k, v)| (std::borrow::Cow::Owned(k), serde_json::Value::String(v))).collect::<ahash::AHashMap<std::borrow::Cow<'static, str>, serde_json::Value>>())).transpose().map_err(|error| format!(\"invalid JSON for {name}: {{error}}\"))?;"
                     ));
                 }
             swift_call_arg(p, unit_enum_names, tagged_enum_names, type_paths, &mut pre_call_bindings)
@@ -828,7 +830,17 @@ pub(crate) fn emit_function_shim(f: &FunctionDef, context: &FunctionShimContext<
                 format!("Ok({source_call}.await.into_raw() as usize)")
             }
         } else if f.error_type.is_some() {
-            format!("{source_call}.map(|__cap| __cap.into_raw() as usize).unwrap_or(0)")
+            let call = format!("{source_call}.map(|__cap| __cap.into_raw() as usize)");
+            if pre_call_bindings.is_empty() {
+                format!("{call}.unwrap_or(0)")
+            } else {
+                // The shim returns the bare pointer, so a rejected argument is the same 0 as a
+                // failed call. ~keep
+                let bindings = std::mem::take(&mut pre_call_bindings).join("\n");
+                format!(
+                    "(|| -> Result<usize, AlefBridgeError> {{\n{bindings}\n    {call}.map_err(alef_bridge_error)\n    }})()\n    .unwrap_or(0)"
+                )
+            }
         } else if forced_fallible {
             format!("Ok({source_call}.into_raw() as usize)")
         } else {

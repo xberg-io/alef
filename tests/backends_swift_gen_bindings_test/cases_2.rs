@@ -473,8 +473,9 @@ fn bytes_sync_suffix_stripped_in_wrapper_name() {
         "missing [UInt8] overload with Sync stripped: {content}"
     );
     assert!(
-        content.contains("return try processBytesSync(makeByteVec("),
-        "inner call should use processBytesSync: {content}"
+        content.contains("return try processBytesSync(content: content, config: config")
+            && content.contains("return try processBytesSync(content: Array(content.utf8), config: config"),
+        "the overloads must call the typed forwarder by its labels: {content}"
     );
 }
 

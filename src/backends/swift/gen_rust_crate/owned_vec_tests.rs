@@ -171,8 +171,7 @@ fn an_async_method_returning_handles_keeps_its_parameters_in_the_wrapper() {
         }],
         ..TypeDef::default()
     };
-    let bridge_fn =
-        super::extern_block::type_method_bridge_fn(&ty, &ty.methods[0], &handles(), &HashSet::new(), &HashSet::new());
+    let bridge_fn = super::extern_block::type_method_bridge_fn(&ty, &ty.methods[0], &handles(), &HashSet::new());
     assert_eq!(bridge_fn.swift_name, "__alef_owned_vec_client_list_models");
 
     let wrapper = super::owned_vec::owned_vec_function(&bridge_fn)
@@ -203,7 +202,6 @@ fn a_function_returning_primitives_keeps_its_bridge_shape() {
         &f,
         &HashSet::new(),
         &HashSet::new(),
-        &HashSet::new(),
         &Default::default(),
         &Default::default(),
     )
@@ -226,7 +224,6 @@ fn a_parameter_without_a_wrapper_form_is_an_error_not_an_unsafe_return() {
     };
     let bridge_fn = super::extern_block::function_bridge_fn(
         &f,
-        &HashSet::new(),
         &HashSet::new(),
         &HashSet::new(),
         &Default::default(),

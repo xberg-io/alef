@@ -40,7 +40,6 @@ fn mut_dto_param_on_a_unit_returning_fn_declares_the_dto_return() {
 
     let handle_returned = HashSet::new();
     let enum_names = HashSet::new();
-    let unit_enum_names: HashSet<&str> = HashSet::new();
     let deferred_empty = BTreeSet::new();
     let capsule_types = HashMap::new();
     let opaque_types = ahash::AHashSet::default();
@@ -49,7 +48,6 @@ fn mut_dto_param_on_a_unit_returning_fn_declares_the_dto_return() {
         &functions,
         &handle_returned,
         &enum_names,
-        &unit_enum_names,
         &deferred_empty,
         &capsule_types,
         &opaque_types,
@@ -78,7 +76,6 @@ fn immutable_borrow_dto_param_keeps_the_unit_return() {
 
     let handle_returned = HashSet::new();
     let enum_names = HashSet::new();
-    let unit_enum_names: HashSet<&str> = HashSet::new();
     let deferred_empty = BTreeSet::new();
     let capsule_types = HashMap::new();
     let opaque_types = ahash::AHashSet::default();
@@ -87,7 +84,6 @@ fn immutable_borrow_dto_param_keeps_the_unit_return() {
         &functions,
         &handle_returned,
         &enum_names,
-        &unit_enum_names,
         &deferred_empty,
         &capsule_types,
         &opaque_types,
@@ -112,7 +108,6 @@ fn mut_opaque_param_keeps_the_unit_return() {
 
     let handle_returned = HashSet::new();
     let enum_names = HashSet::new();
-    let unit_enum_names: HashSet<&str> = HashSet::new();
     let deferred_empty = BTreeSet::new();
     let capsule_types = HashMap::new();
     let mut opaque_types = ahash::AHashSet::default();
@@ -122,7 +117,6 @@ fn mut_opaque_param_keeps_the_unit_return() {
         &functions,
         &handle_returned,
         &enum_names,
-        &unit_enum_names,
         &deferred_empty,
         &capsule_types,
         &opaque_types,
@@ -147,7 +141,6 @@ fn two_mut_dto_params_are_rejected_naming_the_function() {
 
     let handle_returned = HashSet::new();
     let enum_names = HashSet::new();
-    let unit_enum_names: HashSet<&str> = HashSet::new();
     let deferred_empty = BTreeSet::new();
     let capsule_types = HashMap::new();
     let opaque_types = ahash::AHashSet::default();
@@ -156,7 +149,6 @@ fn two_mut_dto_params_are_rejected_naming_the_function() {
         &functions,
         &handle_returned,
         &enum_names,
-        &unit_enum_names,
         &deferred_empty,
         &capsule_types,
         &opaque_types,
@@ -182,7 +174,6 @@ fn mut_dto_param_plus_a_return_value_is_rejected_naming_the_function() {
 
     let handle_returned = HashSet::new();
     let enum_names = HashSet::new();
-    let unit_enum_names: HashSet<&str> = HashSet::new();
     let deferred_empty = BTreeSet::new();
     let capsule_types = HashMap::new();
     let opaque_types = ahash::AHashSet::default();
@@ -191,7 +182,6 @@ fn mut_dto_param_plus_a_return_value_is_rejected_naming_the_function() {
         &functions,
         &handle_returned,
         &enum_names,
-        &unit_enum_names,
         &deferred_empty,
         &capsule_types,
         &opaque_types,

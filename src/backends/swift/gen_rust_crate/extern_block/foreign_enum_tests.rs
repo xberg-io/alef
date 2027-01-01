@@ -5,7 +5,7 @@
 //! a fallible helper (`__alef_{enum}_from_swift_string`, see `type_bridge::enum_from_string_fn_name`)
 //! and, when the underlying Rust function has no `error_type` of its own, forces the SHIM's return
 //! type to `Result<_, AlefBridgeError>` purely so the reconstruction's `?` has somewhere to propagate --
-//! see `has_fallible_enum_param`/`forced_fallible` there. `emit_extern_block_for_functions`
+//! see `forces_fallible_argument_bridge` there. `emit_extern_block_for_functions`
 //! (`extern_block.rs`) builds the separate `#[swift_bridge::bridge]` extern declaration for the
 //! same function; before this fix it computed the declared return type from `f.error_type.is_some()`
 //! alone, so it never noticed the shim's forced fallibility and declared a bare, non-`Result`
@@ -18,7 +18,7 @@ use std::collections::{BTreeSet, HashMap, HashSet};
 
 /// Fieldless enum name standing in for a `[[crates.source_crates]]`-merged foreign type
 /// (`toolkit`'s `Swatch`/`foreign_core::Swatch` in the real fixture). Ownership (host vs.
-/// foreign) is irrelevant to this defect -- `unit_enum_names` makes no such distinction, and
+/// foreign) is irrelevant to this defect -- the enum set makes no such distinction, and
 /// neither does the fix -- so a neutral name is used rather than reusing the real fixture's.
 const ENUM_NAME: &str = "PaletteTag";
 
@@ -38,13 +38,11 @@ fn string_param(name: &str) -> ParamDef {
     }
 }
 
-fn enum_sets() -> (HashSet<String>, HashSet<&'static str>) {
-    let enum_names: HashSet<String> = [ENUM_NAME.to_string()].into_iter().collect();
-    let unit_enum_names: HashSet<&str> = [ENUM_NAME].into_iter().collect();
-    (enum_names, unit_enum_names)
+fn enum_names() -> HashSet<String> {
+    [ENUM_NAME.to_string()].into_iter().collect()
 }
 
-fn render(functions: &[FunctionDef], enum_names: &HashSet<String>, unit_enum_names: &HashSet<&str>) -> String {
+fn render(functions: &[FunctionDef], enum_names: &HashSet<String>) -> String {
     let handle_returned = HashSet::new();
     let deferred_empty = BTreeSet::new();
     let capsule_types = HashMap::new();
@@ -54,7 +52,6 @@ fn render(functions: &[FunctionDef], enum_names: &HashSet<String>, unit_enum_nam
         functions,
         &handle_returned,
         enum_names,
-        unit_enum_names,
         &deferred_empty,
         &capsule_types,
         &opaque_types,
@@ -75,7 +72,7 @@ fn render(functions: &[FunctionDef], enum_names: &HashSet<String>, unit_enum_nam
 /// `expected block to declare a Result-wrapped return, got:\n    fn retint(tag: String) -> PaletteTag;`
 #[test]
 fn foreign_unit_enum_param_and_return_forces_a_result_wrapped_declaration() {
-    let (enum_names, unit_enum_names) = enum_sets();
+    let enum_names = enum_names();
     let functions = vec![FunctionDef {
         name: "retint".to_string(),
         params: vec![enum_param("tag")],
@@ -84,7 +81,7 @@ fn foreign_unit_enum_param_and_return_forces_a_result_wrapped_declaration() {
         ..Default::default()
     }];
 
-    let block = render(&functions, &enum_names, &unit_enum_names);
+    let block = render(&functions, &enum_names);
 
     assert!(
         block.contains("fn retint(tag: String) -> Result<PaletteTag, AlefBridgeError>;"),
@@ -97,7 +94,7 @@ fn foreign_unit_enum_param_and_return_forces_a_result_wrapped_declaration() {
 /// additive, not a behavior change for the already-correct case.
 #[test]
 fn already_fallible_function_is_unaffected() {
-    let (enum_names, unit_enum_names) = enum_sets();
+    let enum_names = enum_names();
     let functions = vec![FunctionDef {
         name: "retint".to_string(),
         params: vec![enum_param("tag")],
@@ -106,7 +103,7 @@ fn already_fallible_function_is_unaffected() {
         ..Default::default()
     }];
 
-    let block = render(&functions, &enum_names, &unit_enum_names);
+    let block = render(&functions, &enum_names);
 
     assert!(
         block.contains("fn retint(tag: String) -> Result<PaletteTag, AlefBridgeError>;"),
@@ -115,10 +112,10 @@ fn already_fallible_function_is_unaffected() {
 }
 
 /// Negative control: a function with no enum parameter at all must not be forced fallible --
-/// `has_fallible_enum_param` must not spuriously match a plain `String` parameter.
+/// the predicate must not spuriously match a plain `String` parameter.
 #[test]
 fn non_enum_param_does_not_force_fallibility() {
-    let (enum_names, unit_enum_names) = enum_sets();
+    let enum_names = enum_names();
     let functions = vec![FunctionDef {
         name: "recolor_by_name".to_string(),
         params: vec![string_param("name")],
@@ -127,7 +124,7 @@ fn non_enum_param_does_not_force_fallibility() {
         ..Default::default()
     }];
 
-    let block = render(&functions, &enum_names, &unit_enum_names);
+    let block = render(&functions, &enum_names);
 
     assert!(
         block.contains("fn recolor_by_name(name: String) -> PaletteTag;"),
@@ -140,11 +137,11 @@ fn non_enum_param_does_not_force_fallibility() {
 }
 
 /// A `Vec<{Enum}>` parameter is reconstructed element-wise (`swift_call_arg`'s vec-of-enum
-/// branch) and is exactly as fallible as a single enum parameter -- `has_fallible_enum_param`
+/// branch) and is exactly as fallible as a single enum parameter -- the predicate
 /// must check the `Vec<Named>` shape too, not only the bare `Named` shape.
 #[test]
 fn vec_of_foreign_unit_enum_param_also_forces_a_result_wrapped_declaration() {
-    let (enum_names, unit_enum_names) = enum_sets();
+    let enum_names = enum_names();
     let functions = vec![FunctionDef {
         name: "retint_many".to_string(),
         params: vec![ParamDef {
@@ -157,7 +154,7 @@ fn vec_of_foreign_unit_enum_param_also_forces_a_result_wrapped_declaration() {
         ..Default::default()
     }];
 
-    let block = render(&functions, &enum_names, &unit_enum_names);
+    let block = render(&functions, &enum_names);
 
     assert!(
         block.contains("fn retint_many(tags: Vec<String>) -> Result<(), AlefBridgeError>;"),

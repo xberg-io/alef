@@ -59,7 +59,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   without is no longer declared, so the host cannot name it (`Mode.Turbo` does not exist) and passing its value
   raises the host's invalid-value error. It used to be declared and panic when converted (#1444). Dart and Swift
   still declare the variant and fail at run time when given it: Dart panics, which flutter_rust_bridge raises as
-  a Dart exception, and Swift can still panic while decoding a JSON argument that names it.
+  a Dart exception, and Swift throws (see below).
+- **Breaking** (Swift): a function or method with an enum, list or map parameter and no core error type returns a
+  `Result` from the bridge, so a direct `RustBridge` call needs `try`, and an argument the core rejects, such as a
+  variant whose feature is off, throws instead of panicking. The public functions that take an enum keep their
+  signatures, which already declared `throws` (#1516).
 - **Breaking** (Ruby): a method or free function raises `ArgumentError` for `nil` in a required parameter that follows
   an optional one, instead of aborting the call with a panic (#1444).
 - **Breaking** (generated Rust): the async runtime helpers of the Node, PHP, Ruby and Elixir bindings return a
@@ -88,6 +92,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `lib<app>_rustler` or a name taken from `[crates.output] elixir` (#1525).
 - The default PHP, Ruby and R build commands use the binding crate's manifest instead of `-p <name>-php`, `-rb` or `-r`,
   which could name a package the scaffold did not create (#1520).
+- **Breaking** (Swift): the `String`, `[UInt8]` and path convenience overloads of a function call its typed public
+  function instead of `RustBridge`, so they throw the same errors. With an enum or list parameter after the input they
+  did not compile before, and one that can reject an argument declares `throws`. The overloads of a function that
+  returns a `capsule_types` type declare the host type, as the function does (#1516).
+- Swift: a unit free function taking `&mut` a data enum compiles and returns the value the core wrote (#1522).
+- Swift: these generated calls compile: a function that returns a data enum, one with an optional data enum
+  parameter, and one that the core declares infallible but that takes an enum (#1516, #1522).
 - Swift: the `*FromJson` helper of a `[crates.swift] lenient_serde_types` type, and of any type that holds one, now
   runs the Rust deserializer before it decodes, so a misspelled member is rejected as it is in Rust. The type stays a
   Swift struct; decoding it with `JSONDecoder` directly still ignores unknown keys (#1497).

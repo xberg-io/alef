@@ -386,28 +386,26 @@ pub(crate) fn rust_primitive_str(p: &PrimitiveType) -> &'static str {
     }
 }
 
-/// True when a bridged signature must become `Result<_, String>` even though the underlying Rust
-/// item declares no error type of its own.
+/// True when a bridged signature must become `Result` even though the underlying Rust item declares
+/// no error type of its own.
 ///
-/// A fieldless enum crosses swift-bridge as a wire `String` and is reconstructed by a fallible
-/// helper, so a shim taking one needs somewhere for that `?` to propagate to. The extern
-/// DECLARATION and the shim IMPLEMENTATION are emitted by different functions, and when each
-/// derived this rule independently they drifted apart twice -- once on free functions, once on
-/// type methods -- each time emitting a declared return type that disagreed with the actual
-/// `pub fn`, an `error[E0308]` that surfaced only in a downstream consumer build. Both sides call
-/// this so there is one rule to change rather than four to keep in sync. ~keep
-pub(crate) fn forces_fallible_enum_bridge(
+/// An enum, list or map argument is decoded from the text Swift sends, and the host can send text
+/// the core rejects, such as a variant whose feature is off. That error needs a `Result` to travel
+/// in. The extern declaration, the shim and the Swift facade all call this, so the three cannot
+/// disagree: a declaration that differs from its `pub fn` is `error[E0308]`, and a Swift call that
+/// differs does not compile. ~keep
+pub(crate) fn forces_fallible_argument_bridge(
     params: &[ParamDef],
     error_type: Option<&String>,
-    unit_enum_names: &HashSet<&str>,
+    is_enum: impl Fn(&str) -> bool,
 ) -> bool {
     if error_type.is_some() {
         return false;
     }
     params.iter().any(|p| match &p.ty {
-        TypeRef::Named(n) => unit_enum_names.contains(n.as_str()),
-        TypeRef::Vec(inner) => matches!(inner.as_ref(), TypeRef::Named(n) if unit_enum_names.contains(n.as_str())),
-        _ => false,
+        TypeRef::Named(n) => is_enum(n),
+        TypeRef::Vec(inner) if matches!(inner.as_ref(), TypeRef::Named(n) if is_enum(n)) => true,
+        ty => needs_json_bridge(ty),
     })
 }
 

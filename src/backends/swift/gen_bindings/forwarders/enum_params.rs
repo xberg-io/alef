@@ -19,6 +19,11 @@ pub(in crate::backends::swift::gen_bindings) struct EnumParamTypes<'a> {
 }
 
 impl EnumParamTypes<'_> {
+    /// Whether `name` is an enum with data, whose Swift form is decoded from the bridge value's JSON.
+    pub(super) fn is_data(&self, name: &str) -> bool {
+        self.all.contains(name) && !self.unit.contains(name)
+    }
+
     #[cfg(test)]
     pub(super) fn empty() -> Self {
         static EMPTY: std::sync::OnceLock<HashSet<String>> = std::sync::OnceLock::new();
@@ -49,6 +54,12 @@ fn enum_wire_value_expr(expr: &str, unit: bool) -> String {
     } else {
         format!("String(data: JSONEncoder().encode({expr}), encoding: .utf8) ?? \"null\"")
     }
+}
+
+/// The Swift `enum_name` value of the data enum the bridge handed back as `local`. The bridge class
+/// holds the Rust value, and its `to_string()` is the JSON the Swift enum decodes.
+pub(super) fn data_enum_from_bridge(enum_name: &str, local: &str) -> String {
+    format!("try JSONDecoder().decode({enum_name}.self, from: Data({local}.to_string().toString().utf8))")
 }
 
 /// The conversion line that turns an enum or enum-vector argument into the bridge's string form.
@@ -83,7 +94,8 @@ pub(super) fn enum_param_conversion(
         let value = enum_wire_value_expr("$0", unit);
         if optional {
             let try_kw = if unit { "" } else { "try " };
-            format!("let {local} = {try_kw}{swift_param_name}.map {{ RustString({value}) }}")
+            // The outer `try` does not reach into the closure. ~keep
+            format!("let {local} = {try_kw}{swift_param_name}.map {{ RustString({try_kw}{value}) }}")
         } else if unit {
             format!("let {local} = RustString({swift_param_name}.rawValue)")
         } else {

@@ -408,7 +408,7 @@ fn infallible_method_returning_u64_keeps_native_type() {
 /// `enum_names` (ALL enums) for a parameter named `unit_enum_names`. A data-carrying enum
 /// parameter therefore reached the unit-enum branch and emitted a call to
 /// `__alef_{enum}_from_swift_string` -- a helper `enums.rs` deliberately emits only for
-/// fieldless enums (`E0425`) -- and, through `forces_fallible_enum_bridge`, forced the wrapper's
+/// fieldless enums (`E0425`) -- and, through `forces_fallible_argument_bridge`, forced the wrapper's
 /// return type to `Result` while `extern_block::emit_extern_block_for_type_methods` (fed the
 /// real `unit_enum_names`) declared the infallible one, an `E0308` signature mismatch. A tagged
 /// enum parameter must instead cross as JSON, the route free-function parameters already take.
@@ -451,9 +451,8 @@ fn data_carrying_enum_method_param_bridges_through_json_not_the_unit_enum_helper
              data-carrying enum, got:\n{out}"
     );
     assert!(
-        !out.contains("-> Result<"),
-        "a data-carrying enum parameter has no fallible from-string conversion to propagate, \
-             so the wrapper must keep the infallible signature the extern block declares, got:\n{out}"
+        out.contains("-> Result<(), AlefBridgeError>") && !out.contains(".expect("),
+        "the JSON can be rejected, so the wrapper returns the error, got:\n{out}"
     );
 }
 
@@ -500,8 +499,8 @@ fn data_carrying_enum_vec_method_param_bridges_each_element_through_json() {
         "must not call the unit-enum-only from-string helper, got:\n{out}"
     );
     assert!(
-        !out.contains("-> Result<"),
-        "no fallible conversion is involved, so the infallible signature must be kept, got:\n{out}"
+        out.contains("-> Result<(), AlefBridgeError>") && !out.contains(".expect("),
+        "the JSON can be rejected, so the wrapper returns the error, got:\n{out}"
     );
 }
 
@@ -532,7 +531,6 @@ fn swift_sync_method_borrows_an_opaque_tree_argument() {
     let externs = crate::backends::swift::gen_rust_crate::extern_block::emit_extern_block_for_type_methods(
         &owner,
         &handles,
-        &HashSet::new(),
         &HashSet::new(),
     )
     .expect("extern block");
