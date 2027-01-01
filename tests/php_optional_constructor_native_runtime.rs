@@ -139,8 +139,31 @@ fn should_decode_or_throw_on_php_enum_arguments_whose_enum_has_a_default() {
 #[test]
 #[ignore = "requires PHP development headers and PHP"]
 fn should_decode_omitted_wrapped_fields_as_the_rust_defaults() {
+    probe_omitted_keys(WRAPPED_DEFAULT_CORE, WRAPPED_DEFAULT_PROBE);
+}
+
+#[test]
+#[ignore = "requires PHP development headers and PHP"]
+fn should_decode_an_omitted_list_of_newtypes_as_empty() {
+    probe_omitted_keys(NEWTYPE_LIST_CORE, NEWTYPE_LIST_PROBE);
+}
+
+#[test]
+#[ignore = "requires PHP development headers and PHP"]
+fn should_decode_omitted_bare_default_fields_as_their_own_default_not_the_owners() {
+    probe_omitted_keys(OWNER_DEFAULT_CORE, OWNER_DEFAULT_PROBE);
+}
+
+#[test]
+#[ignore = "requires PHP development headers and PHP"]
+fn should_decode_omitted_enum_and_newtype_fields_through_their_serde_default_functions() {
+    probe_omitted_keys(DEFAULT_PATH_CORE, DEFAULT_PATH_PROBE);
+}
+
+/// Builds the extension for `core_source()` plus `extra` and runs `probe` against it.
+fn probe_omitted_keys(extra: &str, probe: &str) {
     let fixture = tempfile::tempdir().unwrap();
-    let core = format!("{}\n{}", core_source(), WRAPPED_DEFAULT_CORE);
+    let core = format!("{}\n{}", core_source(), extra);
     let generated = generate(fixture.path(), &core, true, "[crates.php]\nconstructor_defaults = true\n")
         // Here the core is a module of the extension rather than a crate of its own. ~keep
         .replace("mod serde_defaults {", "mod serde_defaults {\n    use super::fixture;");
@@ -155,7 +178,7 @@ fn should_decode_omitted_wrapped_fields_as_the_rust_defaults() {
         .arg("-d")
         .arg(format!("extension={}", library.display()))
         .arg("-r")
-        .arg(WRAPPED_DEFAULT_PROBE)
+        .arg(probe)
         .output()
         .unwrap();
     assert!(
@@ -164,8 +187,93 @@ fn should_decode_omitted_wrapped_fields_as_the_rust_defaults() {
         String::from_utf8_lossy(&output.stdout),
         String::from_utf8_lossy(&output.stderr)
     );
-    assert_eq!(String::from_utf8_lossy(&output.stdout), "wrapped defaults passed\n");
+    assert_eq!(String::from_utf8_lossy(&output.stdout), "omitted keys passed\n");
 }
+
+const NEWTYPE_LIST_CORE: &str = r#"
+#[derive(Clone, serde::Serialize, serde::Deserialize)]
+pub struct Id(pub u32);
+impl Default for Id { fn default() -> Self { Self(4) } }
+#[derive(Clone, Default, serde::Serialize, serde::Deserialize)]
+pub struct Batch {
+    #[serde(default)] pub ids: Vec<Id>,
+}
+#[derive(Clone, serde::Serialize, serde::Deserialize)]
+pub struct Order {
+    pub name: String,
+    #[serde(default)] pub ids: Vec<Id>,
+}
+pub fn total(batch: Batch) -> u32 { batch.ids.iter().map(|id| id.0).sum() }
+"#;
+
+const NEWTYPE_LIST_PROBE: &str = r#"
+function check(bool $ok, string $case): void { if (!$ok) { throw new Exception($case); } }
+check(Fixture\Batch::from_json('{}')->ids === [], 'list with an owner default');
+check(Fixture\Order::from_json('{"name":"n"}')->ids === [], 'list without an owner default');
+check(Fixture\FixtureApi::total(Fixture\Batch::from_json('{"ids":[1,2]}')) === 3, 'supplied');
+echo "omitted keys passed\n";
+"#;
+
+const OWNER_DEFAULT_CORE: &str = r#"
+#[derive(Clone, serde::Serialize, serde::Deserialize)]
+pub enum Level { Low, High }
+impl Default for Level { fn default() -> Self { Level::High } }
+#[derive(Clone, serde::Serialize, serde::Deserialize)]
+pub struct Manual {
+    #[serde(default)] pub level: Level,
+    #[serde(default)] pub count: u32,
+    #[serde(default)] pub name: String,
+    #[serde(default)] pub enabled: bool,
+}
+impl Default for Manual {
+    fn default() -> Self { Self { level: Level::Low, count: 9, name: "owner".to_string(), enabled: true } }
+}
+"#;
+
+const OWNER_DEFAULT_PROBE: &str = r#"
+function check(bool $ok, string $case): void { if (!$ok) { throw new Exception($case); } }
+$decoded = Fixture\Manual::from_json('{}');
+check($decoded->level === 'High', "unit enum '{$decoded->level}'");
+check($decoded->count === 0, "number {$decoded->count}");
+check($decoded->name === '', "string '{$decoded->name}'");
+check($decoded->enabled === false, 'bool');
+$built = new Fixture\Manual();
+check($built->level === 'Low' && $built->count === 9 && $built->name === 'owner', 'construction keeps the owner');
+echo "omitted keys passed\n";
+"#;
+
+const DEFAULT_PATH_CORE: &str = r#"
+#[derive(Clone, Default, serde::Serialize, serde::Deserialize)]
+#[serde(tag = "mode", rename_all = "snake_case")]
+pub enum Mode { #[default] Auto, Pages { first: u32 } }
+impl Mode { pub fn pages() -> Self { Mode::Pages { first: 3 } } }
+#[derive(Clone, Default, serde::Serialize, serde::Deserialize)]
+pub enum Level { #[default] Low, High }
+#[derive(Clone, Default, serde::Serialize, serde::Deserialize)]
+pub struct Retries(pub u64);
+#[derive(Clone, Default, serde::Serialize, serde::Deserialize)]
+pub struct Paths {
+    #[serde(default = "Mode::pages")] pub own: Mode,
+    #[serde(default = "Paths::pages_mode")] pub by_owner: Mode,
+    #[serde(default = "Paths::high")] pub level: Level,
+    #[serde(default = "Paths::seven")] pub retries: Retries,
+}
+impl Paths {
+    pub fn pages_mode() -> Mode { Mode::Pages { first: 8 } }
+    pub fn high() -> Level { Level::High }
+    pub fn seven() -> Retries { Retries(7) }
+}
+"#;
+
+const DEFAULT_PATH_PROBE: &str = r#"
+function check(bool $ok, string $case): void { if (!$ok) { throw new Exception($case); } }
+$decoded = Fixture\Paths::from_json('{}');
+check($decoded->getOwn()->mode_tag === 'pages', "enum function '{$decoded->getOwn()->mode_tag}'");
+check($decoded->getByOwner()->mode_tag === 'pages', "owner function '{$decoded->getByOwner()->mode_tag}'");
+check($decoded->level === 'High', "unit enum '{$decoded->level}'");
+check($decoded->retries === 7, "newtype {$decoded->retries}");
+echo "omitted keys passed\n";
+"#;
 
 const WRAPPED_DEFAULT_CORE: &str = r#"
 #[derive(Clone, Default, serde::Serialize, serde::Deserialize)]
@@ -233,7 +341,7 @@ $set = Fixture\FixtureApi::describe(Fixture\Extraction::from_json(
     '{"mode":{"mode":"pages","first":2},"source":{"kind":"remote"},"level":"Low","retries":1,"label":"mine"}'
 ));
 check($set === 'pages 2, remote, low, 1, mine', "supplied: $set");
-echo "wrapped defaults passed\n";
+echo "omitted keys passed\n";
 "#;
 
 const ENUM_CORE: &str = r#"

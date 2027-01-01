@@ -1,6 +1,6 @@
 use crate::codegen::conversions::ConversionConfig;
 use crate::codegen::naming::{pascal_to_snake, wire_variant_value};
-use crate::core::ir::{ApiSurface, DefaultValue, FieldDef, NewtypeWrapper, PrimitiveType, TypeDef, TypeRef};
+use crate::core::ir::{ApiSurface, DefaultValue, EnumDef, FieldDef, NewtypeWrapper, PrimitiveType, TypeDef, TypeRef};
 use ahash::AHashSet;
 
 use super::types::{is_tagged_data_enum, is_untagged_data_enum};
@@ -21,9 +21,9 @@ enum SerdeDefaultSource<'a> {
     /// [`SerdeDefaultSource::NamedFunctionPath`] cannot serve these: it derives the call from the
     /// field's own `TypeRef::Named`, which a scalar field does not have. ~keep
     ResolvedFunctionPath { return_type: &'static str, call: String },
-    /// A bare `#[serde(default)]` on an enum or newtype field: serde fills the omitted key with the
-    /// core type's own `Default`, which the binding representation's `Default` (an empty tag, an
-    /// empty string, zero) does not reproduce. ~keep
+    /// A `#[serde(default)]` on an enum or newtype field, built in core types and converted: serde
+    /// fills the omitted key with the core type's own `Default`, or with the named function's value,
+    /// which the binding representation (a flat class, a string, a scalar) does not reproduce. ~keep
     CoreDefault { return_type: String, body: String },
 }
 
@@ -114,7 +114,12 @@ fn resolved_function_call(path: &str, ty: &TypeRef) -> Option<(&'static str, Str
 fn enum_variant_wire_value(api: &ApiSurface, enum_name: &str, variant_ref: &str) -> Option<String> {
     let variant_name = variant_ref.rsplit_once("::").map_or(variant_ref, |(_, v)| v);
     let enum_def = api.enums.iter().find(|e| e.name == enum_name)?;
-    let variant = enum_def.variants.iter().find(|v| v.name == variant_name)?;
+    // The recorded variant can be the owner's; serde uses the enum's own default. ~keep
+    let variant = enum_def
+        .variants
+        .iter()
+        .find(|v| v.is_default)
+        .or_else(|| enum_def.variants.iter().find(|v| v.name == variant_name))?;
     Some(wire_variant_value(
         &variant.name,
         variant.serde_rename.as_deref(),
@@ -147,9 +152,13 @@ fn enum_default_wire_source(field: &FieldDef, enum_names: &AHashSet<String>, api
 }
 
 /// The Rust path of the newtype resolved away at this field's root, if any. A wrapper inside a
-/// container is not one: an empty container is its default either way. ~keep
-fn root_newtype_path(wrapper: &str) -> Option<String> {
-    let decoded = NewtypeWrapper::decode(wrapper).ok()?;
+/// container is not one: an empty container is its default either way. The legacy tuple form names
+/// no container, so the field's type has to say. ~keep
+fn root_newtype_path(field: &FieldDef) -> Option<String> {
+    if matches!(field.ty, TypeRef::Vec(_) | TypeRef::Map(_, _) | TypeRef::Optional(_)) {
+        return None;
+    }
+    let decoded = NewtypeWrapper::decode(field.newtype_wrapper.as_deref()?).ok()?;
     if let Some(path) = decoded.tuple_path() {
         return Some(path.to_string());
     }
@@ -160,6 +169,34 @@ fn root_newtype_path(wrapper: &str) -> Option<String> {
         .map(|metadata| metadata.rust_path.clone())
 }
 
+fn field_enum<'a>(field: &FieldDef, api: &'a ApiSurface) -> Option<&'a EnumDef> {
+    let TypeRef::Named(name) = &field.ty else {
+        return None;
+    };
+    api.enums.iter().find(|e| &e.name == name)
+}
+
+/// The full core path of a `#[serde(default = "Owner::method")]` function, when `Owner` is a type or
+/// enum of the surface with that public, argument-less associated function. ~keep
+fn default_function_call(field: &FieldDef, api: &ApiSurface) -> Option<String> {
+    if let Some(DefaultValue::PublicFunctionCall(path)) = &field.typed_default {
+        return Some(path.clone());
+    }
+    let mut segments = serde_default_path(field.default.as_deref())?.rsplit("::");
+    let (method, owner) = (segments.next()?, segments.next()?);
+    let types = api.types.iter().map(|t| (&t.name, &t.rust_path, &t.methods));
+    let enums = api.enums.iter().map(|e| (&e.name, &e.rust_path, &e.methods));
+    types
+        .chain(enums)
+        .find(|(name, _, methods)| {
+            *name == owner
+                && methods
+                    .iter()
+                    .any(|m| m.name == method && m.is_static && m.params.is_empty() && !m.binding_excluded)
+        })
+        .map(|(_, rust_path, _)| format!("{}::{method}", rust_path.replace('-', "_")))
+}
+
 /// [`SerdeDefaultSource::CoreDefault`] for a field, converted exactly as the binding's
 /// `From<core::Type>` converts that field, so decoding an omitted key and construction agree.
 fn core_default_source(
@@ -168,24 +205,34 @@ fn core_default_source(
     enum_names: &AHashSet<String>,
     api: &ApiSurface,
 ) -> Option<SerdeDefaultSource<'static>> {
-    if !field.has_bare_serde_default() || field.sanitized {
+    if field.sanitized {
         return None;
     }
-    let wrapper = field.newtype_wrapper.as_deref();
-    // Serde reads the attribute, and so requires `Default` of the field's type, only where the
-    // owner derives its traits. ~keep
-    let core_path = match (wrapper.and_then(root_newtype_path), &field.ty) {
-        (Some(path), _) if typ.has_serde => path,
-        (None, TypeRef::Named(name)) => {
-            let enum_def = api.enums.iter().find(|e| &e.name == name && e.has_default)?;
-            enum_def.rust_path.clone()
+    // A string or JSON mirror is built by serializing the core value; a flat class has its own
+    // `From`. ~keep
+    if field_enum(field, api).is_some_and(|e| !is_tagged_data_enum(e) && !e.has_serde) {
+        return None;
+    }
+    let newtype_path = root_newtype_path(field);
+    let value_expr = if field.has_bare_serde_default() {
+        // Serde reads the attribute, and so requires `Default` of the field's type, only where
+        // the owner derives its traits. ~keep
+        let core_path = match &newtype_path {
+            Some(path) if typ.has_serde => path.clone(),
+            Some(_) => return None,
+            None => field_enum(field, api).filter(|e| e.has_default)?.rust_path.clone(),
         }
-        _ => return None,
-    }
-    .replace('-', "_");
-    if !core_path.contains("::") {
-        return None;
-    }
+        .replace('-', "_");
+        if !core_path.contains("::") {
+            return None;
+        }
+        format!("<{core_path} as Default>::default()")
+    } else {
+        if newtype_path.is_none() && field_enum(field, api).is_none() {
+            return None;
+        }
+        format!("{}()", default_function_call(field, api)?)
+    };
 
     let data_enum_names: AHashSet<String> = api
         .enums
@@ -217,7 +264,7 @@ fn core_default_source(
     );
     let source = format!("val.{}", field.name);
     let mut body = converted.strip_prefix(&format!("{}: ", field.name))?.to_string();
-    let value = match wrapper.filter(|wrapper| root_newtype_path(wrapper).is_some()) {
+    let value = match field.newtype_wrapper.as_deref().filter(|_| newtype_path.is_some()) {
         Some(wrapper) => {
             let unwrapped =
                 crate::codegen::conversions::helpers::apply_field_newtype_from_core("value", &field.ty, false, wrapper);
@@ -252,7 +299,7 @@ fn core_default_source(
     }
     Some(SerdeDefaultSource::CoreDefault {
         return_type,
-        body: format!("let value = <{core_path} as Default>::default(); {body}"),
+        body: format!("let value = {value_expr}; {body}"),
     })
 }
 
@@ -273,16 +320,30 @@ fn serde_default_source<'a>(
     if field.optional || field.binding_excluded {
         return None;
     }
-    // Before the literals: those come from the owner's `Default`, while serde fills this key from
-    // the newtype's own. ~keep
-    if field.newtype_wrapper.is_some()
-        && let Some(source) = core_default_source(typ, field, enum_names, api)
-    {
-        return Some(source);
+    // A bare attribute means the field type's own `Default`, never the literal recorded from the
+    // owner's. With no function here, `serde(default)` itself is emitted. ~keep
+    if field.has_bare_serde_default() {
+        return core_default_source(typ, field, enum_names, api).or_else(|| {
+            enum_default_wire_source(field, enum_names, api).map(|wire_value| SerdeDefaultSource::Literal {
+                return_type: "String",
+                body: format!("{wire_value:?}.to_string()"),
+            })
+        });
     }
-    if !typ.has_default && !field.has_bare_serde_enum_default() {
-        return core_default_source(typ, field, enum_names, api);
+    if serde_default_path(field.default.as_deref()).is_some() {
+        if let Some(source) = core_default_source(typ, field, enum_names, api) {
+            return Some(source);
+        }
+        // A function that cannot be named here leaves the owner's `Default`: calling it on the
+        // binding's enum would not compile. ~keep
+        if field_enum(field, api).is_some() {
+            return None;
+        }
     }
+    if !typ.has_default {
+        return None;
+    }
+
     let serde_path = serde_default_path(field.default.as_deref());
 
     if let Some(path) = serde_path
@@ -308,14 +369,7 @@ fn serde_default_source<'a>(
         return Some(SerdeDefaultSource::ResolvedFunctionPath { return_type, call });
     }
 
-    if let Some(wire_value) = enum_default_wire_source(field, enum_names, api) {
-        return Some(SerdeDefaultSource::Literal {
-            return_type: "String",
-            body: format!("{wire_value:?}.to_string()"),
-        });
-    }
-
-    core_default_source(typ, field, enum_names, api)
+    None
 }
 
 fn default_fn_signature(source: &SerdeDefaultSource<'_>, field: &FieldDef, api: &ApiSurface) -> (String, String) {
