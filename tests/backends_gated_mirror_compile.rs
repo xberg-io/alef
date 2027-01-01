@@ -1,5 +1,6 @@
 //! The Dart and Swift wrapper crates keep a feature-gated variant in their mirror enum, so the
-//! wrapper has to compile in a build without the feature too.
+//! wrapper has to compile in a build without the feature too. Neither binding can write a `&mut`
+//! list or method argument back, so the only `&mut` shape here is the one they return.
 
 use alef::backends::dart::DartBackend;
 use alef::backends::swift::SwiftBackend;
@@ -41,22 +42,16 @@ pub fn every(modes: Vec<Mode>) -> u32 { 0 }
 pub fn list_shapes(
         color_owned: Vec<Color>,
         color_slice: &[Color],
-        color_slice_mut: &mut [Color],
         color_maybe_owned: Option<Vec<Color>>,
         color_maybe_slice: Option<&[Color]>,
-        color_maybe_slice_mut: Option<&mut [Color]>,
         mode_owned: Vec<Mode>,
         mode_slice: &[Mode],
-        mode_slice_mut: &mut [Mode],
         mode_maybe_owned: Option<Vec<Mode>>,
         mode_maybe_slice: Option<&[Mode]>,
-        mode_maybe_slice_mut: Option<&mut [Mode]>,
         engine_owned: Vec<Engine>,
         engine_slice: &[Engine],
-        engine_slice_mut: &mut [Engine],
         engine_maybe_owned: Option<Vec<Engine>>,
         engine_maybe_slice: Option<&[Engine]>,
-        engine_maybe_slice_mut: Option<&mut [Engine]>,
 ) {}
 
 pub fn single_shapes(
@@ -74,6 +69,8 @@ pub fn single_shapes(
         engine_maybe_ref: Option<&Engine>,
 ) {}
 
+pub fn toggle(mode: &mut Mode) {}
+
 pub struct Runner { handle: u32 }
 
 impl Runner {
@@ -81,43 +78,31 @@ impl Runner {
         &self,
         color_owned: Vec<Color>,
         color_slice: &[Color],
-        color_slice_mut: &mut [Color],
         color_maybe_owned: Option<Vec<Color>>,
         color_maybe_slice: Option<&[Color]>,
-        color_maybe_slice_mut: Option<&mut [Color]>,
         mode_owned: Vec<Mode>,
         mode_slice: &[Mode],
-        mode_slice_mut: &mut [Mode],
         mode_maybe_owned: Option<Vec<Mode>>,
         mode_maybe_slice: Option<&[Mode]>,
-        mode_maybe_slice_mut: Option<&mut [Mode]>,
         engine_owned: Vec<Engine>,
         engine_slice: &[Engine],
-        engine_slice_mut: &mut [Engine],
         engine_maybe_owned: Option<Vec<Engine>>,
         engine_maybe_slice: Option<&[Engine]>,
-        engine_maybe_slice_mut: Option<&mut [Engine]>,
     ) {}
 
     pub fn static_lists(
         color_owned: Vec<Color>,
         color_slice: &[Color],
-        color_slice_mut: &mut [Color],
         color_maybe_owned: Option<Vec<Color>>,
         color_maybe_slice: Option<&[Color]>,
-        color_maybe_slice_mut: Option<&mut [Color]>,
         mode_owned: Vec<Mode>,
         mode_slice: &[Mode],
-        mode_slice_mut: &mut [Mode],
         mode_maybe_owned: Option<Vec<Mode>>,
         mode_maybe_slice: Option<&[Mode]>,
-        mode_maybe_slice_mut: Option<&mut [Mode]>,
         engine_owned: Vec<Engine>,
         engine_slice: &[Engine],
-        engine_slice_mut: &mut [Engine],
         engine_maybe_owned: Option<Vec<Engine>>,
         engine_maybe_slice: Option<&[Engine]>,
-        engine_maybe_slice_mut: Option<&mut [Engine]>,
     ) {}
 
     pub fn singles(
@@ -126,20 +111,14 @@ impl Runner {
         color_ref: &Color,
         color_maybe: Option<Color>,
         color_maybe_ref: Option<&Color>,
-        color_mut: &mut Color,
-        color_maybe_mut: Option<&mut Color>,
         mode: Mode,
         mode_ref: &Mode,
         mode_maybe: Option<Mode>,
         mode_maybe_ref: Option<&Mode>,
-        mode_mut: &mut Mode,
-        mode_maybe_mut: Option<&mut Mode>,
         engine: Engine,
         engine_ref: &Engine,
         engine_maybe: Option<Engine>,
         engine_maybe_ref: Option<&Engine>,
-        engine_mut: &mut Engine,
-        engine_maybe_mut: Option<&mut Engine>,
     ) {}
 
     pub fn static_singles(
@@ -147,20 +126,14 @@ impl Runner {
         color_ref: &Color,
         color_maybe: Option<Color>,
         color_maybe_ref: Option<&Color>,
-        color_mut: &mut Color,
-        color_maybe_mut: Option<&mut Color>,
         mode: Mode,
         mode_ref: &Mode,
         mode_maybe: Option<Mode>,
         mode_maybe_ref: Option<&Mode>,
-        mode_mut: &mut Mode,
-        mode_maybe_mut: Option<&mut Mode>,
         engine: Engine,
         engine_ref: &Engine,
         engine_maybe: Option<Engine>,
         engine_maybe_ref: Option<&Engine>,
-        engine_mut: &mut Engine,
-        engine_maybe_mut: Option<&mut Engine>,
     ) {}
 }
 "#;
@@ -242,8 +215,16 @@ fn enum_items(wrapper: &str) -> String {
                 &mut item.attrs
             }
             syn::Item::Fn(item)
-                if ["render", "start", "maybe", "every", "list_shapes", "single_shapes"]
-                    .contains(&item.sig.ident.to_string().as_str()) =>
+                if [
+                    "render",
+                    "start",
+                    "maybe",
+                    "every",
+                    "list_shapes",
+                    "single_shapes",
+                    "toggle",
+                ]
+                .contains(&item.sig.ident.to_string().as_str()) =>
             {
                 &mut item.attrs
             }
@@ -269,6 +250,7 @@ fn dart_wrapper_compiles_with_and_without_the_feature_of_a_gated_variant() {
         "fn static_lists",
         "fn singles",
         "fn static_singles",
+        "fn toggle",
     ] {
         assert!(items.contains(name), "`{name}` is not generated:\n{items}");
     }
