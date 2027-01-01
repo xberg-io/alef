@@ -38,7 +38,11 @@ sources = ["src/lib.rs"]
     let code = &files.iter().find(|file| file.path.ends_with("lib.rs")).unwrap().content;
     for name in ["crate", "self", "Self", "super"] {
         assert!(!code.contains(&format!("r#{name}")), "{code}");
-        assert!(code.contains(&format!("{name}_: String")), "{code}");
     }
+    // A capitalized serde rename is no Python keyword argument, so `Self` leaves the field name.
+    assert!(
+        code.contains("pub fn new(crate_: String, self_: String, field_2: String, super_: String)"),
+        "{code}"
+    );
     syn::parse_file(code).expect("generated Rust must parse");
 }
