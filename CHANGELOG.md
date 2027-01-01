@@ -17,6 +17,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Elixir modules for flat data enums declare the struct the NIF returns, and document the discriminator as a string
   instead of an atom (#1588).
 - Java service parameters of type `Duration` are `long` milliseconds, matching the C ABI (#1572).
+- C# e2e projects select and copy native libraries only for the runtime identifiers the package ships: those
+  `[targets]` enables, narrowed by the new `[crates.csharp] runtime_identifiers` (#1573).
 
 ### Fixed
 

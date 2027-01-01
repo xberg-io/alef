@@ -364,6 +364,18 @@ impl NewAlefConfig {
             }
         }
 
+        let configured_rids = krate.csharp.as_ref().and_then(|c| c.runtime_identifiers.as_ref());
+        for rid in configured_rids.into_iter().flatten() {
+            let known = crate::scaffold::PUBLISHED_RUNTIME_IDENTIFIERS;
+            if !known.iter().any(|(candidate, _)| candidate == rid) {
+                return Err(ResolveError::InvalidConfig(format!(
+                    "crate `{}`: unknown `[crates.csharp] runtime_identifiers` entry `{rid}`; valid entries are: {}",
+                    krate.name,
+                    known.iter().map(|(rid, _)| *rid).collect::<Vec<_>>().join(", ")
+                )));
+            }
+        }
+
         let effective_ffi = krate.ffi.clone().or_else(|| ws.ffi.clone());
         if let Some(ffi) = effective_ffi.as_ref() {
             validate_ffi_config(&krate.name, ffi)?;
