@@ -37,9 +37,20 @@ pub(super) fn apply_pending_migrations(files: &[GeneratedFile], base_dir: &Path)
     migrate_kotlin_build_gradle_file(&migratable_files, base_dir)?;
     migrate_php_composer_files(&migratable_files, base_dir)?;
     migrate_java_checkstyle_file(&migratable_files, base_dir)?;
+    backfill_publish_metadata_files(&migratable_files, base_dir)?;
     migrate_wasm_cargo_config_unconditional(base_dir, &declared)?;
     migrate_poly_toml_unconditional(base_dir, &declared)?;
 
+    Ok(())
+}
+
+// Package manifests that are create-once seeds never receive a metadata field added to the
+// generator, so the missing ones are inserted from this run's generated content. ~keep
+fn backfill_publish_metadata_files(files: &[GeneratedFile], base_dir: &Path) -> anyhow::Result<()> {
+    for file in files.iter().filter(|file| !file.generated_header) {
+        crate::scaffold::backfill_publish_metadata(base_dir, file)
+            .with_context(|| format!("failed to backfill package metadata in {}", file.path.display()))?;
+    }
     Ok(())
 }
 

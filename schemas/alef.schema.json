@@ -5082,6 +5082,14 @@
           },
           "type": "array"
         },
+        "changelog": {
+          "default": null,
+          "description": "URL of the changelog, linked from registry metadata (RubyGems `changelog_uri`).",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
         "description": {
           "default": null,
           "type": [

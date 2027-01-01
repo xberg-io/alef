@@ -190,6 +190,7 @@ pub struct ScaffoldMeta {
     pub homepage: String,
     pub documentation: String,
     pub issues: String,
+    pub changelog: String,
     pub funding: String,
     pub authors: Vec<String>,
     pub keywords: Vec<String>,
@@ -235,6 +236,7 @@ pub fn scaffold_meta(config: &ResolvedCrateConfig) -> ScaffoldMeta {
         documentation: package.and_then(|p| p.documentation.clone()).unwrap_or_default(),
         unpublished: scaffold.is_some_and(|s| s.binding_crates_unpublished()),
         issues: package.and_then(|p| p.issues.clone()).unwrap_or_default(),
+        changelog: package.and_then(|p| p.changelog.clone()).unwrap_or_default(),
         funding: package.and_then(|p| p.funding.clone()).unwrap_or_default(),
         authors: package
             .filter(|p| !p.authors.is_empty())

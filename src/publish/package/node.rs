@@ -78,7 +78,9 @@ pub fn package_node(
         None => format!("{base_name}-{platform}"),
     };
     let (pkg_os, pkg_cpu, pkg_libc) = platform_to_os_cpu_libc(&platform);
-    let metadata = package_metadata(config);
+    let mut metadata = package_metadata(config);
+    let readme = crate::scaffold::npm_platform_readme(&node_pkg_name, &metadata.description, &platform);
+    metadata.description = crate::scaffold::npm_platform_description(&metadata.description, &platform);
     let license_names = crate::scaffold::license::stage(config, workspace_root, &platform_dir)?;
     let pkg_json = generate_sub_package_json(
         &sub_pkg_name,
@@ -94,7 +96,6 @@ pub fn package_node(
     let pkg_json = add_to_files_array(&pkg_json, &license_names);
     fs::write(platform_dir.join("package.json"), pkg_json)?;
 
-    let readme = format!("# {sub_pkg_name}\n\nNative binary for {platform}.\n");
     fs::write(platform_dir.join("README.md"), readme)?;
 
     crate::publish::run_shell_command_in("npm pack", &platform_dir)?;
@@ -150,6 +151,7 @@ fn platform_to_os_cpu_libc(platform: &str) -> (&'static str, &'static str, Optio
 struct PackageMetadata {
     license: Option<String>,
     repository_url: Option<String>,
+    description: String,
 }
 
 fn package_metadata(config: &ResolvedCrateConfig) -> PackageMetadata {
@@ -164,6 +166,7 @@ fn package_metadata(config: &ResolvedCrateConfig) -> PackageMetadata {
     PackageMetadata {
         license: meta.license,
         repository_url,
+        description: meta.description,
     }
 }
 
@@ -208,10 +211,12 @@ fn generate_sub_package_json(name: &str, options: SubPackageJsonOptions) -> Stri
         .as_deref()
         .map(|license| format!(",\n  \"license\": \"{license}\""))
         .unwrap_or_default();
+    let description = serde_json::Value::String(metadata.description.clone());
     format!(
         r#"{{
   "name": "{name}",
-  "version": "{version}"{license_field}{repository_field},
+  "version": "{version}",
+  "description": {description}{license_field}{repository_field},
   "os": ["{os}"],
   "cpu": ["{cpu}"]{libc_field},
   "main": "{bin_file}",
@@ -323,6 +328,7 @@ package_name = "@myorg/my-lib"
                 metadata: &PackageMetadata {
                     license: Some("MIT".to_string()),
                     repository_url: Some("git+https://github.com/scope/foo.git".to_string()),
+                    description: "A \"quoted\" library".to_string(),
                 },
             },
         );
@@ -330,6 +336,7 @@ package_name = "@myorg/my-lib"
         assert_eq!(parsed["name"], "@scope/foo-linux-x64-gnu");
         assert_eq!(parsed["version"], "1.0.0");
         assert_eq!(parsed["license"], "MIT");
+        assert_eq!(parsed["description"], "A \"quoted\" library");
         assert_eq!(parsed["repository"]["url"], "git+https://github.com/scope/foo.git");
         assert_eq!(parsed["publishConfig"]["access"], "public");
         assert!(parsed["os"].is_array());

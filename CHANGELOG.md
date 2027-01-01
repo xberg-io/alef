@@ -9,6 +9,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Registry metadata in generated packages (#1542, #1543, #1544, #1545): the gemspec links `source_code_uri`,
+  `changelog_uri`, `bug_tracker_uri` and `documentation_uri` from `[package_metadata]` (new key: `changelog`); the C#
+  projects pack the configured README; `pubspec.yaml` carries `issue_tracker`, `documentation` and `topics` from the
+  keywords; npm platform packages have a description and a README; the wasm `package.json` carries `homepage`, `bugs`
+  and `keywords`. `alef scaffold` and `alef all` add the missing keys to existing `package.json`, `pubspec.yaml` and
+  `.csproj` files without changing the ones already there; files listed in `user_owned` are left alone.
 - PHP e2e trait-bridge stubs return the values a fixture authors in `input.backend.<method>`, and implement a
   defaulted method only when one is authored (#1403).
 - PHP runs trait bridge callbacks again: plugin bridges and `options_field` visitor bridges. PHP objects stay on their

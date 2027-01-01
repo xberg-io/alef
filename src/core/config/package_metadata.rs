@@ -33,6 +33,9 @@ pub struct PackageMetadataConfig {
     pub documentation: Option<String>,
     #[serde(default)]
     pub issues: Option<String>,
+    /// URL of the changelog, linked from registry metadata (RubyGems `changelog_uri`).
+    #[serde(default)]
+    pub changelog: Option<String>,
     #[serde(default)]
     pub funding: Option<String>,
     #[serde(default)]
@@ -66,6 +69,7 @@ impl PackageMetadataConfig {
             homepage: krate.homepage.clone().or_else(|| workspace.homepage.clone()),
             documentation: krate.documentation.clone().or_else(|| workspace.documentation.clone()),
             issues: krate.issues.clone().or_else(|| workspace.issues.clone()),
+            changelog: krate.changelog.clone().or_else(|| workspace.changelog.clone()),
             funding: krate.funding.clone().or_else(|| workspace.funding.clone()),
             authors: non_empty_or(&krate.authors, &workspace.authors),
             keywords: non_empty_or(&krate.keywords, &workspace.keywords),

@@ -48,6 +48,25 @@ fn ruby_keywords_metadata(meta: &ScaffoldMeta) -> String {
     }
 }
 
+fn ruby_link_metadata(meta: &ScaffoldMeta) -> String {
+    [
+        (
+            "source_code_uri",
+            meta.configured_repository.as_deref().unwrap_or_default(),
+        ),
+        ("changelog_uri", meta.changelog.as_str()),
+        ("bug_tracker_uri", meta.issues.as_str()),
+        ("documentation_uri", meta.documentation.as_str()),
+    ]
+    .into_iter()
+    .filter(|(_, url)| !url.is_empty())
+    .map(|(key, url)| {
+        let url = serde_json::to_string(url).expect("URL serializes");
+        format!("  spec.metadata[\"{key}\"] = {url}\n")
+    })
+    .collect()
+}
+
 fn ruby_homepage_line(meta: &ScaffoldMeta) -> String {
     meta.configured_repository
         .as_deref()
@@ -90,7 +109,7 @@ pub(super) fn ruby_gemspec_content(params: RubyGemspecParams<'_>) -> String {
         versions,
     } = params;
     let (authors_ruby, emails_ruby) = ruby_person_metadata(meta);
-    let metadata_ruby = ruby_keywords_metadata(meta);
+    let metadata_ruby = format!("{}{}", ruby_keywords_metadata(meta), ruby_link_metadata(meta));
     let homepage_ruby = ruby_homepage_line(meta);
     let license_ruby = ruby_license_lines(meta);
 
