@@ -10,10 +10,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 
 - A function or method whose only generic parameters are lifetimes is bound, as its elided form is, instead of
-  being left out (#1577).
-- Bindings with a list or map of `Duration` fields compile; each element is integer milliseconds (#1579).
+  being left out (#1577). This includes trait methods.
+- Bindings with a list or map of `Duration` fields compile; each element is integer milliseconds (#1579). This
+  includes WASM values held as `JsValue`, Ruby data-enum variant fields held as JSON text, and method receivers.
 - PHP: a `#[serde(default = "…")]` function that is not defined on the field's type, or that fills a unit-enum
-  field, no longer breaks the binding build (#1580).
+  field, no longer breaks the binding build (#1580). The function is matched by its module path, not its name alone.
 - PHP: a `Duration`, or a list of them, in a data-enum struct variant no longer breaks the binding build (#1596).
 - **Breaking** (PHP): `from_json` decodes through the Rust type, so omitted and supplied fields mean what they
   mean in Rust, including `#[serde(default)]` values, flattened fields and tagged enums. It rejects a missing
@@ -21,7 +22,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   still accepted, including camelCase keys of struct-variant fields; a field with `deserialize_with` receives its
   value unchanged. Structs holding an opaque or sanitized field keep the previous decoding (#1540).
 - PHP e2e tests and snippets name the keys `from_json` requires, filling them from the Rust default. Generation
-  fails, naming the fields, when a required key has no default alef can read and the fixture expects no error.
+  fails, naming the fields, when a required key has no default alef can read and the fixture expects no error. A
+  required enum key takes its default variant; a required key with `deserialize_with` or `with` is never guessed.
 - Elixir sources go to the scaffolded `native/<app_name>_nif` crate also when `languages` does not list Elixir
   (#1530).
 - PHP: a unit enum's variant-name arms no longer fail clippy with `unneeded_struct_pattern` (#1567).

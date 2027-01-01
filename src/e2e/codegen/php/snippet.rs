@@ -100,6 +100,7 @@ pub(super) fn render_in_session(
         namespace,
         owner_handle.is_some(),
         type_defs,
+        enums,
         &config.serde_rename_all_for_language(crate::core::config::Language::Php),
         config,
         &mut imports,
@@ -122,6 +123,7 @@ pub(super) fn render_in_session(
                 options_type,
                 &config.serde_rename_all_for_language(crate::core::config::Language::Php),
                 type_defs,
+                enums,
                 fixture,
             );
             setup_lines.push(format!("$options = {construction};"));

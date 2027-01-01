@@ -420,7 +420,7 @@ pub fn field_conversion_from_core_cfg(
     } else {
         "v.as_millis() as u64"
     };
-    if let Some(conversion) = duration_containers::conversion(name, ty, optional, duration).filter(|_| !sanitized) {
+    if !sanitized && let Some(conversion) = duration_containers::from_core(name, ty, optional, duration, config) {
         return conversion;
     }
     if sanitized {

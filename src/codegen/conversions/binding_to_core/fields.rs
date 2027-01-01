@@ -384,7 +384,7 @@ pub fn field_conversion_to_core_cfg(name: &str, ty: &TypeRef, optional: bool, co
         "v".to_string()
     };
     let duration = format!("std::time::Duration::from_millis({millis})");
-    if let Some(conversion) = duration_containers::conversion(name, ty, optional, &duration) {
+    if let Some(conversion) = duration_containers::to_core(name, ty, optional, &duration, config) {
         return conversion;
     }
     if let Some(conversion) = crate::codegen::conversions::enum_string_maps::to_core(name, ty, optional, config) {

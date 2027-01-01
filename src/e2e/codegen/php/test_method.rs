@@ -336,6 +336,7 @@ pub(super) fn render_test_method(
         namespace,
         streaming_owner_handle.is_some(),
         type_defs,
+        enums,
         php_lang_rename_all,
         config,
         trait_bridge_imports,
@@ -391,6 +392,7 @@ pub(super) fn render_test_method(
                     options_type,
                     &config.serde_rename_all_for_language(crate::core::config::Language::Php),
                     type_defs,
+                    enums,
                     fixture,
                 );
                 setup_lines.push(format!("$options = {construction};"));
