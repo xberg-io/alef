@@ -318,6 +318,33 @@ fn handle_binding(name: &str, core_path: &str, failure_return: &str) -> FfiParam
     }
 }
 
+/// [`required_param_binding`], where an absent `Option` enum crosses as `-1` and an absent `Option`
+/// handle as `0`.
+fn ffi_param_binding(
+    p: &crate::core::ir::ParamDef,
+    core_import: &str,
+    api: &ApiSurface,
+    failure_return: &str,
+) -> FfiParamBinding {
+    let binding = required_param_binding(p, core_import, api, failure_return);
+    let absent = match binding.decl.split_once(": ") {
+        Some((_, "i32")) if matches!(p.ty, TypeRef::Named(_)) => "-1",
+        Some((_, "AlefHandle")) => "0",
+        _ => return binding,
+    };
+    if !p.optional {
+        return binding;
+    }
+    FfiParamBinding {
+        conversion: format!(
+            "    let {0} = if {0} == {absent} {{\n        None\n    }} else {{\n    {1}        \
+             Some({0})\n    }};\n",
+            p.name, binding.conversion
+        ),
+        ..binding
+    }
+}
+
 /// Bind a non-callback parameter to its C-ABI form.
 ///
 /// - `String` crosses as `*const c_char` and is rebound to an owned `String`.
@@ -326,7 +353,7 @@ fn handle_binding(name: &str, core_path: &str, failure_return: &str) -> FfiParam
 /// - A `Named` type this surface wraps crosses as a `*mut {core}::{name}` opaque pointer and is
 ///   reconstructed (consumed) via `Box::from_raw`.
 /// - Everything else crosses by value via [`typeref_to_rust_ffi_type`].
-fn ffi_param_binding(
+fn required_param_binding(
     p: &crate::core::ir::ParamDef,
     core_import: &str,
     api: &ApiSurface,

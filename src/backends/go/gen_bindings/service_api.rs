@@ -17,10 +17,10 @@ use crate::backends::go::c_symbols;
 use crate::codegen::naming::{go_param_name, go_type_name};
 use crate::core::backend::GeneratedFile;
 use crate::core::config::ResolvedCrateConfig;
-use crate::core::ir::{ApiSurface, HandlerContractDef, RegistrationDef, ServiceDef, TypeRef, WrapperConstructorArg};
+use crate::core::ir::{ApiSurface, HandlerContractDef, RegistrationDef, ServiceDef, TypeRef};
 use heck::ToUpperCamelCase;
 pub(super) use params::needs_last_error_wrapper;
-use params::{cgo_cast, is_surface_type, named_param_setup};
+use params::{cgo_cast, is_surface_type, named_param_setup, service_go_param_type};
 use start_background::{gen_start_background_method, start_background_config};
 use std::path::PathBuf;
 
@@ -339,12 +339,7 @@ fn gen_registration_method(
 
     let mut params = vec!["handler HandlerFunc".to_owned()];
     for meta_param in &reg.metadata_params {
-        let mut go_type = typeref_to_go_type(&meta_param.ty);
-        if let TypeRef::Named(type_name) = &meta_param.ty
-            && api.types.iter().any(|t| t.name == *type_name)
-        {
-            go_type = format!("*{}", go_type);
-        }
+        let go_type = service_go_param_type(meta_param, api, true);
         params.push(format!("{} {}", go_param_name(&meta_param.name), go_type));
     }
     let param_sig = params.join(", ");
@@ -428,10 +423,21 @@ fn gen_registration_variant(
 ) {
     let service_name = &service.name;
     let variant_name_pascal = variant.name.to_upper_camel_case();
+    // The FFI backend exports no symbol for a variant without a wrapper call: its overrides are
+    // Rust expressions, which neither side of the C ABI can restate.
+    if variant.wrapper_call.is_none() {
+        tracing::warn!(
+            service = %service_name,
+            variant = %variant.name,
+            registration = %reg.method,
+            "Go omits a registration variant without a wrapper constructor; call the registration method instead"
+        );
+        return;
+    }
 
     let mut params = vec!["handler HandlerFunc".to_owned()];
     for sig_param in &variant.signature_params {
-        let go_type = typeref_to_go_type(&sig_param.ty);
+        let go_type = service_go_param_type(sig_param, api, false);
         params.push(format!("{} {}", go_param_name(&sig_param.name), go_type));
     }
     let param_sig = params.join(", ");
@@ -474,16 +480,8 @@ fn gen_registration_variant(
         },
     ));
 
-    let free_params = variant
-        .wrapper_call
-        .iter()
-        .flat_map(|call| &call.args)
-        .filter_map(|arg| match arg {
-            WrapperConstructorArg::Free { param } => Some(param),
-            _ => None,
-        });
     out.push_str(&named_param_setup(
-        free_params,
+        variant.signature_params.iter(),
         api,
         ffi_prefix,
         reg.error_type.is_some().then_some(""),
@@ -498,21 +496,10 @@ fn gen_registration_variant(
         },
     ));
 
-    if let Some(wc) = &variant.wrapper_call {
-        for arg in &wc.args {
-            if let WrapperConstructorArg::Free { param } = arg {
-                let expr = service_c_arg_expr(&param.name, &param.ty, api);
-                emit_service_call_arg(out, &expr);
-            }
-        }
-    } else {
-        for base_param in &reg.metadata_params {
-            if variant.overrides.iter().any(|o| o.param_name == base_param.name) {
-            } else if let Some(sig_param) = variant.signature_params.iter().find(|s| s.name == base_param.name) {
-                let expr = service_c_arg_expr(&sig_param.name, &sig_param.ty, api);
-                emit_service_call_arg(out, &expr);
-            }
-        }
+    // The C function declares every signature parameter, in this order.
+    for sig_param in &variant.signature_params {
+        let expr = service_c_arg_expr(&sig_param.name, &sig_param.ty, api);
+        emit_service_call_arg(out, &expr);
     }
     out.push_str("\t)\n\n");
 
@@ -537,16 +524,7 @@ fn gen_configurator_method(
 
     let mut params = Vec::new();
     for cfg_param in &cfg.params {
-        let go_type = typeref_to_go_type(&cfg_param.ty);
-        let final_type = if let TypeRef::Named(type_name) = &cfg_param.ty {
-            if api.types.iter().any(|t| t.name == *type_name) {
-                format!("*{}", go_type)
-            } else {
-                go_type
-            }
-        } else {
-            go_type
-        };
+        let final_type = service_go_param_type(cfg_param, api, true);
         params.push(format!("{} {}", go_param_name(&cfg_param.name), final_type));
     }
     let param_sig = if params.is_empty() {
@@ -616,7 +594,7 @@ fn gen_entrypoint_method(
 
     let mut params = vec![];
     for ep_param in &ep.params {
-        let go_type = typeref_to_go_type(&ep_param.ty);
+        let go_type = service_go_param_type(ep_param, api, false);
         params.push(format!("{} {}", go_param_name(&ep_param.name), go_type));
     }
     let param_sig = if params.is_empty() {

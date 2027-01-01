@@ -65,6 +65,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `C.` types, only the imports the file uses are written, and
   `StartBackground` is emitted only for a service with a `config` configurator taking a record with `host` and `port`
   fields and a fallible `run` entrypoint without parameters (#1508).
+- Go: a registration variant passes every parameter its C function declares, not only those of the wrapper
+  constructor. A variant without a wrapper constructor has no C function and is omitted with a warning instead of
+  calling one (#1508).
+- C FFI and Go: an `Option` service parameter that is an enum, record or opaque type compiles, and an absent value
+  reaches the core as `None`. Go declares it as a pointer, or as the interface or `json.RawMessage` it already is
+  (#1508).
 - C#: a `Copy` struct parameter is declared as an `AlefHandle` with its `FromJson` and `Free` imports, as the C header
   declares it, instead of an `int`. Service API parameters follow the same rule, so a fieldless enum that is not `Copy`
   is an `int` there too (#1490).

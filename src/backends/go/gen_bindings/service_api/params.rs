@@ -3,6 +3,9 @@
 use super::typeref_to_c_type;
 use crate::backends::ffi::type_map::is_fieldless;
 use crate::backends::go::gen_bindings::methods::{GoParamCtx, SplitBytesInputs, gen_param_to_c};
+use crate::backends::go::gen_bindings::types::{GoEnumRepresentation, go_enum_representation};
+use crate::codegen::c_consumer;
+use crate::codegen::naming::go_param_name;
 use crate::core::ir::{ApiSurface, ParamDef, TypeRef};
 use std::collections::HashSet;
 
@@ -43,24 +46,66 @@ pub(super) fn named_param_setup<'a>(
         .map(|t| t.name.as_str())
         .collect();
     let split_bytes = SplitBytesInputs::default();
-    let enum_names: HashSet<String> = api.enums.iter().map(|e| e.name.clone()).collect();
     let ffi_param_enum_names: HashSet<String> = api
         .enums
         .iter()
         .filter(|e| is_fieldless(e))
         .map(|e| e.name.clone())
         .collect();
-    let context = GoParamCtx {
-        err_return_prefix: fail.unwrap_or_default(),
-        can_return_error: fail.is_some(),
-        ffi_prefix,
-        opaque_names: &opaque_names,
-        ffi_param_enum_names: &ffi_param_enum_names,
-        enum_names: &enum_names,
-        split_bytes: &split_bytes,
-    };
     params
         .filter(|param| is_surface_type(&param.ty, api))
-        .map(|param| gen_param_to_c(param, &context))
+        .map(|param| {
+            // The method wrappers guard only an optional data enum against `nil`, leaving its handle
+            // zero. A service takes an absent record the same way, and an absent opaque handle too.
+            let mut nil_guarded: HashSet<String> = api.enums.iter().map(|e| e.name.clone()).collect();
+            if param.optional
+                && let TypeRef::Named(name) = &param.ty
+            {
+                if opaque_names.contains(name.as_str()) {
+                    return crate::backends::go::template_env::render(
+                        "param_optional_opaque.jinja",
+                        crate::alef_context! {
+                            c_name => go_param_name(&format!("c_{}", param.name)),
+                            c_type => c_consumer::handle_type(ffi_prefix),
+                            go_param => go_param_name(&param.name),
+                        },
+                    );
+                }
+                nil_guarded.insert(name.clone());
+            }
+            let context = GoParamCtx {
+                err_return_prefix: fail.unwrap_or_default(),
+                can_return_error: fail.is_some(),
+                ffi_prefix,
+                opaque_names: &opaque_names,
+                ffi_param_enum_names: &ffi_param_enum_names,
+                enum_names: &nil_guarded,
+                split_bytes: &split_bytes,
+            };
+            gen_param_to_c(param, &context)
+        })
         .collect()
+}
+
+/// The Go type of a service parameter. A record takes a pointer where `record_pointer` is set, and
+/// an optional parameter takes one unless its Go type is already nilable (an interface or a
+/// `json.RawMessage` enum), matching the `nil` comparison [`named_param_setup`] emits.
+pub(super) fn service_go_param_type(param: &ParamDef, api: &ApiSurface, record_pointer: bool) -> String {
+    let go_type = super::typeref_to_go_type(&param.ty);
+    let TypeRef::Named(name) = &param.ty else {
+        return go_type;
+    };
+    let record = api.types.iter().any(|t| t.name == *name);
+    let nilable = api.enums.iter().find(|e| e.name == *name).is_some_and(|e| {
+        matches!(
+            go_enum_representation(e),
+            GoEnumRepresentation::DataInterface | GoEnumRepresentation::RawMessage
+        )
+    });
+    let optional = param.optional && is_surface_type(&param.ty, api) && !nilable;
+    if optional || (record_pointer && record) {
+        format!("*{go_type}")
+    } else {
+        go_type
+    }
 }

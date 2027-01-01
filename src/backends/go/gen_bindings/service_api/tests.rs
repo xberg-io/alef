@@ -428,7 +428,16 @@ fn test_c_ffi_imports_generated() {
 
 #[test]
 fn test_registration_variant_method_exists() {
-    let api = make_fixture_surface();
+    let mut api = make_fixture_surface();
+    let variant = &mut api.services[0].registrations[0].variants[0];
+    variant.wrapper_call = Some(crate::core::ir::WrapperConstructorCall {
+        metadata_param: "path".to_owned(),
+        wrapper_type_path: "test_crate::Route".to_owned(),
+        wrapper_type_name: "Route".to_owned(),
+        constructor_method: "new".to_owned(),
+        args: Vec::new(),
+        options: Vec::new(),
+    });
     let config = ResolvedCrateConfig {
         name: "test_crate".to_owned(),
         ..ResolvedCrateConfig::default()
@@ -442,6 +451,21 @@ fn test_registration_variant_method_exists() {
     assert!(go.contains("C.test_crate_test_service_get"));
     assert!(!go.contains("C.test_crate_test_service_add_handler_get"));
     assert!(go.contains("C.CString(path)"));
+}
+
+/// The FFI backend exports no symbol for a variant without a wrapper call.
+#[test]
+fn test_registration_variant_without_wrapper_is_omitted() {
+    let api = make_fixture_surface();
+    let config = ResolvedCrateConfig {
+        name: "test_crate".to_owned(),
+        ..ResolvedCrateConfig::default()
+    };
+
+    let go = gen_service_go(&api, &config, "binding", "test_crate");
+
+    assert!(!go.contains("func (s *TestService) Get("));
+    assert!(!go.contains("C.test_crate_test_service_get"));
 }
 
 #[test]
