@@ -874,8 +874,8 @@ fn test_methods_generation() {
         "Process should take data string and return error"
     );
     assert!(
-        content.contains("return lastError()"),
-        "Process should call lastError() for error handling"
+        content.contains("callErr := lastError()") && content.contains("return callErr"),
+        "Process should return the error the call left behind"
     );
 }
 

@@ -9,6 +9,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Go methods on a value type that return only an error report it, instead of always returning `nil`: the error is read
+  before the receiver is read back. Free functions that write a `&mut` argument back had the same defect (#1586).
+
+### Fixed
+
 - Kotlin Android value methods shaped like bean getters (`isX(): Boolean`, `getX()`) carry `@JsonIgnore`, so
   serializing the receiver no longer calls them again until the stack overflows (#1559).
 - Zig e2e tests no longer use `try` on a trait bridge's `register_*` call, which returns `i32`, and no longer need a

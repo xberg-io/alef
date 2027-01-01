@@ -336,6 +336,43 @@ fn test_gen_function_wrapper_mut_dto_param_writes_back_the_mutated_value() {
     );
 }
 
+/// alef#1586: the read-back's `_to_json` clears the FFI last error.
+#[test]
+fn a_fallible_writeback_function_reads_the_error_before_the_read_back() {
+    let func = FunctionDef {
+        name: "tag_record".to_string(),
+        params: vec![ParamDef {
+            is_ref: true,
+            is_mut: true,
+            ..make_param("record", TypeRef::Named("Record".to_string()))
+        }],
+        return_type: TypeRef::Unit,
+        error_type: Some("RecordError".to_string()),
+        ..Default::default()
+    };
+    let opaque: std::collections::HashSet<&str> = std::collections::HashSet::new();
+    let empty_strings = HashSet::new();
+
+    let out = gen_function_wrapper(
+        &func,
+        "krz",
+        &opaque,
+        &empty_strings,
+        &empty_strings,
+        &empty_strings,
+        &empty_strings,
+        &empty_strings,
+        &Default::default(),
+        &empty_strings,
+        &std::collections::HashSet::new(),
+    );
+
+    let position = |needle: &str| out.find(needle).unwrap_or_else(|| panic!("no {needle}:\n{out}"));
+    let call = position("C.krz_tag_record(cRecord)");
+    let read = position("if err := lastError(); err != nil {\n\t\treturn nil, err");
+    assert!(call < read && read < position("C.krz_record_to_json(cRecord)"), "{out}");
+}
+
 /// Negative control: an immutable `&Record` DTO parameter must NOT gain a read-back. The host
 /// already never mutates through it, so the pre-existing "call then return" shape is correct.
 #[test]
