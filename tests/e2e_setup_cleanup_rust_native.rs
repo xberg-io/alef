@@ -116,6 +116,7 @@ fn rust_runs_setup_and_cleanup_around_a_passing_and_a_failing_assertion() {
             &["--crate-type", "lib", "--crate-name", "sample", "sample.rs"],
             &generated,
         );
+        let probe = format!("probe{}", std::env::consts::EXE_SUFFIX);
         rustc(
             directory.path(),
             &[
@@ -123,7 +124,7 @@ fn rust_runs_setup_and_cleanup_around_a_passing_and_a_failing_assertion() {
                 "--extern",
                 "sample=libsample.rlib",
                 "-o",
-                "probe",
+                &probe,
                 "generated.rs",
             ],
             &generated,
