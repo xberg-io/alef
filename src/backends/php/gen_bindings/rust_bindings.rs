@@ -13,7 +13,7 @@ use crate::backends::php::gen_bindings::rust_items::{
 use crate::backends::php::gen_bindings::serde_defaults::gen_serde_defaults_module;
 use crate::backends::php::gen_bindings::types::{
     self, gen_enum_constants, gen_flat_data_enum, gen_flat_data_enum_from_impls, gen_flat_data_enum_methods,
-    gen_php_struct, is_tagged_data_enum, is_untagged_data_enum,
+    gen_php_struct, is_tagged_data_enum, is_untagged_data_enum, php_binding_keeps_field,
 };
 use crate::backends::php::gen_bindings::variant_names::{VARIANT_NAME_TRAIT, variant_name_impl};
 use crate::backends::php::layout::php_class_output_dir;
@@ -25,7 +25,7 @@ use crate::codegen::generators::{self, RustBindingConfig};
 use crate::codegen::shared::binding_fields;
 use crate::core::backend::GeneratedFile;
 use crate::core::config::{Language, ResolvedCrateConfig};
-use crate::core::ir::{ApiSurface, TypeRef};
+use crate::core::ir::{ApiSurface, FieldDef, TypeDef, TypeRef};
 use ahash::{AHashMap, AHashSet};
 use std::collections::HashMap;
 use std::path::PathBuf;
@@ -852,7 +852,10 @@ pub(super) fn generate_bindings(api: &ApiSurface, config: &ResolvedCrateConfig) 
     }
 
     // Referenced by #[serde(default = "crate::serde_defaults::...")] on struct fields.
-    if has_serde && let Some(serde_module) = gen_serde_defaults_module(api, &enum_names) {
+    let is_emitted = |typ: &TypeDef, field: &FieldDef| {
+        !exclude_types.contains(&typ.name) && php_binding_keeps_field(field, &never_skip_cfg_field_names)
+    };
+    if has_serde && let Some(serde_module) = gen_serde_defaults_module(api, &enum_names, is_emitted) {
         builder.add_item(&serde_module);
     }
 
