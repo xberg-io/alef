@@ -122,7 +122,7 @@ fn php_converts_errors_on_the_php_stack_and_locks_stream_owners() {
         "building a PHP exception on the future's stack fails: {source}"
     );
     assert!(
-        source.contains("self.inner.lock().unwrap_or_else(|e| e.into_inner()).events("),
+        source.contains("self.inner.lock().unwrap_or_else(std::sync::PoisonError::into_inner).events("),
         "{source}"
     );
 }
