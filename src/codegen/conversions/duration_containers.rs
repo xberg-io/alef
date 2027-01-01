@@ -16,20 +16,21 @@ pub(super) fn to_core(
     let converted = conversion(name, ty, optional, leaf)?;
     let value = format!("val.{name}");
     if config.map_uses_jsvalue && held_as_jsvalue(ty) {
-        let decode = format!("serde_wasm_bindgen::from_value::<{}>", repr(ty));
         let body = |ty: &TypeRef| mapped("v", ty, leaf);
         return Some(match ty {
             _ if optional => format!(
-                "{name}: {value}.as_ref().and_then(|v| {decode}(v.clone()).ok()).map(|v| {})",
+                "{name}: {value}.as_ref().and_then(|v| {}).map(|v| {})",
+                decoded("v", ty),
                 body(ty)
             ),
             TypeRef::Optional(inner) => format!(
-                "{name}: {value}.as_ref().and_then(|v| serde_wasm_bindgen::from_value::<{}>(v.clone()).ok()).map(|v| {})",
-                repr(inner),
+                "{name}: {value}.as_ref().and_then(|v| {}).map(|v| {})",
+                decoded("v", inner),
                 body(inner)
             ),
             _ => format!(
-                "{name}: {decode}({value}.clone()).map(|v| {}).unwrap_or_default()",
+                "{name}: {{ let v = &{value}; {} }}.map(|v| {}).unwrap_or_default()",
+                decoded("v", ty),
                 body(ty)
             ),
         });
@@ -139,6 +140,29 @@ fn holds_map(ty: &TypeRef) -> bool {
     }
 }
 
+/// An `Option` of the representation of `ty` read out of the `JsValue` behind `value`.
+fn decoded(value: &str, ty: &TypeRef) -> String {
+    let repr = repr(ty);
+    let direct = format!("serde_wasm_bindgen::from_value::<{repr}>({value}.clone()).ok()");
+    if !has_numbered_keys(ty) {
+        return direct;
+    }
+    // A plain object, which is what the way out builds, has only string keys. `serde_json` parses
+    // them; `serde_wasm_bindgen` does not, though it does read a `Map` with number keys. ~keep
+    format!(
+        "{direct}.or_else(|| serde_wasm_bindgen::from_value::<serde_json::Value>({value}.clone()).ok()\
+         .and_then(|json| serde_json::from_value::<{repr}>(json).ok()))"
+    )
+}
+
+fn has_numbered_keys(ty: &TypeRef) -> bool {
+    match ty {
+        TypeRef::Map(key, value) => matches!(key.as_ref(), TypeRef::Primitive(_)) || has_numbered_keys(value),
+        TypeRef::Optional(inner) | TypeRef::Vec(inner) => has_numbered_keys(inner),
+        _ => false,
+    }
+}
+
 /// `ty` with milliseconds for its durations, as the other side of the binding writes it.
 fn repr(ty: &TypeRef) -> String {
     match ty {
@@ -236,7 +260,8 @@ mod tests {
 
         assert_eq!(
             field_conversion_to_core_cfg("x", &durations_map(), false, &wasm),
-            "x: serde_wasm_bindgen::from_value::<std::collections::HashMap<String, u64>>(val.x.clone())\
+            "x: { let v = &val.x; \
+             serde_wasm_bindgen::from_value::<std::collections::HashMap<String, u64>>(v.clone()).ok() }\
              .map(|v| v.into_iter().map(|(k, v)| (k.into(), std::time::Duration::from_millis(v))).collect())\
              .unwrap_or_default()"
         );
@@ -326,7 +351,19 @@ mod tests {
             ..Default::default()
         };
         let text = |held: &str| format!("JsValue({held:?}.to_string())");
+        let counted = TypeRef::Map(
+            Box::new(TypeRef::Primitive(crate::core::ir::PrimitiveType::U32)),
+            Box::new(TypeRef::Duration),
+        );
         let cases = [
+            (
+                &wasm,
+                &counted,
+                false,
+                "JsValue",
+                "std::collections::HashMap<u32, Duration>".to_string(),
+                text(r#"{"7":3}"#),
+            ),
             (&wasm, &map, false, "JsValue", std_map.to_string(), text(r#"{"a":3}"#)),
             (
                 &wasm,
@@ -425,6 +462,11 @@ mod tests {
              impl JsValue {{ pub const NULL: JsValue = JsValue(String::new()); }}
              mod serde_wasm_bindgen {{
                  pub fn from_value<T: serde::de::DeserializeOwned>(value: super::JsValue) -> Result<T, ()> {{
+                     // The real one hands a plain object's keys over as strings only. ~keep
+                     let wanted = std::any::type_name::<T>();
+                     if value.0.starts_with('{{') && wanted.contains(\"HashMap<u32\") {{
+                         return Err(());
+                     }}
                      serde_json::from_str(&value.0).map_err(|_| ())
                  }}
              }}

@@ -44,11 +44,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 
 - A function or method whose only generic parameters are lifetimes is bound, as its elided form is, instead of
-  being left out (#1577). This includes trait methods.
+  being left out (#1577). A trait method whose lifetimes would mean something else once elided, as in
+  `fn pick<'a>(&self, input: &'a str) -> &'a str`, is reported as unsupported.
 - Bindings with a list or map of `Duration` fields compile; each element is integer milliseconds (#1579). This
-  includes WASM values held as `JsValue`, Ruby data-enum variant fields held as JSON text, and method receivers.
+  includes WASM values held as `JsValue`, Ruby data-enum variant fields held as JSON text, method receivers, and integer map keys.
 - PHP: a `#[serde(default = "…")]` function that is not defined on the field's type, or that fills a unit-enum
-  field, no longer breaks the binding build (#1580). The function is matched by its module path, not its name alone.
+  field, no longer breaks the binding build (#1580). The function is matched by its module path, whether the
+  path names where it is declared or where it is re-exported.
 - PHP: a `Duration`, or a list of them, in a data-enum struct variant no longer breaks the binding build (#1596).
 - PHP: functions and methods that take or return a list or map of `Duration` compile; PHP passes and receives
   integer milliseconds (#1597).

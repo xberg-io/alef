@@ -416,3 +416,31 @@ fn a_trait_method_with_only_lifetime_parameters_is_extracted() {
         surface.unsupported_public_items
     );
 }
+
+#[test]
+fn a_trait_method_whose_lifetimes_elision_would_change_is_reported() {
+    let source = r#"
+        pub trait Picker {
+            fn pick<'a>(&self, input: &'a str) -> &'a str;
+            fn either<'a>(&'a self, other: &'a str) -> &'a str;
+            fn bounded<'a, 'b: 'a>(&self, x: &'a str, y: &'b str);
+            fn own<'a>(&'a self, key: &str) -> &'a str;
+            fn only<'a>(input: &'a str) -> &'a str;
+            fn both<'a>(&self, x: &'a str, y: &'a str) -> usize;
+        }
+    "#;
+
+    let surface = extract_from_source(source);
+
+    let picker = surface.types.iter().find(|t| t.name == "Picker").expect("Picker");
+    assert_eq!(
+        picker.methods.iter().map(|m| m.name.as_str()).collect::<Vec<_>>(),
+        ["own", "only", "both"]
+    );
+    let reported: Vec<&str> = surface
+        .unsupported_public_items
+        .iter()
+        .map(|item| item.item_path.rsplit('.').next().unwrap_or_default())
+        .collect();
+    assert_eq!(reported, ["pick", "either", "bounded"]);
+}

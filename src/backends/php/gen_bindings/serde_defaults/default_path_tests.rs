@@ -29,7 +29,35 @@ pub struct Guarded {
     pub hidden_policy: Policy,
     #[serde(default = "private::spare_policy")]
     pub unreachable_policy: Policy,
+    #[serde(default = "named::named_policy")]
+    pub named_policy: Policy,
+    #[serde(default = "outer::globbed::globbed_policy")]
+    pub globbed_policy: Policy,
 }
+
+mod named {
+    use super::Policy;
+
+    pub fn named_policy() -> Policy {
+        Policy { depth: 4 }
+    }
+}
+
+pub use named::named_policy;
+
+mod outer {
+    pub mod globbed {
+        use super::super::Policy;
+
+        pub fn globbed_policy() -> Policy {
+            Policy { depth: 5 }
+        }
+    }
+
+    pub use self::globbed::*;
+}
+
+pub use outer::*;
 
 impl Guarded {
     pub fn policy() -> Policy {
@@ -70,7 +98,7 @@ pub fn spare_policy() -> Policy {
 #[test]
 fn a_default_function_outside_the_field_type_is_called_where_it_is_declared() {
     let root = tempfile::tempdir().unwrap();
-    let source = root.path().join("core.rs");
+    let source = root.path().join("lib.rs");
     std::fs::write(&source, CORE).unwrap();
     let api = crate::extract::extractor::extract(&[source.as_path()], "sample_core", "1.0.0", None).unwrap();
     let enum_names: AHashSet<String> = ["Level".to_string()].into();
@@ -96,6 +124,8 @@ fn a_default_function_outside_the_field_type_is_called_where_it_is_declared() {
              assert_eq!(serde_defaults::guarded_policy().depth, 7);
              assert_eq!(serde_defaults::guarded_level(), \"High\");
              assert_eq!(serde_defaults::guarded_spare().depth, 3);
+            assert_eq!(serde_defaults::guarded_named_policy().depth, 4);
+            assert_eq!(serde_defaults::guarded_globbed_policy().depth, 5);
          }}",
         module.replace(
             "mod serde_defaults {",

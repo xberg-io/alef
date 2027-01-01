@@ -1,6 +1,6 @@
 use std::path::{Path, PathBuf};
 
-use crate::core::ir::ApiSurface;
+use crate::core::ir::{ApiSurface, FunctionDef};
 
 use super::reexports::move_type;
 
@@ -164,6 +164,27 @@ fn find_module_declaring_file(module_dir: &Path) -> Option<PathBuf> {
     if sibling.exists() { Some(sibling) } else { None }
 }
 
+/// Publish `func` from `parent_prefix`, keeping the path it is declared at: a
+/// `#[serde(default = "…")]` may name either. ~keep
+pub(super) fn repath_function(func: &mut FunctionDef, parent_prefix: &str) {
+    if func.original_rust_path.is_empty() {
+        func.original_rust_path = func.rust_path.clone();
+    }
+    func.rust_path = format!("{parent_prefix}::{}", func.name);
+}
+
+/// Put a flattened module back into the declared path of `func`, whose `rust_path` omits it.
+pub(super) fn record_flattened_module(func: &mut FunctionDef, parent_prefix: &str, mod_name: &str) {
+    let declared = if func.original_rust_path.is_empty() {
+        &func.rust_path
+    } else {
+        &func.original_rust_path
+    };
+    if let Some(below) = declared.strip_prefix(&format!("{parent_prefix}::")) {
+        func.original_rust_path = format!("{parent_prefix}::{mod_name}::{below}");
+    }
+}
+
 /// Apply named re-export shortening from the parent module file.
 ///
 /// When a source file like `cache/core.rs` produces items with paths like
@@ -239,7 +260,7 @@ pub(super) fn apply_parent_reexport_shortening(
                         error.rust_path = format!("{parent_prefix}::{}", error.name);
                     }
                     for func in &mut surface.functions[offsets.functions..] {
-                        func.rust_path = format!("{parent_prefix}::{}", func.name);
+                        repath_function(func, &parent_prefix);
                     }
                     return;
                 }
@@ -278,7 +299,7 @@ pub(super) fn apply_parent_reexport_shortening(
             error.rust_path = format!("{parent_prefix}::{}", error.name);
         }
         for func in &mut surface.functions[offsets.functions..] {
-            func.rust_path = format!("{parent_prefix}::{}", func.name);
+            repath_function(func, &parent_prefix);
         }
         return;
     }
@@ -311,7 +332,7 @@ pub(super) fn apply_parent_reexport_shortening(
     }
     for func in &mut surface.functions[offsets.functions..] {
         if reexported_names.contains(&func.name) {
-            func.rust_path = format!("{parent_prefix}::{}", func.name);
+            repath_function(func, &parent_prefix);
         }
     }
 }
