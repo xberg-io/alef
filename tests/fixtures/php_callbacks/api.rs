@@ -208,6 +208,13 @@ impl Source {
         run_label(name, "path")
     }
 
+    /// Bound through async adapters that configure no return, one taking an owned `String`.
+    pub async fn store(&self, name: String) -> Result<(), Error> {
+        run_label(&name, "store").map(drop)
+    }
+
+    pub async fn touch(&self) {}
+
     /// Bound through sync adapters, on a mutex-held handle.
     pub fn peek(&self) -> u32 {
         self.names

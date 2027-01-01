@@ -105,6 +105,15 @@ pub(crate) fn gen_async_function_as_static_method(
     out
 }
 
+/// An adapter body with no blocking call to route still has to finish as a routed call does.
+fn finish_adapter(body: String, is_adapter: bool, return_annotation: &str) -> String {
+    if is_adapter && !body.contains("alef_call!") {
+        pin(body, return_annotation)
+    } else {
+        body
+    }
+}
+
 /// Starting the shared runtime can fail, so a body that blocks on it throws even when the core call
 /// cannot fail.
 fn fallible_on_runtime(body: String, annotation: String) -> (String, String) {
@@ -370,12 +379,7 @@ pub(crate) fn gen_async_instance_method(
     };
 
     let body = route_blocking(body, &borrowed(true, &method.params, opaque_types));
-    // An adapter body with no blocking call to route still has to finish as one.
-    let body = if adapter_bodies.contains_key(&adapter_key) && !body.contains("alef_call!") {
-        pin(body, &return_annotation)
-    } else {
-        body
-    };
+    let body = finish_adapter(body, adapter_bodies.contains_key(&adapter_key), &return_annotation);
 
     let same_object = if is_ref_mut && is_opaque {
         crate::codegen::handle_locks::same_object_checks(

@@ -388,7 +388,13 @@ mod tests {
             };
             let mut bodies = crate::adapters::build_adapter_bodies(&config, Language::Php).unwrap();
 
-            crate::adapters::lock_php_receivers(&mut bodies, &config, &owners).unwrap();
+            crate::adapters::finish_php_method_bodies(
+                &mut bodies,
+                &config,
+                &crate::core::ir::ApiSurface::default(),
+                &owners,
+            )
+            .unwrap();
 
             assert_eq!(bodies.get("Source.peek"), Some(&call));
         }

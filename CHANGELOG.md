@@ -91,6 +91,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   when `returns` or `error_type` configure it, instead of generating code that does not compile (#1513).
 - PHP: `async_method` and `streaming` adapters lock a mutex-held owner, including through a qualified `core_path`,
   instead of generating code that does not compile.
+- PHP: an `async_method` adapter passes an owned `String` to a core method that takes one, and configuring no
+  `returns` no longer generates code that does not compile (#1521).
 - Swift: the `*FromJson` helper of a `[crates.swift] lenient_serde_types` type, and of any type that holds one, now
   runs the Rust deserializer before it decodes, so a misspelled member is rejected as it is in Rust. The type stays a
   Swift struct; decoding it with `JSONDecoder` directly still ignores unknown keys (#1497).

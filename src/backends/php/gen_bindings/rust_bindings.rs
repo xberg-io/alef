@@ -306,7 +306,7 @@ pub(super) fn generate_bindings(api: &ApiSurface, config: &ResolvedCrateConfig) 
     let php_namespace = php_autoload_namespace(config);
 
     let mut adapter_bodies = crate::adapters::build_adapter_bodies(config, Language::Php)?;
-    crate::adapters::lock_php_receivers(&mut adapter_bodies, config, &mutex_types)?;
+    crate::adapters::finish_php_method_bodies(&mut adapter_bodies, config, api, &mutex_types)?;
 
     // ~keep Source order, not a hash set: the PHP backend is the only one that *iterates* these keys
     // to emit methods (`types::gen_opaque_struct_methods_with_exclude`), and an `AHashSet` is seeded

@@ -88,6 +88,20 @@ owner_type = "Source"
 params = [{ name = "name", type = "String" }]
 returns = "String"
 error_type = "fixture::Error"
+
+[[crates.adapters]]
+name = "store"
+pattern = "async_method"
+core_path = "store"
+owner_type = "Source"
+params = [{ name = "name", type = "String" }]
+error_type = "fixture::Error"
+
+[[crates.adapters]]
+name = "touch"
+pattern = "async_method"
+core_path = "touch"
+owner_type = "Source"
 "#;
 
 #[test]
