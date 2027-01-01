@@ -294,9 +294,13 @@ type PhpResult<T> = Result<T, ext_php_rs::exception::PhpException>;
 {helper}
 {COMMON}
 {FORK_DURING_FIRST_BUILD}
+/// Calls into the runtime the way the generated bindings do, with `?` into a `PhpResult`.
+fn run<F: std::future::Future>(future: F) -> PhpResult<F::Output> {{
+    Ok(WORKER_RUNTIME.block_on(future)?)
+}}
+
 fn spawned() -> bool {{
-    WORKER_RUNTIME
-        .block_on(async {{ tokio::spawn(async {{ 7 }}).await }})
+    run(async {{ tokio::spawn(async {{ 7 }}).await }})
         .is_ok_and(|joined| joined.is_ok_and(|value| value == 7))
 }}
 
@@ -305,7 +309,7 @@ fn main() {{
         .stack_size(256 * 1024)
         .spawn(|| {{
             assert!(fork_during_first_build(spawned, spawned), "fork during the first build");
-            assert_eq!(WORKER_RUNTIME.block_on(deep_not_send()).expect("runtime builds"), 34);
+            assert_eq!(run(deep_not_send()).expect("runtime builds"), 34);
             assert!(spawned(), "parent");
             assert!(forked_child_succeeds(spawned), "forked child");
         }})
