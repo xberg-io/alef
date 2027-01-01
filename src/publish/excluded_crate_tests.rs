@@ -185,3 +185,49 @@ fn elixir_packaging_reads_the_excluded_crates_own_target_directory() {
 
     assert!(!artifacts.is_empty());
 }
+
+/// With no `[crates.output] elixir`, packaging and checksums look for the library the scaffolded
+/// NIF crate builds (alef #1525). ~keep
+#[test]
+fn elixir_packaging_without_explicit_output_finds_the_scaffolded_library() {
+    let _cargo = RealCargoGuard::acquire();
+    let _target_dir = ClearedCargoTargetDirGuard::clear();
+    let root = tempfile::tempdir().expect("tempdir");
+    excluded_build(root.path(), "packages/elixir/native/my_lib_nif", "libmy_lib_nif.so");
+    let config: NewAlefConfig = toml::from_str(
+        r#"
+[workspace]
+languages = ["elixir"]
+
+[[crates]]
+name = "my-lib"
+sources = ["src/lib.rs"]
+"#,
+    )
+    .expect("config parses");
+    let mut config = config.resolve().expect("config resolves").remove(0);
+    // Keeps the checksum file, which is written under the package directory, in the tempdir. ~keep
+    config
+        .elixir
+        .get_or_insert_with(|| toml::from_str("").expect("empty ElixirConfig"))
+        .scaffold_output = Some(root.path().join("packages/elixir"));
+    let target = RustTarget::parse(TRIPLE).expect("target");
+    let output = root.path().join("dist");
+    fs::create_dir_all(&output).expect("create dist");
+
+    let artifacts = crate::publish::package::elixir::package_elixir(&config, &target, root.path(), &output, "1.0.0")
+        .expect("the built library is found");
+    let checksums = crate::publish::package::elixir::write_elixir_checksums(&config, &output)
+        .expect("the packaged artifacts are checksummed");
+
+    let content = fs::read_to_string(checksums).expect("checksum file");
+    assert!(!artifacts.is_empty());
+    for artifact in artifacts {
+        assert!(
+            artifact.name.starts_with("libmy_lib_nif-v1.0.0-nif-"),
+            "{}",
+            artifact.name
+        );
+        assert!(content.contains(&artifact.name), "{content}");
+    }
+}

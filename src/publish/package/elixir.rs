@@ -33,7 +33,7 @@ pub fn package_elixir(
     version: &str,
 ) -> Result<Vec<PackageArtifact>> {
     let nif_versions = resolve_nif_versions(config);
-    let lib_name = nif_lib_name(config);
+    let lib_name = config.elixir_nif_crate_name();
     let shared_lib = target.shared_lib_name(&lib_name);
 
     let lib_src = super::find_binding_artifact(
@@ -80,20 +80,9 @@ pub fn package_elixir(
     Ok(artifacts)
 }
 
-/// Base name of the NIF shared library, as it appears in RustlerPrecompiled artifact names.
-///
-/// [`package_elixir`] and [`write_elixir_checksums`] must agree on this exactly: the checksum
-/// map is keyed by artifact file name, so a name derived two different ways silently produces a
-/// map that matches nothing a consumer downloads. ~keep
-fn nif_lib_name(config: &ResolvedCrateConfig) -> String {
-    let rustler_crate = crate::publish::crate_name_from_output(config, crate::core::config::extras::Language::Elixir)
-        .unwrap_or_else(|| config.elixir_app_name().to_lowercase().replace('-', "_") + "_rustler");
-    rustler_crate.replace('-', "_")
-}
-
 /// Generate a `checksum-Elixir.{App}.exs` file from this crate's NIF tarballs in `output_dir`.
 ///
-/// Only files named `lib{nif_lib_name}-v*-nif-*.tar.gz` are considered: a shared `output_dir`
+/// Only files named `lib{elixir_nif_crate_name}-v*-nif-*.tar.gz` are considered: a shared `output_dir`
 /// in a multi-crate workspace also holds other crates' NIF tarballs, and a bare
 /// `*-nif-*.tar.gz` match folds those foreign artifacts into this crate's checksum map.
 /// Matching nothing at all is an error rather than an empty map, which would publish a
@@ -104,7 +93,7 @@ pub fn write_elixir_checksums(config: &ResolvedCrateConfig, output_dir: &Path) -
         let mut chars = app_name.chars();
         chars.next().map(|c| c.to_uppercase().to_string()).unwrap_or_default() + chars.as_str()
     };
-    let artifact_prefix = format!("lib{}-v", nif_lib_name(config));
+    let artifact_prefix = format!("lib{}-v", config.elixir_nif_crate_name());
 
     let mut checksums: BTreeMap<String, String> = BTreeMap::new();
     for entry in fs::read_dir(output_dir).with_context(|| format!("reading {}", output_dir.display()))? {
@@ -360,7 +349,7 @@ sources = ["src/lib.rs"]
     fn own_artifact_name(config: &ResolvedCrateConfig, nif_version: &str) -> String {
         format!(
             "lib{}-v1.0.0-nif-{nif_version}-x86_64-unknown-linux-gnu.so.tar.gz",
-            nif_lib_name(config)
+            config.elixir_nif_crate_name()
         )
     }
 
