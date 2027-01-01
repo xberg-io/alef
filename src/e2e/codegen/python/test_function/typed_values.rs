@@ -386,11 +386,42 @@ pub(super) fn emit_json_object_arg(
         return emit_json_object_arg_with_mock_url(sink, value, var_name, spec, mock, context);
     }
 
+    if let Some(rendered) = render_enum_arg(value, spec, context.enums) {
+        sink.bindings.push(format!("    {var_name} = {rendered}"));
+        sink.kwarg_exprs.push(var_name.to_string());
+        return true;
+    }
+
     match spec.options_via {
         "dict" => emit_json_object_arg_dict_mode(sink, value, var_name, spec.element_type),
         "json" => emit_json_object_arg_json_mode(sink, value, var_name),
         "from_json" => emit_json_object_arg_from_json_mode(sink, value, var_name, spec.options_type),
         _ => emit_json_object_arg_default_mode(sink, value, var_name, spec, context),
+    }
+}
+
+/// `EnumType("wire")` for a scalar enum argument, or a list of them. This applies whatever
+/// `options_via` says: a binding enum class has no `from_json`, and a binding function does not
+/// accept the bare wire string.
+fn render_enum_arg(
+    value: &serde_json::Value,
+    spec: &ConstructorSpec<'_>,
+    enums: &[crate::core::ir::EnumDef],
+) -> Option<String> {
+    let type_name = spec.options_type.or(spec.element_type.as_deref())?;
+    if !enums.iter().any(|e| e.name == type_name) {
+        return None;
+    }
+    let construct = |item: &serde_json::Value| {
+        item.as_str()
+            .map(|wire| format!("{type_name}({})", python_string_literal(wire)))
+    };
+    match value.as_array() {
+        Some(items) => {
+            let items = items.iter().map(construct).collect::<Option<Vec<_>>>()?;
+            Some(format!("[{}]", items.join(", ")))
+        }
+        None => construct(value),
     }
 }
 

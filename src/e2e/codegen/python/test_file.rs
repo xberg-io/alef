@@ -328,6 +328,12 @@ pub(super) fn render_test_file(
                         &mut used_enum_types,
                     );
                 }
+                if let Some(name) = constructor_type
+                    && value.is_string()
+                    && enums.iter().any(|e| e.name == name)
+                {
+                    used_enum_types.insert(name.to_string());
+                }
                 // Collect the config type itself (e.g., ExtractionConfig, EmbeddingConfig)
                 if let Some(opts_type) = constructor_type
                     && !value.is_null()
