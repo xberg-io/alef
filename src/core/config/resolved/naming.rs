@@ -115,6 +115,12 @@ impl ResolvedCrateConfig {
             .unwrap_or_else(|| self.name.replace('-', "_"))
     }
 
+    /// The Elixir NIF crate's name: its directory, package and library. RustlerPrecompiled asks for
+    /// artifacts by it, so packaging and checksums must use it too. ~keep
+    pub fn elixir_nif_crate_name(&self) -> String {
+        format!("{}_nif", self.elixir_app_name())
+    }
+
     /// Get the Zig module name.
     pub fn zig_module_name(&self) -> String {
         self.zig

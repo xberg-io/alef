@@ -363,10 +363,8 @@ fn build_command_for_lang(
         | Language::Go
         | Language::Java
         | Language::Csharp
-        | Language::R => format!("{cargo} build --release{}{target_flag}", manifest_flag(config, lang)),
-        Language::Elixir => {
-            format!("{cargo} build --release{target_flag}")
-        }
+        | Language::R
+        | Language::Elixir => format!("{cargo} build --release{}{target_flag}", manifest_flag(config, lang)),
         Language::Rust => {
             format!("{cargo} build --release --workspace{target_flag}")
         }
@@ -707,7 +705,7 @@ fn resolve_binding_manifest(config: &ResolvedCrateConfig, lang: Language) -> Opt
             )
         }
         Language::Elixir => {
-            let nif = format!("{}_nif", config.elixir_app_name());
+            let nif = config.elixir_nif_crate_name();
             Some(Path::new(&pkg_dir).join("native").join(nif).join("Cargo.toml"))
         }
         Language::Python => {
