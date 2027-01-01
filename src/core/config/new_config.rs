@@ -364,14 +364,27 @@ impl NewAlefConfig {
             }
         }
 
-        let configured_rids = krate.csharp.as_ref().and_then(|c| c.runtime_identifiers.as_ref());
-        for rid in configured_rids.into_iter().flatten() {
+        if let Some(rids) = csharp.as_ref().and_then(|c| c.runtime_identifiers.as_ref()) {
             let known = crate::scaffold::PUBLISHED_RUNTIME_IDENTIFIERS;
-            if !known.iter().any(|(candidate, _)| candidate == rid) {
+            if let Some(rid) = rids
+                .iter()
+                .find(|rid| known.iter().all(|(candidate, _)| candidate != *rid))
+            {
                 return Err(ResolveError::InvalidConfig(format!(
                     "crate `{}`: unknown `[crates.csharp] runtime_identifiers` entry `{rid}`; valid entries are: {}",
                     krate.name,
                     known.iter().map(|(rid, _)| *rid).collect::<Vec<_>>().join(", ")
+                )));
+            }
+            let ships_any = known.iter().any(|(rid, triple)| {
+                rids.iter().any(|entry| entry == rid)
+                    && crate::publish::platform::target_triple_enabled(&targets, triple)
+            });
+            if !ships_any {
+                return Err(ResolveError::InvalidConfig(format!(
+                    "crate `{}`: `[crates.csharp] runtime_identifiers` leaves no runtime identifier to ship; \
+                     list at least one that `[targets]` enables",
+                    krate.name
                 )));
             }
         }
@@ -783,6 +796,8 @@ mod component_executable_tests;
 mod component_tests;
 mod component_validation;
 mod coordinates;
+#[cfg(test)]
+mod csharp_runtime_identifier_tests;
 mod path_safety;
 pub(crate) use component_validation::validate_physical_producer_paths;
 use coordinates::{validate_no_nuget_package_id_collisions, validate_package_coordinates};
