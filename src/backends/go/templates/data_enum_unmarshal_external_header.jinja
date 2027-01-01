@@ -1,4 +1,15 @@
-	var wire map[string]json.RawMessage
+{% if unit_variants %}	var name string
+	if err := json.Unmarshal(data, &name); err == nil {
+		switch name {
+{% for variant in unit_variants %}
+		case "{{ variant.wire_value }}":
+			return {{ variant.struct_name }}{}, nil
+{% endfor %}
+		default:
+			return nil, fmt.Errorf("unknown {{ go_enum_name }} type: %q", name)
+		}
+	}
+{% endif %}	var wire map[string]json.RawMessage
 	if err := json.Unmarshal(data, &wire); err != nil {
 		return nil, err
 	}
