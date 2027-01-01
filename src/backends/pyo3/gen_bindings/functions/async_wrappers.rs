@@ -109,6 +109,7 @@ fn streaming_request_argument(
     request: &crate::core::ir::TypeDef,
     first_field: &crate::core::ir::FieldDef,
     options_input_types: &std::collections::HashSet<String>,
+    config: &crate::core::config::ResolvedCrateConfig,
 ) -> (Vec<String>, Option<String>) {
     use heck::ToSnakeCase;
 
@@ -124,10 +125,19 @@ fn streaming_request_argument(
         format!("{primitive_type} | _rust.{request_name}")
     };
     let params = vec![format!("engine: {owner_type}"), format!("{field_name}: {input_type}")];
+    let renames = config
+        .resolve_field_name(crate::core::config::Language::Python, request_name, field_name)
+        .map(|renamed| std::collections::HashMap::from([(field_name.clone(), renamed)]));
+    let keyword = crate::backends::pyo3::gen_bindings::constructors::resolve_param_ident(
+        field_name,
+        first_field.serde_rename.as_ref(),
+        renames.as_ref(),
+    );
     let construction = crate::backends::pyo3::template_env::render(
         "adapter_streaming_request_input.jinja",
         crate::alef_context! {
             field_name => field_name,
+            keyword => keyword.strip_prefix("r#").unwrap_or(&keyword),
             request_name => request_name,
             runtime_type => runtime_type,
             has_public_dto => has_public_dto,
@@ -168,6 +178,7 @@ pub(super) fn emit_adapter_wrapper(
     types: &[crate::core::ir::TypeDef],
     options_input_types: &std::collections::HashSet<String>,
     options_publishable_return_types: &std::collections::HashSet<String>,
+    config: &crate::core::config::ResolvedCrateConfig,
 ) {
     use crate::core::config::AdapterPattern;
     use heck::ToSnakeCase;
@@ -184,7 +195,7 @@ pub(super) fn emit_adapter_wrapper(
         let ir_type = types.iter().find(|t| &t.name == short_name);
         if let Some(ty_def) = ir_type {
             if let Some(first_field) = ty_def.fields.first() {
-                streaming_request_argument(owner_type, ty_def, first_field, options_input_types)
+                streaming_request_argument(owner_type, ty_def, first_field, options_input_types, config)
             } else {
                 let mut params = vec![format!("engine: {owner_type}")];
                 for p in &adapter.params {

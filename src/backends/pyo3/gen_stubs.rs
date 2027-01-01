@@ -157,6 +157,28 @@ pub(super) fn qualify_shadowed_builtin_types(annotation: &str, shadowed: &[&str]
     qualified
 }
 
+/// The builtins that a member of the stubbed class in `class_body` shadows.
+fn shadowed_by_members(class_body: &str) -> Vec<&'static str> {
+    SHADOWABLE_BUILTIN_TYPES
+        .iter()
+        .copied()
+        .filter(|builtin| {
+            class_body.lines().any(|line| {
+                line.strip_prefix("    ").is_some_and(|member| {
+                    let attribute = member.strip_prefix(builtin).is_some_and(|rest| rest.starts_with(':'));
+                    let method = member
+                        .strip_prefix("async ")
+                        .unwrap_or(member)
+                        .strip_prefix("def ")
+                        .and_then(|rest| rest.strip_prefix(builtin))
+                        .is_some_and(|rest| rest.starts_with('('));
+                    attribute || method
+                })
+            })
+        })
+        .collect()
+}
+
 pub(super) fn qualify_parameter_type(name: &str, annotation: &str) -> String {
     if SHADOWABLE_BUILTIN_TYPES.contains(&name) {
         qualify_shadowed_builtin_types(annotation, &[name])
@@ -402,6 +424,7 @@ pub fn gen_stubs(
     let convertible = crate::codegen::conversions::convertible_types(api);
     for typ in &non_opaque {
         let typ_for_stub = with_to_json_stub(with_from_json_stub(typ, api, has_serde), &to_json_types);
+        let class_start = body_lines.len();
         body_lines.push(gen_type_stub(
             &typ_for_stub,
             api,
@@ -413,7 +436,11 @@ pub fn gen_stubs(
         ));
         if let Some(comparisons) = crate::backends::pyo3::value_traits::type_comparisons(typ, api, config, &convertible)
         {
-            body_lines.push(comparisons.stub_methods(&typ.name));
+            let shadowed = shadowed_by_members(&body_lines[class_start..].join("\n"));
+            body_lines.push(qualify_shadowed_builtin_types(
+                &comparisons.stub_methods(&typ.name),
+                &shadowed,
+            ));
         }
         body_lines.push("".to_string());
     }
@@ -425,11 +452,16 @@ pub fn gen_stubs(
     if !opaque_non_capsule.is_empty() {
         for typ in &opaque_non_capsule {
             let ctor = config.client_constructors.get(&typ.name);
+            let class_start = body_lines.len();
             body_lines.push(gen_opaque_type_stub(typ, &capsule_names, &streaming_return_types, ctor));
             if let Some(comparisons) =
                 crate::backends::pyo3::value_traits::type_comparisons(typ, api, config, &convertible)
             {
-                body_lines.push(comparisons.stub_methods(&typ.name));
+                let shadowed = shadowed_by_members(&body_lines[class_start..].join("\n"));
+                body_lines.push(qualify_shadowed_builtin_types(
+                    &comparisons.stub_methods(&typ.name),
+                    &shadowed,
+                ));
             }
         }
         body_lines.push("".to_string());
@@ -450,6 +482,7 @@ pub fn gen_stubs(
                 crate::codegen::conversions::VariantDeclaration::Drop
             )
         });
+        let class_start = body_lines.len();
         body_lines.push(gen_enum_stub(
             &declared_enum,
             emit_docstrings,
@@ -464,7 +497,11 @@ pub fn gen_stubs(
                 .flatten()
         });
         if let Some(comparisons) = comparisons {
-            body_lines.push(comparisons.stub_methods(&enum_def.name));
+            let shadowed = shadowed_by_members(&body_lines[class_start..].join("\n"));
+            body_lines.push(qualify_shadowed_builtin_types(
+                &comparisons.stub_methods(&enum_def.name),
+                &shadowed,
+            ));
         }
         body_lines.push("".to_string());
     }

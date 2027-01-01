@@ -568,6 +568,7 @@ pub(in crate::backends::pyo3::gen_bindings) fn gen_api_py(
             &api.types,
             &options_dataclass_types,
             adapter_publishable_types(adapter),
+            config,
         );
     }
 

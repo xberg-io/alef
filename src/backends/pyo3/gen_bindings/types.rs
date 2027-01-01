@@ -1,5 +1,6 @@
 //! Python type generation: `options.py` (enums and dataclasses) and helpers.
 
+use crate::backends::pyo3::gen_stubs::qualify_shadowed_builtin_types;
 use crate::codegen::doc_emission::doc_first_paragraph_joined;
 use crate::codegen::generators;
 use crate::codegen::shared::binding_fields;
@@ -200,6 +201,7 @@ fn render_native_delegation_methods(
     module_name: &str,
     options_types: &std::collections::HashSet<String>,
     core_import: &str,
+    shadowed: &[&str],
 ) -> String {
     let mut out = String::new();
     if type_has_from_json(typ, api, has_serde) {
@@ -207,13 +209,19 @@ fn render_native_delegation_methods(
             "trait_bridge/options_from_json_method.jinja",
             crate::alef_context! {
                 class_name => &typ.name,
+                str_type => qualify_shadowed_builtin_types("str", shadowed),
                 module_name => module_name,
                 from_native_fn => from_native_converter_name(&typ.name),
             },
         ));
     }
-    out.push_str(&native_methods::render_delegated_methods(typ, api, options_types));
-    out.push_str(&native_methods::render_comparisons(typ, api, core_import));
+    out.push_str(&native_methods::render_delegated_methods(
+        typ,
+        api,
+        options_types,
+        shadowed,
+    ));
+    out.push_str(&native_methods::render_comparisons(typ, api, core_import, shadowed));
     out
 }
 
