@@ -91,4 +91,16 @@ rescue TypeError => e
   e.message
 end
 abort("FAIL a nested variant invented a required field: #{refusal}") unless refusal.include?('secret')
+poll = Sample::Poll.new(id: 3, timeout: 5)
+abort("FAIL a skipped timeout serialized: #{poll.to_json}") unless JSON.parse(poll.to_json) == { 'id' => 3 }
+abort('FAIL a skipped timeout is unreadable') unless Sample.describe_poll({ id: 3 }) == 3
+
+signed = Sample::KeySigned.new(id: 4, cache: 'warm', proof: 'sig', pin: '1234')
+shown = JSON.parse(signed.to_json)
+abort("FAIL a variant leaks unwritten fields: #{shown}") unless shown == { 'type' => 'signed', 'id' => 4 }
+check('variant with unwritten fields', { 'type' => 'signed', 'id' => 4 }) { Sample.describe_key(signed) }
+kept = Sample.signature_of(signed)
+abort("FAIL a direct variant lost its write-only fields: #{kept.inspect}") unless kept == '/sig/1234'
+kept = Sample.signature_of({ type: 'signed', id: 4, proof: 'sig', pin: '1234' })
+abort("FAIL input lost its write-only fields: #{kept.inspect}") unless kept == '/sig/1234'
 puts 'PASS'

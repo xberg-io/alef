@@ -219,18 +219,21 @@ fn build_method_preamble(
 /// The serde attribute keeping a field core never serializes out of `to_json`.
 ///
 /// The binding adds `default` only where core's own input may omit the field, or core ignores it:
-/// a required write-only field stays required. ~keep
+/// a required write-only field stays required. A field with a timeout default already has its one
+/// `default`, and serde refuses a second. ~keep
 fn unwritten_field_attribute(typ: &TypeDef, field: &FieldDef) -> Option<&'static str> {
     let write_only = typ.serde_deserialization.write_only_fields.contains(&field.name);
     if !field.serde_skip && !write_only {
         return None;
     }
     let omittable = field.serde_skip || field.default.as_deref() == Some("/* serde(default) */");
-    Some(if omittable && !typ.has_default {
-        "skip_serializing, default"
-    } else {
-        "skip_serializing"
-    })
+    Some(
+        if omittable && !typ.has_default && !super::field_wants_default_timeout(field) {
+            "skip_serializing, default"
+        } else {
+            "skip_serializing"
+        },
+    )
 }
 
 /// Whether a DTO class gets a `to_json` of its own. Without one, a DTO held by a `Data` variant
@@ -672,7 +675,7 @@ pub(super) use gen_enum::gen_enum;
 pub(super) use gen_enum::{
     data_enum_variant_constructor_registrations, gen_data_enum_variant_constructors, gen_enum_with_module,
 };
-pub(crate) use gen_enum::{is_native_payload_enum, variant_field_wire_name};
+pub(crate) use gen_enum::{is_native_payload_enum, is_write_only_variant_field, variant_field_wire_name};
 
 /// Generate a From impl for binding → core conversion that excludes thread-unsafe fields.
 ///

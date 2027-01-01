@@ -1,7 +1,7 @@
 //! `to_json` for a tagged enum's `Data` variant classes. The native `TryConvert` reads any object
 //! that is not a `String` through `to_json`, and `Data` has none of its own.
 
-use crate::backends::magnus::gen_bindings::classes::variant_field_wire_name;
+use crate::backends::magnus::gen_bindings::classes::{is_write_only_variant_field, variant_field_wire_name};
 use crate::codegen::conversions::helpers::variant_emits_tuple_form;
 use crate::codegen::serde_enum_repr::{serde_enum_repr, serde_flattens_newtype_payload};
 use crate::core::ir::{EnumDef, EnumVariant, FieldDef, TypeDef, TypeRef};
@@ -23,12 +23,26 @@ pub(super) fn variant_to_json_method(
         "tagged_enum_to_json.rb.jinja",
         crate::alef_context! {
             has_fields => !variant.fields.is_empty(),
-            wire_value => wire_value(enum_def, variant, &tag, types),
+            wire_value => wire_value(enum_def, variant, &tag, types, |field| {
+                !field.serde_skip && !is_write_only_variant_field(enum_def, variant, field)
+            }),
+            input_value => variant
+                .fields
+                .iter()
+                .any(|field| is_write_only_variant_field(enum_def, variant, field))
+                .then(|| wire_value(enum_def, variant, &tag, types, |field| !field.serde_skip)),
         },
     )
 }
 
-fn wire_value(enum_def: &EnumDef, variant: &EnumVariant, tag: &str, types: &[TypeDef]) -> String {
+/// The Ruby hash of `variant`'s wire form, holding the fields `written` accepts.
+fn wire_value(
+    enum_def: &EnumDef,
+    variant: &EnumVariant,
+    tag: &str,
+    types: &[TypeDef],
+    written: impl Fn(&FieldDef) -> bool,
+) -> String {
     if variant.fields.is_empty() {
         return format!("{{ {tag} }}");
     }
@@ -40,9 +54,10 @@ fn wire_value(enum_def: &EnumDef, variant: &EnumVariant, tag: &str, types: &[Typ
     if let Some(content) = &content
         && variant_emits_tuple_form(enum_def, variant)
     {
-        let values: Vec<String> = variant.fields.iter().map(field_value).collect();
+        let values: Vec<String> = variant.fields.iter().filter(|f| written(f)).map(field_value).collect();
         let payload = match values.as_slice() {
-            [single] => single.clone(),
+            [] if variant.fields.len() == 1 => return format!("{{ {tag} }}"),
+            [single] if variant.fields.len() == 1 => single.clone(),
             _ => format!("[{}]", values.join(", ")),
         };
         return format!("{{ {tag}, {content} => {payload} }}");
@@ -51,6 +66,7 @@ fn wire_value(enum_def: &EnumDef, variant: &EnumVariant, tag: &str, types: &[Typ
         .fields
         .iter()
         .enumerate()
+        .filter(|(_, field)| written(field))
         .map(|(index, field)| {
             let wire = variant_field_wire_name(field, index, variant, enum_def);
             format!("{} => {}", ruby_string(&wire), field_value(field))

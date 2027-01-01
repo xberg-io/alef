@@ -615,6 +615,7 @@ mod tests {
             enums: vec![EnumDef {
                 serde_deny_unknown_fields: false,
                 serde_variant_field_aliases: Default::default(),
+                serde_variant_write_only_fields: Default::default(),
                 is_non_exhaustive: false,
                 name: "Event".to_string(),
                 rust_path: "sample::Event".to_string(),
@@ -698,6 +699,7 @@ mod tests {
             enums: vec![EnumDef {
                 serde_deny_unknown_fields: false,
                 serde_variant_field_aliases: Default::default(),
+                serde_variant_write_only_fields: Default::default(),
                 is_non_exhaustive: false,
                 name: "FormatMetadata".to_string(),
                 rust_path: "sample::FormatMetadata".to_string(),

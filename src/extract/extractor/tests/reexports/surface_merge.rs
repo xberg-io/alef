@@ -465,6 +465,7 @@ fn test_merge_surface_includes_functions_and_enums() {
         enums: vec![crate::core::ir::EnumDef {
             serde_deny_unknown_fields: false,
             serde_variant_field_aliases: Default::default(),
+            serde_variant_write_only_fields: Default::default(),
             is_non_exhaustive: false,
             name: "MyEnum".into(),
             rust_path: "src::MyEnum".into(),
@@ -572,6 +573,7 @@ fn test_merge_surface_filtered_includes_functions_and_enums() {
             crate::core::ir::EnumDef {
                 serde_deny_unknown_fields: false,
                 serde_variant_field_aliases: Default::default(),
+                serde_variant_write_only_fields: Default::default(),
                 is_non_exhaustive: false,
                 name: "WantedEnum".into(),
                 rust_path: "src::WantedEnum".into(),
@@ -597,6 +599,7 @@ fn test_merge_surface_filtered_includes_functions_and_enums() {
             crate::core::ir::EnumDef {
                 serde_deny_unknown_fields: false,
                 serde_variant_field_aliases: Default::default(),
+                serde_variant_write_only_fields: Default::default(),
                 is_non_exhaustive: false,
                 name: "UnwantedEnum".into(),
                 rust_path: "src::UnwantedEnum".into(),

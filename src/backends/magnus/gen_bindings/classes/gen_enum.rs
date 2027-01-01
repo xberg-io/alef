@@ -211,6 +211,7 @@ pub fn gen_enum_with_module(
             default_variant => default_variant,
             first_variant_default => &first_variant_default,
             has_sensitive => has_sensitive,
+            has_write_only => !enum_def.serde_variant_write_only_fields.is_empty(),
         },
     );
     rendered.push_str(&crate::codegen::generators::gen_redacted_enum_debug_impl(enum_def));
@@ -260,6 +261,14 @@ pub(crate) fn variant_field_wire_name(
         .unwrap_or_else(|| field.name.clone())
 }
 
+/// Whether core reads `field` of `variant` and never writes it.
+pub(crate) fn is_write_only_variant_field(definition: &EnumDef, variant: &EnumVariant, field: &FieldDef) -> bool {
+    definition
+        .serde_variant_write_only_fields
+        .get(&variant.name)
+        .is_some_and(|fields| fields.contains(&field.name))
+}
+
 fn enum_field_context(
     field: &FieldDef,
     index: usize,
@@ -275,7 +284,17 @@ fn enum_field_context(
         .filter(|wire| *wire != old_wire)
         .map(|_| format!("{old_wire:?}"));
     let rename = explicit.or(old_rename).map(|wire| format!("{wire:?}"));
+    // As for a struct field: `to_json` omits what core never writes, and only a field core may
+    // read without gets a `default`. ~keep
+    let write_only = is_write_only_variant_field(definition, variant, field);
+    let omittable = field.serde_skip || field.default.as_deref() == Some("/* serde(default) */");
+    let serde_skip = (field.serde_skip || write_only).then_some(if omittable {
+        "skip_serializing, default"
+    } else {
+        "skip_serializing"
+    });
     crate::alef_context! {
+        serde_skip => serde_skip,
         name => &field.name, field_type => field_type_for_serde(field), flatten_newtype => flatten,
         serde_rename_literal => if flatten { None } else { rename },
         serde_alias_literal => if flatten { None } else { alias },

@@ -4,3 +4,11 @@
 {% if has_fields %}      fields = Data.instance_method(:to_h).bind_call(self)
 {% endif %}      {{ wire_value }}.to_json(*args)
     end
+{%- if input_value %}
+
+    # @return [String] what the native extension reads, including fields `to_json` never writes
+    private def alef_input_json
+{% if has_fields %}      fields = Data.instance_method(:to_h).bind_call(self)
+{% endif %}      {{ input_value }}.to_json
+    end
+{%- endif %}

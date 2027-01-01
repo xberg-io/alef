@@ -80,7 +80,7 @@ pub(crate) fn extract_serde_deserialization_policy(item: &syn::ItemStruct) -> Se
         deny_unknown_fields,
         unsupported_field_attributes: unsupported.into_iter().collect(),
         skipped_when_empty: skipped_when_empty(item),
-        write_only_fields: write_only_fields(item),
+        write_only_fields: write_only_fields(&item.fields),
         static_borrow_fields: fields_where(item, holds_static_borrow),
         unassignable_fields: fields_where(item, |ty| !is_assignable_shape(ty)),
         opaque_fields: fields_where(item, holds_opaque_wrapper),
@@ -103,15 +103,33 @@ fn skipped_when_empty(item: &syn::ItemStruct) -> BTreeSet<String> {
         .collect()
 }
 
-fn write_only_fields(item: &syn::ItemStruct) -> BTreeSet<String> {
-    item.fields
+/// The fields marked `skip_serializing` alone, a positional one named `_0`, `_1`, ... as in the IR.
+fn write_only_fields(fields: &syn::Fields) -> BTreeSet<String> {
+    fields
         .iter()
-        .filter(|field| {
+        .enumerate()
+        .filter(|(_, field)| {
             serde_entries(&field.attrs)
                 .iter()
                 .any(|meta| matches!(meta, syn::Meta::Path(path) if path.is_ident("skip_serializing")))
         })
-        .filter_map(|field| Some(field.ident.as_ref()?.to_string()))
+        .map(|(index, field)| {
+            field
+                .ident
+                .as_ref()
+                .map_or_else(|| format!("_{index}"), ToString::to_string)
+        })
+        .collect()
+}
+
+/// [`write_only_fields`] of each variant, keyed by variant name.
+pub(crate) fn extract_variant_write_only_fields(item: &syn::ItemEnum) -> BTreeMap<String, BTreeSet<String>> {
+    item.variants
+        .iter()
+        .filter_map(|variant| {
+            let fields = write_only_fields(&variant.fields);
+            (!fields.is_empty()).then(|| (variant.ident.to_string(), fields))
+        })
         .collect()
 }
 

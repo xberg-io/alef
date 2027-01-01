@@ -37,6 +37,15 @@ pub enum Key {
     Limited(Limits),
     Resumed(Session),
     Fresh(Login),
+    Signed {
+        id: u32,
+        #[serde(skip)]
+        cache: String,
+        #[serde(default, skip_serializing)]
+        proof: String,
+        #[serde(skip_serializing)]
+        pin: String,
+    },
     Window {
         outer: Limits,
         inner: Vec<Limits>,
@@ -86,6 +95,25 @@ pub fn secrets_of(key: Key) -> String {
         Key::Resumed(session) => session.nonce,
         Key::Fresh(login) => login.secret,
         _ => "holds no secret".to_string(),
+    }
+}
+
+/// No `Default`, and a skipped field whose name gets a binding-side default of its own. ~keep
+#[derive(Clone, serde::Serialize, serde::Deserialize)]
+pub struct Poll {
+    pub id: u32,
+    #[serde(skip)]
+    pub timeout: u64,
+}
+
+pub fn describe_poll(poll: Poll) -> u32 {
+    poll.id
+}
+
+pub fn signature_of(key: Key) -> String {
+    match key {
+        Key::Signed { cache, proof, pin, .. } => format!("{cache}/{proof}/{pin}"),
+        _ => "unsigned".to_string(),
     }
 }
 

@@ -27,6 +27,7 @@ pub(super) fn make_enum(name: &str, variants: &[&str]) -> EnumDef {
     EnumDef {
         serde_deny_unknown_fields: false,
         serde_variant_field_aliases: Default::default(),
+        serde_variant_write_only_fields: Default::default(),
         is_non_exhaustive: false,
         name: name.to_string(),
         rust_path: format!("test::{name}"),
@@ -85,6 +86,7 @@ fn format_metadata_enum() -> EnumDef {
     EnumDef {
         serde_deny_unknown_fields: false,
         serde_variant_field_aliases: Default::default(),
+        serde_variant_write_only_fields: Default::default(),
         is_non_exhaustive: false,
         is_clone: false,
         name: "FormatMetadata".to_string(),
@@ -410,6 +412,7 @@ pub(super) fn make_tagged_tuple_enum() -> EnumDef {
     EnumDef {
         serde_deny_unknown_fields: false,
         serde_variant_field_aliases: Default::default(),
+        serde_variant_write_only_fields: Default::default(),
         is_non_exhaustive: false,
         name: "Message".to_string(),
         rust_path: "test_lib::types::Message".to_string(),
@@ -512,6 +515,7 @@ fn gen_tagged_enum_core_to_binding_unit_variants_unchanged() {
     let e = EnumDef {
         serde_deny_unknown_fields: false,
         serde_variant_field_aliases: Default::default(),
+        serde_variant_write_only_fields: Default::default(),
         is_non_exhaustive: false,
         name: "Status".to_string(),
         rust_path: "test_lib::Status".to_string(),
@@ -588,6 +592,7 @@ fn gen_tagged_enum_core_to_binding_struct_variants_unchanged() {
     let e = EnumDef {
         serde_deny_unknown_fields: false,
         serde_variant_field_aliases: Default::default(),
+        serde_variant_write_only_fields: Default::default(),
         is_non_exhaustive: false,
         name: "Auth".to_string(),
         rust_path: "test_lib::Auth".to_string(),

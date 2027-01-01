@@ -55,6 +55,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Ruby: data enum variant fields marked `#[serde(skip)]` or `#[serde(skip_serializing)]` are no longer
+  serialized, and a skipped `timeout` on a struct without `Default` no longer emits a second serde `default`.
 - Ruby: the `Data` variant objects of a tagged enum can be passed back to native code. Each class now defines `to_json`
   with the serde tag and wire field names; before, a parameter given one raised `TypeError` (#1482). DTO classes define
   `to_json` too, so a variant holding one converts as well.

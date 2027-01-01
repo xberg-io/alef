@@ -331,6 +331,7 @@ fn gen_enum_unit_variants_emit_ruby_symbols() {
     let enum_def = EnumDef {
         serde_deny_unknown_fields: false,
         serde_variant_field_aliases: Default::default(),
+        serde_variant_write_only_fields: Default::default(),
         is_non_exhaustive: false,
         name: "Status".to_string(),
         rust_path: "test_lib::Status".to_string(),
@@ -471,6 +472,7 @@ pub(super) fn make_data_enum(name: &str, serde_tag: Option<&str>) -> EnumDef {
     EnumDef {
         serde_deny_unknown_fields: false,
         serde_variant_field_aliases: Default::default(),
+        serde_variant_write_only_fields: Default::default(),
         is_non_exhaustive: false,
         name: name.to_string(),
         rust_path: format!("test_lib::{name}"),
@@ -697,6 +699,33 @@ fn should_not_serialize_a_write_only_field_nor_default_a_required_one() {
 
     assert!(
         code.contains("#[serde(skip_serializing)]\n    secret: String"),
+        "{code}"
+    );
+}
+
+#[test]
+fn should_emit_one_serde_default_for_a_skipped_timeout() {
+    let mut field = make_field(
+        "timeout",
+        TypeRef::Primitive(crate::core::ir::PrimitiveType::U64),
+        false,
+    );
+    field.serde_skip = true;
+
+    let code = super::gen_struct(
+        &make_typedef("Poll", vec![field]),
+        &crate::backends::magnus::type_map::MagnusMapper,
+        &Default::default(),
+        "TestLib",
+        "test_lib",
+        false,
+        &[],
+        false,
+        &Default::default(),
+    );
+
+    assert!(
+        code.contains("#[serde(skip_serializing)]\n    #[serde(default = \"default_timeout\")]"),
         "{code}"
     );
 }

@@ -5,6 +5,7 @@ pub(super) fn make_simple_enum(name: &str, variants: &[&str]) -> EnumDef {
     EnumDef {
         serde_deny_unknown_fields: false,
         serde_variant_field_aliases: Default::default(),
+        serde_variant_write_only_fields: Default::default(),
         is_non_exhaustive: false,
         name: name.to_string(),
         rust_path: format!("test::{name}"),
@@ -72,6 +73,7 @@ fn gen_tagged_enum_unit_variant_uses_kind_discriminant() {
     let e = EnumDef {
         serde_deny_unknown_fields: false,
         serde_variant_field_aliases: Default::default(),
+        serde_variant_write_only_fields: Default::default(),
         is_non_exhaustive: false,
         name: "AnnotationKind".to_string(),
         rust_path: "test::AnnotationKind".to_string(),
@@ -172,6 +174,7 @@ fn gen_tagged_enum_tuple_variant_uses_camel_case_value() {
     let e = EnumDef {
         serde_deny_unknown_fields: false,
         serde_variant_field_aliases: Default::default(),
+        serde_variant_write_only_fields: Default::default(),
         is_non_exhaustive: false,
         name: "AnnotationKind".to_string(),
         rust_path: "test::AnnotationKind".to_string(),
@@ -254,6 +257,7 @@ fn gen_tagged_enum_struct_variant_emits_field_names() {
     let e = EnumDef {
         serde_deny_unknown_fields: false,
         serde_variant_field_aliases: Default::default(),
+        serde_variant_write_only_fields: Default::default(),
         is_non_exhaustive: false,
         name: "AnnotationKind".to_string(),
         rust_path: "test::AnnotationKind".to_string(),
@@ -340,6 +344,7 @@ fn gen_enum_escapes_jsdoc_block_close_in_variant_docs() {
     let e = EnumDef {
         serde_deny_unknown_fields: false,
         serde_variant_field_aliases: Default::default(),
+        serde_variant_write_only_fields: Default::default(),
         is_non_exhaustive: false,
         is_clone: false,
         name: "CommentType".to_string(),
@@ -527,6 +532,7 @@ fn data_enum_with_a_bytes_payload_emits_a_compilable_buffer_round_trip() {
     let e = EnumDef {
         serde_deny_unknown_fields: false,
         serde_variant_field_aliases: Default::default(),
+        serde_variant_write_only_fields: Default::default(),
         is_non_exhaustive: false,
         is_clone: false,
         name: "WsMessage".to_string(),
