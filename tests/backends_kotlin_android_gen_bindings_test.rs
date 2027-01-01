@@ -1608,50 +1608,16 @@ fn make_tuple_error_api() -> ApiSurface {
     }
 }
 
-/// Track 2.1 regression: `{N}` placeholder tokens in error message templates
-/// must be interpolated as Kotlin string-template references (`${fieldN}`), not
-/// emitted literally.
+/// alef#1589: the JNI shim never constructs a per-error class, so none is emitted.
 #[test]
-fn error_tuple_variant_message_template_interpolates_field_refs() {
+fn errors_emit_no_kotlin_class() {
     let api = make_tuple_error_api();
     let config = make_opaque_factory_config();
     let files = KotlinAndroidBackend.generate_bindings(&api, &config).unwrap();
 
-    let error_kt = files
-        .iter()
-        .find(|f| {
-            f.path
-                .file_name()
-                .and_then(|n| n.to_str())
-                .map(|s| s == "ConversionError.kt")
-                .unwrap_or(false)
-        })
-        .expect("ConversionError.kt must be emitted");
-
-    let content = &error_kt.content;
-
     assert!(
-        content.contains(r#"ConversionError("HTML parsing error: $field0")"#),
-        "ParseError must interpolate field0, got:\n{content}"
-    );
-
-    assert!(
-        content.contains(r#"ConversionError("Error at $field0:$field1")"#),
-        "Located must interpolate field0 and field1, got:\n{content}"
-    );
-
-    assert!(
-        content.contains(r#"object Unknown : ConversionError("unknown error")"#),
-        "Unknown unit variant must emit literal message, got:\n{content}"
-    );
-
-    assert!(
-        !content.contains("{0}"),
-        "content must not contain literal {{0}} token, got:\n{content}"
-    );
-    assert!(
-        !content.contains("{1}"),
-        "content must not contain literal {{1}} token, got:\n{content}"
+        !files.iter().any(|f| f.path.ends_with("ConversionError.kt")),
+        "no error class may be emitted"
     );
 }
 
@@ -2467,10 +2433,6 @@ fn exclude_types_suppresses_listed_types_enums_and_errors() {
     assert!(
         !kt_filenames.contains(&"TowerStatus.kt"),
         "TowerStatus.kt (enum) must be suppressed by exclude_types, got: {kt_filenames:?}"
-    );
-    assert!(
-        !kt_filenames.contains(&"TowerError.kt"),
-        "TowerError.kt (error) must be suppressed by exclude_types, got: {kt_filenames:?}"
     );
     assert!(
         kt_filenames.contains(&"KeepMe.kt"),

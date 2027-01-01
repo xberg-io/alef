@@ -29,6 +29,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - **Breaking** (Zig): a stream's `next()` returns `?std.json.Parsed(T)` instead of `?T`. Read the item from `value` and
   call `deinit()` on the result; the items were leaked before (#1590).
+- **Breaking** (Kotlin Android): the per-error sealed classes are no longer generated. The JNI bridge never threw them;
+  catch `<Crate>BridgeException` (#1589).
 
 ### Fixed
 

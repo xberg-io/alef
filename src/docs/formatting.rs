@@ -455,6 +455,15 @@ mod tests {
     // ~keep The on-error return value depends on the function's return shape; traced from
     // backends/ffi/gen_bindings/{functions/orchestration,helpers}.rs -- see ffi_error_return_phrase's
     // doc comment for the source citations. One case per row of that table.
+    /// alef#1589: Android throws one class for every error.
+    #[test]
+    fn test_format_error_phrase_kotlin_android_names_the_bridge_exception() {
+        assert_eq!(
+            format_error_phrase("ReadError", &TypeRef::Unit, Language::KotlinAndroid, "demo"),
+            "Throws `DemoBridgeException`."
+        );
+    }
+
     #[test]
     fn test_format_error_phrase_ffi_unit_return_reports_negative_one() {
         assert_eq!(
