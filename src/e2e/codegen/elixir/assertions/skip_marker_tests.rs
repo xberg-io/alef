@@ -5,7 +5,6 @@
 
 use super::render_assertion;
 use crate::e2e::codegen::assertion_type_skip::AssertionTypeSkip;
-use crate::e2e::codegen::field_skip::FieldSkip;
 use crate::e2e::codegen::{SkipVerdict, fail_on_unavailable_field_markers, take_skip_records};
 use crate::e2e::field_access::FieldResolver;
 use crate::e2e::fixture::Assertion;
@@ -61,18 +60,12 @@ fn the_streaming_harness_renders_a_real_assertion_when_the_accessor_resolves() {
     );
 }
 
-/// The marker must use elixir's `#` comment opener, not `//`: a `//`-prefixed line is a syntax
-/// error in an `.exs` file, so getting this wrong trades a silent drop for a broken build. ~keep
+/// An event predicate names no item type in elixir, so it renders a real assertion.
 #[test]
-fn a_streaming_field_with_no_accessor_emits_a_counted_hash_comment() {
+fn a_stream_event_predicate_renders_an_assertion() {
     let out = render_streaming("is_true", "stream.has_page_event", None);
-    assert!(out.trim_start().starts_with('#'), "elixir comments start with #: {out}");
-    assert_eq!(
-        FieldSkip::extract_classified(out.trim_end()),
-        Some(("stream.has_page_event", FieldSkip::StreamingAssertionOnUnsupportedField)),
-        "got: {out}"
-    );
-    assert_eq!(field_verdicts(&out), vec![SkipVerdict::AwaitingGeneratorSupport]);
+    assert!(out.contains("assert Enum.any?("), "got: {out}");
+    assert!(field_verdicts(&out).is_empty(), "{out}");
 }
 
 /// This arm used to `panic!`, aborting the whole run rather than one backend — and a generator

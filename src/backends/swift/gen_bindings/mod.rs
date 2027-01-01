@@ -22,7 +22,7 @@ mod components;
 mod constructors;
 mod decoder_gate;
 pub(crate) mod dto;
-mod enums;
+pub(crate) mod enums;
 pub(crate) mod errors;
 mod forwarders;
 pub(crate) use forwarders::swift_trait_forwarder_name;
