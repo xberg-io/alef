@@ -363,10 +363,8 @@ fn build_command_for_lang(
         | Language::Go
         | Language::Java
         | Language::Csharp
-        | Language::R => format!("{cargo} build --release{}{target_flag}", manifest_flag(config, lang)),
-        Language::Elixir => {
-            format!("{cargo} build --release{target_flag}")
-        }
+        | Language::R
+        | Language::Elixir => format!("{cargo} build --release{}{target_flag}", manifest_flag(config, lang)),
         Language::Rust => {
             format!("{cargo} build --release --workspace{target_flag}")
         }

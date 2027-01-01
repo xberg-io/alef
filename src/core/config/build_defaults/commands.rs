@@ -92,33 +92,7 @@ pub(super) fn go_config(output_dir: &str, ctx: &LangContext) -> BuildCommandConf
     }
 }
 
-pub(super) fn ruby_config(crate_name: &str) -> BuildCommandConfig {
-    BuildCommandConfig {
-        precondition: Some(require_tool("cargo")),
-        dependency_precondition: None,
-        dependency_remediation: None,
-        before: None,
-        build: Some(StringOrVec::Single(format!("cargo build -p {crate_name}-rb"))),
-        build_release: Some(StringOrVec::Single(format!("cargo build --release -p {crate_name}-rb"))),
-        timeout_seconds: None,
-    }
-}
-
-pub(super) fn php_config(crate_name: &str) -> BuildCommandConfig {
-    BuildCommandConfig {
-        precondition: Some(require_tool("cargo")),
-        dependency_precondition: None,
-        dependency_remediation: None,
-        before: None,
-        build: Some(StringOrVec::Single(format!("cargo build -p {crate_name}-php"))),
-        build_release: Some(StringOrVec::Single(format!(
-            "cargo build --release -p {crate_name}-php"
-        ))),
-        timeout_seconds: None,
-    }
-}
-
-pub(super) fn ffi_config(output_dir: &str) -> BuildCommandConfig {
+pub(super) fn cargo_manifest_config(output_dir: &str) -> BuildCommandConfig {
     BuildCommandConfig {
         precondition: Some(require_tool("cargo")),
         dependency_precondition: None,
@@ -198,18 +172,6 @@ pub(super) fn elixir_config(output_dir: &str) -> BuildCommandConfig {
         before: None,
         build: Some(StringOrVec::Single(format!("cd {output_dir} && mix compile"))),
         build_release: Some(StringOrVec::Single(format!("cd {output_dir} && mix compile"))),
-        timeout_seconds: None,
-    }
-}
-
-pub(super) fn r_config(crate_name: &str) -> BuildCommandConfig {
-    BuildCommandConfig {
-        precondition: Some(require_tool("cargo")),
-        dependency_precondition: None,
-        dependency_remediation: None,
-        before: None,
-        build: Some(StringOrVec::Single(format!("cargo build -p {crate_name}-r"))),
-        build_release: Some(StringOrVec::Single(format!("cargo build --release -p {crate_name}-r"))),
         timeout_seconds: None,
     }
 }

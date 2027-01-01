@@ -110,3 +110,78 @@ fn publish_builds_name_the_binding_manifest() {
         "{static_libs}"
     );
 }
+
+fn elixir_config() -> ResolvedCrateConfig {
+    let config: NewAlefConfig = toml::from_str(
+        r#"
+[workspace]
+languages = ["elixir"]
+
+[[crates]]
+name = "demo"
+sources = ["src/lib.rs"]
+
+[crates.output]
+elixir = "packages/elixir/native/demo_nif/src/"
+"#,
+    )
+    .expect("config parses");
+    config.resolve().expect("config resolves").remove(0)
+}
+
+#[cfg(unix)]
+#[test]
+fn elixir_publish_build_compiles_the_excluded_nif_crate() {
+    let _cargo = RealCargoGuard::acquire();
+    let _target_dir = ClearedCargoTargetDirGuard::clear();
+    let root = tempfile::tempdir().expect("tempdir");
+    let crate_dir = "packages/elixir/native/demo_nif";
+    write(
+        &root.path().join("Cargo.toml"),
+        &format!("[workspace]\nresolver = \"2\"\nmembers = [\"member\"]\nexclude = [\"{crate_dir}\"]\n"),
+    );
+    for (dir, name) in [("member", "member"), (crate_dir, "demo_nif")] {
+        write(
+            &root.path().join(dir).join("Cargo.toml"),
+            &format!("[package]\nname = \"{name}\"\nversion = \"0.1.0\"\nedition = \"2024\"\n"),
+        );
+        write(&root.path().join(dir).join("src/lib.rs"), "");
+    }
+
+    let command = super::build_command_for_lang(Language::Elixir, &elixir_config(), None, false);
+    let output = std::process::Command::new("sh")
+        .args(["-c", &command])
+        .current_dir(root.path())
+        .output()
+        .expect("run build command");
+
+    assert!(
+        output.status.success(),
+        "`{command}`: {}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert!(
+        root.path()
+            .join(crate_dir)
+            .join("target/release/libdemo_nif.rlib")
+            .is_file(),
+        "`{command}` did not build the NIF crate"
+    );
+}
+
+#[test]
+fn elixir_packaging_reads_the_excluded_crates_own_target_directory() {
+    let _cargo = RealCargoGuard::acquire();
+    let _target_dir = ClearedCargoTargetDirGuard::clear();
+    let root = tempfile::tempdir().expect("tempdir");
+    excluded_build(root.path(), "packages/elixir/native/demo_nif", "libdemo_nif.so");
+    let target = RustTarget::parse(TRIPLE).expect("target");
+    let output = root.path().join("dist");
+    fs::create_dir_all(&output).expect("create dist");
+
+    let artifacts =
+        crate::publish::package::elixir::package_elixir(&elixir_config(), &target, root.path(), &output, "1.0.0")
+            .expect("the built library is found");
+
+    assert!(!artifacts.is_empty());
+}

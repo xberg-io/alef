@@ -76,6 +76,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- `alef publish build` builds the Elixir NIF crate by its manifest, so a crate the workspace excludes is built, and
+  `alef publish package` finds the library in that crate's own `target/` (#1517).
+- The default PHP, Ruby and R build commands use the binding crate's manifest instead of `-p <name>-php`, `-rb` or `-r`,
+  which could name a package the scaffold did not create (#1520).
 - Swift: the `*FromJson` helper of a `[crates.swift] lenient_serde_types` type, and of any type that holds one, now
   runs the Rust deserializer before it decodes, so a misspelled member is rejected as it is in Rust. The type stays a
   Swift struct; decoding it with `JSONDecoder` directly still ignores unknown keys (#1497).

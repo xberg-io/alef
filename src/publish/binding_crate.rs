@@ -21,6 +21,7 @@ pub(crate) fn manifest_path(config: &ResolvedCrateConfig, lang: Language) -> Opt
         Language::Jni => PathBuf::from(format!("crates/{}-jni", config.jni_crate_base())),
         Language::R => Path::new(&config.package_dir(Language::R)).join("src/rust"),
         Language::Ruby => return Some(crate::scaffold::ruby_native_manifest_path(config)),
+        Language::Elixir => PathBuf::from(crate::scaffold::elixir_native_crate_dir(config)),
         Language::Dart => return Some(crate::backends::dart::gen_rust_crate::dart_native_manifest_path(config)),
         _ => return None,
     };

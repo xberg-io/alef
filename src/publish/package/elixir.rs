@@ -36,7 +36,14 @@ pub fn package_elixir(
     let lib_name = nif_lib_name(config);
     let shared_lib = target.shared_lib_name(&lib_name);
 
-    let lib_src = super::find_built_artifact(workspace_root, target, &shared_lib, super::BuildProfile::Release)?;
+    let lib_src = super::find_binding_artifact(
+        config,
+        crate::core::config::extras::Language::Elixir,
+        workspace_root,
+        target,
+        &shared_lib,
+        super::BuildProfile::Release,
+    )?;
 
     let ext = nif_extension(target);
 
