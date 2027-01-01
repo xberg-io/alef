@@ -18,6 +18,16 @@ pub struct Session {
     pub id: u32,
     #[serde(skip)]
     pub token: String,
+    #[serde(default, skip_serializing)]
+    pub nonce: String,
+}
+
+/// Core cannot read its own output back: `secret` is required on input and never written. ~keep
+#[derive(Clone, serde::Serialize, serde::Deserialize)]
+pub struct Login {
+    pub id: u32,
+    #[serde(skip_serializing)]
+    pub secret: String,
 }
 
 #[derive(Clone, serde::Serialize, serde::Deserialize)]
@@ -26,6 +36,7 @@ pub enum Key {
     Missing,
     Limited(Limits),
     Resumed(Session),
+    Fresh(Login),
     Window {
         outer: Limits,
         inner: Vec<Limits>,
@@ -67,6 +78,14 @@ pub fn token_of(key: Key) -> String {
     match key {
         Key::Resumed(session) => session.token,
         _ => "not a session".to_string(),
+    }
+}
+
+pub fn secrets_of(key: Key) -> String {
+    match key {
+        Key::Resumed(session) => session.nonce,
+        Key::Fresh(login) => login.secret,
+        _ => "holds no secret".to_string(),
     }
 }
 

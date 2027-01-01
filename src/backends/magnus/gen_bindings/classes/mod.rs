@@ -216,6 +216,23 @@ fn build_method_preamble(
     out
 }
 
+/// The serde attribute keeping a field core never serializes out of `to_json`.
+///
+/// The binding adds `default` only where core's own input may omit the field, or core ignores it:
+/// a required write-only field stays required. ~keep
+fn unwritten_field_attribute(typ: &TypeDef, field: &FieldDef) -> Option<&'static str> {
+    let write_only = typ.serde_deserialization.write_only_fields.contains(&field.name);
+    if !field.serde_skip && !write_only {
+        return None;
+    }
+    let omittable = field.serde_skip || field.default.as_deref() == Some("/* serde(default) */");
+    Some(if omittable && !typ.has_default {
+        "skip_serializing, default"
+    } else {
+        "skip_serializing"
+    })
+}
+
 /// Whether a DTO class gets a `to_json` of its own. Without one, a DTO held by a `Data` variant
 /// serializes as its inspect string. A field or method of that name wins.
 pub(super) fn defines_to_json(typ: &TypeDef) -> bool {
@@ -282,13 +299,7 @@ pub(super) fn gen_struct(
             );
             crate::alef_context! {
                 serde_rename => (wire_name != field.name).then(|| format!("{wire_name:?}")),
-                // Core never writes a `#[serde(skip)]` field, so neither does `to_json`. A struct
-                // without a container default then needs one here to read its own output. ~keep
-                serde_skip => field.serde_skip.then_some(if typ.has_default {
-                    "skip_serializing"
-                } else {
-                    "skip_serializing, default"
-                }),
+                serde_skip => unwritten_field_attribute(typ, field),
                 name => &field.name,
                 field_type => &field_type,
                 wants_default_timeout => wants_default_timeout,

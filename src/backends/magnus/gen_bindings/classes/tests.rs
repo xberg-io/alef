@@ -677,3 +677,26 @@ fn should_not_serialize_a_field_core_skips() {
         assert!(code.contains(expected), "{code}");
     }
 }
+
+#[test]
+fn should_not_serialize_a_write_only_field_nor_default_a_required_one() {
+    let mut typ = make_typedef("Login", vec![make_field("secret", TypeRef::String, false)]);
+    typ.serde_deserialization.write_only_fields.insert("secret".to_string());
+
+    let code = super::gen_struct(
+        &typ,
+        &crate::backends::magnus::type_map::MagnusMapper,
+        &Default::default(),
+        "TestLib",
+        "test_lib",
+        false,
+        &[],
+        false,
+        &Default::default(),
+    );
+
+    assert!(
+        code.contains("#[serde(skip_serializing)]\n    secret: String"),
+        "{code}"
+    );
+}

@@ -80,6 +80,7 @@ pub(crate) fn extract_serde_deserialization_policy(item: &syn::ItemStruct) -> Se
         deny_unknown_fields,
         unsupported_field_attributes: unsupported.into_iter().collect(),
         skipped_when_empty: skipped_when_empty(item),
+        write_only_fields: write_only_fields(item),
         static_borrow_fields: fields_where(item, holds_static_borrow),
         unassignable_fields: fields_where(item, |ty| !is_assignable_shape(ty)),
         opaque_fields: fields_where(item, holds_opaque_wrapper),
@@ -97,6 +98,18 @@ fn skipped_when_empty(item: &syn::ItemStruct) -> BTreeSet<String> {
                 };
                 entry.path.is_ident("skip_serializing_if") && is_std_is_empty(&entry.value)
             })
+        })
+        .filter_map(|field| Some(field.ident.as_ref()?.to_string()))
+        .collect()
+}
+
+fn write_only_fields(item: &syn::ItemStruct) -> BTreeSet<String> {
+    item.fields
+        .iter()
+        .filter(|field| {
+            serde_entries(&field.attrs)
+                .iter()
+                .any(|meta| matches!(meta, syn::Meta::Path(path) if path.is_ident("skip_serializing")))
         })
         .filter_map(|field| Some(field.ident.as_ref()?.to_string()))
         .collect()

@@ -64,7 +64,7 @@ window = { 'type' => 'window', 'outer' => { 'max_uses' => 3 }, 'inner' => [{ 'ma
 check('struct variant holding native structs', window) do
   Sample.describe_key(Sample::KeyWindow.new(outer: limits, inner: [limits]))
 end
-session = Sample::Session.new(id: 7, token: 'secret')
+session = Sample::Session.new(id: 7, token: 'secret', nonce: 'once')
 abort("FAIL to_json leaks a skipped field: #{session.to_json}") unless JSON.parse(session.to_json) == { 'id' => 7 }
 abort('FAIL the getter lost the skipped field') unless session.token == 'secret'
 resumed = { 'type' => 'resumed', 'id' => 7 }
@@ -74,4 +74,21 @@ check('skipped field, nested in a hash', { 'keys' => [resumed] }) do
 end
 token = Sample.token_of(Sample::KeyResumed.new(value: session))
 abort("FAIL a direct variant dropped the skipped field: #{token.inspect}") unless token == 'secret'
+abort('FAIL the getter lost a write-only field') unless session.nonce == 'once'
+kept = Sample.secrets_of(Sample::KeyResumed.new(value: session))
+abort("FAIL a direct variant dropped a write-only field: #{kept.inspect}") unless kept == 'once'
+
+login = Sample::Login.new(id: 9, secret: 'hunter2')
+abort("FAIL to_json leaks a write-only field: #{login.to_json}") unless JSON.parse(login.to_json) == { 'id' => 9 }
+check('write-only field, direct', { 'type' => 'fresh', 'id' => 9 }) do
+  Sample.describe_key(Sample::KeyFresh.new(value: login))
+end
+kept = Sample.secrets_of(Sample::KeyFresh.new(value: login))
+abort("FAIL a direct variant dropped a required write-only field: #{kept.inspect}") unless kept == 'hunter2'
+refusal = begin
+  Sample.describe_ring({ keys: [Sample::KeyFresh.new(value: login)] })
+rescue TypeError => e
+  e.message
+end
+abort("FAIL a nested variant invented a required field: #{refusal}") unless refusal.include?('secret')
 puts 'PASS'
