@@ -96,7 +96,8 @@ impl Backend for ExtendrBackend {
         let core_to_binding_for_deserialize = crate::codegen::conversions::core_to_binding_convertible_types(api, &[]);
         cfg.delegate_deserialize_to_core_for_types = Some(&core_to_binding_for_deserialize);
 
-        let adapter_bodies = crate::adapters::build_adapter_bodies(config, Language::R)?;
+        let mut adapter_bodies = crate::adapters::build_adapter_bodies(config, Language::R)?;
+        crate::adapters::finish_async_method_bodies(&mut adapter_bodies, config, api, Language::R)?;
 
         let mut builder = RustFileBuilder::new().with_generated_header();
         builder.add_inner_attribute("allow(dead_code, unused_imports, unused_variables)");

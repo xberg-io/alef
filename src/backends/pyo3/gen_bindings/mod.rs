@@ -184,6 +184,7 @@ impl Backend for ConfiguredPyo3Backend {
         let to_json_types = crate::codegen::conversions::pyo3_to_json_type_names(api, has_serde);
 
         let mut adapter_bodies = crate::adapters::build_adapter_bodies(config, Language::Python)?;
+        crate::adapters::finish_async_method_bodies(&mut adapter_bodies, config, api, Language::Python)?;
 
         let mut builder = RustFileBuilder::new().with_generated_header();
         support_items::add_generated_module_attributes(

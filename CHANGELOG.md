@@ -21,6 +21,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   and JSON text (#1524).
 - The WASM constructor of a struct with a `Default` fills an omitted field from that default, not from the binding
   type's own: an enum or newtype field no longer becomes an empty tag, string or zero (#1538).
+- Python, Node, Elixir, R and WASM async method adapters pass a `String` the core takes by value instead of a `&str`,
+  and Node, Elixir and R adapters without `returns` no longer map the result through `()::from` (#1521).
 
 ## [1.6.0] - 2027-01-01
 

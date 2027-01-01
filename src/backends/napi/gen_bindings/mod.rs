@@ -273,6 +273,7 @@ impl Backend for NapiBackend {
         config_opaque::exclude_capsule_opaque_types(&mut exclude_types, config, &capsule_types);
 
         let mut adapter_bodies = crate::adapters::build_adapter_bodies(config, Language::Node)?;
+        crate::adapters::finish_async_method_bodies(&mut adapter_bodies, config, api, Language::Node)?;
         let async_held =
             locked_handles::add_mutex_support(&mut builder, &mut adapter_bodies, api, config, &mutex_types)?;
 
