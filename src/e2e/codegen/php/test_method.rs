@@ -116,6 +116,7 @@ fn render_php_refusal(markers: &str, refusal: &InertExample) -> String {
 /// of `expectExceptionMessageMatches`. Which of those two conventions applies, and whether PHP
 /// can ever satisfy the second, is decided once by `declared_error_variant::classify` — see its
 /// doc for why PHP lands on "not yet" today (one exception class for the whole extension).
+#[allow(clippy::too_many_arguments)]
 fn render_error_test_body(
     setup_lines: &[String],
     call_expr: &str,
@@ -124,10 +125,13 @@ fn render_error_test_body(
     reachable: &[crate::core::ir::ErrorDef],
     collect_snippet: &str,
     result_var: &str,
+    variant_class: Option<String>,
 ) -> String {
     use crate::e2e::codegen::declared_error_variant::{DeclaredErrorAssertion, classify, skip_line};
     let declared = classify("php", fixture, errors);
     let (pattern, message_value, skip_marker) = match declared {
+        // A variant name is checked against the class of the exception, not as text.
+        DeclaredErrorAssertion::Assert(_) if variant_class.is_some() => Default::default(),
         DeclaredErrorAssertion::Assert(value) => (php_pcre_literal(value), escape_php_single(value), String::new()),
         DeclaredErrorAssertion::Unsubstantiable(variant) => (
             String::new(),
@@ -162,12 +166,31 @@ fn render_error_test_body(
             // `expectException` would end the whole test at a follow-up call's throw.
             catches => crate::e2e::codegen::follow_up::in_step(),
             skip_marker => skip_marker,
+            variant_class => variant_class,
             collect_snippet => collect_snippet,
             result_var => result_var,
         },
     )
     .trim_end()
     .to_string()
+}
+
+/// The exception class of the variant the fixture's declared `error` value names.
+fn variant_class(
+    fixture: &Fixture,
+    errors: &[crate::core::ir::ErrorDef],
+    config: &ResolvedCrateConfig,
+    type_defs: &[crate::core::ir::TypeDef],
+    enums: &[crate::core::ir::EnumDef],
+) -> Option<String> {
+    let (error, variant) = crate::e2e::codegen::declared_error_variant::declared_variant(fixture, errors)?;
+    // The binding moves an exception off a name one of its types holds, so name it the same way.
+    let _reserved = crate::codegen::error_gen::reserve_php_class_names(config, type_defs, enums);
+    Some(format!(
+        "{}\\{}",
+        crate::backends::php::naming::php_autoload_namespace(config),
+        crate::codegen::error_gen::python_exception_name(&variant.name, &error.name)
+    ))
 }
 
 fn follow_up_name(method_name: &str, position: usize) -> String {
@@ -562,6 +585,7 @@ pub(super) fn render_test_method(
             &reachable,
             &collect_snippet,
             result_var,
+            variant_class(fixture, errors, config, type_defs, enums),
         );
         // ~keep `render_error_test_body` ends without a trailing newline on the `None` arm, so the
         // markers have to open their own line rather than being appended to the last statement.

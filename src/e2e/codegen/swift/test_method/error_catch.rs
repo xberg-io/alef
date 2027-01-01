@@ -21,11 +21,15 @@ pub(in crate::e2e::codegen::swift) fn reachable_errors(
 /// the caught error's description or its dynamic type name — never message-only — per the
 /// shared contract in `declared_error_value`. With no declared value, output is byte-identical
 /// to the old unconditional `// success` stub so untouched fixtures never see a diff. Which of
-/// those two conventions applies, and whether Swift can ever satisfy the second, is decided once
-/// by `declared_error_variant::classify` — see its doc for why Swift lands on "not yet" today
-/// (swift-bridge's per-variant enum is never constructed for a real business-call failure).
-pub(super) fn render_error_catch_block(out: &mut String, fixture: &Fixture, errors: &[crate::core::ir::ErrorDef]) {
-    use crate::e2e::codegen::declared_error_variant::{DeclaredErrorAssertion, classify, skip_line};
+/// those two conventions applies is decided once by `declared_error_variant::classify`; a variant
+/// name is matched against the case of the thrown enum.
+pub(super) fn render_error_catch_block(
+    out: &mut String,
+    fixture: &Fixture,
+    errors: &[crate::core::ir::ErrorDef],
+    module_name: &str,
+) {
+    use crate::e2e::codegen::declared_error_variant::{DeclaredErrorAssertion, classify, declared_variant, skip_line};
     let _ = writeln!(out, "        }} catch {{");
     // ~keep The bridge throws the generated `{Error}` enum, which carries a computed property per
     // introspection method, so the check casts the caught error and reads the property. A caught
@@ -44,6 +48,14 @@ pub(super) fn render_error_catch_block(out: &mut String, fixture: &Fixture, erro
         },
     );
     match classify("swift", fixture, errors) {
+        DeclaredErrorAssertion::Assert(declared) if let Some((error, variant)) = declared_variant(fixture, errors) => {
+            let name = crate::backends::swift::gen_bindings::errors::swift_error_name(error, module_name);
+            let case = crate::backends::swift::gen_bindings::enums::swift_variant_case(&variant.name);
+            let _ = writeln!(
+                out,
+                "            if case .some(.{case}) = (error as? {name}) {{}} else {{ XCTFail(\"expected {declared}, got \\(error)\") }}"
+            );
+        }
         DeclaredErrorAssertion::Assert(declared) => {
             let escaped = escape_swift(declared);
             let _ = writeln!(out, "            let _errorMessage = String(describing: error)");

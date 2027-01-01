@@ -1,5 +1,5 @@
 {# ~keep PHPUnit assertion failures can be Exceptions, so evaluate assertions after the application catch. #}
-{% if pattern or field_checks or catches %}
+{% if variant_class or pattern or field_checks or catches %}
         $caughtException = null;
         try {
 {% for line in setup_lines %}
@@ -17,6 +17,9 @@
         $this->assertInstanceOf(\Exception::class, $caughtException);
 {% if skip_marker %}
 {{ skip_marker }}
+{% endif %}
+{% if variant_class %}
+        $this->assertInstanceOf(\{{ variant_class }}::class, $caughtException);
 {% endif %}
 {% if pattern %}
         $this->assertTrue(preg_match({{ pattern }}, $caughtException->getMessage()) === 1 || preg_match({{ pattern }}, get_class($caughtException)) === 1, 'expected exception message or class name to match {{ message_value }}');
