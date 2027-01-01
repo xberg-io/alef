@@ -24,6 +24,12 @@ pub enum Engine {
     Gpu { device: u32 },
 }
 
+#[derive(Clone, Copy, Debug)]
+pub enum Color {
+    Red,
+    Green,
+}
+
 pub fn render(mode: Mode) -> Mode { mode }
 
 pub fn start(engine: Engine) -> Engine { engine }
@@ -32,22 +38,130 @@ pub fn maybe(mode: Option<Mode>) -> u32 { 0 }
 
 pub fn every(modes: Vec<Mode>) -> u32 { 0 }
 
-pub fn read(modes: &[Mode], engines: &[Engine]) -> u32 { 0 }
+pub fn list_shapes(
+        color_owned: Vec<Color>,
+        color_slice: &[Color],
+        color_slice_mut: &mut [Color],
+        color_maybe_owned: Option<Vec<Color>>,
+        color_maybe_slice: Option<&[Color]>,
+        color_maybe_slice_mut: Option<&mut [Color]>,
+        mode_owned: Vec<Mode>,
+        mode_slice: &[Mode],
+        mode_slice_mut: &mut [Mode],
+        mode_maybe_owned: Option<Vec<Mode>>,
+        mode_maybe_slice: Option<&[Mode]>,
+        mode_maybe_slice_mut: Option<&mut [Mode]>,
+        engine_owned: Vec<Engine>,
+        engine_slice: &[Engine],
+        engine_slice_mut: &mut [Engine],
+        engine_maybe_owned: Option<Vec<Engine>>,
+        engine_maybe_slice: Option<&[Engine]>,
+        engine_maybe_slice_mut: Option<&mut [Engine]>,
+) {}
 
-pub fn write(modes: &mut [Mode], engines: &mut [Engine]) {}
+pub fn single_shapes(
+        color: Color,
+        color_ref: &Color,
+        color_maybe: Option<Color>,
+        color_maybe_ref: Option<&Color>,
+        mode: Mode,
+        mode_ref: &Mode,
+        mode_maybe: Option<Mode>,
+        mode_maybe_ref: Option<&Mode>,
+        engine: Engine,
+        engine_ref: &Engine,
+        engine_maybe: Option<Engine>,
+        engine_maybe_ref: Option<&Engine>,
+) {}
 
 pub struct Runner { handle: u32 }
 
 impl Runner {
-    pub fn read_all(&self, modes: &[Mode], engines: &[Engine]) -> u32 { self.handle }
+    pub fn lists(
+        &self,
+        color_owned: Vec<Color>,
+        color_slice: &[Color],
+        color_slice_mut: &mut [Color],
+        color_maybe_owned: Option<Vec<Color>>,
+        color_maybe_slice: Option<&[Color]>,
+        color_maybe_slice_mut: Option<&mut [Color]>,
+        mode_owned: Vec<Mode>,
+        mode_slice: &[Mode],
+        mode_slice_mut: &mut [Mode],
+        mode_maybe_owned: Option<Vec<Mode>>,
+        mode_maybe_slice: Option<&[Mode]>,
+        mode_maybe_slice_mut: Option<&mut [Mode]>,
+        engine_owned: Vec<Engine>,
+        engine_slice: &[Engine],
+        engine_slice_mut: &mut [Engine],
+        engine_maybe_owned: Option<Vec<Engine>>,
+        engine_maybe_slice: Option<&[Engine]>,
+        engine_maybe_slice_mut: Option<&mut [Engine]>,
+    ) {}
 
-    pub fn write_all(&self, modes: &mut [Mode], engines: &mut [Engine]) {}
+    pub fn static_lists(
+        color_owned: Vec<Color>,
+        color_slice: &[Color],
+        color_slice_mut: &mut [Color],
+        color_maybe_owned: Option<Vec<Color>>,
+        color_maybe_slice: Option<&[Color]>,
+        color_maybe_slice_mut: Option<&mut [Color]>,
+        mode_owned: Vec<Mode>,
+        mode_slice: &[Mode],
+        mode_slice_mut: &mut [Mode],
+        mode_maybe_owned: Option<Vec<Mode>>,
+        mode_maybe_slice: Option<&[Mode]>,
+        mode_maybe_slice_mut: Option<&mut [Mode]>,
+        engine_owned: Vec<Engine>,
+        engine_slice: &[Engine],
+        engine_slice_mut: &mut [Engine],
+        engine_maybe_owned: Option<Vec<Engine>>,
+        engine_maybe_slice: Option<&[Engine]>,
+        engine_maybe_slice_mut: Option<&mut [Engine]>,
+    ) {}
 
-    pub fn count(modes: &[Mode], engines: &[Engine]) -> u32 { 0 }
+    pub fn singles(
+        &self,
+        color: Color,
+        color_ref: &Color,
+        color_maybe: Option<Color>,
+        color_maybe_ref: Option<&Color>,
+        color_mut: &mut Color,
+        color_maybe_mut: Option<&mut Color>,
+        mode: Mode,
+        mode_ref: &Mode,
+        mode_maybe: Option<Mode>,
+        mode_maybe_ref: Option<&Mode>,
+        mode_mut: &mut Mode,
+        mode_maybe_mut: Option<&mut Mode>,
+        engine: Engine,
+        engine_ref: &Engine,
+        engine_maybe: Option<Engine>,
+        engine_maybe_ref: Option<&Engine>,
+        engine_mut: &mut Engine,
+        engine_maybe_mut: Option<&mut Engine>,
+    ) {}
 
-    pub fn reset(modes: &mut [Mode], engines: &mut [Engine]) {}
-
-    pub fn poke(engine: &mut Engine) {}
+    pub fn static_singles(
+        color: Color,
+        color_ref: &Color,
+        color_maybe: Option<Color>,
+        color_maybe_ref: Option<&Color>,
+        color_mut: &mut Color,
+        color_maybe_mut: Option<&mut Color>,
+        mode: Mode,
+        mode_ref: &Mode,
+        mode_maybe: Option<Mode>,
+        mode_maybe_ref: Option<&Mode>,
+        mode_mut: &mut Mode,
+        mode_maybe_mut: Option<&mut Mode>,
+        engine: Engine,
+        engine_ref: &Engine,
+        engine_maybe: Option<Engine>,
+        engine_maybe_ref: Option<&Engine>,
+        engine_mut: &mut Engine,
+        engine_maybe_mut: Option<&mut Engine>,
+    ) {}
 }
 "#;
 
@@ -99,7 +213,9 @@ fn enum_items(wrapper: &str) -> String {
     let mut source = String::new();
     for mut item in file.items {
         let attributes = match &mut item {
-            syn::Item::Enum(item) if ["Mode", "Engine"].contains(&item.ident.to_string().as_str()) => &mut item.attrs,
+            syn::Item::Enum(item) if ["Color", "Mode", "Engine"].contains(&item.ident.to_string().as_str()) => {
+                &mut item.attrs
+            }
             syn::Item::Struct(item) if item.ident == "Runner" => &mut item.attrs,
             syn::Item::Impl(item)
                 if item.trait_.is_none() && item.self_ty.to_token_stream().to_string() == "Runner" =>
@@ -116,7 +232,7 @@ fn enum_items(wrapper: &str) -> String {
                     .trait_
                     .as_ref()
                     .is_some_and(|(path, _)| path.segments.last().is_some_and(|last| last.ident == "From"))
-                    && ["Mode", "Engine"].iter().any(|name| {
+                    && ["Color", "Mode", "Engine"].iter().any(|name| {
                         item.to_token_stream()
                             .to_string()
                             .split_whitespace()
@@ -126,7 +242,7 @@ fn enum_items(wrapper: &str) -> String {
                 &mut item.attrs
             }
             syn::Item::Fn(item)
-                if ["render", "start", "maybe", "every", "read", "write"]
+                if ["render", "start", "maybe", "every", "list_shapes", "single_shapes"]
                     .contains(&item.sig.ident.to_string().as_str()) =>
             {
                 &mut item.attrs
@@ -147,13 +263,12 @@ fn dart_wrapper_compiles_with_and_without_the_feature_of_a_gated_variant() {
     let items = enum_items(&wrapper_source(&DartBackend, "dart"));
 
     for name in [
-        "fn read_all",
-        "fn write_all",
-        "fn count",
-        "fn reset",
-        "fn poke",
-        "fn read (",
-        "fn write (",
+        "fn list_shapes",
+        "fn single_shapes",
+        "fn lists",
+        "fn static_lists",
+        "fn singles",
+        "fn static_singles",
     ] {
         assert!(items.contains(name), "`{name}` is not generated:\n{items}");
     }
