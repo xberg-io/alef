@@ -9,6 +9,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- C# e2e tests run from the fixture documents directory again under xunit v3, which resets the working directory after
+  module initializers (#1561).
 - WASM and PHP e2e tests that clear a plugin registry run in a process of their own (#1560).
 - PHP DTOs with fields and no static `new` method expose `from_json` whenever serde is available, and the stubs declare
   it (#1564).

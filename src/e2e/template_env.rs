@@ -500,6 +500,10 @@ static TEMPLATES: &[(&str, &str)] = &[
         include_str!("templates/php/isolated_test_guard.php.jinja"),
     ),
     (
+        "csharp/test_documents_fixture.cs.jinja",
+        include_str!("templates/csharp/test_documents_fixture.cs.jinja"),
+    ),
+    (
         "csharp/test_setup_mock_server.cs.jinja",
         include_str!("templates/csharp/test_setup_mock_server.cs.jinja"),
     ),
