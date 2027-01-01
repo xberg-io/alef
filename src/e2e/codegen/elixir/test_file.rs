@@ -321,13 +321,17 @@ mod error_path_marker_tests {
         if streaming {
             e2e_config.call.streaming = Some(crate::core::config::e2e::StreamingConfig::Enabled(true));
         }
+        render_fixture(&fixture, &e2e_config, errors)
+    }
+
+    fn render_fixture(fixture: &Fixture, e2e_config: &E2eConfig, errors: &[crate::core::ir::ErrorDef]) -> String {
         let enum_fields: HashMap<String, String> = HashMap::new();
         let handle_atom_list_fields: HashSet<String> = HashSet::new();
         let _ = crate::e2e::codegen::take_skip_records();
         render_test_file(
             "error",
-            &[&fixture],
-            &e2e_config,
+            &[fixture],
+            e2e_config,
             "Sample",
             "parse",
             "result",
@@ -376,6 +380,46 @@ mod error_path_marker_tests {
         assert_eq!(records.len(), 1, "got: {records:?}");
         assert_eq!(records[0].language, "elixir");
         assert_eq!(records[0].field, "equals");
+    }
+
+    /// A validation fixture may fail while the handle is created; that branch checks the variant
+    /// the same way as the call.
+    #[test]
+    fn elixir_compares_the_kind_when_creating_the_handle_fails() {
+        let fixture = Fixture {
+            id: "bad_config".into(),
+            category: Some("validation".into()),
+            description: "Rejects the config".into(),
+            assertions: vec![Assertion {
+                assertion_type: "error".into(),
+                value: Some(serde_json::json!("Authentication")),
+                ..Assertion::default()
+            }],
+            ..Fixture::default()
+        };
+        let mut e2e_config = E2eConfig::default();
+        e2e_config.call.function = "parse".into();
+        e2e_config.call.args = vec![crate::e2e::config::ArgMapping {
+            name: "engine".into(),
+            field: "input.config".into(),
+            arg_type: "handle".into(),
+            optional: false,
+            owned: false,
+            element_type: None,
+            go_type: None,
+            vec_inner_is_ref: false,
+            trait_name: None,
+        }];
+        let errors = crate::e2e::codegen::error_field_checks::test_fixtures::status_code_errors();
+
+        let out = render_fixture(&fixture, &e2e_config, &errors);
+
+        assert_eq!(
+            out.matches("assert __reason.kind == :authentication").count(),
+            2,
+            "got:\n{out}"
+        );
+        assert!(!out.contains("String.contains?"), "got:\n{out}");
     }
 
     /// The typed error reaches Elixir as an exception struct with a `status` field, so the

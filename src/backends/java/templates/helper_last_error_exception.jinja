@@ -15,7 +15,13 @@
 {% endif %}
         return {{ exception_class }}.withNativeCode(switch (errCode) {
 {% for c in cases %}
-            case {{ c.code }} -> {% for p in c.prefixed %}msg.startsWith("{{ p.prefix }}") ? {% if p.factory %}{{ p.class_name }}.withIntrospection{% else %}new {{ p.class_name }}{% endif %}(msg{{ p.args }}) : {% endfor %}{% if c.factory %}{{ c.class_name }}.withIntrospection{% else %}new {{ c.class_name }}{% endif %}(msg{{ c.args }});
+{% if c.prefixed %}
+            case {{ c.code }} -> {% for p in c.prefixed %}msg.startsWith("{{ p.prefix }}")
+                ? {% if p.factory %}{{ p.class_name }}.withIntrospection{% else %}new {{ p.class_name }}{% endif %}(msg{{ p.args }})
+                : {% endfor %}{% if c.factory %}{{ c.class_name }}.withIntrospection{% else %}new {{ c.class_name }}{% endif %}(msg{{ c.args }});
+{% else %}
+            case {{ c.code }} -> {% if c.factory %}{{ c.class_name }}.withIntrospection{% else %}new {{ c.class_name }}{% endif %}(msg{{ c.args }});
+{% endif %}
 {% endfor %}
             default -> new {{ exception_class }}(errCode, msg);
         }, errCode);

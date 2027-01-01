@@ -48,12 +48,19 @@ pub(super) fn render_error_catch_block(
         },
     );
     match classify("swift", fixture, errors) {
-        DeclaredErrorAssertion::Assert(declared) if let Some((error, variant)) = declared_variant(fixture, errors) => {
-            let name = crate::backends::swift::gen_bindings::errors::swift_error_name(error, module_name);
+        DeclaredErrorAssertion::Assert(declared) if let Some((_, variant)) = declared_variant(fixture, errors) => {
             let case = crate::backends::swift::gen_bindings::enums::swift_variant_case(&variant.name);
+            // Every error that declares the name: the fixture does not say which one is thrown.
+            let matches: String = crate::codegen::binding_projection::visible_errors(errors)
+                .filter(|error| crate::backends::swift::gen_bindings::errors::bridge_constructs(error, &variant.name))
+                .map(|error| {
+                    let name = crate::backends::swift::gen_bindings::errors::swift_error_name(error, module_name);
+                    format!("if case .some(.{case}) = (error as? {name}) {{}} else ")
+                })
+                .collect();
             let _ = writeln!(
                 out,
-                "            if case .some(.{case}) = (error as? {name}) {{}} else {{ XCTFail(\"expected {declared}, got \\(error)\") }}"
+                "            {matches}{{ XCTFail(\"expected {declared}, got \\(error)\") }}"
             );
         }
         DeclaredErrorAssertion::Assert(declared) => {

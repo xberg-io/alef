@@ -612,16 +612,6 @@ impl EventVariant {
     }
 }
 
-/// Emit a language-native boolean expression that is `true` iff any chunk in
-/// `chunks_var` matches the given streaming-union variant.
-///
-/// `item_type` is the unqualified name of the streaming union type.
-/// `module_qualifier` is the per-project
-/// module/namespace prefix required by Rust and C# to form a fully-qualified
-/// type path.
-///
-/// Returns `None` for languages where typed streaming-union matching is not
-/// expressible (PHP — eager-JSON, WASM — no streaming on wasm32).
 /// The item type the event predicate of `lang` is built from: `Some("")` where it names none.
 fn event_item_type<'a>(lang: &str, item_type: Option<&'a str>) -> Option<&'a str> {
     match lang {
@@ -630,6 +620,16 @@ fn event_item_type<'a>(lang: &str, item_type: Option<&'a str>) -> Option<&'a str
     }
 }
 
+/// Emit a language-native boolean expression that is `true` iff any chunk in
+/// `chunks_var` matches the given streaming-union variant.
+///
+/// `item_type` is the unqualified name of the streaming union type.
+/// `module_qualifier` is the per-project
+/// module/namespace prefix required by Rust and C# to form a fully-qualified
+/// type path.
+///
+/// Returns `None` for a language without such a predicate (WASM: no streaming on
+/// wasm32).
 fn has_event_variant_accessor(
     lang: &str,
     chunks_var: &str,

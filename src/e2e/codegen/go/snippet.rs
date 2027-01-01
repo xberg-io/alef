@@ -282,7 +282,7 @@ pub(super) fn render_in_session(
     if code_references(&joined_setup, "strings.") {
         standard_imports.insert("strings");
     }
-    if !call.returns_void || expects_error || joined_setup.contains("fmt.") {
+    if !call.returns_void || expects_error || code_references(&joined_setup, "fmt.") {
         standard_imports.insert("fmt");
     }
     if expects_error {

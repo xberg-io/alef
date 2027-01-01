@@ -28,6 +28,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Kotlin error classes interpolate named placeholders such as `{provider}` into their messages instead of keeping the
   text, and the Kotlin Android reference names the `<Crate>BridgeException` the library throws, not the sealed class it
   does not (#1589).
+- The Python `api.py` converters pass a native constructor the keyword it declares for a field with a serde rename,
+  a configured alias or a Python keyword name, such as `type`. Enum, nested struct, list and visitor arguments, and
+  the streaming request built from its first field, passed the Rust field name and raised `TypeError` (#1583).
+- A class with a member named `object`, `bool`, `int`, `str` or `tuple` spells the builtin as `builtins.<name>` in the
+  annotations of its comparison methods, delegated methods, `from_json` and visitor parameter, in `options.py` and the
+  `.pyi` stub (#1584).
+- Java `NativeLib.lastErrorException` wraps the variants that share an error code, and long constructor argument lists,
+  one per line, so they pass the generated `checkstyle.xml` line length (#1585).
 
 ### Changed
 
@@ -88,6 +96,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - PHP, Swift and Elixir error tests check a declared error variant (the exception class, the enum case, the `kind`
   atom) instead of skipping it, and Kotlin Android tests assert `error.status_code` (#1592).
 - The generated mock server serves a single-response fixture that has its own listener at `/` too (#1594).
+- Elixir and PHP count assertions on `stream.event_count_min` no longer count the count, an Elixir validation test
+  that fails while creating the handle checks the variant's `kind`, and a Swift test of a variant name that two errors
+  declare accepts either enum.
 - C#, Dart, Elixir, PHP, Ruby and Swift e2e suites assert the `stream.has_*_event` and `stream.event_count_min` fields
   (#1593).
 - Kotlin and Kotlin Android error tests assert the declared message (#1547).
@@ -119,6 +130,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Swift capsule functions no longer replace the core error message with "Capsule function returned null" (#1536).
 - The Swift package compiles for map parameters, `Option` and `Vec` enum returns (including inside a `Result`), and
   client-class methods with enum, map or list parameters or enum returns (#1528).
+- Swift `constructor_history` emits `init()` again for a signature recorded as empty.
 - Swift `constructor_history` emits the recorded initializer when the only field it leaves out is held as
   `JSONValue?` (#1566).
 - Swift snippets read the fields of owned DTO elements as properties, and show a fieldless enum with `rawValue`
