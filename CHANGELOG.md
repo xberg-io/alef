@@ -7,6 +7,30 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- **Breaking (Swift):** error cases carry the values of the Rust introspection methods. A variant without a matching
+  field gains `status`, `isTransient`, `errorType` or `retryAfter` associated values, so `case` patterns and direct
+  case construction must list them (#1539).
+- **Breaking (Swift):** a synchronous capsule function with a core error type returns a `Result` from the raw
+  `RustBridge` call, and throws the typed core error (#1536).
+- **Breaking (Swift):** client-class methods that take an enum, map or list argument, or return an enum, are `throws`
+  (#1528).
+
+### Added
+
+- Kotlin Android: the thrown bridge exception carries `isTransient` and `errorType` (#1539).
+
+### Fixed
+
+- Swift `isTransient`, `errorType`, `retryAfter` and `statusCode` return the core error's values instead of `false`,
+  `""`, `nil` and `0` (#1539).
+- Swift capsule functions no longer replace the core error message with "Capsule function returned null" (#1536).
+- The Swift package compiles for map parameters, `Option` and `Vec` enum returns (including inside a `Result`), and
+  client-class methods with enum, map or list parameters or enum returns (#1528).
+- Swift snippets read the fields of owned DTO elements as properties, and show a fieldless enum with `rawValue`
+  (#1519).
+
 ## [1.6.0] - 2027-01-01
 
 ### Added

@@ -14,11 +14,12 @@ mod capsule;
 mod enum_params;
 mod writeback;
 
-use enum_params::{EnumParamTypes, ForwarderParamTypes, data_enum_from_bridge, enum_param_conversion};
+use enum_params::enum_param_conversion;
+pub(super) use enum_params::{EnumParamTypes, ForwarderParamTypes, data_enum_from_bridge, enum_container_suffix};
 
 pub(super) struct ForwarderArg {
-    setup_line: Option<String>,
-    arg_expr: String,
+    pub(super) setup_line: Option<String>,
+    pub(super) arg_expr: String,
 }
 
 pub(super) struct FreeFunctionForwarderContext<'a> {
@@ -192,6 +193,20 @@ fn forwarder_param_signature(
                     },
                 )
             }
+            TypeRef::Vec(_) | TypeRef::Map(_, _) => {
+                let local = format!("_rb_{swift_param_name}");
+                (
+                    make_optional(&super::overloads::swift_type_name(&inner_ty)),
+                    ForwarderArg {
+                        setup_line: Some(enum_params::json_param_conversion(
+                            swift_param_name,
+                            &local,
+                            is_optional,
+                        )),
+                        arg_expr: local,
+                    },
+                )
+            }
             _ => {
                 let swift_ty = make_optional(&super::overloads::swift_type_name(ty));
                 (
@@ -235,6 +250,20 @@ fn forwarder_param_signature(
                 },
             )
         }
+        TypeRef::Map(_, _) => {
+            let local = format!("_rb_{swift_param_name}");
+            (
+                make_optional(&super::overloads::swift_type_name(&inner_ty)),
+                ForwarderArg {
+                    setup_line: Some(enum_params::json_param_conversion(
+                        swift_param_name,
+                        &local,
+                        is_optional,
+                    )),
+                    arg_expr: local,
+                },
+            )
+        }
         _ => {
             let swift_ty = make_optional(&super::overloads::swift_type_name(&inner_ty));
             (
@@ -248,7 +277,7 @@ fn forwarder_param_signature(
     }
 }
 
-fn prepared_param_signature(
+pub(super) fn prepared_param_signature(
     param: &crate::core::ir::ParamDef,
     swift_name: &str,
     types: ForwarderParamTypes<'_>,
@@ -553,7 +582,8 @@ pub(super) fn emit_single_free_function_forwarder(
             crate::alef_context! { line => line, },
         ));
     }
-    let return_suffix = super::owned_returns::array_suffix(&func.return_type, known_dto_names, client_class_names)
+    let return_suffix = enum_container_suffix(&func.return_type, enums)
+        .or_else(|| super::owned_returns::array_suffix(&func.return_type, known_dto_names, client_class_names))
         .unwrap_or_else(|| {
             forwarder_return_conversion_suffix_with_throws(&func.return_type, known_dto_names, fallible)
         });
@@ -573,8 +603,7 @@ pub(super) fn emit_single_free_function_forwarder(
     // A rejected argument turns the return into a `Result`, whose `Ok` value crosses as JSON text
     // for more types than a bare return does. ~keep
     let decodes_json = return_uses_json_bridge(&func.return_type)
-        || rejects_arguments
-            && result_ok_needs_json_bridge_with_handles(&func.return_type, context.handle_returned_types);
+        || fallible && result_ok_needs_json_bridge_with_handles(&func.return_type, context.handle_returned_types);
     let body = if fallible && decodes_json {
         let decode_ty = forwarder_return_type(&func.return_type);
         crate::backends::swift::template_env::render(
@@ -788,8 +817,8 @@ pub(super) fn emit_async_free_function_forwarder(
                 decode_type => &decode_ty,
             },
         ));
-    } else if let Some(suffix) =
-        super::owned_returns::array_suffix(&func.return_type, known_dto_names, context.client_class_names)
+    } else if let Some(suffix) = enum_container_suffix(&func.return_type, enums)
+        .or_else(|| super::owned_returns::array_suffix(&func.return_type, known_dto_names, context.client_class_names))
     {
         body.push_str(&crate::backends::swift::template_env::render(
             "swift_forwarder_owned_array_body.swift.jinja",
