@@ -5,6 +5,8 @@
 #[cfg(test)]
 mod adapter_return_type_tests;
 #[cfg(test)]
+mod builtin_shadowing_tests;
+#[cfg(test)]
 mod constructor_keyword_tests;
 #[cfg(test)]
 mod converter_keyword_tests;

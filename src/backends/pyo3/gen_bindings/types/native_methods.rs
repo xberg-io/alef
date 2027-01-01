@@ -9,6 +9,7 @@
 //! converters of this file.
 
 use super::*;
+use crate::backends::pyo3::gen_stubs::qualify_shadowed_builtin_types;
 use crate::backends::pyo3::value_traits::{dataclass_comparisons, warn_field_wise_dataclass};
 use crate::core::ir::{MethodDef, ReceiverKind, TypeRef};
 use heck::ToSnakeCase;
@@ -164,6 +165,14 @@ fn is_returnable(ty: &TypeRef, simple_enums: &AHashSet<&str>) -> bool {
     }
 }
 
+/// The names of the methods the dataclass of `typ` declares.
+pub(in crate::backends::pyo3::gen_bindings) fn delegated_method_names(typ: &TypeDef, api: &ApiSurface) -> Vec<String> {
+    delegated_methods(typ, api)
+        .into_iter()
+        .map(|method| method.name.clone())
+        .collect()
+}
+
 /// The named types the forwarded methods of `typ` mention in their signatures.
 pub(in crate::backends::pyo3::gen_bindings) fn delegated_signature_types(
     typ: &TypeDef,
@@ -181,6 +190,7 @@ pub(in crate::backends::pyo3::gen_bindings) fn render_comparisons(
     typ: &TypeDef,
     api: &ApiSurface,
     core_import: &str,
+    shadowed: &[&str],
 ) -> String {
     warn_field_wise_dataclass(typ, api, core_import);
     let Some(comparisons) = dataclass_comparisons(typ, api, core_import) else {
@@ -199,6 +209,10 @@ pub(in crate::backends::pyo3::gen_bindings) fn render_comparisons(
         "trait_bridge/options_comparisons.jinja",
         crate::alef_context! {
             class_name => &typ.name,
+            object_type => qualify_shadowed_builtin_types("object", shadowed),
+            fields_type => qualify_shadowed_builtin_types("tuple[object, ...]", shadowed),
+            bool_type => qualify_shadowed_builtin_types("bool", shadowed),
+            int_type => qualify_shadowed_builtin_types("int", shadowed),
             to_native => format!("_to_rust_{}", typ.name.to_snake_case()),
             operators => operators,
             hashed => comparisons.hashed,
@@ -212,6 +226,7 @@ pub(in crate::backends::pyo3::gen_bindings) fn render_delegated_methods(
     typ: &TypeDef,
     api: &ApiSurface,
     options_types: &std::collections::HashSet<String>,
+    shadowed: &[&str],
 ) -> String {
     let mut out = String::new();
     let to_native = format!("_to_rust_{}", typ.name.to_snake_case());
@@ -220,6 +235,7 @@ pub(in crate::backends::pyo3::gen_bindings) fn render_delegated_methods(
         let entries = crate::backends::pyo3::py_signature::python_signature_params(&method.params, |_| false);
         signature.extend(entries.into_iter().map(|entry| {
             let hint = crate::backends::pyo3::type_map::python_type(&entry.param.ty);
+            let hint = qualify_shadowed_builtin_types(&hint, shadowed);
             if !entry.defaulted {
                 return format!("{}: {hint}", entry.param.name);
             }
@@ -258,7 +274,10 @@ pub(in crate::backends::pyo3::gen_bindings) fn render_delegated_methods(
             crate::alef_context! {
                 name => &method.name,
                 signature => signature.join(", "),
-                return_type => crate::backends::pyo3::type_map::python_type(&method.return_type),
+                return_type => qualify_shadowed_builtin_types(
+                    &crate::backends::pyo3::type_map::python_type(&method.return_type),
+                    shadowed,
+                ),
                 doc => doc,
                 to_native => &to_native,
                 call_args => call_args,
