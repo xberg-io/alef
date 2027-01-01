@@ -26,12 +26,14 @@ pub(super) fn first_param_is(func_def: &FunctionDef, ty: &TypeRef) -> bool {
 pub(super) fn emit_convenience_wrappers(
     api: &ApiSurface,
     exclude_types: &std::collections::HashSet<String>,
-    exclude_functions: &std::collections::HashSet<String>,
     bridgeability: &crate::backends::swift::gen_rust_crate::shims::BridgeabilityFilter<'_>,
     known_dto_names: &std::collections::HashSet<String>,
     enum_names: &std::collections::HashSet<String>,
+    capsule_types: &std::collections::HashMap<String, crate::core::config::HostCapsuleTypeConfig>,
     out: &mut String,
 ) {
+    let exclude_functions = bridgeability.exclude_functions();
+
     let bridgeable = |f: &&FunctionDef| {
         !f.binding_excluded && !exclude_functions.contains(&f.name) && bridgeability.is_bridgeable(f)
     };
@@ -74,15 +76,20 @@ pub(super) fn emit_convenience_wrappers(
         .filter(|t| t.is_opaque)
         .map(|t| t.name.clone())
         .collect();
-    let result_of =
-        |func: &FunctionDef| super::forwarders::sync_forwarder_result(func, known_dto_names, enum_names, &opaque_types);
+    let result_of = |func: &FunctionDef| {
+        super::forwarders::sync_forwarder_result(func, known_dto_names, enum_names, &opaque_types, capsule_types)
+    };
 
     for func in &bytes_candidates {
-        super::overloads::emit_bytes_overloads(func, result_of(func), out);
+        if let Some(result) = result_of(func) {
+            super::overloads::emit_bytes_overloads(func, result, out);
+        }
     }
 
     for func in &path_candidates {
-        super::overloads::emit_path_overload(func, result_of(func), out);
+        if let Some(result) = result_of(func) {
+            super::overloads::emit_path_overload(func, result, out);
+        }
     }
 }
 

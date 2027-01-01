@@ -360,7 +360,7 @@ struct Overload {
 }
 
 impl Overload {
-    fn of(func: &FunctionDef, (return_type, throws_clause): (TypeRef, &'static str)) -> Self {
+    fn of(func: &FunctionDef, (return_ty, throws_clause): (String, &'static str)) -> Self {
         let inner_call = swift_ident(&func.name.to_lower_camel_case());
         let wrapper_name = inner_call.strip_suffix("Sync").unwrap_or(&inner_call).to_string();
         let first_label = func
@@ -372,7 +372,7 @@ impl Overload {
             wrapper_name,
             inner_call,
             first_label,
-            return_ty: super::forwarders::forwarder_return_type(&return_type),
+            return_ty,
             throws_clause,
         }
     }
@@ -393,7 +393,7 @@ impl Overload {
     }
 }
 
-pub(super) fn emit_bytes_overloads(func: &FunctionDef, result: (TypeRef, &'static str), out: &mut String) {
+pub(super) fn emit_bytes_overloads(func: &FunctionDef, result: (String, &'static str), out: &mut String) {
     let overload = Overload::of(func, result);
     let trailing_params = render_trailing_params(func.params.iter().skip(1));
     let trailing_args = render_trailing_args(func.params.iter().skip(1));
@@ -402,7 +402,7 @@ pub(super) fn emit_bytes_overloads(func: &FunctionDef, result: (TypeRef, &'stati
     }
 }
 
-pub(super) fn emit_path_overload(func: &FunctionDef, result: (TypeRef, &'static str), out: &mut String) {
+pub(super) fn emit_path_overload(func: &FunctionDef, result: (String, &'static str), out: &mut String) {
     let overload = Overload::of(func, result);
     let trailing_params = render_trailing_params_with_defaults(func.params.iter().skip(1));
     let trailing_args = render_trailing_args(func.params.iter().skip(1));
@@ -883,10 +883,10 @@ mod tests {
         crate::backends::swift::gen_bindings::client::emit_convenience_wrappers(
             &api,
             &exclude_types,
-            &exclude_functions,
             &filter,
             &std::collections::HashSet::new(),
             &std::collections::HashSet::new(),
+            &std::collections::HashMap::new(),
             &mut out,
         );
         emit_json_string_overloads(&api, &exclude_types, &filter, &mut out);

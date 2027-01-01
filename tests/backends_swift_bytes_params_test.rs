@@ -171,3 +171,71 @@ fn convenience_overloads_declare_throws_when_the_forwarder_rejects_an_argument()
         assert_eq!(clauses, vec![throws; overloads], "`{name}` overloads in:\n{swift}");
     }
 }
+
+/// A function returning a capsule type has a forwarder that returns the host type, optional
+/// without a core error type, and the overloads have to declare the same.
+#[test]
+fn convenience_overloads_of_a_capsule_return_declare_the_host_type() {
+    let function = |name: &str, first: TypeRef, error_type: Option<&str>| FunctionDef {
+        name: name.into(),
+        rust_path: format!("fixture::{name}"),
+        params: vec![ParamDef {
+            name: "input".into(),
+            ty: first,
+            ..Default::default()
+        }],
+        return_type: TypeRef::Named("Language".into()),
+        error_type: error_type.map(str::to_string),
+        ..Default::default()
+    };
+    let api = ApiSurface {
+        crate_name: "fixture".into(),
+        functions: vec![
+            function("load_sync", TypeRef::Path, None),
+            function("open_sync", TypeRef::Path, Some("Error")),
+            function("digest_sync", TypeRef::Bytes, None),
+            function("parse_sync", TypeRef::Bytes, Some("Error")),
+        ],
+        types: vec![TypeDef {
+            name: "Language".into(),
+            rust_path: "fixture::Language".into(),
+            is_opaque: true,
+            ..Default::default()
+        }],
+        ..Default::default()
+    };
+    let config: NewAlefConfig = toml::from_str(
+        "[workspace]\nlanguages = [\"swift\"]\n[[crates]]\nname = \"fixture\"\nsources = [\"src/lib.rs\"]\n\
+         [crates.swift.capsule_types.Language]\nhost_type = \"Host.Language\"\nconstruct_expr = \"Host.Language({ptr})\"\n\
+         pointer_ownership = \"borrowed_static\"\nabi_compatible = true\nhost_destructor = \"none\"\n",
+    )
+    .expect("config parses");
+    let swift: String = SwiftBackend
+        .generate_bindings(&api, &config.resolve().expect("config resolves").remove(0))
+        .expect("swift bindings generate")
+        .into_iter()
+        .filter(|file| file.path.extension().is_some_and(|extension| extension == "swift"))
+        .map(|file| file.content)
+        .collect();
+
+    for (name, overloads, expected) in [
+        ("load", 1, ") -> Host.Language? "),
+        ("open", 1, ") throws -> Host.Language "),
+        ("digest", 2, ") -> Host.Language? "),
+        ("parse", 2, ") throws -> Host.Language "),
+    ] {
+        let opening = format!("public func {name}(");
+        let declarations: Vec<&str> = swift
+            .split(&opening)
+            .skip(1)
+            .map(|rest| rest.split('{').next().expect("declaration"))
+            .collect();
+        assert_eq!(declarations.len(), overloads, "`{name}` overloads in:\n{swift}");
+        for declaration in declarations {
+            assert!(
+                declaration.contains(expected),
+                "`{name}` lacks `{expected}` in:\n{swift}"
+            );
+        }
+    }
+}

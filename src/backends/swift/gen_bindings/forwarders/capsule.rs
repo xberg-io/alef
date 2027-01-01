@@ -16,6 +16,30 @@ pub(super) fn swift_capsule_return_config<'a>(
     }
 }
 
+/// The return type and `throws` word of the sync capsule forwarder declared for `func`.
+///
+/// Without a core error type a null pointer comes back as `nil`. The function throws for the core's
+/// error, for a parameter conversion, or for an argument the bridge rejects. ~keep
+pub(super) fn sync_declaration(
+    func: &FunctionDef,
+    host_type: &str,
+    known_dto_names: &HashSet<String>,
+    enums: EnumParamTypes<'_>,
+) -> (String, &'static str) {
+    let any_param_throws = func
+        .params
+        .iter()
+        .any(|param| param_conversion_throws(&param.ty, known_dto_names));
+    let is_fallible = func.error_type.is_some();
+    let throws_clause = if is_fallible || any_param_throws || rejects_arguments(func, enums) {
+        " throws"
+    } else {
+        ""
+    };
+    let optional = if is_fallible { "" } else { "?" };
+    (format!("{host_type}{optional}"), throws_clause)
+}
+
 /// Emit a synchronous free function that returns a host-native capsule (Language) type.
 ///
 /// The C FFI returns the host runtime's raw grammar pointer as a usize (0 = error sentinel).
@@ -43,10 +67,6 @@ pub(super) fn emit_capsule_free_function_forwarder(
         emit_doc_comment(&func.doc, "", out);
     }
 
-    let any_param_throws = func
-        .params
-        .iter()
-        .any(|param| param_conversion_throws(&param.ty, types.known_dto_names));
     // A capsule return crosses as a raw pointer with a 0 error sentinel, so the synchronous
     // bridge shim is `usize` and non-throwing even when the core function returns a `Result`:
     // the error arrives through the sentinel, not as a Swift throw. Only a rejectable argument
@@ -72,16 +92,8 @@ pub(super) fn emit_capsule_free_function_forwarder(
     let sig = sig_params.join(", ");
 
     let is_fallible = func.error_type.is_some();
-    let throws_clause = if is_fallible || any_param_throws || bridge_throws {
-        " throws"
-    } else {
-        ""
-    };
-    let return_clause = if is_fallible {
-        format!(" -> {host_type}")
-    } else {
-        format!(" -> {host_type}?")
-    };
+    let (return_type, throws_clause) = sync_declaration(func, &host_type, types.known_dto_names, types.enums);
+    let return_clause = format!(" -> {return_type}");
 
     // Only `try` a capsule bridge call the shim actually declares as throwing; see `bridge_throws`.
     let raw_call = format!("RustBridge.{swift_name}({})", c_args.join(", "));

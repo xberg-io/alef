@@ -467,29 +467,35 @@ fn sync_throws_clause(
     super::effects_clause(&func.params, &func.return_type, fallible, false, known_dto_names)
 }
 
-/// What a caller of the sync forwarder declared for `func` has to declare itself: the returned
-/// type and the `throws` word. A write-back forwarder returns the updated value and always
-/// throws. ~keep
+/// What a caller of the sync forwarder declared for `func` has to declare itself: the Swift return
+/// type and the `throws` word, or `None` when no forwarder is declared. A capsule forwarder returns
+/// the host type, and a write-back forwarder returns the updated value and always throws. ~keep
 pub(super) fn sync_forwarder_result(
     func: &FunctionDef,
     known_dto_names: &HashSet<String>,
     enum_names: &HashSet<String>,
     opaque_types: &ahash::AHashSet<String>,
-) -> (TypeRef, &'static str) {
-    if let Some(updated) =
-        crate::codegen::mut_writeback::effective_return_type(&func.params, &func.return_type, opaque_types)
-    {
-        return (updated, " throws");
-    }
+    capsule_types: &std::collections::HashMap<String, crate::core::config::HostCapsuleTypeConfig>,
+) -> Option<(String, &'static str)> {
     // Only whether a parameter is an enum matters here, not whether the enum is unit-only. ~keep
     let enums = EnumParamTypes {
         all: enum_names,
         unit: enum_names,
     };
-    (
-        func.return_type.clone(),
+    if let Some(capsule_cfg) = capsule::swift_capsule_return_config(func, capsule_types) {
+        let host_type = capsule_cfg.required_host_type("Language", "swift").ok()?;
+        capsule_cfg.construct_required("cLang", "Language", "swift").ok()?;
+        return Some(capsule::sync_declaration(func, host_type, known_dto_names, enums));
+    }
+    if let Some(updated) =
+        crate::codegen::mut_writeback::effective_return_type(&func.params, &func.return_type, opaque_types)
+    {
+        return Some((forwarder_return_type(&updated), " throws"));
+    }
+    Some((
+        forwarder_return_type(&func.return_type),
         sync_throws_clause(func, known_dto_names, enums),
-    )
+    ))
 }
 
 pub(super) fn emit_single_free_function_forwarder(

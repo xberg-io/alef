@@ -570,10 +570,14 @@ impl Backend for SwiftBackend {
         client::emit_convenience_wrappers(
             api,
             &exclude_types,
-            &exclude_functions,
             &bridgeability,
             &known_dto_names,
             &all_enum_names,
+            &config
+                .swift
+                .as_ref()
+                .map(|swift| swift.capsule_types.clone())
+                .unwrap_or_default(),
             &mut body,
         );
 

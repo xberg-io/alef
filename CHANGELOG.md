@@ -82,7 +82,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - **Breaking** (Swift): the `String`, `[UInt8]` and path convenience overloads of a function call its typed public
   function instead of `RustBridge`, so they throw the same errors. With an enum or list parameter after the input they
-  did not compile before, and one that can reject an argument declares `throws` (#1516).
+  did not compile before, and one that can reject an argument declares `throws`. The overloads of a function that
+  returns a `capsule_types` type declare the host type, as the function does (#1516).
 - Swift: a unit free function taking `&mut` a data enum compiles and returns the value the core wrote (#1522).
 - Swift: these generated calls compile: a function that returns a data enum, one with an optional data enum
   parameter, and one that the core declares infallible but that takes an enum (#1516, #1522).
