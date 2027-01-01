@@ -603,6 +603,10 @@ jobs:
         run: >-
           mise run test:run -- --test php_optional_constructor_native_runtime --
           --ignored --exact should_construct_with_the_rust_defaults_when_constructor_defaults_is_set --nocapture
+      - name: Decode omitted wrapper fields in PHP as the Rust defaults
+        run: >-
+          mise run test:run -- --test php_optional_constructor_native_runtime --
+          --ignored --exact should_decode_omitted_wrapped_fields_as_the_rust_defaults --nocapture
       - name: Reject numbers a generated PHP binding cannot hold
         run: >-
           mise run test:run -- --test php_optional_constructor_native_runtime --
