@@ -96,7 +96,7 @@ fn query_gitignored_paths(base_dir: &Path, paths: &[PathBuf], no_index: bool) ->
                 .strip_prefix(base_dir)
                 .unwrap_or(path)
                 .to_string_lossy()
-                .into_owned();
+                .replace(std::path::MAIN_SEPARATOR, "/");
             (display, path)
         })
         .collect();

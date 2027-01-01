@@ -202,7 +202,7 @@ impl FreshOrphans {
             if crate::core::hash::content_has_alef_marker(&content)
                 && (written.contains(path) || self.was_alef_content(path, &key))
             {
-                let hash = outputs_record::content_hash(content.as_bytes());
+                let hash = outputs_record::content_hash(&content);
                 self.record.outputs.insert(key, hash);
             }
         }
@@ -230,7 +230,7 @@ impl Before {
         let text = std::fs::read_to_string(path).ok()?;
         let body = crate::core::hash::compute_file_hash(&text);
         Some(Self {
-            content: outputs_record::content_hash(text.as_bytes()),
+            content: outputs_record::content_hash(&text),
             stamp_valid: crate::core::hash::extract_hash(&text).is_some_and(|hash| hash == body),
         })
     }
@@ -279,12 +279,15 @@ fn remove(candidates: Vec<&PathBuf>, managed: impl Iterator<Item = PathBuf>, bas
     // Compared by canonical path: a configured output may reach a live file through `..`. ~keep
     let managed: HashSet<PathBuf> = managed.map(canonical).collect();
     let declared = pipeline::declared_user_owned(base_dir)?;
-    let orphaned: HashSet<String> = verify_orphans::find_orphaned_generated_files(base_dir, &managed, &declared)
+    // Compared as paths: on Windows a candidate under a configured `a/b` root keeps that `/`,
+    // while the disk scan joins with `\`. ~keep
+    let orphaned: HashSet<PathBuf> = verify_orphans::find_orphaned_generated_files(base_dir, &managed, &declared)
         .into_iter()
+        .map(PathBuf::from)
         .collect();
     let mut removable: Vec<&PathBuf> = candidates
         .into_iter()
-        .filter(|path| orphaned.contains(&path.display().to_string()))
+        .filter(|path| orphaned.contains(*path))
         .filter(|path| !managed.contains(&canonical((*path).clone())))
         .collect();
     removable.sort();
@@ -364,8 +367,19 @@ mod tests {
     }
 
     #[test]
+    fn a_candidate_spelled_with_another_separator_is_still_removed() {
+        let workspace = tempfile::tempdir().expect("workspace");
+        let base_dir = workspace.path();
+        let candidate = base_dir.join("pkg//Orphan.rs");
+        std::fs::create_dir_all(base_dir.join("pkg")).expect("create directory");
+        std::fs::write(&candidate, HEADER).expect("write orphan");
+        remove(vec![&candidate], std::iter::empty(), base_dir).expect("remove");
+        assert!(!candidate.exists());
+    }
+
+    #[test]
     fn a_file_the_run_wrote_gets_its_new_hash() {
-        let expected = outputs_record::content_hash(format!("{HEADER}fn added() {{}}\n").as_bytes());
+        let expected = outputs_record::content_hash(&format!("{HEADER}fn added() {{}}\n"));
         assert_eq!(recorded_after_reformat(true), expected);
     }
 }

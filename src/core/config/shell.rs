@@ -2,6 +2,11 @@ pub(crate) fn quote_word(value: &str) -> String {
     format!("'{}'", value.replace('\'', "'\\''"))
 }
 
+/// `path` as a word of an `sh` command line, with `/` separators on every host.
+pub(crate) fn shell_path(path: &std::path::Path) -> String {
+    path.display().to_string().replace(std::path::MAIN_SEPARATOR, "/")
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

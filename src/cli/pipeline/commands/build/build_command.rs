@@ -186,7 +186,7 @@ pub(super) fn build_command_for(
                     if crate_dir.is_empty() =>
                 {
                     crate::publish::binding_crate::manifest_path(config, lang)
-                        .and_then(|manifest| manifest.parent().map(|root| root.display().to_string()))
+                        .and_then(|manifest| manifest.parent().map(crate::core::config::shell::shell_path))
                 }
                 _ => None,
             };
@@ -205,7 +205,7 @@ pub(super) fn build_command_for(
             if native_manifest.exists() {
                 // `native_dir` is derived from `crate_dir`, itself a consumer-configured
                 // `[crates.output] ffi` path, reaching `sh -c` as the `cd` target. ~keep
-                let dir = crate::core::config::shell::quote_word(&native_dir.display().to_string());
+                let dir = crate::core::config::shell::quote_word(&crate::core::config::shell::shell_path(&native_dir));
                 format!("cd {dir} && cargo build{release_flag}")
             } else if let Some(standalone) = {
                 let mut p = std::path::PathBuf::from(crate_dir);
@@ -229,7 +229,7 @@ pub(super) fn build_command_for(
                 // `standalone` walks up from `crate_dir` (a consumer-configured `[crates.output]
                 // ffi` path) looking for the enclosing workspace root -- still consumer-derived,
                 // still reaching `sh -c` as the `cd` target. ~keep
-                let dir = crate::core::config::shell::quote_word(&standalone.display().to_string());
+                let dir = crate::core::config::shell::quote_word(&crate::core::config::shell::shell_path(&standalone));
                 format!("cd {dir} && cargo build{release_flag}")
             } else {
                 let mut p = std::path::PathBuf::from(crate_dir);
@@ -293,7 +293,8 @@ pub(super) fn build_command_for(
                     if let Some(pdir) = package_dir {
                         // `pdir` is derived from `crate_dir`, a consumer-configured
                         // `[crates.output] ffi` path, reaching `sh -c` as the `cd` target. ~keep
-                        let dir = crate::core::config::shell::quote_word(&pdir.display().to_string());
+                        let dir =
+                            crate::core::config::shell::quote_word(&crate::core::config::shell::shell_path(&pdir));
                         format!("cd {dir} && cargo build{release_flag}")
                     } else {
                         let dir = crate::core::config::shell::quote_word(crate_dir);

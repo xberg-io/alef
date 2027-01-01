@@ -18,7 +18,7 @@ fn generate(exclude: &str) -> anyhow::Result<()> {
     std::fs::write(directory.path().join("lib.rs"), CORE)?;
     let config_path = directory.path().join("alef.toml");
     let toml = format!(
-        "[workspace]\nlanguages = [\"python\"]\n[[crates]]\nname = \"sample-core\"\nsources = [\"{}\"]\n{exclude}\n",
+        "[workspace]\nlanguages = [\"python\"]\n[[crates]]\nname = \"sample-core\"\nsources = ['{}']\n{exclude}\n",
         directory.path().join("lib.rs").display()
     );
     std::fs::write(&config_path, &toml)?;

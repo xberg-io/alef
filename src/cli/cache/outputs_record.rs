@@ -35,9 +35,12 @@ pub(crate) struct OutputRecord {
     pub(crate) outputs: BTreeMap<String, String>,
 }
 
-/// The hash of a file's exact bytes, its `alef:hash:` line included.
-pub(crate) fn content_hash(content: &[u8]) -> String {
-    blake3::hash(content).to_hex().to_string()
+/// The hash of a file's text, its `alef:hash:` line included. CRLF hashes as LF: a checkout under
+/// `core.autocrlf` holds the same file.
+pub(crate) fn content_hash(content: &str) -> String {
+    blake3::hash(content.replace("\r\n", "\n").as_bytes())
+        .to_hex()
+        .to_string()
 }
 
 /// The record under `base_dir`, empty when there is none.

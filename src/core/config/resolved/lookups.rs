@@ -375,7 +375,7 @@ impl ResolvedCrateConfig {
         // its package name follows the core crate, and the workspace may exclude it. ~keep
         let output_dir = match lang {
             Language::Php | Language::Ruby | Language::R => crate::publish::binding_crate::manifest_path(self, lang)
-                .and_then(|manifest| manifest.parent().map(|root| root.display().to_string())),
+                .and_then(|manifest| manifest.parent().map(crate::core::config::shell::shell_path)),
             _ => None,
         }
         .unwrap_or_else(|| self.package_dir(lang));
