@@ -3,12 +3,20 @@
 use std::iter::Peekable;
 use std::str::Chars;
 
-/// Whether `source` uses `needle` as code: outside comments and string literals, and not as the
-/// tail of a longer name or a member (`.extractFile(` is not a use of `File(`). An interpolated
-/// `${..}` expression in a string counts as code.
+/// Whether Go `source` uses `needle` as code: outside comments and string literals, and not as
+/// the tail of a longer name or a member (`.extractFile(` is not a use of `File(`).
 pub(crate) fn code_references(source: &str, needle: &str) -> bool {
+    references(source, needle, false)
+}
+
+/// [`code_references`] for Dart, where an interpolated `${..}` expression in a string is code.
+pub(crate) fn dart_code_references(source: &str, needle: &str) -> bool {
+    references(source, needle, true)
+}
+
+fn references(source: &str, needle: &str, interpolates: bool) -> bool {
     let mut code = String::new();
-    scan_code(&mut source.chars().peekable(), &mut code, false);
+    scan_code(&mut source.chars().peekable(), &mut code, interpolates, false);
     code.match_indices(needle).any(|(at, _)| {
         !code[..at]
             .chars()
@@ -17,8 +25,8 @@ pub(crate) fn code_references(source: &str, needle: &str) -> bool {
     })
 }
 
-/// Copy code into `out` until the end of input, or the `}` closing an interpolation.
-fn scan_code(chars: &mut Peekable<Chars<'_>>, out: &mut String, interpolation: bool) {
+/// Copy code into `out` until the end of input, or, `nested` in a string, the closing `}`.
+fn scan_code(chars: &mut Peekable<Chars<'_>>, out: &mut String, interpolates: bool, nested: bool) {
     let mut depth = 0usize;
     while let Some(c) = chars.next() {
         match c {
@@ -34,10 +42,10 @@ fn scan_code(chars: &mut Peekable<Chars<'_>>, out: &mut String, interpolation: b
             }
             '"' | '\'' | '`' => {
                 let raw = c == '`' || out.ends_with('r');
-                skip_string(chars, out, c, raw);
+                skip_string(chars, out, c, interpolates && !raw, raw);
                 out.push(' ');
             }
-            '}' if interpolation && depth == 0 => return,
+            '}' if nested && depth == 0 => return,
             _ => {
                 depth = match c {
                     '{' => depth + 1,
@@ -51,7 +59,7 @@ fn scan_code(chars: &mut Peekable<Chars<'_>>, out: &mut String, interpolation: b
 }
 
 /// Consume a string literal whose opening `quote` has been read, including a triple-quoted one.
-fn skip_string(chars: &mut Peekable<Chars<'_>>, out: &mut String, quote: char, raw: bool) {
+fn skip_string(chars: &mut Peekable<Chars<'_>>, out: &mut String, quote: char, interpolates: bool, raw: bool) {
     let mut closing = 1;
     if quote != '`' && chars.peek() == Some(&quote) {
         chars.next();
@@ -70,9 +78,9 @@ fn skip_string(chars: &mut Peekable<Chars<'_>>, out: &mut String, quote: char, r
             '\\' if !raw => {
                 chars.next();
             }
-            '$' if !raw && chars.next_if_eq(&'{').is_some() => {
+            '$' if interpolates && chars.next_if_eq(&'{').is_some() => {
                 out.push(' ');
-                scan_code(chars, out, true);
+                scan_code(chars, out, true, true);
                 out.push(' ');
             }
             _ => {}
@@ -82,7 +90,13 @@ fn skip_string(chars: &mut Peekable<Chars<'_>>, out: &mut String, quote: char, r
 
 #[cfg(test)]
 mod tests {
-    use super::code_references;
+    use super::{code_references, dart_code_references};
+
+    #[test]
+    fn a_go_string_does_not_interpolate() {
+        assert!(!code_references(r#"x := "${os.Args}""#, "os."));
+        assert!(code_references(r#"x := "${"; os.Exit(1)"#, "os."));
+    }
 
     #[test]
     fn only_code_counts_as_a_use() {
@@ -96,12 +110,8 @@ mod tests {
         ] {
             assert!(!code_references(source, "base64."), "{source}");
         }
-        for source in [
-            "base64.StdEncoding",
-            "f(\"//\", base64.x)",
-            "'${base64.decode({1})}'",
-            "x(\n// it's\nbase64.y)",
-        ] {
+        assert!(dart_code_references("'${base64.decode({1})}'", "base64."));
+        for source in ["base64.StdEncoding", "f(\"//\", base64.x)", "x(\n// it's\nbase64.y)"] {
             assert!(code_references(source, "base64."), "{source}");
         }
     }

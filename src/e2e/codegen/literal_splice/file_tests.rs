@@ -183,3 +183,25 @@ fn a_package_name_inside_a_string_or_a_longer_name_imports_nothing() {
     assert!(!dart.contains("import 'dart:io';"), "{dart}");
     assert!(!dart.contains("import 'dart:convert';"), "{dart}");
 }
+
+#[test]
+fn a_go_string_neither_interpolates_nor_imports_the_packages_it_names() {
+    let label = "${os.Args} assert. errors.As( big.Rat exec.Command(self slices.Contains(";
+    let fixtures = [json!({ "id": "quoted", "description": "quoted", "category": "files",
+        "call": "extract_file", "input": { "label": label }, "assertions": [] })];
+
+    let go = generate(&generators::go::GoCodegen, &fixtures, "sample_test.go");
+
+    assert!(go.contains(label), "{go}");
+    for import in [
+        "\"os\"",
+        "testify/assert",
+        "\"errors\"",
+        "\"math/big\"",
+        "\"os/exec\"",
+        "\"slices\"",
+    ] {
+        assert!(!go.contains(&format!("\t{import}")), "{import}: {go}");
+    }
+    assert!(!go.contains("stretchr/testify/assert\""), "{go}");
+}
