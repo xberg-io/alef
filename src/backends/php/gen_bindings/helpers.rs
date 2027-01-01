@@ -26,9 +26,11 @@ pub(crate) use runtime::gen_tokio_runtime;
 pub(crate) use secret_errors::json_error_closure;
 pub(crate) use struct_conversion::gen_php_lossy_binding_to_core_fields;
 
-/// Whether the extension emits `from_json` on `typ`: every serde struct does, unless a
-/// hand-written static `new` suppresses the generated constructors.
+/// Whether the extension generates `from_json` on `typ`: every serde struct gets one, unless a
+/// hand-written static `new` suppresses the generated constructors, or a hand-written `from_json`
+/// already takes the name.
 pub(super) fn struct_has_from_json(typ: &crate::core::ir::TypeDef, serde_available: bool) -> bool {
     let has_explicit_static_new = typ.methods.iter().any(|m| m.is_static && m.name == "new");
-    serde_available && !has_explicit_static_new && !typ.fields.is_empty()
+    let has_own_from_json = typ.methods.iter().any(|m| m.name == "from_json");
+    serde_available && !has_explicit_static_new && !has_own_from_json && !typ.fields.is_empty()
 }

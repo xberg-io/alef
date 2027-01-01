@@ -21,6 +21,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   it (#1564).
 - `alef generate` works when `alef.toml` sits in a subdirectory of the core crate: licence files are no longer copied
   outside the project root (#1555).
+- Go e2e packages declare the `ptr` and `mustReadFile` helpers once, in `helpers_test.go`, and import
+  `encoding/base64` where a test uses it.
+- Dart e2e tests import `dart:convert` and `dart:io` when a test body reads or encodes a documented file.
+- PHP does not generate a second `from_json` on a DTO that has its own.
 
 ## [1.6.0] - 2027-01-01
 

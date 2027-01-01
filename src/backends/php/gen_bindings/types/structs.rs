@@ -528,7 +528,7 @@ fn gen_struct_methods_impl(
             .filter(|field| constructor_init::php_binding_keeps_field(field, never_skip_cfg_field_names))
             .any(|field| field.default.is_some() || field.typed_default.is_some());
         let use_from_json = has_serde && (has_named_params || typ.has_default || has_field_defaults);
-        if has_serde {
+        if crate::backends::php::gen_bindings::helpers::struct_has_from_json(typ, has_serde) {
             let constructor = format!(
                 "#[php(name = \"from_json\")]\npub fn from_json(json: String) -> PhpResult<Self> {{\n    \
                  serde_json::from_str(&json)\n        \

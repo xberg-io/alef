@@ -83,12 +83,14 @@ fn ensure_value_helpers(package_decls: &mut Vec<String>, literal: &str) {
             .iter()
             .any(|declaration| declaration.starts_with("func mustReadFile("))
     {
-        package_decls.push(
-            crate::e2e::template_env::render("go/read_file_helper.jinja", crate::alef_context! {})
-                .trim_end()
-                .to_string(),
-        );
+        package_decls.push(read_file_helper());
     }
+}
+
+pub(super) fn read_file_helper() -> String {
+    crate::e2e::template_env::render("go/read_file_helper.jinja", crate::alef_context! {})
+        .trim_end()
+        .to_string()
 }
 
 /// How much of an offending fixture value [`named_field_type_mismatch`] quotes back.

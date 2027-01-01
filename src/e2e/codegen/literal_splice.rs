@@ -34,7 +34,8 @@ pub(crate) struct Host {
 
 /// `value` with each `docs.presentation.files` entry under `prefix` replaced by a marker that
 /// [`splice`] turns into a read of that file. Only a position still holding the file's path is
-/// marked: anywhere else the value is the fixture's own data.
+/// marked: anywhere else the value is the fixture's own data. A file that is the whole argument is
+/// left alone, because the emitter lowers a `bytes` or `file_path` argument itself.
 pub(crate) fn mark_docs_files(
     value: &serde_json::Value,
     files: &[FixtureDocsFileInput],
@@ -42,6 +43,9 @@ pub(crate) fn mark_docs_files(
 ) -> serde_json::Value {
     let mut marked = value.clone();
     for (index, file) in files.iter().enumerate() {
+        if file.field.is_empty() {
+            continue;
+        }
         let Some(pointer) = file.field.strip_prefix(prefix) else {
             continue;
         };
@@ -403,3 +407,6 @@ pub(crate) const DART: Host = Host {
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+mod file_tests;

@@ -347,3 +347,55 @@ fn a_scalar_only_serde_struct_offers_from_json() {
         "the extension must emit from_json for the struct"
     );
 }
+
+/// A hand-written `from_json` is the one the extension and the stub declare: a second, generated
+/// method of that name does not compile.
+#[test]
+fn a_hand_written_from_json_is_not_declared_twice() {
+    let api = ApiSurface {
+        crate_name: "test-lib".to_string(),
+        version: "0.1.0".to_string(),
+        types: vec![TypeDef {
+            name: "Record".to_string(),
+            rust_path: "test_lib::Record".to_string(),
+            fields: vec![make_field("content", TypeRef::String, false)],
+            methods: vec![alef::core::ir::MethodDef {
+                name: "from_json".to_string(),
+                params: vec![alef::core::ir::ParamDef {
+                    name: "json".to_string(),
+                    ty: TypeRef::String,
+                    ..Default::default()
+                }],
+                return_type: TypeRef::Named("Record".to_string()),
+                is_static: true,
+                ..Default::default()
+            }],
+            is_clone: true,
+            has_serde: true,
+            ..Default::default()
+        }],
+        ..Default::default()
+    };
+    let root = tempfile::tempdir().expect("tempdir");
+    let output_dir = root.path().join("crates/test-lib-php/src");
+    std::fs::create_dir_all(&output_dir).expect("create output dir");
+    std::fs::write(
+        root.path().join("crates/test-lib-php/Cargo.toml"),
+        "[dependencies]\nserde = { version = \"1\", features = [\"derive\"] }\nserde_json = \"1\"\n",
+    )
+    .expect("write Cargo.toml");
+    let config = make_config_with_php_output(&output_dir);
+
+    let stubs = PhpBackend.generate_type_stubs(&api, &config).unwrap();
+    let bindings = PhpBackend.generate_bindings(&api, &config).unwrap();
+
+    assert_eq!(
+        stubs[0].content.matches("function from_json(").count()
+            + stubs[0].content.matches("function fromJson(").count(),
+        1,
+        "{}",
+        stubs[0].content
+    );
+    let lib: String = bindings.iter().map(|file| file.content.as_str()).collect();
+    assert_eq!(lib.matches("pub fn from_json(").count(), 1, "{lib}");
+}

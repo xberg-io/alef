@@ -5,6 +5,20 @@ use crate::e2e::config::E2eConfig;
 use crate::e2e::fixture::Fixture;
 use std::fmt::Write as FmtWrite;
 
+/// Add the imports that rendered test bodies need and no fixture-level prediction asked for: a
+/// documented file is read and encoded inside the body.
+fn import_what_the_bodies_use(out: &mut String, imports_at: usize, bodies: &str) {
+    for (library, uses) in [
+        ("dart:io", ["File(", "Platform."]),
+        ("dart:convert", ["jsonDecode(", "jsonEncode("]),
+    ] {
+        let import = format!("import '{library}';\n");
+        if !out.contains(&import) && uses.iter().any(|needle| bodies.contains(needle)) {
+            out.insert_str(imports_at, &import);
+        }
+    }
+}
+
 #[allow(clippy::too_many_arguments)]
 pub(super) fn render_test_file(
     category: &str,
@@ -134,6 +148,7 @@ pub(super) fn render_test_file(
         });
 
     let _ = writeln!(out, "import 'package:test/test.dart';");
+    let imports_at = out.len();
     // `dart:io` provides HttpClient/SocketException (HTTP fixtures), Platform/Directory
     // (file-path/bytes fixtures requiring chdir), and Platform.environment (mock-url
     // fixtures). Skip the import when none of these are in play — unconditional emission
@@ -381,6 +396,8 @@ pub(super) fn render_test_file(
             "\n  });",
         );
     }
+
+    import_what_the_bodies_use(&mut out, imports_at, &fixture_bodies);
 
     // The helper is a top-level function (Dart test files have no enclosing class, unlike Java/
     // Kotlin's private static method), so it must be declared at module level, before `void
