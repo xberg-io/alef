@@ -92,9 +92,12 @@ fn bytes_to_core(conversion: &str, name: &str, expr: &str, optional: bool) -> St
 }
 
 fn arc_mutex_to_core(name: &str, expr: &str, optional: bool) -> String {
-    if optional {
+    // A named payload arrives already converted; a second `.into()` cannot infer its type. ~keep
+    if optional && expr == format!("val.{name}.map(Into::into)") {
+        format!("{name}: {expr}.map(|v| std::sync::Arc::new(std::sync::Mutex::new(v)))")
+    } else if optional {
         format!("{name}: {expr}.map(|v| std::sync::Arc::new(std::sync::Mutex::new(v.into())))")
-    } else if expr == format!("val.{name}") {
+    } else if expr == format!("val.{name}") || expr == format!("val.{name}.into()") {
         format!("{name}: std::sync::Arc::new(std::sync::Mutex::new(val.{name}.into()))")
     } else {
         format!("{name}: std::sync::Arc::new(std::sync::Mutex::new(({expr}).into()))")

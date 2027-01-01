@@ -92,12 +92,16 @@ fn arc_mutex_from_core(conversion: &str, name: &str, optional: bool) -> String {
     };
     if optional {
         let string_passthrough = format!("val.{name}.map(|v| v.to_string())");
-        if expr == string_passthrough {
+        // A named payload is converted after the lock, not from the handle. ~keep
+        if expr == string_passthrough || expr == format!("val.{name}.map(Into::into)") {
             format!("{name}: val.{name}.map(|v| v.lock().unwrap().clone().into())")
         } else {
             format!("{name}: {expr}.map(|v| v.lock().unwrap().clone().into())")
         }
-    } else if expr == format!("val.{name}") || expr == format!("val.{name}.to_string()") {
+    } else if expr == format!("val.{name}")
+        || expr == format!("val.{name}.to_string()")
+        || expr == format!("val.{name}.into()")
+    {
         format!("{name}: val.{name}.lock().unwrap().clone().into()")
     } else {
         conversion.to_string()
