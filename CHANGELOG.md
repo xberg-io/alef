@@ -24,6 +24,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   snippet for a package that Node also resolves still reads files with `node:fs/promises` (#1568).
 - A `build.zig.zon` that alef generated before 1.6.0 gains the licence and notice files in `.paths`, so the package
   passes the licence check (#1569).
+- Kotlin error classes interpolate named placeholders such as `{provider}` into their messages instead of keeping the
+  text, and the Kotlin Android reference names the `<Crate>BridgeException` the library throws, not the sealed class it
+  does not (#1589).
 
 ### Changed
 
