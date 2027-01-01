@@ -203,6 +203,20 @@ pub(super) fn gen_bridge_field_wrapper_function(
     if cancellable {
         out.push_str(&cancellation::check_statement("                "));
     }
+    if is_visitor_bridge {
+        let release = match &func.return_type {
+            TypeRef::Unit => None,
+            TypeRef::String => Some("FreeString".to_string()),
+            _ => Some(format!("{result_pascal}Free")),
+        };
+        out.push_str(&render(
+            "bridge_field_rethrow_visitor.jinja",
+            crate::alef_context! {
+                release,
+                zero => zero_sentinel(&func.return_type),
+            },
+        ));
+    }
 
     if func.return_type == TypeRef::Unit && func.error_type.is_some() {
         out.push_str(&render(

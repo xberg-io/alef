@@ -4,7 +4,8 @@ pub const {{ struct_name }} = struct {
 
     /// Fetch the next item from the stream, or null at end-of-stream.
     /// Returns an error on mid-stream failure; null on clean EOS.
-    pub fn next(self: *{{ struct_name }}) ({{ zig_error_type }}||error{OutOfMemory,HandleClosed,UnknownFfiError})!?{{ item_type }} {
+    /// The item is `value`; call `deinit` on the result to free it.
+    pub fn next(self: *{{ struct_name }}) ({{ zig_error_type }}||error{OutOfMemory,HandleClosed,UnknownFfiError})!?std.json.Parsed({{ item_type }}) {
         const handle = self._handle;
         if (handle == 0) return error.HandleClosed;
         const _chunk = c.{{ prefix }}_{{ type_snake }}_{{ method_snake }}_next(handle);
@@ -19,7 +20,7 @@ pub const {{ struct_name }} = struct {
         if (_json == null) return _error_with_message({{ zig_error_type }});
         defer c.{{ prefix }}_free_string(_json);
         const _json_slice = std.mem.span(_json);
-        return std.json.parseFromSliceLeaky({{ item_type }}, std.heap.c_allocator, _json_slice, .{ .ignore_unknown_fields = true, .allocate = .alloc_always }) catch |_parse_err| switch (_parse_err) {
+        return std.json.parseFromSlice({{ item_type }}, std.heap.c_allocator, _json_slice, .{ .ignore_unknown_fields = true, .allocate = .alloc_always }) catch |_parse_err| switch (_parse_err) {
             error.OutOfMemory => error.OutOfMemory,
             else => error.UnknownFfiError,
         };

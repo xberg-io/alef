@@ -722,8 +722,9 @@ pub(crate) fn gen_elixir_enum_module_with_known_types(
             let first_para = doc_first_paragraph_joined(&enum_def.doc);
             emit_elixir_doc_attr(&mut out, "typedoc", &first_para, "  ");
         }
-        out.push_str("  @type t :: term()\n");
-        out.push('\n');
+        // The flat `NifStruct` reaches Elixir as this module's struct, with string discriminator
+        // values; the other data enum shapes have no single Elixir type. ~keep
+        let mut struct_fields: Vec<(String, String)> = Vec::new();
         // The discriminator key documented in each variant's `@type` alias below must be the
         // exact same key `wire_value/1`'s map clause reads (see `flat_data_enum_discriminator`)
         // -- both are computed once, here, from the same function so the doc and the runtime
@@ -744,11 +745,27 @@ pub(crate) fn gen_elixir_enum_module_with_known_types(
             let snake_name = crate::codegen::naming::pascal_to_snake(&variant.name);
             let variant_atom = format!(":{}", elixir_variant_atom(&variant.name));
             let type_name = elixir_safe_type_name(&elixir_safe_param_name(&snake_name));
-            if !variant.doc.is_empty() {
-                let first_para = doc_first_paragraph_joined(&variant.doc);
-                emit_elixir_doc_attr(&mut out, "typedoc", &first_para, "  ");
+            let mut typedoc = doc_first_paragraph_joined(&variant.doc);
+            if is_flat {
+                let wire = crate::codegen::naming::wire_variant_value(
+                    &variant.name,
+                    variant.serde_rename.as_deref(),
+                    enum_def.serde_rename_all.as_deref(),
+                );
+                let note = format!(
+                    "`{struct_type_discriminator}` is `\"{}\"`.",
+                    escape_elixir_string_literal(&wire)
+                );
+                typedoc = format!("{typedoc} {note}").trim_start().to_string();
             }
-            if variant.fields.is_empty() {
+            if !typedoc.is_empty() {
+                emit_elixir_doc_attr(&mut out, "typedoc", &typedoc, "  ");
+            }
+            if is_flat && variant.fields.is_empty() {
+                out.push_str(&format!(
+                    "  @type {type_name} :: %__MODULE__{{{struct_type_discriminator}: String.t()}}\n"
+                ));
+            } else if variant.fields.is_empty() {
                 out.push_str(&template_env::render(
                     "elixir_data_enum_unit_type.jinja",
                     crate::alef_context! {
@@ -807,9 +824,19 @@ pub(crate) fn gen_elixir_enum_module_with_known_types(
                             elixir_typespec(&f.ty, &opaque_types, &default_types)
                         };
 
+                        if is_flat && idx == 0 {
+                            struct_fields.push((field_name.clone(), field_type.clone()));
+                        }
                         format!("{field_name}: {field_type}")
                     })
                     .collect();
+                if is_flat {
+                    out.push_str(&format!(
+                        "  @type {type_name} :: %__MODULE__{{{struct_type_discriminator}: String.t(), {}}}\n",
+                        field_types.join(", ")
+                    ));
+                    continue;
+                }
                 out.push_str(&template_env::render(
                     "elixir_data_enum_struct_type.jinja",
                     crate::alef_context! {
@@ -820,6 +847,20 @@ pub(crate) fn gen_elixir_enum_module_with_known_types(
                     },
                 ));
             }
+        }
+
+        if is_flat {
+            let type_fields: String = struct_fields
+                .iter()
+                .map(|(name, ty)| format!(",\n          {name}: {ty} | nil"))
+                .collect();
+            let keys: String = struct_fields.iter().map(|(name, _)| format!(", :{name}")).collect();
+            out.push_str(&format!(
+                "\n  @type t :: %__MODULE__{{\n          {struct_type_discriminator}: String.t(){type_fields}\n        }}\n\n  \
+                 defstruct [:{struct_type_discriminator}{keys}]\n"
+            ));
+        } else {
+            out.push_str("\n  @type t :: term()\n");
         }
 
         // `collect_all_variant_constructors` is a backend-agnostic helper with no cfg awareness

@@ -308,7 +308,8 @@ fn streaming_adapter_wrapper_takes_a_scalar_owner_and_decodes_item_handles() {
     for expected in [
         "ulong engine",
         "if (iterHandle == 0) throw GetLastError();",
-        "if (itemHandle == 0) break;",
+        "if (itemHandle == 0)",
+        "if (NativeMethods.LastErrorCode() != 0) throw GetLastError();",
         "NativeMethods.RecordToJson(itemHandle)",
         "NativeMethods.RecordFree(itemHandle)",
     ] {

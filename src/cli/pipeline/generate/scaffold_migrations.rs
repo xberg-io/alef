@@ -38,9 +38,24 @@ pub(super) fn apply_pending_migrations(files: &[GeneratedFile], base_dir: &Path)
     migrate_php_composer_files(&migratable_files, base_dir)?;
     migrate_java_checkstyle_file(&migratable_files, base_dir)?;
     backfill_publish_metadata_files(&migratable_files, base_dir)?;
+    migrate_zig_zon_license_paths_file(&migratable_files, base_dir)?;
     migrate_wasm_cargo_config_unconditional(base_dir, &declared)?;
     migrate_poly_toml_unconditional(base_dir, &declared)?;
 
+    Ok(())
+}
+
+// `packages/zig/build.zig.zon` is a create-once seed, but earlier releases stamped it, so `alef
+// verify` still checks it: without this repair it can neither publish the licence files nor be
+// edited by hand. ~keep
+fn migrate_zig_zon_license_paths_file(files: &[GeneratedFile], base_dir: &Path) -> anyhow::Result<()> {
+    for file in files
+        .iter()
+        .filter(|file| file.path == Path::new("packages/zig/build.zig.zon"))
+    {
+        crate::scaffold::license::migrate_zig_zon_license_paths(base_dir, file)
+            .context("failed to add the licence files to packages/zig/build.zig.zon")?;
+    }
     Ok(())
 }
 

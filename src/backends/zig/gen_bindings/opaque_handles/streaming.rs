@@ -183,8 +183,8 @@ mod tests {
             "a native failure must keep its typed error:\n{rendered}"
         );
         assert!(
-            !rendered.contains("try std.json.parseFromSliceLeaky"),
-            "a chunk parse error is outside the declared error set and must be mapped:\n{rendered}"
+            !rendered.contains("parseFromSliceLeaky"),
+            "a leaky parse on `c_allocator` returns an item nothing can free (alef#1590):\n{rendered}"
         );
         assert!(
             rendered.contains("UnknownFfiError})!?"),

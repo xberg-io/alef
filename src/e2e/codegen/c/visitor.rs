@@ -81,8 +81,9 @@ pub(super) fn render_visitor_test_file(
         // `trait_bridge_derived_c_identity` classifies, so there is nothing for it to match
         // here. ~keep
         let named_call = super::with_unprefixed_core_name(call_config, config, ir);
-        let call_info = resolve_call_info(&named_call, "c", ir, None);
+        let mut call_info = resolve_call_info(&named_call, "c", ir, None);
         let prefix = super::effective_c_prefix(call_config, config);
+        super::lower_free_call_symbol(&mut call_info, &prefix);
         let handle_ty = crate::codegen::c_consumer::handle_type(&prefix);
         let visitor_type_stem = prefix.to_pascal_case();
         let visitor_callbacks_type = format!("{visitor_type_stem}VisitorCallbacks");
@@ -711,6 +712,25 @@ mod visitor_tests {
             assert!(
                 !content.contains(hardcoded),
                 "visitor C output leaked `{hardcoded}`:\n{content}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_visitor_call_without_a_c_function_override_names_the_exported_symbol() {
+        let mut e2e = e2e_config_with_c_call();
+        e2e.call.overrides.get_mut("c").expect("c override").function = None;
+        let fixture = visitor_fixture();
+        let config = crate_config_with_visitor_metadata();
+        let file = render_visitor_test_file(&[&fixture], "krz.h", "krz", &e2e, &config, CallIr::default())
+            .expect("visitor test file renders");
+        let snippet = render_visitor_snippet(&fixture, "krz.h", "krz", &e2e, &config, CallIr::default())
+            .expect("visitor snippet renders");
+
+        for content in [file, snippet] {
+            assert!(
+                content.contains("KrzHandle _result = krz_render_document("),
+                "{content}"
             );
         }
     }

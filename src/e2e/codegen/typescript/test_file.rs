@@ -100,7 +100,7 @@ pub(in crate::e2e::codegen::typescript::test_file) use builders::{
     rename_napi_serde_tags_to_kind, ts_builder_expression, ts_builder_expression_inner, wasm_owner_field_is_emitted,
     wasm_scalar_value_expression, wasm_unit_enum_member,
 };
-pub(in crate::e2e::codegen::typescript::test_file) use bytes::ts_bytes_value_expression;
+pub(in crate::e2e::codegen::typescript::test_file) use bytes::{browser_byte_loading, ts_bytes_value_expression};
 pub(in crate::e2e::codegen::typescript::test_file) use cache::{
     detect_cache_isolation_needs, emit_cache_isolation_setup,
 };

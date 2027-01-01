@@ -394,6 +394,17 @@
             "null"
           ]
         },
+        "runtime_identifiers": {
+          "default": null,
+          "description": "Runtime identifiers the C# package ships, e.g. `[\"win-x64\", \"linux-x64\"]`. Applies to the\npackage projects and the generated C# e2e projects, within what `[targets]` enables.\nUnset ships every RID `[targets]` enables.",
+          "items": {
+            "type": "string"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        },
         "serde_rename_all": {
           "default": null,
           "description": "Override the serde rename_all strategy for JSON field names (e.g. \"camelCase\", \"snake_case\").\nWhen set, this takes priority over the IR type-level serde_rename_all.",

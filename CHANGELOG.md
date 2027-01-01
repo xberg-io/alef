@@ -9,6 +9,25 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Go methods on a value type that return only an error report it, instead of always returning `nil`: the error is read
+  before the receiver is read back. Free functions that write a `&mut` argument back had the same defect (#1586).
+- C# visitor callbacks that throw no longer continue silently: the first exception is rethrown by the call the visitor
+  was passed to, as in Java (#1587).
+- C# `*Stream` methods throw when a stream fails, instead of ending it as if it were complete (#1591).
+- Elixir modules for flat data enums declare the struct the NIF returns, and document the discriminator as a string
+  instead of an atom (#1588).
+- Java service parameters of type `Duration` are `long` milliseconds, matching the C ABI (#1572).
+- C# e2e projects select and copy native libraries only for the runtime identifiers the package ships: those
+  `[targets]` enables, narrowed by the new `[crates.csharp] runtime_identifiers`. Packaging packs only those, and
+  fails for a target outside a configured list (#1573).
+- C e2e tests, visitor tests and snippets included, call free functions by their exported, prefixed symbol, and check `min_length` on a byte result (#1582).
+- Web WASM snippets load bytes with `fetch`, `atob` and `Uint8Array` instead of `node:fs/promises` and `Buffer`. A
+  snippet for a package that Node also resolves still reads files with `node:fs/promises` (#1568).
+- A `build.zig.zon` that alef generated before 1.6.0 gains the licence and notice files in `.paths`, so the package
+  passes the licence check (#1569).
+- Kotlin error classes interpolate named placeholders such as `{provider}` into their messages instead of keeping the
+  text, and the Kotlin Android reference names the `<Crate>BridgeException` the library throws, not the sealed class it
+  does not (#1589).
 - The Python `api.py` converters pass a native constructor the keyword it declares for a field with a serde rename,
   a configured alias or a Python keyword name, such as `type`. Enum, nested struct, list and visitor arguments, and
   the streaming request built from its first field, passed the Rust field name and raised `TypeError` (#1583).
@@ -34,6 +53,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **Breaking** (Zig): a stream's `next()` returns `?std.json.Parsed(T)` instead of `?T`. Read the item from `value` and
+  call `deinit()` on the result; the items were leaked before (#1590).
 - **Breaking** (Zig): service registration, variant and entrypoint methods take optional string, number, duration,
   path, byte slice and collection parameters as Zig optionals (`?[*:0]const u8`, `?u32`, `?[]const u8`), byte slices
   as `[]const u8`, and paths, lists, maps and JSON values as `[*:0]const u8` text (#1527, #1524).

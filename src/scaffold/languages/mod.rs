@@ -26,7 +26,7 @@ mod zig_migrations;
 
 pub(crate) use csharp::scaffold_csharp;
 pub use csharp::{
-    PUBLISHED_RUNTIME_IDENTIFIERS, render_csharp_csproj, render_csharp_runtime_csproj,
+    PUBLISHED_RUNTIME_IDENTIFIERS, csharp_runtime_identifiers, render_csharp_csproj, render_csharp_runtime_csproj,
     render_csharp_runtime_json_template,
 };
 pub(crate) use dart::{

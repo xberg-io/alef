@@ -27,8 +27,7 @@ use crate::core::config::extras::Language;
 use crate::publish::platform::RustTarget;
 use crate::scaffold::naming::csharp_package_id;
 use crate::scaffold::{
-    PUBLISHED_RUNTIME_IDENTIFIERS, render_csharp_csproj, render_csharp_runtime_csproj,
-    render_csharp_runtime_json_template,
+    csharp_runtime_identifiers, render_csharp_csproj, render_csharp_runtime_csproj, render_csharp_runtime_json_template,
 };
 use anyhow::{Context, Result};
 use std::fs;
@@ -49,6 +48,15 @@ pub fn package_csharp(
     let lib_name = config.ffi_lib_name();
     let shared_lib = target.shared_lib_name(&lib_name);
     let rid = csharp_rid(config, target);
+    // A configured list is what the package promises, so a target outside it is a mistake in the
+    // release matrix: staging it would ship a library no project refers to. ~keep
+    let listed = config.csharp.as_ref().is_some_and(|c| c.runtime_identifiers.is_some());
+    if listed && !csharp_runtime_identifiers(config).contains(&rid.as_str()) {
+        anyhow::bail!(
+            "C# runtime identifier `{rid}` is not shipped: add it to `[crates.csharp] runtime_identifiers` \
+             or remove target `{target}` from the C# publish matrix"
+        );
+    }
     let namespace = config.csharp_namespace();
     let package_id = csharp_package_id(config);
 
@@ -113,15 +121,7 @@ pub fn package_csharp(
     // staged native asset (at minimum, the RID just staged above for `target`).
     let runtime_proj_dir = runtime_csproj.parent().context("runtime csproj has no parent")?;
     let runtime_proj_name = file_name(&runtime_csproj)?;
-    for (rid_name, _triple) in PUBLISHED_RUNTIME_IDENTIFIERS
-        .iter()
-        .filter(|(_, t)| config.target_enabled(t))
-    {
-        let native_dir = meta_dir.join("runtimes").join(rid_name).join("native");
-        if !has_staged_native(&native_dir) {
-            continue;
-        }
-
+    for rid_name in runtime_identifiers_to_pack(config, &meta_dir) {
         let pack_runtime_cmd = format!(
             "dotnet pack {proj} --configuration Release -p:Version={version} -p:PublishedRID={rid_name} --output {out}",
             proj = runtime_proj_name,
@@ -139,6 +139,14 @@ pub fn package_csharp(
     }
 
     Ok(artifacts)
+}
+
+/// The RIDs that get a native runtime package: the shipped ones with a staged library.
+fn runtime_identifiers_to_pack(config: &ResolvedCrateConfig, meta_dir: &Path) -> Vec<&'static str> {
+    csharp_runtime_identifiers(config)
+        .into_iter()
+        .filter(|rid| has_staged_native(&meta_dir.join("runtimes").join(rid).join("native")))
+        .collect()
 }
 
 /// Stage the built native library under `{meta_dir}/runtimes/{rid}/native/{shared_lib}`,
@@ -305,6 +313,7 @@ fn find_nupkg(output_dir: &Path, package_id: &str, version: &str) -> Result<Path
 mod tests {
     use super::*;
     use crate::core::config::NewAlefConfig;
+    use crate::scaffold::PUBLISHED_RUNTIME_IDENTIFIERS;
 
     fn minimal_config() -> ResolvedCrateConfig {
         let cfg: NewAlefConfig = toml::from_str(
@@ -550,5 +559,57 @@ csharp_rid = "linux-x64-custom"
         assert!(enabled.contains(&"linux-x64"));
         assert!(enabled.contains(&"osx-arm64"));
         assert!(enabled.contains(&"win-x64"));
+    }
+
+    fn config_shipping_only_linux_x64() -> ResolvedCrateConfig {
+        let parsed: crate::core::config::NewAlefConfig = toml::from_str(
+            r#"
+[workspace]
+languages = ["ffi", "csharp"]
+
+[[crates]]
+name = "sample"
+sources = ["src/lib.rs"]
+
+[crates.csharp]
+runtime_identifiers = ["linux-x64"]
+"#,
+        )
+        .expect("config parses");
+        parsed.resolve().expect("config resolves").remove(0)
+    }
+
+    #[test]
+    fn a_staged_rid_the_package_does_not_ship_gets_no_runtime_package() {
+        let directory = tempfile::tempdir().expect("temporary directory");
+        for rid in ["linux-x64", "win-x64"] {
+            stage_native(directory.path(), rid, Path::new(file!()), "native").expect("stage");
+        }
+
+        assert_eq!(
+            runtime_identifiers_to_pack(&config_shipping_only_linux_x64(), directory.path()),
+            ["linux-x64"]
+        );
+    }
+
+    #[test]
+    fn packaging_a_target_the_package_does_not_ship_fails() {
+        let directory = tempfile::tempdir().expect("temporary directory");
+        let target = RustTarget::parse("x86_64-pc-windows-msvc").expect("target");
+
+        let error = package_csharp(
+            &config_shipping_only_linux_x64(),
+            &target,
+            directory.path(),
+            directory.path(),
+            "1.0.0",
+        )
+        .expect_err("win-x64 is not shipped");
+
+        let message = format!("{error:#}");
+        assert!(
+            message.contains("`win-x64`") && message.contains("runtime_identifiers"),
+            "{message}"
+        );
     }
 }
