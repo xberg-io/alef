@@ -76,6 +76,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Python e2e tests and snippets construct an enum argument from its wire value, such as `EmbedRole("document")`, and a
+  list of them as a list of such calls. With `options_via = "from_json"` they called `EmbedRole.from_json`, which no
+  binding enum has; with other settings they passed the bare string, which the binding rejects (#1531).
 - A service configurator, registration, variant or entrypoint with an `Option<String>`, `Option<&str>` or
   `Option<primitive>` parameter generates an FFI crate that compiles. An absent value crosses the C ABI as a null string,
   `-1` for `bool`, `NaN` for a float and the type's maximum for an integer; the Go service takes a pointer, and `nil` is

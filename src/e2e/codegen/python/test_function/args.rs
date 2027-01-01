@@ -487,4 +487,33 @@ mod tests {
             "got: {bindings:?}"
         );
     }
+
+    #[test]
+    fn a_scalar_enum_argument_is_constructed_from_its_wire_value_under_every_options_via() {
+        let mut fixture = json_object_fixture("input");
+        fixture.input = serde_json::json!("document");
+        fixture.args[0].element_type = Some("EmbedRole".to_string());
+        let call_config = crate::e2e::config::CallConfig::default();
+        let config = crate::core::config::ResolvedCrateConfig::default();
+        let enums = vec![crate::core::ir::EnumDef {
+            name: "EmbedRole".to_string(),
+            ..Default::default()
+        }];
+        for options_via in ["kwargs", "from_json", "json", "dict"] {
+            let context = ArgSetupContext {
+                call_config: &call_config,
+                options_type: Some("EmbedConfig"),
+                options_via,
+                from_json_unavailable_types: &HashSet::new(),
+                enum_fields: &HashMap::new(),
+                handle_nested_types: &HashMap::new(),
+                handle_dict_types: &HashSet::new(),
+                config: &config,
+                type_defs: &[],
+                enums: &enums,
+            };
+            let (bindings, _, _) = build_args_and_setup(&fixture, context);
+            assert_eq!(bindings, ["    input = EmbedRole(\"document\")"], "{options_via}");
+        }
+    }
 }
