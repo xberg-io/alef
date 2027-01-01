@@ -86,30 +86,34 @@ fn bytes_from_core(conversion: &str, name: &str, optional: bool) -> String {
     }
 }
 
+/// Rewrite the conversion of `val.{name}` for a core field held in `Arc<Mutex<T>>`: the value is
+/// cloned out under the lock, and `conversion` then applies to it as it would to a plain `T`.
 fn arc_mutex_from_core(conversion: &str, name: &str, optional: bool) -> String {
     let Some(expr) = conversion.strip_prefix(&format!("{name}: ")) else {
         return conversion.to_string();
     };
+    let source = format!("val.{name}");
+    let lock = "lock().unwrap_or_else(std::sync::PoisonError::into_inner).clone()";
     if optional {
-        let string_passthrough = format!("val.{name}.map(|v| v.to_string())");
-        // A named payload is converted after the lock, not from the handle. ~keep
-        if expr == string_passthrough || expr == format!("val.{name}.map(Into::into)") {
-            format!(
-                "{name}: val.{name}.map(|v| v.lock().unwrap_or_else(std::sync::PoisonError::into_inner).clone().into())"
-            )
-        } else {
-            format!(
-                "{name}: {expr}.map(|v| v.lock().unwrap_or_else(std::sync::PoisonError::into_inner).clone().into())"
-            )
+        // A named payload reads the same whether it is converted by `Into` or by display. ~keep
+        if expr == format!("{source}.map(|v| v.to_string())") || expr == format!("{source}.map(Into::into)") {
+            return format!("{name}: {source}.map(|v| v.{lock}.into())");
         }
-    } else if expr == format!("val.{name}")
-        || expr == format!("val.{name}.to_string()")
-        || expr == format!("val.{name}.into()")
-    {
-        format!("{name}: val.{name}.lock().unwrap_or_else(std::sync::PoisonError::into_inner).clone().into()")
-    } else {
-        conversion.to_string()
+    } else if expr == source || expr == format!("{source}.to_string()") || expr == format!("{source}.into()") {
+        return format!("{name}: {source}.{lock}.into()");
     }
+    if !expr.contains(&source) {
+        return conversion.to_string();
+    }
+    let locked = if optional {
+        format!("{source}.map(|v| v.{lock})")
+    } else {
+        format!("{source}.{lock}")
+    };
+    format!(
+        "{name}: {{ let locked = {locked}; {} }}",
+        expr.replace(&source, "locked")
+    )
 }
 
 /// Rewrite an `Option<T>` conversion of `val.{name}` for a core field that is `Option<Arc<T>>`.

@@ -232,6 +232,36 @@ pub(crate) fn locked_await(
     locked_await_with(core_call, params, mutex_types, receiver, Locking::Async)
 }
 
+/// The statements with which an async Ruby export refuses, before it locks, each handle held by the
+/// call running the host callback it was made from: the receiver, and every borrowed argument.
+pub(crate) fn magnus_refuse_reentry(
+    receiver: bool,
+    params: &[ParamDef],
+    mutex_types: &AHashSet<String>,
+) -> Vec<String> {
+    let refuse = |handle: String| format!("alef_magnus_refuse_reentry(&{handle}.inner)?;");
+    let arguments = params.iter().filter(|p| p.is_ref).filter_map(|p| {
+        let (ty, optional) = match &p.ty {
+            TypeRef::Optional(inner) => (inner.as_ref(), true),
+            ty => (ty, p.optional),
+        };
+        let TypeRef::Named(type_name) = ty else { return None };
+        if !mutex_types.contains(type_name) {
+            return None;
+        }
+        Some(if optional {
+            format!("if let Some(v) = &{} {{ {} }}", p.name, refuse("v".to_string()))
+        } else {
+            refuse(p.name.clone())
+        })
+    });
+    receiver
+        .then(|| refuse("self".to_string()))
+        .into_iter()
+        .chain(arguments)
+        .collect()
+}
+
 /// [`locked_await`] for Ruby.
 pub(crate) fn held_await(
     core_call: &str,

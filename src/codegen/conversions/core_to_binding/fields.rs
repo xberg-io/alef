@@ -389,7 +389,7 @@ pub fn field_conversion_from_core_cfg(
     opaque_types: &AHashSet<String>,
     config: &ConversionConfig,
 ) -> String {
-    if let Some(conversion) = enum_string_maps::from_core(name, ty, optional, sanitized, config) {
+    if let Some(conversion) = enum_string_maps::from_core(name, ty, optional, sanitized, opaque_types, config) {
         return conversion;
     }
     if sanitized {

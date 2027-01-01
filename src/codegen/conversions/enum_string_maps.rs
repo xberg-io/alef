@@ -1,6 +1,6 @@
 //! Maps keyed or valued by a unit enum that the binding holds as its wire string.
 
-use super::ConversionConfig;
+use super::{ConversionConfig, field_conversion_from_core_cfg, field_conversion_to_core_cfg};
 use crate::core::ir::TypeRef;
 use ahash::AHashSet;
 
@@ -27,11 +27,28 @@ fn enum_map<'a>(ty: &'a TypeRef, enum_names: &AHashSet<String>) -> Option<(&'a T
     has_enum.then_some((key.as_ref(), value.as_ref()))
 }
 
+/// The conversion of one non-enum map side held in `var`: the one a field of the same type gets.
+/// `convert` renders that field conversion; `name` stays the field named in its error messages.
+fn side_conversion(ty: &TypeRef, var: &str, name: &str, convert: impl Fn(&str, &TypeRef, bool) -> String) -> String {
+    const SIDE: &str = "alef_side";
+    let (leaf, optional) = match ty {
+        TypeRef::Optional(inner) => (inner.as_ref(), true),
+        other => (other, false),
+    };
+    let conversion = convert(SIDE, leaf, optional);
+    conversion
+        .strip_prefix(&format!("{SIDE}: "))
+        .unwrap_or(&conversion)
+        .replace(&format!("val.{SIDE}"), var)
+        .replace(SIDE, name)
+}
+
 pub(super) fn from_core(
     name: &str,
     ty: &TypeRef,
     optional: bool,
     sanitized: bool,
+    opaque_types: &AHashSet<String>,
     config: &ConversionConfig,
 ) -> Option<String> {
     let enum_names = config.enum_string_names.filter(|_| !sanitized)?;
@@ -40,8 +57,9 @@ pub(super) fn from_core(
         Some(true) => {
             format!("serde_json::to_value({var}).ok().and_then(|s| s.as_str().map(String::from)).unwrap_or_default()")
         }
-        Some(false) => format!("{var}.into()"),
-        None => var.to_string(),
+        _ => side_conversion(ty, var, name, |side_name, leaf, optional| {
+            field_conversion_from_core_cfg(side_name, leaf, optional, false, opaque_types, config)
+        }),
     };
     let entries = format!(
         "into_iter().map(|(k, v)| ({}, {})).collect()",
@@ -56,7 +74,8 @@ pub(super) fn from_core(
 }
 
 /// An entry naming no variant raises in PHP and is left out, as a scalar enum field raises.
-pub(super) fn to_core(name: &str, ty: &TypeRef, optional: bool, enum_names: &AHashSet<String>) -> Option<String> {
+pub(super) fn to_core(name: &str, ty: &TypeRef, optional: bool, config: &ConversionConfig) -> Option<String> {
+    let enum_names = config.enum_string_names?;
     let (key, value) = enum_map(ty, enum_names)?;
     let side = |ty: &TypeRef, var: &str| match ty {
         TypeRef::Named(type_name) if enum_names.contains(type_name) => {
@@ -65,8 +84,12 @@ pub(super) fn to_core(name: &str, ty: &TypeRef, optional: bool, enum_names: &AHa
                 "serde_json::from_value(serde_json::Value::String({var})){redact}.map_err(|e| format!(\"invalid {type_name}: {{e}}\"))"
             )
         }
-        TypeRef::Named(_) => format!("Ok::<_, String>({var}.into())"),
-        _ => format!("Ok::<_, String>({var})"),
+        _ => {
+            let converted = side_conversion(ty, var, name, |side_name, leaf, optional| {
+                field_conversion_to_core_cfg(side_name, leaf, optional, config)
+            });
+            format!("Ok::<_, String>({converted})")
+        }
     };
     let entries = format!(
         "into_iter().filter_map(|(k, v)| match ({}, {}) {{ (Ok(k), Ok(v)) => Some((k, v)), (Err(e), _) | (_, Err(e)) => {{ ext_php_rs::exception::PhpException::from_message(e).throw(); None }} }}).collect()",

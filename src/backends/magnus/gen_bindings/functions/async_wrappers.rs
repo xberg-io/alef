@@ -148,6 +148,12 @@ pub(in crate::backends::magnus::gen_bindings) fn gen_async_function(
         deser_lines.insert(0, require.trim_end().to_string());
     }
 
+    deser_lines.extend(crate::codegen::handle_locks::magnus_refuse_reentry(
+        false,
+        &func.params,
+        mutex_types,
+    ));
+
     let deser_preamble = if deser_lines.is_empty() {
         String::new()
     } else {

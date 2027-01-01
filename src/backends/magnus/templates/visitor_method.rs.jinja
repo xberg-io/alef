@@ -2,6 +2,7 @@
         // The core call may run on a GVL-detached thread; the visit itself always needs the GVL,
         // so it re-acquires it on the calling Ruby thread instead of calling into Ruby blind. ~keep
         let callback = |ruby: &magnus::Ruby| -> {{ return_type }} {
+            let _in_callback = alef_magnus_enter_callback();
             let responds = self.rb_obj.respond_to("{{ name }}", false).unwrap_or(false);
             if !responds {
                 return {{ default_result_expr }};

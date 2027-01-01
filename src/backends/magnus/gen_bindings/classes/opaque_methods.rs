@@ -84,9 +84,9 @@ pub(super) fn gen_opaque_instance_method(
         } else {
             ("let inner = std::sync::Arc::clone(&self.inner);\n        ", "inner")
         };
-        // An async call keeps the lock across its host callbacks, so a synchronous method raises
-        // instead of waiting for it: waiting inside such a callback never ends. ~keep
-        let raises_when_busy = has_mut_methods && typ.methods.iter().any(|m| m.is_async && !m.is_static);
+        // A call keeps the lock across its host callbacks, so a synchronous method called from one
+        // raises instead of waiting: waiting there never ends. ~keep
+        let raises_when_busy = has_mut_methods && busy_types.contains(&typ.name);
         let inner_access = if raises_when_busy && is_owned_receiver {
             "alef_magnus_lock_now(&inner)?.clone()"
         } else if raises_when_busy {
@@ -328,7 +328,14 @@ pub(super) fn gen_opaque_async_instance_method(
             ""
         };
         let require = require_promoted(&method.params, |_| false);
-        format!("{require}{same_object}{bridges}{refs_preamble}{inner_setup}{result}{unwrap_error}Ok({result_wrap})")
+        let refusals: String =
+            crate::codegen::handle_locks::magnus_refuse_reentry(has_mut_methods, &method.params, mutex_types)
+                .into_iter()
+                .map(|refusal| refusal + "\n        ")
+                .collect();
+        format!(
+            "{require}{refusals}{same_object}{bridges}{refs_preamble}{inner_setup}{result}{unwrap_error}Ok({result_wrap})"
+        )
     } else {
         gen_magnus_unimplemented_body(
             &method.return_type,

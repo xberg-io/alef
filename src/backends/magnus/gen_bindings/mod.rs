@@ -6,6 +6,7 @@ pub(crate) use classes::is_native_payload_enum;
 mod cached_getters;
 mod components;
 pub mod functions;
+mod lock_helpers;
 mod method_result_wrap;
 mod required_params;
 pub mod service_api;
@@ -327,9 +328,7 @@ impl Backend for MagnusBackend {
             &mutex_types,
             false,
         )?;
-        if !mutex_types.is_empty() {
-            builder.add_item(&crate::codegen::handle_locks::each_lock_helpers());
-        }
+        lock_helpers::add_lock_helpers(&mut builder, has_shared_runtime, api, &mutex_types);
         if !opaque_types.is_empty() {
             builder.add_import("std::sync::Arc");
         }
