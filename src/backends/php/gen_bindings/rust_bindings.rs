@@ -1,5 +1,6 @@
 use super::enum_returns::{returns_enum, serializes, serializes_as_variant_string};
 use super::php_config::{binding_config, php_crate_requires_serde, php_output_dir};
+use crate::backends::php::gen_bindings::delegation;
 use crate::backends::php::gen_bindings::functions::{
     PhpFunctionTarget, PhpParamTypeSets, gen_async_function_as_static_method, gen_function_as_static_method,
 };
@@ -13,7 +14,7 @@ use crate::backends::php::gen_bindings::rust_items::{
 use crate::backends::php::gen_bindings::serde_defaults::gen_serde_defaults_module;
 use crate::backends::php::gen_bindings::types::{
     self, gen_enum_constants, gen_flat_data_enum, gen_flat_data_enum_from_impls, gen_flat_data_enum_methods,
-    gen_php_struct, is_tagged_data_enum, is_untagged_data_enum, php_binding_keeps_field,
+    gen_php_struct, is_tagged_data_enum, is_untagged_data_enum,
 };
 use crate::backends::php::gen_bindings::variant_names::{VARIANT_NAME_TRAIT, variant_name_impl};
 use crate::backends::php::layout::php_class_output_dir;
@@ -194,6 +195,20 @@ pub(super) fn generate_bindings(api: &ApiSurface, config: &ResolvedCrateConfig) 
     never_skip_cfg_field_names.sort();
     never_skip_cfg_field_names.dedup();
     cfg.never_skip_cfg_field_names = &never_skip_cfg_field_names;
+
+    let core_to_binding = crate::codegen::conversions::core_to_binding_convertible_types(api, &[]);
+    let delegated = if has_serde {
+        delegation::delegated_types(&delegation::Eligibility {
+            api,
+            exclude_types: &exclude_types,
+            core_to_binding: &core_to_binding,
+            opaque_names: &opaque_names_vec_php,
+            never_skip_cfg_field_names: &never_skip_cfg_field_names,
+        })
+    } else {
+        AHashSet::new()
+    };
+    cfg.delegate_deserialize_to_core_for_types = Some(&delegated);
 
     let mut builder = RustFileBuilder::new().with_generated_header();
     builder.add_inner_attribute("allow(dead_code, unused_imports, unused_variables, missing_docs)");
@@ -633,7 +648,6 @@ pub(super) fn generate_bindings(api: &ApiSurface, config: &ResolvedCrateConfig) 
     }
 
     let convertible = crate::codegen::conversions::convertible_types(api);
-    let core_to_binding = crate::codegen::conversions::core_to_binding_convertible_types(api, &[]);
     let input_types = crate::codegen::conversions::input_type_names(api);
     let enum_names_ref = &mapper.enum_names;
     let bridge_skip_types: Vec<String> = crate::backends::php::trait_bridge::active_bridges(config)
@@ -852,11 +866,14 @@ pub(super) fn generate_bindings(api: &ApiSurface, config: &ResolvedCrateConfig) 
     }
 
     // Referenced by #[serde(default = "crate::serde_defaults::...")] on struct fields.
-    let is_emitted = |typ: &TypeDef, field: &FieldDef| {
-        !exclude_types.contains(&typ.name) && php_binding_keeps_field(field, &never_skip_cfg_field_names)
-    };
-    if has_serde && let Some(serde_module) = gen_serde_defaults_module(api, &enum_names, is_emitted) {
+    // The constructor still calls the function of a delegated struct's enum field. ~keep
+    let is_called =
+        |typ: &TypeDef, field: &FieldDef| !delegated.contains(&typ.name) || field.has_bare_serde_enum_default();
+    if has_serde && let Some(serde_module) = gen_serde_defaults_module(api, &enum_names, is_called) {
         builder.add_item(&serde_module);
+    }
+    for item in delegation::gen_delegating_impls(api, &delegated, &core_import, &never_skip_cfg_field_names) {
+        builder.add_item(&item);
     }
 
     // `#[php_function]`/`#[php_class]` expansions remain to emit `extern "vectorcall"`

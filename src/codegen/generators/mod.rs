@@ -551,3 +551,4 @@ pub use structs::{
     gen_struct_with_rename, struct_deserialize_delegation_field_sound, struct_wants_deserialize_delegation,
     type_needs_mutex, type_needs_tokio_mutex,
 };
+pub(crate) use structs::{gen_struct_with_external_deserialize, struct_mirror_deserialize_disagrees_with_core};

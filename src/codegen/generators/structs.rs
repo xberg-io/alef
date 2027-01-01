@@ -93,7 +93,7 @@ pub fn struct_deserialize_delegation_field_sound(
 ///
 /// `serde_skip_serializing_if` is likewise absent -- it only omits a key on the way out and
 /// leaves `Deserialize` untouched, so it is not a disagreement this function is about. ~keep
-fn struct_mirror_deserialize_disagrees_with_core(typ: &TypeDef) -> bool {
+pub(crate) fn struct_mirror_deserialize_disagrees_with_core(typ: &TypeDef) -> bool {
     typ.serde_container_conversion.is_present()
         || typ.serde_container_default
         || binding_fields(&typ.fields).any(|field| {
@@ -187,7 +187,7 @@ fn serde_default_field_attr(field: &crate::core::ir::FieldDef, already_emitted_a
 /// bare (unqualified) path. Shared by [`gen_delegating_default_impl`] and
 /// [`gen_delegating_deserialize_impl`] so the two delegating impls can never reference a
 /// different core type for the same `typ`. ~keep
-fn qualified_core_path(typ: &TypeDef, core_import: &str, source_crate_remaps: &[(&str, &str)]) -> String {
+pub(crate) fn qualified_core_path(typ: &TypeDef, core_import: &str, source_crate_remaps: &[(&str, &str)]) -> String {
     let core_path = typ.rust_path.replace('-', "_");
     if core_path.contains("::") {
         crate::codegen::conversions::apply_crate_remaps(&core_path, source_crate_remaps)
@@ -324,6 +324,42 @@ pub fn gen_struct_with_per_field_attrs(
     cfg: &RustBindingConfig,
     extra_field_attrs: impl Fn(&crate::core::ir::FieldDef) -> Vec<String>,
 ) -> String {
+    let deserialize = if should_delegate_deserialize(typ, cfg) {
+        MirrorDeserialize::Core
+    } else {
+        MirrorDeserialize::Derived
+    };
+    build_struct(typ, mapper, cfg, extra_field_attrs, deserialize)
+}
+
+/// Like [`gen_struct_with_per_field_attrs`], for a backend that writes the struct's `Deserialize`
+/// itself: none is derived and no field gets a default attribute.
+pub(crate) fn gen_struct_with_external_deserialize(
+    typ: &TypeDef,
+    mapper: &dyn TypeMapper,
+    cfg: &RustBindingConfig,
+    extra_field_attrs: impl Fn(&crate::core::ir::FieldDef) -> Vec<String>,
+) -> String {
+    build_struct(typ, mapper, cfg, extra_field_attrs, MirrorDeserialize::External)
+}
+
+/// Where a mirror struct's `Deserialize` comes from.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum MirrorDeserialize {
+    Derived,
+    /// [`gen_delegating_deserialize_impl`], appended to the struct.
+    Core,
+    /// The caller's own impl.
+    External,
+}
+
+fn build_struct(
+    typ: &TypeDef,
+    mapper: &dyn TypeMapper,
+    cfg: &RustBindingConfig,
+    extra_field_attrs: impl Fn(&crate::core::ir::FieldDef) -> Vec<String>,
+    deserialize: MirrorDeserialize,
+) -> String {
     let mut sb = StructBuilder::new(&typ.name);
     for attr in cfg.struct_attrs {
         sb.add_attr(attr);
@@ -366,8 +402,7 @@ pub fn gen_struct_with_per_field_attrs(
         sb.add_derive("Default");
     }
     sb.add_derive("serde::Serialize");
-    let delegate_deserialize = should_delegate_deserialize(typ, cfg);
-    if !delegate_deserialize {
+    if deserialize == MirrorDeserialize::Derived {
         sb.add_derive("serde::Deserialize");
     }
     let has_serde = true;
@@ -399,7 +434,7 @@ pub fn gen_struct_with_per_field_attrs(
         // this field's own `#[serde(default)]` directly so it stays absent-tolerant even under
         // the derived, field-by-field `Deserialize`. See `serde_default_field_attr`.
         if has_serde
-            && !delegate_deserialize
+            && deserialize == MirrorDeserialize::Derived
             && !attrs.iter().any(|a| a == "serde(skip)")
             && let Some(default_attr) = serde_default_field_attr(field, &attrs)
         {
@@ -417,7 +452,7 @@ pub fn gen_struct_with_per_field_attrs(
             cfg.source_crate_remaps,
         ));
     }
-    if delegate_deserialize {
+    if deserialize == MirrorDeserialize::Core {
         result.push_str(&gen_delegating_deserialize_impl(
             typ,
             cfg.core_import,

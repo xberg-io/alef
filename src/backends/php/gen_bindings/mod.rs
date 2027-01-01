@@ -4,6 +4,7 @@ mod cfg_field_e2e_tests;
 #[cfg(test)]
 mod cfg_variant_e2e_tests;
 mod components;
+mod delegation;
 mod enum_cfg;
 mod enum_returns;
 #[cfg(test)]

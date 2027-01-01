@@ -160,11 +160,28 @@ fn should_decode_omitted_enum_and_newtype_fields_through_their_serde_default_fun
     probe_omitted_keys(DEFAULT_PATH_CORE, DEFAULT_PATH_PROBE);
 }
 
-/// Builds the extension for `core_source()` plus `extra` and runs `probe` against it.
+#[test]
+#[ignore = "requires PHP development headers and PHP"]
+fn should_decode_through_the_core_type_when_it_has_cfg_fields_and_a_wire_struct() {
+    probe_extension(XBERG_CORE, XBERG_PROBE, "features = [\"html\"]\n");
+}
+
+#[test]
+#[ignore = "requires PHP development headers and PHP"]
+fn should_decode_omitted_keys_through_private_and_owner_default_functions() {
+    probe_omitted_keys(DEFAULT_FN_CORE, DEFAULT_FN_PROBE);
+}
+
 fn probe_omitted_keys(extra: &str, probe: &str) {
+    probe_extension(extra, probe, "");
+}
+
+/// Builds the extension for `core_source()` plus `extra` and runs `probe` against it.
+fn probe_extension(extra: &str, probe: &str, crate_config: &str) {
     let fixture = tempfile::tempdir().unwrap();
     let core = format!("{}\n{}", core_source(), extra);
-    let generated = generate(fixture.path(), &core, true, "[crates.php]\nconstructor_defaults = true\n")
+    let config = format!("{crate_config}[crates.php]\nconstructor_defaults = true\n");
+    let generated = generate(fixture.path(), &core, true, &config)
         // Here the core is a module of the extension rather than a crate of its own. ~keep
         .replace("mod serde_defaults {", "mod serde_defaults {\n    use super::fixture;");
     let library = build_extension(
@@ -189,6 +206,151 @@ fn probe_omitted_keys(extra: &str, probe: &str) {
     );
     assert_eq!(String::from_utf8_lossy(&output.stdout), "omitted keys passed\n");
 }
+
+const XBERG_CORE: &str = r#"
+#[derive(Clone, Default, serde::Serialize, serde::Deserialize)]
+#[serde(tag = "mode", rename_all = "snake_case")]
+pub enum OcrMode { #[default] Auto, ScannedPages { min_confidence: f64 } }
+#[derive(Clone, serde::Serialize, serde::Deserialize)]
+#[serde(default)]
+pub struct SecurityLimits { pub max_archive_size: usize, pub max_depth: usize }
+impl Default for SecurityLimits { fn default() -> Self { Self { max_archive_size: 100, max_depth: 5 } } }
+#[derive(Clone, Default, serde::Serialize, serde::Deserialize)]
+pub struct Chunk { #[serde(default)] pub max_chars: u32 }
+#[derive(Clone, Default, serde::Serialize, serde::Deserialize)]
+pub struct Endpoint { #[serde(default)] pub base_url: String }
+#[derive(Clone, Default, serde::Serialize, serde::Deserialize)]
+#[serde(tag = "type", rename_all = "snake_case")]
+pub enum Backend { #[default] Local, Remote(Endpoint) }
+#[derive(Clone, serde::Serialize, serde::Deserialize)]
+#[serde(try_from = "Wire")]
+pub struct Extraction {
+    #[serde(default)] pub ocr_mode: OcrMode,
+    #[serde(default)] pub security_limits: Option<SecurityLimits>,
+    #[serde(default)] pub chunks: Vec<Chunk>,
+    #[serde(default)] pub named: std::collections::HashMap<String, Chunk>,
+    #[serde(default)] pub backend: Backend,
+    #[cfg(feature = "html")]
+    #[serde(default)] pub html_options: Option<Chunk>,
+    #[serde(default)] pub timeout_secs: u64,
+}
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Wire {
+    #[serde(default)] ocr_mode: OcrMode,
+    #[serde(default)] security_limits: Option<SecurityLimits>,
+    #[serde(default)] chunks: Vec<Chunk>,
+    #[serde(default)] named: std::collections::HashMap<String, Chunk>,
+    #[serde(default)] backend: Backend,
+    #[cfg(feature = "html")]
+    #[serde(default)] html_options: Option<Chunk>,
+    timeout_secs: Option<u64>,
+}
+impl TryFrom<Wire> for Extraction {
+    type Error = String;
+    fn try_from(w: Wire) -> Result<Self, String> {
+        Ok(Self {
+            ocr_mode: w.ocr_mode,
+            security_limits: w.security_limits,
+            chunks: w.chunks,
+            named: w.named,
+            backend: w.backend,
+            #[cfg(feature = "html")]
+            html_options: w.html_options,
+            timeout_secs: w.timeout_secs.unwrap_or(60),
+        })
+    }
+}
+impl Default for Extraction {
+    fn default() -> Self {
+        Self {
+            ocr_mode: OcrMode::Auto,
+            security_limits: None,
+            chunks: Vec::new(),
+            named: Default::default(),
+            backend: Backend::Local,
+            #[cfg(feature = "html")]
+            html_options: None,
+            timeout_secs: 60,
+        }
+    }
+}
+pub fn describe(e: Extraction) -> String {
+    let mode = match e.ocr_mode {
+        OcrMode::Auto => "auto".to_string(),
+        OcrMode::ScannedPages { min_confidence } => format!("scanned {min_confidence}"),
+    };
+    let limits = e.security_limits.map_or("none".to_string(), |l| format!("{}/{}", l.max_archive_size, l.max_depth));
+    let chunks: Vec<u32> = e.chunks.iter().map(|c| c.max_chars).collect();
+    let mut named: Vec<String> = e.named.iter().map(|(k, c)| format!("{k}={}", c.max_chars)).collect();
+    named.sort();
+    let backend = match e.backend { Backend::Local => "local".to_string(), Backend::Remote(r) => r.base_url };
+    #[cfg(feature = "html")]
+    let html = e.html_options.map_or(0, |c| c.max_chars);
+    format!("{mode} {limits} {chunks:?} {named:?} {backend} {html} {}", e.timeout_secs)
+}
+"#;
+
+const XBERG_PROBE: &str = r#"
+function check(bool $ok, string $case): void { if (!$ok) { throw new Exception($case); } }
+function decoded(string $json): string { return Fixture\FixtureApi::describe(Fixture\Extraction::from_json($json)); }
+function same(string $json, string $expected): void {
+    $actual = decoded($json);
+    check($actual === $expected, "$json gave '$actual', expected '$expected'");
+}
+function refused(string $json): void {
+    try { Fixture\Extraction::from_json($json); } catch (Exception $e) { return; }
+    throw new Exception("accepted $json");
+}
+$default = Fixture\Extraction::from_json('{}');
+check($default->getOcrMode()->mode_tag === 'auto', "tag '{$default->getOcrMode()->mode_tag}'");
+check((new Fixture\Extraction())->getOcrMode()->mode_tag === 'auto', 'constructed tag');
+same('{}', 'auto none [] [] local 0 60');
+same(
+    '{"ocrMode":{"mode":"scanned_pages","min_confidence":0.5},"securityLimits":{"maxArchiveSize":7},'
+    . '"chunks":[{"maxChars":3}],"named":{"maxChars":{"maxChars":4}},"backend":{"type":"remote","baseUrl":"u"},'
+    . '"htmlOptions":{"maxChars":9},"timeoutSecs":2}',
+    'scanned 0.5 7/5 [3] ["maxChars=4"] u 9 2',
+);
+same(
+    '{"ocr_mode":{"mode":"auto"},"security_limits":{"max_depth":1},"html_options":{"max_chars":8},"timeout_secs":3}',
+    'auto 100/1 [] [] local 8 3',
+);
+refused('{"unknown":1}');
+refused('{"securityLimits":{"maxArchiveSize":-1}}');
+echo "omitted keys passed\n";
+"#;
+
+const DEFAULT_FN_CORE: &str = r#"
+#[derive(Clone, Default, serde::Serialize, serde::Deserialize)]
+pub enum Level { #[default] Low, High }
+#[derive(Clone, Default, serde::Serialize, serde::Deserialize)]
+pub struct Chunk { pub max_chars: u32 }
+fn seven() -> u32 { 7 }
+fn high() -> Level { Level::High }
+#[derive(Clone, serde::Serialize, serde::Deserialize)]
+pub struct Review {
+    pub name: String,
+    #[serde(default = "seven")] pub count: u32,
+    #[serde(default = "high")] pub level: Level,
+    #[serde(default = "Review::make")] pub chunk: Chunk,
+}
+impl Default for Review {
+    fn default() -> Self { Self { name: String::new(), count: 9, level: Level::Low, chunk: Chunk::default() } }
+}
+impl Review { pub fn make() -> Chunk { Chunk { max_chars: 42 } } }
+"#;
+
+const DEFAULT_FN_PROBE: &str = r#"
+function check(bool $ok, string $case): void { if (!$ok) { throw new Exception($case); } }
+$decoded = Fixture\Review::from_json('{"name":"n"}');
+check($decoded->count === 7, "private function number {$decoded->count}");
+check($decoded->level === 'High', "private function enum '{$decoded->level}'");
+check($decoded->getChunk()->maxChars === 42, "owner function struct {$decoded->getChunk()->maxChars}");
+try { Fixture\Review::from_json('{}'); $refused = false; } catch (Exception $e) { $refused = true; }
+check($refused, 'a missing required field was accepted');
+echo "omitted keys passed\n";
+"#;
 
 const NEWTYPE_LIST_CORE: &str = r#"
 #[derive(Clone, serde::Serialize, serde::Deserialize)]
@@ -625,6 +787,9 @@ fn build_extension(directory: &Path, source: &str) -> PathBuf {
     std::fs::write(directory.join("Cargo.toml"), {
         let mut manifest = CARGO_MANIFEST.replace("{ext_php_rs}", alef::core::template_versions::cargo::EXT_PHP_RS);
         // Only one fixture uses it, and CI denies the warning cargo gives for an unused one. ~keep
+        if source.contains("feature = \"html\"") {
+            manifest.push_str("[features]\ndefault = [\"html\"]\nhtml = []\n");
+        }
         if source.contains("serde_with::") {
             manifest = manifest.replace("[dependencies]\n", "[dependencies]\nserde_with = \"3\"\n");
         }

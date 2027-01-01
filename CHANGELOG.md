@@ -76,10 +76,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
-- PHP: `from_json` fills an omitted enum or newtype field as serde does in Rust, instead of with an empty tag, string
-  or zero: a bare `#[serde(default)]` takes the field type's own `Default` (numbers, strings and booleans too, not the
-  owning struct's value), and `#[serde(default = "Type::function")]` calls that function. The generated crate also
-  compiles with a `Vec` of newtypes under `#[serde(default)]` and with such a function on an enum field (#1532).
+- **Breaking (PHP):** `from_json` of a struct with a serde default, container attribute or custom codec now reads the
+  Rust type itself, so omitted keys are filled exactly as in Rust (#1532). It rejects a missing required field, and any
+  other value the Rust type rejects, where it used to fill in a default. camelCase keys are still accepted. Structs
+  that cannot be read this way keep the old behaviour, with #1532 unfixed for them: the Rust type does not derive both
+  serde traits, a field holds an opaque or unrepresentable value, there is no conversion from the Rust type, or a
+  `Duration` without a custom codec is reachable from it.
 - A service configurator, registration, variant or entrypoint with an `Option<String>`, `Option<&str>` or
   `Option<primitive>` parameter generates an FFI crate that compiles. An absent value crosses the C ABI as a null string,
   `-1` for `bool`, `NaN` for a float and the type's maximum for an integer; the Go service takes a pointer, and `nil` is
