@@ -111,4 +111,12 @@ end
 [signed.to_json, ring.to_json, JSON.generate({ keys: [signed] }), login.to_json].each do |shown|
   abort("FAIL public JSON leaks after input conversion: #{shown}") if shown.match?(/1234|hunter2|"sig"/)
 end
+written = [Sample.sealed_vault, Sample.private_parcel, Sample.hidden_loose]
+abort("FAIL a write-only newtype variant was written: #{written}") if written.to_s.match?(/hunter|4321/)
+safe = Sample::Safe.new(vault: { Sealed: 'hunter3' }, parcel: { kind: 'Private', data: 'hunter4' }, loose: 4321)
+shown = JSON.parse(safe.to_json)
+expected = { 'vault' => 'Sealed', 'parcel' => { 'kind' => 'Private' }, 'loose' => nil }
+abort("FAIL a DTO writes write-only newtype variants: #{shown}") unless shown == expected
+kept = Sample.open_chest({ safe: safe })
+abort("FAIL input lost write-only newtype variants: #{kept}") unless kept == 'hunter3/hunter4/4321'
 puts 'PASS'

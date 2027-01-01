@@ -127,6 +127,67 @@ pub fn chain_secrets(chain: Chain) -> String {
     chain.ring.keys.into_iter().map(secrets_of).collect::<Vec<_>>().join(",")
 }
 
+#[derive(Clone, serde::Serialize, serde::Deserialize)]
+pub enum Vault {
+    Open,
+    Sealed(#[serde(skip_serializing)] String),
+    Note(String),
+}
+
+#[derive(Clone, serde::Serialize, serde::Deserialize)]
+#[serde(tag = "kind", content = "data")]
+pub enum Parcel {
+    Empty,
+    Private(#[serde(skip_serializing)] String),
+}
+
+#[derive(Clone, serde::Serialize, serde::Deserialize)]
+#[serde(untagged)]
+pub enum Loose {
+    Hidden(#[serde(skip_serializing)] u32),
+    Text(String),
+}
+
+#[derive(Clone, serde::Serialize, serde::Deserialize)]
+pub struct Safe {
+    pub vault: Vault,
+    pub parcel: Parcel,
+    pub loose: Loose,
+}
+
+#[derive(Clone, serde::Serialize, serde::Deserialize)]
+pub struct Chest {
+    pub safe: Safe,
+}
+
+pub fn open_chest(chest: Chest) -> String {
+    let vault = match chest.safe.vault {
+        Vault::Open => "open".to_string(),
+        Vault::Sealed(secret) | Vault::Note(secret) => secret,
+    };
+    let parcel = match chest.safe.parcel {
+        Parcel::Empty => "empty".to_string(),
+        Parcel::Private(secret) => secret,
+    };
+    let loose = match chest.safe.loose {
+        Loose::Hidden(number) => number.to_string(),
+        Loose::Text(text) => text,
+    };
+    format!("{vault}/{parcel}/{loose}")
+}
+
+pub fn sealed_vault() -> Vault {
+    Vault::Sealed("hunter3".to_string())
+}
+
+pub fn private_parcel() -> Parcel {
+    Parcel::Private("hunter4".to_string())
+}
+
+pub fn hidden_loose() -> Loose {
+    Loose::Hidden(4321)
+}
+
 pub fn describe_body(body: Body) -> String {
     serde_json::to_string(&body).unwrap_or_default()
 }

@@ -139,6 +139,7 @@ fn enum_variant_contexts(
             );
 
             crate::alef_context! {
+                write_only_newtype => is_write_only_newtype(enum_def, variant),
                 name => &variant.name,
                 serde_rename => &variant.serde_rename,
                 fields => &fields,
@@ -268,6 +269,13 @@ pub(crate) fn is_write_only_variant_field(definition: &EnumDef, variant: &EnumVa
         .is_some_and(|fields| fields.contains(&field.name))
 }
 
+/// Whether `variant` is a newtype whose value core never writes. serde honours a conditional skip
+/// on every other field, but not on a newtype variant's. ~keep
+fn is_write_only_newtype(definition: &EnumDef, variant: &EnumVariant) -> bool {
+    matches!(variant.fields.as_slice(), [field] if !field.serde_skip && is_write_only_variant_field(definition, variant, field))
+        && emits_tuple_variant(definition, variant)
+}
+
 fn enum_field_context(
     field: &FieldDef,
     index: usize,
@@ -287,18 +295,23 @@ fn enum_field_context(
     // read without gets a `default`. ~keep
     let write_only = is_write_only_variant_field(definition, variant, field);
     let omittable = field.serde_skip || field.default.as_deref() == Some("/* serde(default) */");
-    let serde_skip = (field.serde_skip || write_only).then(|| {
-        let skip = if write_only {
-            "skip_serializing_if = \"alef_unwritten\""
-        } else {
-            "skip_serializing"
-        };
-        if omittable {
-            format!("{skip}, default")
-        } else {
-            skip.to_string()
-        }
-    });
+    let serde_skip = if is_write_only_newtype(definition, variant) {
+        // `enum_magnus.rs.jinja` writes this variant's unit form itself.
+        omittable.then(|| "default".to_string())
+    } else {
+        (field.serde_skip || write_only).then(|| {
+            let skip = if write_only {
+                "skip_serializing_if = \"alef_unwritten\""
+            } else {
+                "skip_serializing"
+            };
+            if omittable {
+                format!("{skip}, default")
+            } else {
+                skip.to_string()
+            }
+        })
+    };
     crate::alef_context! {
         serde_skip => serde_skip,
         name => &field.name, field_type => field_type_for_serde(field), flatten_newtype => flatten,
