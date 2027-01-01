@@ -1,6 +1,6 @@
 use crate::backends::swift::naming::swift_rust_shim_ident as swift_case_ident;
 use crate::backends::swift::type_map::SwiftMapper;
-use crate::codegen::error_gen::last_error_field_kind;
+use crate::codegen::error_gen::{LastErrorFieldKind, last_error_field_kind};
 use crate::codegen::type_mapper::TypeMapper;
 use crate::core::ir::{ErrorDef, ErrorVariant, FieldDef, MethodDef, PrimitiveType, TypeRef};
 use heck::ToLowerCamelCase;
@@ -73,7 +73,14 @@ fn swift_view(error: &ErrorDef) -> ErrorDef {
             false
         });
         for method in &error.methods {
-            if last_error_field_kind(method).is_none()
+            // Only `retry_after` has a bridge accessor for a delay: another one would make the
+            // conversion drop the variant. ~keep
+            let untransported = match last_error_field_kind(method) {
+                None => true,
+                Some(LastErrorFieldKind::DurationMillis) => method.name != "retry_after",
+                Some(_) => false,
+            };
+            if untransported
                 || variant
                     .fields
                     .iter()

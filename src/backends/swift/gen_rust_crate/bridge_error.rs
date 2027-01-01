@@ -68,13 +68,18 @@ struct PayloadMethod {
 }
 
 /// The introspection methods whose values travel in the payload. `status_code` and `retry_after`
-/// have their own accessors.
+/// have their own accessors; another delay method is not carried.
 fn payload_methods(error: &ErrorDef) -> Vec<PayloadMethod> {
     error
         .methods
         .iter()
-        .filter(|method| !matches!(method.name.as_str(), "status_code" | "retry_after"))
-        .filter(|method| crate::codegen::error_gen::last_error_field_kind(method).is_some())
+        .filter(|method| method.name != "status_code")
+        .filter(|method| {
+            !matches!(
+                crate::codegen::error_gen::last_error_field_kind(method),
+                None | Some(crate::codegen::error_gen::LastErrorFieldKind::DurationMillis)
+            )
+        })
         .map(|method| PayloadMethod {
             key: format!("\"@{}\"", method.name),
             name: crate::codegen::naming::internal_rust_identifier(&method.name),

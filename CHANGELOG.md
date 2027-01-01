@@ -14,6 +14,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   case construction must list them (#1539).
 - **Breaking (Swift):** a synchronous capsule function with a core error type returns a `Result` from the raw
   `RustBridge` call, and throws the typed core error (#1536).
+- **Breaking (Kotlin Android):** the bridge exception constructor the native layer calls takes `isTransient` and
+  `errorType` too; the four-argument form shipped in 1.6.0 is gone. Regenerate the JNI crate and the Kotlin sources
+  together (#1539).
 - **Breaking (Swift):** client-class methods that take an enum, map or list argument, or return an enum, are `throws`
   (#1528).
 

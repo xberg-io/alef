@@ -82,3 +82,35 @@ fn generated_error_properties_return_the_bridged_values_in_swift() {
         .unwrap();
     assert!(run.status.success(), "{}", String::from_utf8_lossy(&run.stderr));
 }
+
+#[test]
+fn a_second_duration_method_keeps_every_variant_in_the_bridge_conversion() {
+    // The extractor keeps only `retry_after`; a second delay method reaches the backend only through a
+    // hand-built IR, and has no bridge accessor. ~keep
+    let mut error = extracted_error();
+    for (name, return_type) in [
+        ("cooldown", TypeRef::Optional(Box::new(TypeRef::Duration))),
+        ("window", TypeRef::Duration),
+    ] {
+        error.methods.push(MethodDef {
+            name: name.to_string(),
+            return_type,
+            ..error.methods[0].clone()
+        });
+    }
+    let api = crate::core::ir::ApiSurface {
+        errors: vec![error.clone()],
+        ..Default::default()
+    };
+    let producer = crate::backends::swift::gen_rust_crate::bridge_error::definition(&api, "sample_core");
+    assert!(
+        !producer.contains("@cooldown") && !producer.contains("@window"),
+        "{producer}"
+    );
+
+    let mut declaration = String::new();
+    emit_errors(&[error], "SampleCore", &mut declaration, &SwiftMapper);
+    for case in ["self = .unit(", "self = .limited(", "self = .flagged("] {
+        assert!(declaration.contains(case), "{case} missing from {declaration}");
+    }
+}
