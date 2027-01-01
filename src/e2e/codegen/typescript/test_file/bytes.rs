@@ -79,6 +79,49 @@ pub(in crate::e2e::codegen::typescript::test_file) fn ts_bytes_value_expression(
     }
 }
 
+/// Swap the Node byte loaders in a rendered web WASM snippet for APIs a browser has.
+///
+/// `web_init` is the snippet's initializer mode. Inline bytes are rewritten whenever a browser can
+/// run the snippet. A file is fetched only when the web build is the package's own entry
+/// (`"import"`): a `"detect"` snippet also runs under Node, where `fetch` cannot read a path. ~keep
+pub(in crate::e2e::codegen::typescript::test_file) fn browser_byte_loading(snippet: String, web_init: &str) -> String {
+    if web_init.is_empty() {
+        return snippet;
+    }
+    let mut snippet = replace_call(&snippet, "Buffer.from(\"", "\", \"base64\")", |base64| {
+        format!("Uint8Array.from(atob(\"{base64}\"), (c) => c.charCodeAt(0))")
+    });
+    snippet = snippet.replace("Buffer.from([", "Uint8Array.from([");
+    if web_init == "import" {
+        snippet = replace_call(
+            &snippet,
+            "await (await import(\"node:fs/promises\")).readFile(\"",
+            "\")",
+            |path| format!("new Uint8Array(await (await fetch(\"{path}\")).arrayBuffer())"),
+        );
+    }
+    snippet
+}
+
+/// Replace every `{open}{argument}{close}` with `replacement(argument)`.
+fn replace_call(text: &str, open: &str, close: &str, replacement: impl Fn(&str) -> String) -> String {
+    let mut parts = text.split(open);
+    let mut result = parts.next().unwrap_or_default().to_owned();
+    for part in parts {
+        match part.split_once(close) {
+            Some((argument, rest)) => {
+                result.push_str(&replacement(argument));
+                result.push_str(rest);
+            }
+            None => {
+                result.push_str(open);
+                result.push_str(part);
+            }
+        }
+    }
+    result
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -123,5 +166,23 @@ mod tests {
         let (expr, needs_await) = ts_bytes_value_expression(&serde_json::json!([72, 105]));
         assert_eq!(expr, "Uint8Array.from([72, 105])");
         assert!(!needs_await);
+    }
+
+    /// alef#1568: a browser has neither `node:fs/promises` nor `Buffer`.
+    #[test]
+    fn a_web_snippet_loads_bytes_with_browser_apis() {
+        let (file, _) = ts_bytes_value_expression(&serde_json::json!("pdf/fake_memo.pdf"));
+        let (inline, _) = ts_bytes_value_expression(&serde_json::json!("aGk="));
+        let snippet = format!("const a = {file};\nconst b = {inline};\nconst c = Buffer.from([1, 2]);\n");
+
+        assert_eq!(
+            browser_byte_loading(snippet.clone(), "import"),
+            "const a = new Uint8Array(await (await fetch(\"pdf/fake_memo.pdf\")).arrayBuffer());\n\
+             const b = Uint8Array.from(atob(\"aGk=\"), (c) => c.charCodeAt(0));\n\
+             const c = Uint8Array.from([1, 2]);\n"
+        );
+        let detect = browser_byte_loading(snippet.clone(), "detect");
+        assert!(detect.contains(&file) && !detect.contains("Buffer"), "{detect}");
+        assert_eq!(browser_byte_loading(snippet.clone(), ""), snippet);
     }
 }
