@@ -1,6 +1,7 @@
 use crate::backends::php::gen_bindings::functions::has_unsupported_static_params;
 use crate::backends::php::gen_bindings::php_types::{
-    enum_aware_php_phpdoc_type, enum_aware_php_type, php_phpdoc_type_fq, php_property_phpdoc, php_type_fq,
+    enum_aware_php_phpdoc_type, enum_aware_php_type, json_text_return, php_phpdoc_type_fq, php_property_phpdoc,
+    php_type_fq,
 };
 use crate::backends::php::gen_bindings::types::{
     enum_constant_entries, flat_field_name, is_labeled_string_enum, is_php_prop_scalar, is_tagged_data_enum,
@@ -403,14 +404,15 @@ pub(super) fn generate_type_stubs(
         for method in non_excluded_methods {
             let method_name = method.name.to_lower_camel_case();
             let is_static = method.receiver.is_none();
-            let return_type = enum_aware_php_type(&method.return_type, &enum_names);
+            let returned = json_text_return(&method.return_type, &untagged_data_enum_names);
+            let return_type = enum_aware_php_type(&returned, &enum_names);
             // `Option`), emit an `@return array<T>` PHPDoc so PHPStan sees the iterable
-            let return_inner = match &method.return_type {
+            let return_inner = match &returned {
                 TypeRef::Optional(inner) => inner.as_ref(),
                 other => other,
             };
             if matches!(return_inner, TypeRef::Vec(_) | TypeRef::Map(_, _)) {
-                let return_phpdoc = php_phpdoc_type_fq(&method.return_type, &namespace);
+                let return_phpdoc = php_phpdoc_type_fq(&returned, &namespace);
                 content.push_str(&format!("    /** @return {return_phpdoc} */\n"));
             }
             let first_optional_idx = method.params.iter().position(|p| p.optional);
@@ -451,8 +453,16 @@ pub(super) fn generate_type_stubs(
     }
 
     for enum_def in &api.enums {
+        // A flat enum's getter returns JSON text for a `Json` or untagged-enum payload. ~keep
+        let mut enum_def = enum_def.clone();
+        for field in enum_def.variants.iter_mut().flat_map(|variant| &mut variant.fields) {
+            if ty_is_or_wraps_json(&field.ty) || ty_references_untagged_data_enum(&field.ty, &untagged_data_enum_names)
+            {
+                field.ty = TypeRef::Json;
+            }
+        }
         content.push_str(&gen_enum_stub(
-            enum_def,
+            &enum_def,
             &enum_names,
             &core_import,
             &configured_features_set,
@@ -488,6 +498,7 @@ pub(super) fn generate_type_stubs(
             } else {
                 std::borrow::Cow::Borrowed(&func.return_type)
             };
+            let stub_return_type = json_text_return(&stub_return_type, &untagged_data_enum_names);
             let return_type = php_type_fq(&stub_return_type, &namespace);
             let return_phpdoc = php_phpdoc_type_fq(&stub_return_type, &namespace);
             let visible_params: Vec<_> = func

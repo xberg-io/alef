@@ -21,7 +21,8 @@ mod methods_entry;
 mod view_caches;
 mod wire_aliases;
 pub(crate) use constructor_init::{php_constructor_param_name, php_property_name};
-use getters::{JSON_TEXT_EXPR, add_php_getter, php_bytes_getter};
+pub(super) use getters::JSON_TEXT_EXPR;
+use getters::{add_php_getter, php_bytes_getter};
 pub(crate) use methods_entry::gen_struct_methods;
 pub(crate) use methods_entry::gen_struct_methods_configured;
 #[allow(unused_imports)]

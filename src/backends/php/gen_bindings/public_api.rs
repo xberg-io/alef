@@ -1,5 +1,7 @@
 use crate::backends::php::gen_bindings::opaque_files::{PhpOpaqueClassEnv, gen_php_opaque_class_file};
-use crate::backends::php::gen_bindings::php_types::{enum_aware_php_phpdoc_type, enum_aware_php_type};
+use crate::backends::php::gen_bindings::php_types::{
+    enum_aware_php_phpdoc_type, enum_aware_php_type, json_text_return,
+};
 use crate::backends::php::gen_bindings::types::{is_tagged_data_enum, is_untagged_data_enum};
 use crate::backends::php::layout::php_class_output_dir;
 use crate::backends::php::naming::php_autoload_namespace;
@@ -94,6 +96,13 @@ pub(super) fn generate_public_api(
         .map(|e| e.name.clone())
         .collect();
 
+    let untagged_data_enum_names: AHashSet<String> = api
+        .enums
+        .iter()
+        .filter(|e| is_untagged_data_enum(e))
+        .map(|e| e.name.clone())
+        .collect();
+
     for func in &api.functions {
         if config.trait_bridge_manages_function(&func.name) {
             continue;
@@ -102,7 +111,8 @@ pub(super) fn generate_public_api(
             continue;
         }
         let method_name = func.name.to_lower_camel_case();
-        let return_php_type = enum_aware_php_type(&func.return_type, &enum_names);
+        let returned = json_text_return(&func.return_type, &untagged_data_enum_names);
+        let return_php_type = enum_aware_php_type(&returned, &enum_names);
 
         let visible_params: Vec<_> = func
             .params
@@ -144,7 +154,7 @@ pub(super) fn generate_public_api(
                 },
             ));
         }
-        let return_phpdoc = enum_aware_php_phpdoc_type(&func.return_type, &enum_names);
+        let return_phpdoc = enum_aware_php_phpdoc_type(&returned, &enum_names);
         content.push_str(&crate::backends::php::template_env::render(
             "php_phpdoc_return_line.jinja",
             crate::alef_context! { return_type => &return_phpdoc },

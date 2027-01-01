@@ -30,6 +30,13 @@ pub(crate) fn php_wrap_return(
     string_enum_names: &ahash::AHashSet<String>,
 ) -> String {
     match return_type {
+        TypeRef::Json => format!("{expr}.to_string()"),
+        TypeRef::Optional(inner) if matches!(inner.as_ref(), TypeRef::Json) => {
+            format!("{expr}.map(|v| v.to_string())")
+        }
+        TypeRef::Vec(inner) if matches!(inner.as_ref(), TypeRef::Json) => {
+            format!("{expr}.into_iter().map(|v| v.to_string()).collect()")
+        }
         TypeRef::Bytes => {
             // A `Bytes` return is a byte payload, not text: `Binary<u8>` writes one zend string
             // and preserves every byte. The previous `from_utf8_lossy` path silently replaced

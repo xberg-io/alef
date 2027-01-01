@@ -56,6 +56,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- PHP and Ruby bindings compile for an `Arc<Mutex<T>>` field of a struct (#1504, #1505).
+- Ruby: a method taking `Arc<dyn Trait>` of a bridged trait accepts a Ruby object; an options-field bridge compiles
+  when the options value is the only argument, is taken by value, or has no serde (#1505).
+- PHP: maps with a unit enum key or value compile, and an entry naming no variant raises. A function or method
+  returning `serde_json::Value` or an untagged enum returns its JSON text, as does the getter of such a data-enum
+  variant field. A method taking a trait object is left out with a warning (#1504).
 - `alef setup` no longer reports a failed install command or before hook as a timeout; a real timeout is still reported
   by the underlying error, and the per-language log lines now include that cause (#1481).
 - `dart:ffi` style: list, map, struct, fieldless enum and byte parameters are marshalled as the C FFI reads them.

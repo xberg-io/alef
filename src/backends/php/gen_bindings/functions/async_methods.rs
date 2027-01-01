@@ -54,7 +54,7 @@ pub(crate) fn gen_async_function_as_static_method(
         .collect();
     let visible_params = promote_default_params(&visible_params, type_sets.default, type_sets.opaque);
     let params = gen_php_function_params(&visible_params, mapper, type_sets.opaque, &AHashSet::new());
-    let return_type = mapper.map_type(&func.return_type);
+    let return_type = mapper.return_type(&func.return_type);
     let json_wrap = func.error_type.is_none() && has_fallible_param(func, &type_sets);
     let mut return_annotation = mapper.wrap_return(&return_type, func.error_type.is_some() || json_wrap);
     if is_php_bytes_return(&func.return_type) {
@@ -234,7 +234,7 @@ pub(crate) fn gen_async_instance_method(
     let json_string_enum_names = &mapper.json_string_enum_names;
     let empty_bridges = AHashSet::new();
     let params = gen_php_function_params(&method.params, mapper, opaque_types, &empty_bridges);
-    let return_type = mapper.map_type(&method.return_type);
+    let return_type = mapper.return_type(&method.return_type);
     let adapter_key = format!("{type_name}.{}", method.name);
     let json_wrap =
         method.error_type.is_none() && has_json_param(&method.params) && !adapter_bodies.contains_key(&adapter_key);

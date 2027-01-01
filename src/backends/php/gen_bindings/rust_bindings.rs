@@ -81,7 +81,11 @@ pub(super) fn generate_bindings(api: &ApiSurface, config: &ResolvedCrateConfig) 
         enum_names: enum_names.clone(),
         data_enum_names: data_enum_names.clone(),
         untagged_data_enum_names: untagged_data_enum_names.clone(),
-        json_string_enum_names: json_string_enum_names.clone(),
+        // Only return wrapping reads this set, and an untagged enum also returns its JSON text. ~keep
+        json_string_enum_names: json_string_enum_names
+            .union(&untagged_data_enum_names)
+            .cloned()
+            .collect(),
         debug_enum_names,
     };
     let default_types: AHashSet<String> = api
