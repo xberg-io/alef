@@ -1,3 +1,8 @@
+{% if unit_wire_value %}
+func (v {{ variant_struct_name }}) MarshalJSON() ([]byte, error) {
+	return json.Marshal("{{ unit_wire_value }}")
+}
+{% else %}
 func (v {{ variant_struct_name }}) MarshalJSON() ([]byte, error) {
 	return json.Marshal(v.Value)
 }
@@ -5,3 +10,4 @@ func (v {{ variant_struct_name }}) MarshalJSON() ([]byte, error) {
 func (v *{{ variant_struct_name }}) UnmarshalJSON(data []byte) error {
 	return json.Unmarshal(data, &v.Value)
 }
+{% endif %}

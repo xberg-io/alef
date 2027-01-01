@@ -1,5 +1,6 @@
 mod config_options;
 mod enums;
+mod external_tagging;
 mod field_shape;
 mod helpers;
 mod mapping;

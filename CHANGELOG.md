@@ -91,6 +91,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Go: a unit variant of an externally tagged data enum is marshalled as its name instead of `{"Variant":{}}`, which
+  serde rejects, and `Unmarshal{Enum}` decodes that form (#1511).
 - **Breaking** (Elixir): the error introspection functions, such as `error_status_code` and `error_is_transient`,
   return the values of the Rust error. They ignored their argument and returned `0`, `false` or `""` (#1533). They now
   take the exception struct instead of a message string, their NIFs are removed, and the exception struct gains a field
