@@ -9,7 +9,7 @@ fn config_param() -> ParamDef {
     }
 }
 
-fn configs_param() -> ParamDef {
+pub(super) fn configs_param() -> ParamDef {
     ParamDef {
         name: "configs".to_string(),
         ty: TypeRef::Vec(Box::new(TypeRef::Named("Config".to_string()))),
@@ -141,7 +141,7 @@ fn config_registry_type() -> TypeDef {
     }
 }
 
-fn free_function(name: &str, parameter: ParamDef, is_async: bool) -> FunctionDef {
+pub(super) fn free_function(name: &str, parameter: ParamDef, is_async: bool) -> FunctionDef {
     FunctionDef {
         name: name.to_string(),
         rust_path: format!("my_lib::{name}"),
@@ -192,16 +192,11 @@ pub(super) fn config_marshalling_api_surface() -> ApiSurface {
         methods: vec![config_validate_method()],
         ..Default::default()
     };
-    let mut mutable_configs = configs_param();
-    mutable_configs.is_ref = true;
-    mutable_configs.is_mut = true;
     let mut api = test_api();
     api.types = vec![config_type, config_builder_type(), config_registry_type()];
     api.functions = vec![
         free_function("build", config_param(), false),
         free_function("build_async", config_param(), true),
-        free_function("mutate_configs", mutable_configs.clone(), false),
-        free_function("mutate_configs_async", mutable_configs, true),
         merge_function(),
     ];
     api

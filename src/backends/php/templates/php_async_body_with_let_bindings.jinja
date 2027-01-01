@@ -1,3 +1,2 @@
-{% if fallible %}{{ let_bindings }}let result = WORKER_RUNTIME.block_on(async { Ok::<_, ext_php_rs::exception::PhpException>({{ core_call }}.await) })?;
-    Ok({{ result_wrap }}){% else %}{{ let_bindings }}let result = WORKER_RUNTIME.block_on(async { {{ core_call }}.await });
-    {{ result_wrap }}{% endif %}
+{{ let_bindings }}let result = WORKER_RUNTIME.block_on(async { {{ core_call }}.await })?;
+    {% if fallible %}Ok({{ result_wrap }}){% else %}{{ result_wrap }}{% endif %}

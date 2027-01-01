@@ -66,10 +66,10 @@ pub(crate) fn gradle_build_task(lang: Language, release: bool) -> &'static str {
 
 /// Return the default build configuration for a language.
 ///
-/// The `output_dir` is the package directory where scaffolded files live
-/// (e.g. `packages/python`). The `crate_name` is the name of the core crate
-/// (e.g. `my-lib`). Both are substituted into command templates. `ctx`
-/// provides tool selection and run_wrapper.
+/// The `output_dir` is the package directory where scaffolded files live (e.g. `packages/python`),
+/// or the binding crate's directory for PHP, Ruby and R. The `crate_name` is the name of the core
+/// crate (e.g. `my-lib`). Both are substituted into command templates. `ctx` provides tool selection
+/// and run_wrapper.
 pub(crate) fn default_build_config(
     lang: Language,
     output_dir: &str,
@@ -83,13 +83,10 @@ pub(crate) fn default_build_config(
         Language::Node => commands::node_config(crate_name),
         Language::Wasm => commands::wasm_config(crate_name),
         Language::Go => commands::go_config(&output_dir, ctx),
-        Language::Ruby => commands::ruby_config(crate_name),
-        Language::Php => commands::php_config(crate_name),
-        Language::Ffi => commands::ffi_config(&output_dir),
+        Language::Ffi | Language::Php | Language::Ruby | Language::R => commands::cargo_manifest_config(&output_dir),
         Language::Java => commands::java_config(&output_dir, ctx),
         Language::Csharp => commands::csharp_config(&output_dir, ctx),
         Language::Elixir => commands::elixir_config(&output_dir),
-        Language::R => commands::r_config(crate_name),
         Language::Kotlin => commands::kotlin_config(lang, &output_dir, ctx),
         Language::KotlinAndroid => commands::kotlin_android_config(lang, &output_dir, ctx),
         Language::Swift => commands::swift_config(&output_dir, ctx),
@@ -376,27 +373,6 @@ mod tests {
             .collect();
 
         assert_eq!(argv, ["cargo", "build", "--manifest-path", "packages/ffi/Cargo.toml"]);
-    }
-
-    #[test]
-    fn ruby_uses_cargo_build_rb() {
-        let c = cfg(Language::Ruby, "packages/ruby", "my-lib");
-        let build = c.build.unwrap().commands().join(" ");
-        assert!(build.contains("cargo build -p my-lib-rb"));
-    }
-
-    #[test]
-    fn php_uses_cargo_build_php() {
-        let c = cfg(Language::Php, "packages/php", "my-lib");
-        let build = c.build.unwrap().commands().join(" ");
-        assert!(build.contains("cargo build -p my-lib-php"));
-    }
-
-    #[test]
-    fn r_uses_cargo_build_r() {
-        let c = cfg(Language::R, "packages/r", "my-lib");
-        let build = c.build.unwrap().commands().join(" ");
-        assert!(build.contains("cargo build -p my-lib-r"));
     }
 
     #[test]

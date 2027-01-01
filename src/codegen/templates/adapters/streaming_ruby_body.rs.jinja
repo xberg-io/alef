@@ -1,5 +1,5 @@
 use futures_util::StreamExt;
-    {{ bindings_block }}alef_magnus_runtime().block_on(async {
+    {{ bindings_block }}alef_magnus_runtime()?.block_on(async {
         let stream = {{ core_call }}.await
             .map_err(alef_magnus_err)?;
         let chunks: Vec<{{ item_type }}> = stream

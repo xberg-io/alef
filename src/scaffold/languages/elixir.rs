@@ -20,7 +20,7 @@ use std::path::PathBuf;
 /// which a `[crates.output] elixir = "..."` override can point somewhere this formula's `nif_name`
 /// segment does not appear under at all. ~keep
 pub(crate) fn elixir_native_crate_dir(config: &ResolvedCrateConfig) -> String {
-    let nif_name = format!("{}_nif", config.elixir_app_name());
+    let nif_name = config.elixir_nif_crate_name();
     let pkg_dir = config.package_dir(Language::Elixir);
     format!("{pkg_dir}/native/{nif_name}")
 }
@@ -39,8 +39,7 @@ pub(crate) fn scaffold_elixir_cargo(
 ) -> anyhow::Result<Vec<GeneratedFile>> {
     let versions = ManagedVersions::new(config, Language::Elixir);
     let meta = scaffold_meta(config);
-    let app_name = config.elixir_app_name();
-    let nif_name = format!("{app_name}_nif");
+    let nif_name = config.elixir_nif_crate_name();
     let version = &api.version;
     let core_crate_dir = config.core_crate_dir();
     let native_crate_dir = elixir_native_crate_dir(config);
@@ -318,7 +317,7 @@ pub(crate) fn scaffold_elixir(api: &ApiSurface, config: &ResolvedCrateConfig) ->
     let versions = ManagedVersions::new(config, Language::Elixir);
     let meta = scaffold_meta(config);
     let app_name = config.elixir_app_name();
-    let nif_name = format!("{app_name}_nif");
+    let nif_name = config.elixir_nif_crate_name();
     let version = &api.version;
     let pkg_dir = config.package_dir(Language::Elixir);
     let nif_targets = elixir_nif_targets(config).join(" ");
@@ -364,7 +363,7 @@ pub(crate) fn scaffold_elixir(api: &ApiSurface, config: &ResolvedCrateConfig) ->
         .join("\n");
     let rustler_crates_block = format!(
         "rustler_crates: [\n        {nif_atom}: [\n          mode: :release,\n          targets: [\n{targets_lines}\n          ]\n        ]\n      ],",
-        nif_atom = format_args!("{app_name}_nif"),
+        nif_atom = config.elixir_nif_crate_name(),
     );
 
     let lib_has_files_on_disk = {

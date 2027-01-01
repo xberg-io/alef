@@ -59,7 +59,7 @@ mod unimplemented_test_backend_tests {
     /// regardless of `trait_bridges` config.
     #[test]
     fn languages_without_a_real_emitter_panic_through_the_dispatcher() {
-        for language in ["gleam", "brew", "php_ext", "homebrew", "kotlin", "not-a-real-language"] {
+        for language in ["gleam", "brew", "php_ext", "homebrew", "not-a-real-language"] {
             let bridge = registered_bridge();
             let fixture = sample_fixture();
             let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {

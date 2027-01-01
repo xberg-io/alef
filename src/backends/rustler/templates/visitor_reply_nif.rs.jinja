@@ -1,6 +1,6 @@
 #[rustler::nif]
 pub fn visitor_reply(ref_id: u64, result: Option<String>) {
-    if let Some(tx) = VISITOR_CHANNELS.lock().unwrap().get(&ref_id) {
+    if let Some(tx) = VISITOR_CHANNELS.lock().unwrap_or_else(std::sync::PoisonError::into_inner).get(&ref_id) {
         let _ = tx.send(result);
     }
 }

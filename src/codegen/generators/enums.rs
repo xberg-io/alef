@@ -740,6 +740,7 @@ pub fn gen_enum(enum_def: &EnumDef, cfg: &RustBindingConfig, configured_features
                 .clone()
                 .unwrap_or_else(|| apply_rename_all(&v.name, serde_rename_all));
             crate::alef_context! {
+                cfg => crate::codegen::cfg_variants::host_variant_cfg(v, is_host_enum),
                 name => v.name.clone(),
                 idx => idx,
                 default_attr => default_attrs.get(&idx).cloned().unwrap_or_default(),

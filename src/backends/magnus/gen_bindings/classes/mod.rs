@@ -8,6 +8,7 @@ use crate::core::config::TraitBridgeConfig;
 use crate::core::ir::{FieldDef, MethodDef, ReceiverKind, TypeDef, TypeRef};
 use ahash::AHashSet;
 
+use crate::backends::magnus::gen_bindings::required_params::require_promoted;
 use crate::backends::magnus::trait_bridge::method_params::BridgedTraits;
 use crate::backends::magnus::type_map::MagnusMapper;
 
@@ -221,6 +222,37 @@ fn build_method_preamble(
     out
 }
 
+/// The serde attribute keeping a field core never serializes out of `to_json`.
+///
+/// The binding adds `default` only where core's own input may omit the field, or core ignores it:
+/// a required write-only field stays required. A field with a timeout default already has its one
+/// `default`, and serde refuses a second. ~keep
+fn unwritten_field_attribute(typ: &TypeDef, field: &FieldDef) -> Option<String> {
+    let write_only = typ.serde_deserialization.write_only_fields.contains(&field.name);
+    if !field.serde_skip && !write_only {
+        return None;
+    }
+    let skip = if write_only {
+        "skip_serializing_if = \"alef_unwritten\""
+    } else {
+        "skip_serializing"
+    };
+    let omittable = field.serde_skip || field.default.as_deref() == Some("/* serde(default) */");
+    if omittable && !typ.has_default && !super::field_wants_default_timeout(field) {
+        Some(format!("{skip}, default"))
+    } else {
+        Some(skip.to_string())
+    }
+}
+
+/// Whether a DTO class gets a `to_json` of its own. Without one, a DTO held by a `Data` variant
+/// serializes as its inspect string. A field or method of that name wins.
+pub(super) fn defines_to_json(typ: &TypeDef) -> bool {
+    !typ.is_opaque
+        && typ.fields.iter().all(|field| field.name != "to_json")
+        && typ.methods.iter().all(|method| method.name != "to_json")
+}
+
 /// Generate a Magnus-wrapped struct definition using the shared TypeMapper.
 ///
 /// `delegate_deserialize` must only be true when the caller has already confirmed (via the same
@@ -279,6 +311,7 @@ pub(super) fn gen_struct(
             );
             crate::alef_context! {
                 serde_rename => (wire_name != field.name).then(|| format!("{wire_name:?}")),
+                serde_skip => unwritten_field_attribute(typ, field),
                 name => &field.name,
                 field_type => &field_type,
                 wants_default_timeout => wants_default_timeout,
@@ -318,6 +351,7 @@ pub(super) fn gen_struct(
             has_default => typ.has_default,
             generates_default => generates_default,
             delegate_deserialize => delegate_deserialize,
+            defines_to_json => defines_to_json(typ),
             has_sensitive => filtered_fields.iter().any(|field| field.sensitive),
             cfg => typ_cfg,
         },
@@ -522,19 +556,19 @@ fn gen_instance_method(
     use crate::codegen::shared;
     let params = function_params(&method.params, &|ty| magnus_param_signature_type(ty, mapper));
     let return_type = crate::backends::magnus::type_map::exposed_type(&method.return_type);
-    let return_annotation = mapper.wrap_return(&return_type, method.error_type.is_some());
+    let mut return_annotation = mapper.wrap_return(&return_type, method.error_type.is_some());
 
     let can_delegate = !method.sanitized
         && method
             .params
             .iter()
-            .all(|p| !p.sanitized && generators::is_simple_non_opaque_param(&p.ty))
+            .all(|p| !p.sanitized && generators::is_simple_non_opaque_binding_param(p))
         && shared::is_delegatable_return(&method.return_type);
 
     let needs_mut_receiver = method.receiver == Some(ReceiverKind::RefMut);
 
     let body = if can_delegate {
-        let call_args = generators::gen_call_args(&method.params, opaque_types);
+        let call_args = generators::gen_call_args_no_promote(&method.params, opaque_types);
         let parameter_conversions = crate::backends::magnus::type_map::bytes_params_preamble(&method.params);
         let field_conversions = if needs_mut_receiver {
             generators::gen_lossy_binding_to_core_fields_mut(typ, core_import, false, opaque_types, false, false, &[])
@@ -550,19 +584,37 @@ fn gen_instance_method(
             format!("alef_magnus_run_without_gvl(move || {core_call})")
         };
         let result_wrap = non_opaque_method_result_wrap(method);
+        let unwrapped =
+            |expr: &str| generators::binding_helpers::apply_return_newtype_unwrap(expr, &method.return_newtype_wrapper);
         if method.error_type.is_some() {
             let ok = super::method_result_wrap::method_bytes_result(method, "result")
-                .unwrap_or_else(|| format!("result{result_wrap}"));
+                .unwrap_or_else(|| format!("{}{result_wrap}", unwrapped("result")));
             format!(
                 "{parameter_conversions}{field_conversions}let result = {core_call}.map_err(alef_magnus_err)?;\n        Ok({ok})"
             )
         } else if let Some(bytes) = super::method_result_wrap::method_bytes_result(method, &format!("({core_call})")) {
             format!("{parameter_conversions}{field_conversions}{bytes}")
         } else {
-            format!("{parameter_conversions}{field_conversions}{core_call}{result_wrap}")
+            format!(
+                "{parameter_conversions}{field_conversions}{}{result_wrap}",
+                unwrapped(&core_call)
+            )
         }
     } else {
         gen_magnus_unimplemented_body(&method.return_type, &method.name, method.error_type.is_some())
+    };
+    let require = if can_delegate {
+        require_promoted(&method.params, |_| false)
+    } else {
+        String::new()
+    };
+    let body = if require.is_empty() {
+        body
+    } else if method.error_type.is_some() {
+        format!("{require}{body}")
+    } else {
+        return_annotation = mapper.wrap_return(&return_type, true);
+        format!("{require}Ok({{\n        {body}\n        }})")
     };
     let self_recv = if needs_mut_receiver { "&mut self" } else { "&self" };
     // See `gen_opaque_instance_method` for why the gate is re-emitted rather than filtered. ~keep
@@ -603,19 +655,23 @@ fn gen_async_instance_method(
         && method
             .params
             .iter()
-            .all(|p| !p.sanitized && generators::is_simple_non_opaque_param(&p.ty))
+            .all(|p| !p.sanitized && generators::is_simple_non_opaque_binding_param(p))
         && shared::is_delegatable_return(&method.return_type);
 
     let body = if can_delegate {
-        let call_args = generators::gen_call_args(&method.params, opaque_types);
+        let call_args = generators::gen_call_args_no_promote(&method.params, opaque_types);
         let parameter_conversions = crate::backends::magnus::type_map::bytes_params_preamble(&method.params);
         let field_conversions =
             generators::gen_lossy_binding_to_core_fields(typ, core_import, false, opaque_types, false, false, &[]);
         let result_wrap = non_opaque_method_result_wrap(method);
-        let ok = super::method_result_wrap::method_bytes_result(method, "result")
-            .unwrap_or_else(|| format!("result{result_wrap}"));
+        let ok = super::method_result_wrap::method_bytes_result(method, "result").unwrap_or_else(|| {
+            let unwrapped =
+                generators::binding_helpers::apply_return_newtype_unwrap("result", &method.return_newtype_wrapper);
+            format!("{unwrapped}{result_wrap}")
+        });
+        let require = require_promoted(&method.params, |_| false);
         let result = format!(
-            "{parameter_conversions}{field_conversions}let result = alef_magnus_block_on(move || alef_magnus_runtime().block_on(async {{ core_self.{name}({call_args}).await }}))?;\n        ",
+            "{require}{parameter_conversions}{field_conversions}let alef_runtime = alef_magnus_runtime()?;\n        let result = alef_magnus_block_on(move || alef_runtime.block_on(async {{ core_self.{name}({call_args}).await }}))?;\n        ",
             name = method.name
         );
         let unwrap_error = if method.error_type.is_some() {
@@ -647,10 +703,10 @@ mod opaque_methods;
 
 #[cfg(test)]
 pub(super) use gen_enum::gen_enum;
-pub(crate) use gen_enum::is_native_payload_enum;
 pub(super) use gen_enum::{
     data_enum_variant_constructor_registrations, gen_data_enum_variant_constructors, gen_enum_with_module,
 };
+pub(crate) use gen_enum::{is_native_payload_enum, is_write_only_variant_field, variant_field_wire_name};
 
 /// Generate a From impl for binding → core conversion that excludes thread-unsafe fields.
 ///

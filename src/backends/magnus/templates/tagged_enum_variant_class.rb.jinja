@@ -3,7 +3,7 @@
 {% endif %}    include {{ class_name }}
     extend T::Sig
 
-{{ field_accessors }}{{ predicate_methods }}    # @param hash [Hash] deserialized from the native extension
+{{ field_accessors }}{{ predicate_methods }}{{ to_json_method }}    # @param hash [Hash] deserialized from the native extension
     # @return [self]
     sig { params(hash: T::Hash[T.untyped, T.untyped]).returns(T.attached_class) }
     def self.from_hash(hash)

@@ -125,7 +125,7 @@ pub(crate) fn map_values_argument(p: &ParamDef, value: &str, promoted: bool) -> 
 
 /// The argument a map parameter bound as `name` passes to the core, where the binding parameter holds
 /// binding values: values the core declares differently are converted, and so is the map itself.
-/// `None` for a parameter that is not a map, and for one no temporary can stand in for.
+/// `None` for a parameter that is not a map. Writes through `&mut` stay in the temporary.
 pub(crate) fn map_argument(p: &ParamDef, name: &str, json_as_text: bool) -> Option<String> {
     if map_holds_named(&p.ty) {
         let mut named = p.clone();
@@ -139,9 +139,6 @@ pub(crate) fn map_argument(p: &ParamDef, name: &str, json_as_text: bool) -> Opti
 /// map with serde: only the container and its keys change.
 pub(crate) fn decoded_map_argument(p: &ParamDef, name: &str, json_as_text: bool) -> Option<String> {
     if !matches!(p.ty, TypeRef::Map(_, _)) || p.sanitized || p.newtype_wrapper.is_some() {
-        return None;
-    }
-    if p.is_mut && rebuilds_map(p, json_as_text) {
         return None;
     }
     let mut named = p.clone();
@@ -486,6 +483,15 @@ pub fn gen_call_args_with_let_bindings_json_str(params: &[ParamDef], opaque_type
     gen_call_args_with_let_bindings_json_str_vec(params, opaque_types).join(", ")
 }
 
+/// [`gen_call_args_with_let_bindings_json_str`] without optional-parameter promotion, for a caller
+/// that has already unwrapped the promoted parameters.
+pub fn gen_call_args_with_let_bindings_json_str_no_promote(
+    params: &[ParamDef],
+    opaque_types: &AHashSet<String>,
+) -> String {
+    gen_call_args_with_let_bindings_inner(params, opaque_types, true, false, false, false).join(", ")
+}
+
 /// Per-parameter form of [`gen_call_args_with_let_bindings_json_str`]. Use this when each
 /// expression must be paired with its source param (e.g. struct-literal field inits) so there is no
 /// need to re-split a comma-joined string.
@@ -713,7 +719,7 @@ fn gen_call_args_with_let_bindings_inner(
 /// Like `gen_call_args_with_let_bindings` but additionally handles opaque Named params that are
 /// mutex-wrapped and passed as `&mut` (i.e. `is_ref=true && is_mut=true`).
 ///
-/// For such params the call argument must be `&mut *{name}.inner.lock().unwrap()` rather than
+/// For such params the call argument must be `&mut *{name}.inner.lock().unwrap_or_else(std::sync::PoisonError::into_inner)` rather than
 /// the plain `&{name}.inner` emitted by the base function.
 pub fn gen_call_args_with_let_bindings_mutex(
     params: &[ParamDef],
@@ -808,7 +814,10 @@ fn gen_call_args_with_let_bindings_mutex_inner(
             && !p.optional
         {
             let old_expr = format!("&{}.inner", p.name);
-            let new_expr = format!("&mut *{}.inner.lock().unwrap()", p.name);
+            let new_expr = format!(
+                "&mut *{}.inner.lock().unwrap_or_else(std::sync::PoisonError::into_inner)",
+                p.name
+            );
             patched = patched.replace(&old_expr, &new_expr);
         }
     }
@@ -892,7 +901,10 @@ mod tests {
         }
         let mut written = map(TypeRef::String, true, false, true);
         written.is_mut = true;
-        assert_eq!(map_argument(&written, "extra", true), None);
+        assert_eq!(
+            map_argument(&written, "extra", true).as_deref(),
+            Some("&mut extra.into_iter().collect()")
+        );
     }
 
     #[test]

@@ -169,6 +169,7 @@ pub(crate) fn gen_facade_class(
 
         if let Some(register_fn) = &bridge.register_fn {
             let java_register_fn = to_java_name(register_fn);
+            let bridge_method = super::trait_bridge_naming::register_method_name(&trait_pascal);
             if !api_function_names.contains(&java_register_fn) {
                 let trait_ident = format!("I{}", trait_pascal);
                 // Only a plugin bridge can ask the implementation for its name. ~keep
@@ -183,7 +184,7 @@ pub(crate) fn gen_facade_class(
                     name_param,
                     raw_class,
                     bridge_class,
-                    java_register_fn,
+                    bridge_method,
                     name_arg,
                     raw_class
                 );
@@ -193,10 +194,11 @@ pub(crate) fn gen_facade_class(
 
         if let Some(unregister_fn) = &bridge.unregister_fn {
             let java_unregister_fn = to_java_name(unregister_fn);
+            let bridge_method = super::trait_bridge_naming::unregister_method_name(&trait_pascal);
             if !api_function_names.contains(&java_unregister_fn) {
                 let method_code = format!(
                     "    public static void {}(final String name) throws {}Exception {{\n        try {{\n            {}.{}(name);\n        }} catch (Exception e) {{\n            throw new {}Exception(e.getMessage(), e);\n        }}\n    }}\n\n",
-                    java_unregister_fn, raw_class, bridge_class, java_unregister_fn, raw_class
+                    java_unregister_fn, raw_class, bridge_class, bridge_method, raw_class
                 );
                 trait_bridge_wrappers.push_str(&method_code);
             }

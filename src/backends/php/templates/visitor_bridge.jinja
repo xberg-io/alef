@@ -1,0 +1,83 @@
+/// A PHP visitor. It holds the token of the object, which stays on its request thread.
+#[derive(Clone, Debug)]
+pub struct {{ struct_name }} {
+    inner: std::sync::Arc<crate::callbacks::HostRef>,
+}
+
+impl {{ struct_name }} {
+    pub fn new(php_obj: &mut ext_php_rs::types::ZendObject) -> Self {
+        let inner = crate::callbacks::HostRef::retain(php_obj, &[{% for name in method_names %}"{{ name }}", {% endfor %}]);
+        Self {
+            inner: std::sync::Arc::new(inner),
+        }
+    }
+
+    /// The result a callback returned: a case name, or `[case_name => payload]`.
+    fn result(value: &ext_php_rs::types::Zval) -> {{ result_path }} {
+        if let Some(text) = value.string() {
+            return match text.as_str() {
+{% for variant in unit_variants %}
+{% if variant.cfg %}
+                #[cfg({{ variant.cfg }})]
+{% endif %}
+                "{{ variant.wire_name }}" => {{ result_path }}::{{ variant.name }},
+{% endfor %}
+                _ => {{ unknown_string_expr }},
+            };
+        }
+{% if payload_variants %}
+        if let Some(array) = value.array() {
+{% for variant in payload_variants %}
+{% if variant.cfg %}
+            #[cfg({{ variant.cfg }})]
+{% endif %}
+            if let Some(text) = array.get("{{ variant.wire_name }}").and_then(ext_php_rs::types::Zval::string) {
+                return {{ result_path }}::{{ variant.name }}(text);
+            }
+{% endfor %}
+        }
+{% endif %}
+        {{ result_path }}::{{ default_variant }}
+    }
+
+    /// Replace each `{name}` in a returned payload with that argument of the callback.
+    fn fill(result: {{ result_path }}, values: &[(&str, String)]) -> {{ result_path }} {
+        match result {
+{% for variant in payload_variants %}
+{% if variant.cfg %}
+            #[cfg({{ variant.cfg }})]
+{% endif %}
+            {{ result_path }}::{{ variant.name }}(mut payload) => {
+                for (name, value) in values {
+                    payload = payload.replace(&format!("{% raw %}{{{}}}{% endraw %}", name), value);
+                }
+                {{ result_path }}::{{ variant.name }}(payload)
+            }
+{% endfor %}
+            result => result,
+        }
+    }
+}
+
+impl {{ trait_path }} for {{ struct_name }} {
+{% for method in methods %}
+    fn {{ method.name }}(&mut self{% for param in method.signature %}, {{ param }}{% endfor %}) -> {{ result_path }} {
+        if !self.inner.has("{{ method.name }}") {
+            return {{ result_path }}::{{ default_variant }};
+        }
+        let values = [{% for entry in method.template_values %}("{{ entry.key }}", {{ entry.value }}), {% endfor %}];
+        match self.inner.call(
+            "{{ method.name }}",
+            false,
+            vec![{% for arg in method.args %}{{ arg }}, {% endfor %}],
+            |value: &ext_php_rs::types::Zval| Some(Self::result(value)),
+        ) {
+            Ok(result) => Self::fill(result, &values),
+            Err(error) => {
+                tracing::warn!(visitor = "{{ struct_name }}", method = "{{ method.name }}", %error, "PHP callback failed; returning the default");
+                {{ result_path }}::{{ default_variant }}
+            }
+        }
+    }
+{% endfor %}
+}

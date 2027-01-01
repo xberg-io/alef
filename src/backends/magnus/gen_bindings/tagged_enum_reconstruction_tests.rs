@@ -125,7 +125,7 @@ fn runtime_source(api: &ApiSurface, config: &ResolvedCrateConfig) -> String {
         let keep = match &item {
             syn::Item::Struct(item) => item.ident == "Payload" || item.ident == "AlefCachedValue",
             syn::Item::Enum(_) => true,
-            syn::Item::Fn(item) => item.sig.ident == "json_to_ruby",
+            syn::Item::Fn(item) => item.sig.ident == "json_to_ruby" || item.sig.ident == "alef_input_json",
             syn::Item::Impl(item) => match &item.trait_ {
                 Some((path, _)) => {
                     let name = &path.segments.last().unwrap().ident;

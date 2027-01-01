@@ -1,4 +1,12 @@
 #[php_function]
-pub fn {{ clear_fn }}() -> ext_php_rs::prelude::PhpResult<()> {
+pub fn {{ function }}() -> ext_php_rs::prelude::PhpResult<()> {
+{% if callbacks %}
+    let _registering = crate::callbacks::Registering::enter("{{ function }}")?;
+    let cleared = crate::callbacks::alef_call!({{ host_path }}());
+    cleared.map_err(|e| ext_php_rs::exception::PhpException::from_message(format!("{}", e)))?;
+    crate::callbacks::forget_registration("{{ trait_name }}", None);
+    Ok(())
+{% else %}
     {{ host_path }}().map_err(|e| ext_php_rs::exception::PhpException::from_message(format!("{}", e)))
+{% endif %}
 }

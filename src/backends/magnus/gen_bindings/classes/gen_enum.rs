@@ -118,6 +118,7 @@ fn enum_variant_contexts(
     enum_def: &EnumDef,
     declared_variants: &[&EnumVariant],
     types: &[crate::core::ir::TypeDef],
+    is_host_enum: bool,
 ) -> Vec<minijinja::Value> {
     declared_variants
         .iter()
@@ -139,7 +140,9 @@ fn enum_variant_contexts(
             );
 
             crate::alef_context! {
+                write_only_newtype => is_write_only_newtype(enum_def, variant),
                 name => &variant.name,
+                cfg => crate::codegen::cfg_variants::host_variant_cfg(variant, is_host_enum),
                 serde_rename => &variant.serde_rename,
                 fields => &fields,
                 is_tuple => variant.is_tuple,
@@ -169,19 +172,39 @@ pub fn gen_enum_with_module(
         declared_enum_variants(enum_def, is_host_enum, configured_features_set.as_ref());
 
     let has_data = declared_variants.iter().any(|v| !v.fields.is_empty());
-    let first_variant = declared_variants.first().map(|v| v.name.as_str()).unwrap_or("Default");
 
-    // Find the declared variant marked with #[default], or fall back to the first declared
-    // variant -- never a variant this declaration itself dropped as unreachable.
-    let default = declared_variants
+    // The declared variant marked with #[default], or the first declared one -- never a variant
+    // this declaration itself dropped as unreachable. A build without its feature takes the next.
+    let preferred = declared_variants
         .iter()
         .find(|v| v.is_default)
         .or(declared_variants.first());
-    let default_variant = default.map(|v| v.name.as_str()).unwrap_or(first_variant);
+    let candidates: Vec<(&EnumVariant, Option<&str>)> = preferred
+        .into_iter()
+        .chain(
+            declared_variants
+                .iter()
+                .filter(|v| preferred.is_some_and(|preferred| preferred.name != v.name)),
+        )
+        .map(|&variant| {
+            (
+                variant,
+                crate::codegen::cfg_variants::host_variant_cfg(variant, is_host_enum),
+            )
+        })
+        .collect();
+    let defaults: Vec<minijinja::Value> = crate::codegen::cfg_variants::default_cascade(&candidates)
+        .into_iter()
+        .map(|(variant, cfg)| {
+            crate::alef_context! {
+                name => &variant.name,
+                payload => first_variant_default_literal(enum_def, Some(&variant), has_data),
+                cfg => cfg,
+            }
+        })
+        .collect();
 
-    let first_variant_default = first_variant_default_literal(enum_def, default, has_data);
-
-    let variants = enum_variant_contexts(enum_def, &declared_variants, types);
+    let variants = enum_variant_contexts(enum_def, &declared_variants, types, is_host_enum);
 
     let has_sensitive = crate::codegen::generators::enum_has_sensitive_representation(enum_def);
     // The core-to-binding catch-all arm is `Default::default()`, so it needs the impl even when
@@ -207,9 +230,7 @@ pub fn gen_enum_with_module(
             serde_untagged => enum_def.serde_untagged,
             serde_rename_all => &enum_def.serde_rename_all,
             variants => &variants,
-            first_variant => first_variant,
-            default_variant => default_variant,
-            first_variant_default => &first_variant_default,
+            defaults => defaults,
             has_sensitive => has_sensitive,
         },
     );
@@ -238,6 +259,43 @@ fn emits_tuple_variant(enum_def: &EnumDef, variant: &crate::core::ir::EnumVarian
     crate::codegen::conversions::helpers::variant_emits_tuple_form(enum_def, variant)
 }
 
+/// The wire name serde attributes give a struct-form field, `None` when they give it none.
+fn explicit_field_wire_name(field: &FieldDef, variant: &EnumVariant, definition: &EnumDef) -> Option<String> {
+    let inherited = (!variant.is_tuple)
+        .then_some(definition.rename_all_fields.as_deref())
+        .flatten();
+    (field.serde_rename.is_some() || inherited.is_some())
+        .then(|| crate::codegen::naming::wire_field_name(&field.name, field.serde_rename.as_deref(), inherited))
+}
+
+/// The key the generated enum's serde reader expects for a struct-form variant field. The Ruby
+/// variant classes serialize with it, so both sides spell it from one place.
+pub(crate) fn variant_field_wire_name(
+    field: &FieldDef,
+    index: usize,
+    variant: &EnumVariant,
+    definition: &EnumDef,
+) -> String {
+    explicit_field_wire_name(field, variant, definition)
+        .or_else(|| positional_field_serde_rename(field, index, &variant.name, variant.fields.len()))
+        .unwrap_or_else(|| field.name.clone())
+}
+
+/// Whether core reads `field` of `variant` and never writes it.
+pub(crate) fn is_write_only_variant_field(definition: &EnumDef, variant: &EnumVariant, field: &FieldDef) -> bool {
+    definition
+        .serde_variant_write_only_fields
+        .get(&variant.name)
+        .is_some_and(|fields| fields.contains(&field.name))
+}
+
+/// Whether `variant` is a newtype whose value core never writes. serde honours a conditional skip
+/// on every other field, but not on a newtype variant's. ~keep
+fn is_write_only_newtype(definition: &EnumDef, variant: &EnumVariant) -> bool {
+    matches!(variant.fields.as_slice(), [field] if !field.serde_skip && is_write_only_variant_field(definition, variant, field))
+        && emits_tuple_variant(definition, variant)
+}
+
 fn enum_field_context(
     field: &FieldDef,
     index: usize,
@@ -246,18 +304,36 @@ fn enum_field_context(
     flatten: bool,
 ) -> minijinja::Value {
     let old_rename = positional_field_serde_rename(field, index, &variant.name, variant.fields.len());
-    let inherited = (!variant.is_tuple)
-        .then_some(definition.rename_all_fields.as_deref())
-        .flatten();
-    let explicit = (field.serde_rename.is_some() || inherited.is_some())
-        .then(|| crate::codegen::naming::wire_field_name(&field.name, field.serde_rename.as_deref(), inherited));
+    let explicit = explicit_field_wire_name(field, variant, definition);
     let old_wire = old_rename.as_deref().unwrap_or(&field.name);
     let alias = explicit
         .as_deref()
         .filter(|wire| *wire != old_wire)
         .map(|_| format!("{old_wire:?}"));
     let rename = explicit.or(old_rename).map(|wire| format!("{wire:?}"));
+    // As for a struct field: `to_json` omits what core never writes, and only a field core may
+    // read without gets a `default`. ~keep
+    let write_only = is_write_only_variant_field(definition, variant, field);
+    let omittable = field.serde_skip || field.default.as_deref() == Some("/* serde(default) */");
+    let serde_skip = if is_write_only_newtype(definition, variant) {
+        // `enum_magnus.rs.jinja` writes this variant's unit form itself.
+        omittable.then(|| "default".to_string())
+    } else {
+        (field.serde_skip || write_only).then(|| {
+            let skip = if write_only {
+                "skip_serializing_if = \"alef_unwritten\""
+            } else {
+                "skip_serializing"
+            };
+            if omittable {
+                format!("{skip}, default")
+            } else {
+                skip.to_string()
+            }
+        })
+    };
     crate::alef_context! {
+        serde_skip => serde_skip,
         name => &field.name, field_type => field_type_for_serde(field), flatten_newtype => flatten,
         serde_rename_literal => if flatten { None } else { rename },
         serde_alias_literal => if flatten { None } else { alias },
@@ -380,7 +456,10 @@ fn serde_field_type_with_box(ty: &TypeRef, optional: bool, is_boxed: bool) -> St
 }
 
 /// Template context for one per-variant constructor.
-fn variant_constructor_context(ctor: &crate::codegen::generators::enums::VariantConstructor<'_>) -> minijinja::Value {
+fn variant_constructor_context(
+    ctor: &crate::codegen::generators::enums::VariantConstructor<'_>,
+    cfg: Option<&str>,
+) -> minijinja::Value {
     let params = ctor
         .params
         .iter()
@@ -407,6 +486,7 @@ fn variant_constructor_context(ctor: &crate::codegen::generators::enums::Variant
     crate::alef_context! {
         rust_fn_name => format!("_factory_{}", ctor.snake_name),
         variant_name => ctor.variant_name,
+        cfg => cfg,
         params => params,
         field_inits => field_inits,
     }
@@ -454,7 +534,13 @@ pub fn gen_data_enum_variant_constructors(
         return String::new();
     }
 
-    let rendered: Vec<minijinja::Value> = constructors.iter().map(variant_constructor_context).collect();
+    let rendered: Vec<minijinja::Value> = constructors
+        .iter()
+        .map(|ctor| {
+            let cfg = crate::codegen::cfg_variants::host_variant_cfg_of(enum_def, ctor.variant_name, core_import);
+            variant_constructor_context(ctor, cfg)
+        })
+        .collect();
 
     crate::backends::magnus::template_env::render(
         "enum_variant_constructor.rs.jinja",
@@ -476,7 +562,7 @@ pub fn data_enum_variant_constructor_registrations(
     enum_def: &EnumDef,
     core_import: &str,
     configured_features: Option<&[String]>,
-) -> Vec<(String, String, i32)> {
+) -> Vec<(Option<String>, String, String, i32)> {
     let is_host_enum = is_host_owned_rust_path(core_import, &enum_def.rust_path);
     let configured_features_set: Option<HashSet<&str>> =
         configured_features.map(|features| features.iter().map(String::as_str).collect());
@@ -489,7 +575,9 @@ pub fn data_enum_variant_constructor_registrations(
         .filter(|ctor| declared_names.contains(ctor.variant_name))
         .map(|ctor| {
             let arity = ctor.params.len() as i32;
-            (ctor.snake_name.clone(), format!("_factory_{}", ctor.snake_name), arity)
+            let cfg = crate::codegen::cfg_variants::host_variant_cfg_of(enum_def, ctor.variant_name, core_import);
+            let function = format!("_factory_{}", ctor.snake_name);
+            (cfg.map(str::to_string), ctor.snake_name.clone(), function, arity)
         })
         .collect()
 }

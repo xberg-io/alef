@@ -25,7 +25,8 @@ pub(in crate::backends::go::gen_bindings) fn cgo_type_for_primitive(
 }
 
 /// Return the Go expression for the maximum value of a primitive type, used as a sentinel
-/// to signal "None" to FFI functions that use max-value sentinels for optional primitives.
+/// to signal "None" to FFI functions that use max-value (floats: `NaN`) sentinels for optional
+/// primitives.
 pub(in crate::backends::go::gen_bindings) fn primitive_max_sentinel(
     prim: &crate::core::ir::PrimitiveType,
 ) -> &'static str {
@@ -41,8 +42,8 @@ pub(in crate::backends::go::gen_bindings) fn primitive_max_sentinel(
         PrimitiveType::I32 => "int32(2147483647)",
         PrimitiveType::I64 => "int64(9223372036854775807)",
         PrimitiveType::Isize => "int(^uint(0) >> 1)",
-        PrimitiveType::F32 => "float32(0)",
-        PrimitiveType::F64 => "float64(0)",
+        PrimitiveType::F32 => "float32(math.NaN())",
+        PrimitiveType::F64 => "math.NaN()",
         PrimitiveType::Bool => "false",
     }
 }
@@ -220,7 +221,7 @@ fn named_return_expr(
 ) -> String {
     let free_string_fn = c_symbols::free_string_symbol(ffi_prefix);
     if opaque_names.contains(name) {
-        format!("&{go_type}{{ptr: {var_name}}}", go_type = name, var_name = var_name,)
+        format!("&{go_type}{{ptr: {var_name}}}", go_type = go_type_name(name))
     } else {
         let type_snake = c_symbols::type_component(name);
         let go_type = go_type_name(name);
@@ -252,7 +253,10 @@ fn optional_return_expr(
     let free_string_fn = c_symbols::free_string_symbol(ffi_prefix);
     match inner {
         TypeRef::Named(name) if opaque_names.contains(name.as_str()) => {
-            format!("func() *{name} {{ if {var_name} == 0 {{ return nil }}; return &{name}{{ptr: {var_name}}} }}()")
+            let go_type = go_type_name(name);
+            format!(
+                "func() *{go_type} {{ if {var_name} == 0 {{ return nil }}; return &{go_type}{{ptr: {var_name}}} }}()"
+            )
         }
         TypeRef::Bytes => {
             format!(

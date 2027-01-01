@@ -316,6 +316,7 @@ mod project;
 mod snippet;
 mod stand_in;
 mod structured_text;
+mod stub_authored;
 mod stubs;
 mod test_file;
 mod test_method;

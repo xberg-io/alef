@@ -141,7 +141,9 @@ fn rustler_manual_encoder(
          use {atoms_module}::*;\n{carry_json}        \
          let keys: ::std::vec::Vec<::rustler::Term<'_>> = vec![{keys}];\n        \
          let values: ::std::vec::Vec<::rustler::Term<'_>> = vec![{values}];\n        \
-         ::rustler::Term::map_from_term_arrays(env, &keys, &values).unwrap()\n    \
+         ::rustler::Term::map_from_term_arrays(env, &keys, &values).unwrap_or_else(|_| {{\n            \
+         keys.iter().zip(&values).fold(::rustler::Term::map_new(env), |map, (key, value)| {{\n                \
+         map.map_put(*key, *value).unwrap_or(map)\n            }})\n        }})\n    \
          }}\n}}\n",
         keys = keys.join(", "),
         values = values.join(", "),

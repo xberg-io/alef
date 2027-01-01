@@ -618,6 +618,7 @@ pub fn write_files_report(files: &[(Language, Vec<GeneratedFile>)], base_dir: &P
 
     let changed_paths = std::sync::Mutex::new(std::collections::HashSet::new());
     let refused_paths = std::sync::Mutex::new(std::collections::BTreeSet::new());
+    let unchanged_owned_paths = std::sync::Mutex::new(std::collections::BTreeSet::new());
     let user_owned_paths = std::sync::Mutex::new(std::collections::BTreeSet::new());
     let refused_drifted_paths = std::sync::Mutex::new(std::collections::BTreeSet::new());
     let refused_create_once_paths = std::sync::Mutex::new(std::collections::BTreeSet::new());
@@ -681,16 +682,11 @@ pub fn write_files_report(files: &[(Language, Vec<GeneratedFile>)], base_dir: &P
                         pages.note(full_path, normalized, Some(&existing));
                         apply_shebang_chmod(full_path, normalized)?;
                         debug!("  unchanged: {}", full_path.display());
-                        // Deliberately records nothing. Reaching here proves only that the
-                        // bytes coincide with this run's output, which is not evidence of
-                        // authorship — a consumer's hand-written `e2e/go/helpers_test.go`
-                        // was byte-identical to alef's, and minting a claim from that is the
-                        // `bootstrap_owned` predicate `stamp_for_adoption`'s doc removed,
-                        // relocated into the record. Now that the record is committed
-                        // (`cache::OWNERSHIP_MANIFEST`) the claim would also be permanent and
-                        // shared, so a coincidence on one developer's disk would freeze into
-                        // ownership for everyone. A file alef genuinely wrote was recorded by
-                        // the authorised-write branch below on the run that created it. ~keep
+                        if hash::content_has_alef_marker(&existing) {
+                            let mut unchanged = unchanged_owned_paths.lock().expect("unchanged-path mutex poisoned");
+                            unchanged.insert(full_path.clone());
+                        }
+                        // No ownership is recorded: equal bytes are not evidence of authorship. ~keep
                         return Ok(());
                     }
                     if pages.keeps_formatted_page(full_path, &existing, normalized) {
@@ -794,7 +790,9 @@ pub fn write_files_report(files: &[(Language, Vec<GeneratedFile>)], base_dir: &P
             .expect("refused-drifted-path mutex poisoned"),
         user_owned_paths: user_owned_paths.into_inner().expect("user-owned-path mutex poisoned"),
         // Only `alef scaffold` formats by this set, and it does not come through here. ~keep
-        unchanged_owned_paths: std::collections::BTreeSet::new(),
+        unchanged_owned_paths: unchanged_owned_paths
+            .into_inner()
+            .expect("unchanged-path mutex poisoned"),
         refused_create_once_paths: refused_create_once_paths
             .into_inner()
             .expect("refused-create-once-path mutex poisoned"),
@@ -886,9 +884,7 @@ pub fn finalize_hashes(
 /// `finalize_hashes` is itself idempotent (it always recomputes from current
 /// content and only writes when the result differs), sweeping the same file
 /// twice -- once via explicit tracking, once via the directory scan -- is
-/// harmless; `paths` is a `HashSet`; duplicates collapse before any file is
-/// touched.
-///
+/// harmless. `edited` comes from [`super::orphans::edited_since_stamped`].
 /// The same "regardless of whether this run's generation touched it" breadth
 /// that makes the cache-hit self-heal work has a cost the self-heal framing
 /// doesn't mention: `collect_alef_headered_paths` cannot tell a still-valid
@@ -908,12 +904,14 @@ pub fn finalize_hashes(
 pub fn finalize_hashes_sweeping(
     paths: &std::collections::HashSet<std::path::PathBuf>,
     roots: &[std::path::PathBuf],
+    edited: &std::collections::HashSet<std::path::PathBuf>,
     sources_hash: &str,
     alef_toml_bytes: &[u8],
 ) -> anyhow::Result<usize> {
     let mut swept = paths.clone();
     for root in roots {
-        swept.extend(super::orphans::collect_alef_headered_paths(root));
+        let found = super::orphans::collect_alef_headered_paths(root);
+        swept.extend(found.into_iter().filter(|path| !edited.contains(path)));
     }
     log_disk_scan_only_restamps(paths, &swept);
     finalize_hashes(&swept, sources_hash, alef_toml_bytes)

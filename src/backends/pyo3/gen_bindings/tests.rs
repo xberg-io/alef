@@ -166,8 +166,8 @@ fn rewrite_tokio_mutex_impl_replaces_all_patterns() {
     let input = concat!(
         "pub inner: Arc<std::sync::Mutex<MyType>>,\n",
         "Self { inner: Arc::new(std::sync::Mutex::new(val)) }\n",
-        "let guard = self.inner.lock().unwrap();\n",
-        "let result = inner.lock().unwrap().run().await;\n",
+        "let guard = self.inner.lock().unwrap_or_else(std::sync::PoisonError::into_inner);\n",
+        "let result = inner.lock().unwrap_or_else(std::sync::PoisonError::into_inner).run().await;\n",
     );
     let result = rewrite_to_tokio_mutex_impl(input);
     assert!(result.contains("Arc<tokio::sync::Mutex<MyType>>"));

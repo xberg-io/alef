@@ -75,7 +75,7 @@ fn test_async_method_elixir() {
         body
     );
     assert!(
-        body.contains("alef_nif_runtime().block_on"),
+        body.contains("let alef_runtime = alef_nif_runtime()?;") && body.contains("alef_runtime.block_on"),
         "Elixir async body must drive the shared NIF runtime. Got: {body}"
     );
     assert!(

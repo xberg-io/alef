@@ -543,6 +543,10 @@ pub struct EnumDef {
     #[serde(default)]
     pub serde_variant_field_aliases:
         std::collections::BTreeMap<String, std::collections::BTreeMap<String, Vec<String>>>,
+    /// Variant fields marked `#[serde(skip_serializing)]` alone, keyed by Rust variant name: input
+    /// may set them, core never writes them.
+    #[serde(default)]
+    pub serde_variant_write_only_fields: std::collections::BTreeMap<String, std::collections::BTreeSet<String>>,
     /// True when source metadata explicitly excludes this enum from generated
     /// polyglot binding surfaces (via `#[cfg_attr(alef, alef(skip))]` or `#[doc(hidden)]`).
     #[serde(default)]

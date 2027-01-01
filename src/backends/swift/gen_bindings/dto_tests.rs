@@ -134,6 +134,28 @@ fn first_class_struct_keeps_method_with_params_despite_same_base_name() {
     );
 }
 
+#[test]
+fn a_first_class_method_passes_a_list_to_the_bridge_as_json_text() {
+    let method = MethodDef {
+        name: "tag".to_string(),
+        return_type: TypeRef::String,
+        receiver: Some(ReceiverKind::Ref),
+        params: vec![crate::core::ir::ParamDef {
+            name: "labels".to_string(),
+            ty: TypeRef::Vec(Box::new(TypeRef::String)),
+            is_ref: true,
+            ..Default::default()
+        }],
+        ..Default::default()
+    };
+
+    let mut out = String::new();
+    emit_instance_method_for_first_class_struct(&method, "Settings", &SwiftMapper, &mut out);
+
+    assert!(out.contains("try JSONEncoder().encode(labels)"), "{out}");
+    assert!(out.contains("(selfString, labelsJson)"), "{out}");
+}
+
 /// A field whose Rust default is a `#[serde(default = "path")]` function. Its value is not in
 /// the IR, so the decoder must not invent one: `?? 0` on a `UInt32` is a silent disagreement
 /// with the source crate (`default_archive_depth()` returns 1 in the crate this was found in),

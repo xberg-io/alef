@@ -167,7 +167,7 @@ fn data_carrying_enum_method_param_uses_the_lossless_json_path() {
     let generated = lib_rs(&files);
 
     assert!(
-        generated.contains("Routing>(&routing).expect(\"valid JSON for routing\")"),
+        generated.contains("Routing>(&routing).map_err("),
         "the data-carrying enum parameter must be deserialized from JSON, got:\n{generated}"
     );
 }
@@ -178,13 +178,14 @@ fn data_carrying_enum_method_param_keeps_the_shim_and_extern_signatures_in_agree
     let generated = lib_rs(&files);
 
     assert!(
-        generated.contains("pub fn client_set_routing(client: &mut Client, routing: String)"),
-        "the shim must take the enum as a bridged String, got:\n{generated}"
+        generated
+            .contains("pub fn client_set_routing(client: &mut Client, routing: String) -> Result<(), AlefBridgeError>"),
+        "the JSON can be rejected, so the shim returns a Result, got:\n{generated}"
     );
     assert!(
-        !generated.contains("client_set_routing(client: &mut Client, routing: String) -> Result"),
-        "nothing about a data-carrying enum parameter is fallible, so neither the shim nor the \
-         extern declaration may be forced into a Result return, got:\n{generated}"
+        generated
+            .contains("fn client_set_routing(client: &mut Client, routing: String) -> Result<(), AlefBridgeError>;"),
+        "the extern declaration must agree with the shim, got:\n{generated}"
     );
 }
 

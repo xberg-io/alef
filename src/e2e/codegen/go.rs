@@ -214,13 +214,15 @@ impl E2eCodegen for GoCodegen {
         });
 
         // Determine if any fixture needs the mock-server binary or HTTP integration tests.
-        let needs_mock_server = every_call.iter().any(|f| f.http.is_none() && f.needs_mock_server());
+        let needs_mock_server = every_call
+            .iter()
+            .any(|f| f.http.is_none() && super::fixture_uses_mock_server(f, e2e_config));
         let needs_http_tests = groups.iter().flat_map(|g| g.fixtures.iter()).any(|f| f.http.is_some());
 
         let needs_main_test = has_file_fixtures
             || needs_http_tests
             || every_call.iter().any(|f| {
-                if f.http.is_none() && f.needs_mock_server() {
+                if f.http.is_none() && super::fixture_uses_mock_server(f, e2e_config) {
                     return true;
                 }
                 let cc = e2e_config.resolve_call_for_fixture(

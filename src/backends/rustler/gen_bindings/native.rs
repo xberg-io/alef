@@ -7,7 +7,7 @@ use crate::backends::rustler::gen_bindings::helpers::{
     collect_types_for_nif_derives, elixir_default_marker_field_names, get_module_info, is_flat_data_enum,
 };
 use crate::backends::rustler::gen_bindings::rust_items::{
-    gen_from_json_nif, gen_nif_init, patch_streaming_default_param, rustler_default_for_type,
+    gen_from_json_nif, gen_nif_init, patch_streaming_default_param,
 };
 use crate::backends::rustler::gen_bindings::types::{
     gen_enum, gen_opaque_resource, gen_rustler_config_impl, gen_rustler_flat_data_enum_from_core,
@@ -17,7 +17,6 @@ use crate::backends::rustler::type_map::RustlerMapper;
 use crate::codegen::builder::RustFileBuilder;
 use crate::codegen::generators;
 use crate::codegen::shared::binding_fields;
-use crate::codegen::type_mapper::TypeMapper;
 use crate::core::backend::GeneratedFile;
 use crate::core::config::{BridgeBinding, Language, ResolvedCrateConfig, resolve_output_dir};
 use crate::core::ir::{ApiSurface, TypeRef};
@@ -139,6 +138,12 @@ pub(super) fn generate_bindings(api: &ApiSurface, config: &ResolvedCrateConfig) 
         .map(|c| c.exclude_types.iter().map(String::as_str).collect())
         .unwrap_or_default();
     exclude_types.extend(binding_excluded_names.iter().map(String::as_str));
+    crate::codegen::mut_writeback::reject::ELIXIR.reject_dropped_writes(
+        api,
+        config,
+        |name| exclude_functions.contains(name),
+        |name| exclude_types.contains(name),
+    )?;
     let cpu_bound_functions: AHashSet<String> = elixir_config
         .map(|c| c.cpu_bound_functions.iter().cloned().collect())
         .unwrap_or_default();
@@ -746,10 +751,6 @@ impl TraitReplyChannel {
         }
     }
 
-    // Sorted by name, same rationale as `types_for_struct_emission` above. ~keep
-    let mut errors_for_emission: Vec<_> = api.errors.iter().collect();
-    errors_for_emission.sort_by(|a, b| a.name.cmp(&b.name));
-
     let typed_errors = crate::codegen::error_gen::rustler_typed_errors(&api.errors);
     for &error in &typed_errors {
         let module = format!(
@@ -766,26 +767,6 @@ impl TraitReplyChannel {
         &typed_errors,
         &core_import,
     ));
-
-    for &error in &errors_for_emission {
-        for method in error.methods.iter().filter(|m| !m.sanitized) {
-            let fn_name = format!("{}_{}", error.name.to_lowercase(), method.name);
-            let return_type = mapper.map_type(&method.return_type);
-            let default_val = rustler_default_for_type(&method.return_type);
-            let shim = format!(
-                "/// Introspection NIF: returns the `{method_name}` value carried by the error.\n\
-                     /// Planned: extend to accept a structured error term once error passing is upgraded.\n\
-                     #[allow(dead_code)]\n\
-                     #[rustler::nif]\n\
-                     fn {fn_name}(_msg: String) -> {return_type} {{\n    {default_val}\n}}\n",
-                method_name = method.name,
-                fn_name = fn_name,
-                return_type = return_type,
-                default_val = default_val,
-            );
-            builder.add_item(&shim);
-        }
-    }
 
     // Sorted by name, same rationale as `types_for_struct_emission` above. ~keep
     let mut types_for_from_json_nif_emission: Vec<&crate::core::ir::TypeDef> = api

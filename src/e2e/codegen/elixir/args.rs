@@ -224,12 +224,12 @@ fn push_mock_url_arg(
     } else if ctx.fixture.has_host_root_route() {
         let env_key = format!("MOCK_SERVER_{}", fixture_id.to_uppercase());
         setup_lines.push(format!(
-            "{} = System.get_env(\"{env_key}\") || (System.get_env(\"MOCK_SERVER_URL\") || \"\") <> \"/fixtures/{fixture_id}\"",
+            "{} = System.get_env(\"{env_key}\") || System.fetch_env!(\"MOCK_SERVER_URL\") <> \"/fixtures/{fixture_id}\"",
             arg.name,
         ));
     } else {
         setup_lines.push(format!(
-            "{} = (System.get_env(\"MOCK_SERVER_URL\") || \"\") <> \"/fixtures/{fixture_id}\"",
+            "{} = System.fetch_env!(\"MOCK_SERVER_URL\") <> \"/fixtures/{fixture_id}\"",
             arg.name,
         ));
     }
@@ -276,7 +276,7 @@ fn push_mock_url_list_arg(
     };
     let paths_literal = paths.join(", ");
     setup_lines.push(format!(
-        "{name}_base = System.get_env(\"{env_key}\") || ((System.get_env(\"MOCK_SERVER_URL\") || \"\") <> \"/fixtures/{fixture_id}\")"
+        "{name}_base = System.get_env(\"{env_key}\") || (System.fetch_env!(\"MOCK_SERVER_URL\") <> \"/fixtures/{fixture_id}\")"
     ));
     setup_lines.push(format!(
         "{name} = Enum.map([{paths_literal}], fn p -> if String.starts_with?(p, \"http\"), do: p, else: {name}_base <> p end)"
@@ -671,7 +671,7 @@ fn push_options_struct_literal(
         let env_key = crate::e2e::codegen::mock_url_env_key(fixture_id);
         let base_var = format!("{}_mock_base_url", arg.name);
         setup_lines.push(format!(
-            "{base_var} = System.get_env(\"{env_key}\") || \"#{{System.get_env(\"MOCK_SERVER_URL\")}}/fixtures/{fixture_id}\""
+            "{base_var} = System.get_env(\"{env_key}\") || \"#{{System.fetch_env!(\"MOCK_SERVER_URL\")}}/fixtures/{fixture_id}\""
         ));
         let docs_files = ctx.fixture.docs_files_for_arg(&arg.field);
         let render_ctx = TypedRenderContext {
@@ -732,7 +732,7 @@ fn try_push_element_type_array(
             let value_var = format!("{}_value", arg.name);
             let formatted = json_to_elixir(v);
             setup_lines.push(format!(
-                "{base_var} = System.get_env(\"{env_key}\") || \"#{{System.get_env(\"MOCK_SERVER_URL\")}}/fixtures/{fixture_id}\""
+                "{base_var} = System.get_env(\"{env_key}\") || \"#{{System.fetch_env!(\"MOCK_SERVER_URL\")}}/fixtures/{fixture_id}\""
             ));
             setup_lines.push(format!(
                 "{json_var} = Jason.encode!({formatted}) |> String.replace(\"{}\", {base_var})",

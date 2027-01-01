@@ -1,0 +1,9 @@
+/// A callback's exception is found in a call's error also behind the runtime's own result.
+impl<T, E: std::error::Error + 'static> crate::callbacks::FromError
+    for crate::callbacks::Outcome<'_, Result<Result<T, E>, AlefRuntimeError>>
+{
+    fn original(&self) -> Option<u64> {
+        let call = self.0.as_ref().ok()?;
+        crate::callbacks::FromError::original(&crate::callbacks::Outcome(call))
+    }
+}

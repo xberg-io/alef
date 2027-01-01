@@ -5,7 +5,7 @@ use super::types::{emit_type_doc, go_return_expr, go_return_values_with_error};
 use crate::backends::go::c_symbols;
 use crate::backends::go::type_map::{go_optional_type, go_return_type, go_type};
 use crate::codegen::mut_writeback;
-use crate::codegen::naming::{go_free_function_name, go_param_name};
+use crate::codegen::naming::{go_free_function_name, go_param_name, go_type_name};
 use crate::core::ir::{FunctionDef, MethodDef, ParamDef, TypeRef};
 use std::collections::HashSet;
 
@@ -400,7 +400,7 @@ fn gen_function_wrapper_impl(
                 ffi_prefix => ffi_prefix,
                 free_string_fn => c_symbols::free_string_symbol(ffi_prefix),
                 type_snake => &wb_type_snake,
-                type_name => wb_type_name,
+                type_name => go_type_name(wb_type_name),
                 handle => &wb_handle,
             },
         ));
@@ -540,7 +540,7 @@ fn gen_function_wrapper_impl(
                             out.push_str(&crate::backends::go::template_env::render(
                                 "var_decl_type.jinja",
                                 crate::alef_context! {
-                                    type_name => name.as_str(),
+                                    type_name => go_type_name(name),
                                 },
                             ));
                             out.push_str("\tif err := json.Unmarshal(cStringBytes(jsonPtr), &result); err != nil {\n");

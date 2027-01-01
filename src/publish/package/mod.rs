@@ -19,6 +19,7 @@ pub mod util;
 pub mod wasm;
 pub mod zig;
 
+use crate::core::config::{ResolvedCrateConfig, extras::Language};
 use anyhow::{Context, Result};
 use std::path::{Path, PathBuf};
 
@@ -176,13 +177,40 @@ pub fn find_built_artifact(
     filename: &str,
     profile: BuildProfile,
 ) -> Result<PathBuf> {
-    find_built_artifact_impl(workspace_root, target, &[filename], profile, &[])
+    let target_dir = crate::core::cargo_target_dir::for_workspace_root(workspace_root);
+    find_built_artifact_impl(&target_dir, target, &[filename], profile, &[])
+}
+
+/// [`find_built_artifact_with_extra_dirs`] against an already resolved target directory.
+pub(crate) fn find_built_artifact_in(
+    target_dir: &Path,
+    target: &crate::publish::platform::RustTarget,
+    filename: &str,
+    profile: BuildProfile,
+    extra_dirs: &[PathBuf],
+) -> Result<PathBuf> {
+    find_built_artifact_impl(target_dir, target, &[filename], profile, extra_dirs)
+}
+
+/// [`find_built_artifact`] for the library of `lang`'s binding crate, which has its own `target/`
+/// when the consumer workspace excludes it.
+pub(crate) fn find_binding_artifact(
+    config: &ResolvedCrateConfig,
+    lang: Language,
+    workspace_root: &Path,
+    target: &crate::publish::platform::RustTarget,
+    filename: &str,
+    profile: BuildProfile,
+) -> Result<PathBuf> {
+    let target_dir = crate::publish::binding_crate::target_dir(config, lang, workspace_root);
+    find_built_artifact_impl(&target_dir, target, &[filename], profile, &[])
 }
 
 /// Copy the FFI static library and its recorded native-link requirements into a package's
 /// `lib/` directory. Static-link metadata belongs to the FFI artifact itself; language-specific
 /// packagers may consume the same contract without rediscovering linker dependencies. ~keep
 pub(crate) fn copy_static_ffi_artifacts(
+    config: &ResolvedCrateConfig,
     workspace_root: &Path,
     target: &crate::publish::platform::RustTarget,
     lib_name: &str,
@@ -190,7 +218,8 @@ pub(crate) fn copy_static_ffi_artifacts(
     required: bool,
 ) -> Result<bool> {
     let filename = target.static_lib_name(lib_name);
-    let found = find_built_artifact(workspace_root, target, &filename, BuildProfile::Release);
+    let target_dir = crate::publish::binding_crate::target_dir(config, Language::Ffi, workspace_root);
+    let found = find_built_artifact_impl(&target_dir, target, &[&filename], BuildProfile::Release, &[]);
     let source = match (found, required) {
         (Ok(source), _) => source,
         (Err(error), true) => return Err(error),
@@ -198,7 +227,7 @@ pub(crate) fn copy_static_ffi_artifacts(
     };
     std::fs::copy(source, lib_dir.join(&filename))?;
 
-    match crate::publish::native_libs::find_recorded(workspace_root, target) {
+    match crate::publish::native_libs::find_recorded(&target_dir, target) {
         Some(recorded) => {
             std::fs::copy(
                 recorded,
@@ -229,7 +258,8 @@ pub fn find_built_artifact_with_extra_dirs(
     profile: BuildProfile,
     extra_dirs: &[PathBuf],
 ) -> Result<PathBuf> {
-    find_built_artifact_impl(workspace_root, target, &[filename], profile, extra_dirs)
+    let target_dir = crate::core::cargo_target_dir::for_workspace_root(workspace_root);
+    find_built_artifact_impl(&target_dir, target, &[filename], profile, extra_dirs)
 }
 
 /// As [`find_built_artifact_with_extra_dirs`], but for a caller with more than one acceptable
@@ -247,7 +277,8 @@ pub fn find_built_artifact_any_with_extra_dirs(
     profile: BuildProfile,
     extra_dirs: &[PathBuf],
 ) -> Result<PathBuf> {
-    find_built_artifact_impl(workspace_root, target, filenames, profile, extra_dirs)
+    let target_dir = crate::core::cargo_target_dir::for_workspace_root(workspace_root);
+    find_built_artifact_impl(&target_dir, target, filenames, profile, extra_dirs)
 }
 
 /// Only `target/{triple}/{profile}/` and `target/{profile}/` (plus `extra_dirs`) are searched:
@@ -256,13 +287,12 @@ pub fn find_built_artifact_any_with_extra_dirs(
 /// of something else's build may not carry the feature set the bindings were generated against,
 /// so the artifact is untrustworthy. ~keep
 fn find_built_artifact_impl(
-    workspace_root: &Path,
+    target_dir: &Path,
     target: &crate::publish::platform::RustTarget,
     filenames: &[&str],
     profile: BuildProfile,
     extra_dirs: &[PathBuf],
 ) -> Result<PathBuf> {
-    let target_dir = crate::core::cargo_target_dir::for_workspace_root(workspace_root);
     let cross_dir = target_dir.join(&target.triple).join(profile.dir_name());
     let native_dir = target_dir.join(profile.dir_name());
     for candidate_dir in [&cross_dir, &native_dir].into_iter().chain(extra_dirs.iter()) {

@@ -183,7 +183,10 @@ pub(super) fn gen_streaming_method_body(
     let request_core = adapter.request_core_path;
 
     let (receiver, borrowed) = if owner_is_locked {
-        ("inner.lock().unwrap()", "&mut *inner.lock().unwrap()")
+        (
+            "inner.lock().unwrap_or_else(std::sync::PoisonError::into_inner)",
+            "&mut *inner.lock().unwrap_or_else(std::sync::PoisonError::into_inner)",
+        )
     } else {
         ("inner", "&inner")
     };

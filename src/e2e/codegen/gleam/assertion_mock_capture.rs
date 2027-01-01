@@ -18,14 +18,17 @@ use crate::e2e::fixture::Assertion;
 /// Bind the mock server's base URL to `mock_base_url__`, read from the same `MOCK_SERVER_URL`
 /// environment variable every other per-fixture mock-server lookup in this backend already reads
 /// (`http.rs`'s `GleamTestClientRenderer::render_call`, `test_case.rs`'s client-factory branch),
-/// falling back to the same `"http://localhost:8080"` default. A `case` expression cannot be
+/// and panicking when it is unset. A `case` expression cannot be
 /// inlined as a single-line function argument in Gleam, so this binds a name first -- re-binding
 /// per assertion is harmless (Gleam `let` shadows freely) and keeps this module independent of
 /// whatever the fixture's own call-setup code already bound. ~keep
 fn render_base_url_binding(out: &mut String) {
     let _ = writeln!(out, "  let mock_base_url__ = case envoy.get(\"MOCK_SERVER_URL\") {{");
     let _ = writeln!(out, "    Ok(u) -> u");
-    let _ = writeln!(out, "    Error(_) -> \"http://localhost:8080\"");
+    let _ = writeln!(
+        out,
+        "    Error(_) -> panic as \"MOCK_SERVER_URL is not set: start the mock server or export its address\""
+    );
     let _ = writeln!(out, "  }}");
 }
 

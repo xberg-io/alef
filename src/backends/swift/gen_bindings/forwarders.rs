@@ -2,7 +2,7 @@ use crate::backends::swift::gen_bindings::bridge_artifacts::already_emitted_top_
 use crate::backends::swift::gen_bindings::bridged_call::bridged_call;
 use crate::backends::swift::gen_bindings::client::emit_doc_comment;
 use crate::backends::swift::gen_rust_crate::type_bridge::{
-    compute_handle_returned_types, result_ok_needs_json_bridge_with_handles,
+    compute_handle_returned_types, forces_fallible_argument_bridge, result_ok_needs_json_bridge_with_handles,
 };
 use crate::backends::swift::naming::swift_rust_shim_ident as swift_ident;
 use crate::core::config::{BridgeBinding, Language, ResolvedCrateConfig};
@@ -14,7 +14,7 @@ mod capsule;
 mod enum_params;
 mod writeback;
 
-use enum_params::{EnumParamTypes, ForwarderParamTypes, enum_param_conversion};
+use enum_params::{EnumParamTypes, ForwarderParamTypes, data_enum_from_bridge, enum_param_conversion};
 
 pub(super) struct ForwarderArg {
     setup_line: Option<String>,
@@ -452,6 +452,52 @@ pub(super) fn emit_free_function_forwarders(
     }
 }
 
+/// Whether `func`'s bridge function returns a `Result` only because it can reject an argument.
+fn rejects_arguments(func: &FunctionDef, enums: EnumParamTypes<'_>) -> bool {
+    forces_fallible_argument_bridge(&func.params, func.error_type.as_ref(), |n| enums.all.contains(n))
+}
+
+/// The `throws` word of the sync forwarder declared for `func`. ~keep
+fn sync_throws_clause(
+    func: &FunctionDef,
+    known_dto_names: &HashSet<String>,
+    enums: EnumParamTypes<'_>,
+) -> &'static str {
+    let fallible = func.error_type.is_some() || rejects_arguments(func, enums);
+    super::effects_clause(&func.params, &func.return_type, fallible, false, known_dto_names)
+}
+
+/// What a caller of the sync forwarder declared for `func` has to declare itself: the Swift return
+/// type and the `throws` word, or `None` when no forwarder is declared. A capsule forwarder returns
+/// the host type, and a write-back forwarder returns the updated value and always throws. ~keep
+pub(super) fn sync_forwarder_result(
+    func: &FunctionDef,
+    known_dto_names: &HashSet<String>,
+    enum_names: &HashSet<String>,
+    opaque_types: &ahash::AHashSet<String>,
+    capsule_types: &std::collections::HashMap<String, crate::core::config::HostCapsuleTypeConfig>,
+) -> Option<(String, &'static str)> {
+    // Only whether a parameter is an enum matters here, not whether the enum is unit-only. ~keep
+    let enums = EnumParamTypes {
+        all: enum_names,
+        unit: enum_names,
+    };
+    if let Some(capsule_cfg) = capsule::swift_capsule_return_config(func, capsule_types) {
+        let host_type = capsule_cfg.required_host_type("Language", "swift").ok()?;
+        capsule_cfg.construct_required("cLang", "Language", "swift").ok()?;
+        return Some(capsule::sync_declaration(func, host_type, known_dto_names, enums));
+    }
+    if let Some(updated) =
+        crate::codegen::mut_writeback::effective_return_type(&func.params, &func.return_type, opaque_types)
+    {
+        return Some((forwarder_return_type(&updated), " throws"));
+    }
+    Some((
+        forwarder_return_type(&func.return_type),
+        sync_throws_clause(func, known_dto_names, enums),
+    ))
+}
+
 pub(super) fn emit_single_free_function_forwarder(
     func: &FunctionDef,
     swift_name: &str,
@@ -464,13 +510,10 @@ pub(super) fn emit_single_free_function_forwarder(
     let client_class_names = context.client_class_names;
     let owned_vector_types = context.owned_vector_types;
     let return_conversion_throws = return_value_conversion_throws(&func.return_type, known_dto_names);
-    let throws_clause = super::effects_clause(
-        &func.params,
-        &func.return_type,
-        func.error_type.is_some(),
-        false,
-        known_dto_names,
-    );
+    // Whether the bridge function returns a `Result`: the core's error, or a rejected argument. ~keep
+    let rejects_arguments = rejects_arguments(func, enums);
+    let fallible = func.error_type.is_some() || rejects_arguments;
+    let throws_clause = sync_throws_clause(func, known_dto_names, enums);
     let return_ty = forwarder_return_type(&func.return_type);
     let return_clause = if matches!(&func.return_type, TypeRef::Unit) {
         String::new()
@@ -512,26 +555,27 @@ pub(super) fn emit_single_free_function_forwarder(
     }
     let return_suffix = super::owned_returns::array_suffix(&func.return_type, known_dto_names, client_class_names)
         .unwrap_or_else(|| {
-            forwarder_return_conversion_suffix_with_throws(
-                &func.return_type,
-                known_dto_names,
-                func.error_type.is_some(),
-            )
+            forwarder_return_conversion_suffix_with_throws(&func.return_type, known_dto_names, fallible)
         });
-    let effective_try = if func.error_type.is_some() || return_conversion_throws {
+    let effective_try = if fallible || return_conversion_throws {
         "try "
     } else {
         ""
     };
     let sync_call = format!("RustBridge.{swift_name}({args})");
-    let (bridge_call, result_call) = if func.error_type.is_some() {
+    let (bridge_call, result_call) = if fallible {
         let call = bridged_call(&sync_call, true, false);
         (call.clone(), call)
     } else {
         (sync_call.clone(), format!("{effective_try}{sync_call}"))
     };
 
-    let body = if func.error_type.is_some() && return_uses_json_bridge(&func.return_type) {
+    // A rejected argument turns the return into a `Result`, whose `Ok` value crosses as JSON text
+    // for more types than a bare return does. ~keep
+    let decodes_json = return_uses_json_bridge(&func.return_type)
+        || rejects_arguments
+            && result_ok_needs_json_bridge_with_handles(&func.return_type, context.handle_returned_types);
+    let body = if fallible && decodes_json {
         let decode_ty = forwarder_return_type(&func.return_type);
         crate::backends::swift::template_env::render(
             "swift_sync_forwarder_decode_json_body.swift.jinja",
@@ -541,7 +585,7 @@ pub(super) fn emit_single_free_function_forwarder(
                 decode_type => &decode_ty,
             },
         )
-    } else if non_throwing_optional_string_uses_json_bridge(&func.return_type, func.error_type.is_some()) {
+    } else if non_throwing_optional_string_uses_json_bridge(&func.return_type, fallible) {
         let decode_ty = forwarder_return_type(&func.return_type);
         crate::backends::swift::template_env::render(
             "swift_sync_forwarder_decode_optional_json_body.swift.jinja",
@@ -574,6 +618,17 @@ pub(super) fn emit_single_free_function_forwarder(
                 bridge_call => &bridge_call,
                 enum_name => &enum_name,
                 error_type_name => error_type_name,
+            },
+        )
+    } else if let TypeRef::Named(name) = &func.return_type
+        && known_dto_names.contains(name)
+        && enums.is_data(name)
+    {
+        crate::backends::swift::template_env::render(
+            "swift_sync_forwarder_data_enum_return_body.swift.jinja",
+            crate::alef_context! {
+                bridge_call => &bridge_call,
+                decoded => data_enum_from_bridge(&swift_type_name(&func.return_type), "_rb"),
             },
         )
     } else if bare_named_dto_return(&func.return_type, known_dto_names) {
@@ -671,6 +726,13 @@ pub(super) fn emit_async_free_function_forwarder(
                 ),
             )
         }
+        TypeRef::Named(name) if known_dto_names.contains(name) && enums.is_data(name) => (
+            bridged_call(&format!("RustBridge.{swift_name}({args})"), true, true),
+            format!(
+                "        return {}",
+                data_enum_from_bridge(&swift_ident(name), "_rb_obj")
+            ),
+        ),
         TypeRef::Named(name) if known_dto_names.contains(name) => {
             let struct_name = swift_ident(name);
             (
@@ -797,7 +859,7 @@ pub(super) fn render_async_forwarder(
 /// (`gen_rust_crate::plugin_inbound::inbound_externs`), or the forwarder calls a `RustBridge`
 /// symbol that does not exist. `SwiftBackend::trait_bridge_registration_surface` reports through
 /// this helper so the reference docs cannot name a forwarder Swift never declares. ~keep
-pub(super) fn swift_trait_forwarder_name(configured_fn: &str) -> String {
+pub(crate) fn swift_trait_forwarder_name(configured_fn: &str) -> String {
     configured_fn.to_lower_camel_case()
 }
 

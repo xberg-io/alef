@@ -303,28 +303,6 @@ fn make_plugin_bridge_cfg_php(trait_name: &str) -> alef::core::config::TraitBrid
     }
 }
 
-fn make_visitor_bridge_cfg_php(trait_name: &str, type_alias: &str) -> alef::core::config::TraitBridgeConfig {
-    alef::core::config::TraitBridgeConfig {
-        exclude_functions: Vec::new(),
-        trait_name: trait_name.to_string(),
-        super_trait: None,
-        registry_getter: None,
-        register_fn: None,
-        unregister_fn: None,
-        clear_fn: None,
-        type_alias: Some(type_alias.to_string()),
-        param_name: None,
-        register_extra_args: None,
-        exclude_languages: Vec::new(),
-        ffi_skip_methods: Vec::new(),
-        bind_via: alef::core::config::BridgeBinding::FunctionParam,
-        options_type: None,
-        options_field: None,
-        context_type: Some("NodeContext".to_string()),
-        result_type: Some("VisitResult".to_string()),
-    }
-}
-
 fn make_field_with_doc(name: &str, ty: TypeRef, optional: bool, doc: &str) -> FieldDef {
     FieldDef {
         version: Default::default(),

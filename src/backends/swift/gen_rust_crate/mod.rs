@@ -28,6 +28,7 @@ mod excluded_field_type_tests;
 pub(crate) mod extern_block;
 pub(crate) mod feature_gate;
 mod json_bridge;
+pub(crate) mod json_params;
 #[cfg(test)]
 mod lossless_fields_tests;
 #[cfg(test)]
@@ -370,22 +371,13 @@ fn emit_lib_rs(
             if has_ctor_override && let Some(ctor_block) = extern_block::emit_extern_block_for_type_constructor(ty) {
                 extern_blocks.push(format!("{cfg_open}{ctor_block}"));
             }
-            if let Some(method_block) = extern_block::emit_extern_block_for_type_methods(
-                ty,
-                &handle_returned_types,
-                &enum_names,
-                &unit_enum_names,
-            ) {
+            if let Some(method_block) =
+                extern_block::emit_extern_block_for_type_methods(ty, &handle_returned_types, &enum_names)
+            {
                 extern_blocks.push(format!("{cfg_open}{method_block}"));
             }
             for method in ty.methods.iter().filter(|m| !m.sanitized && !m.is_static) {
-                let bridge_fn = extern_block::type_method_bridge_fn(
-                    ty,
-                    method,
-                    &handle_returned_types,
-                    &enum_names,
-                    &unit_enum_names,
-                );
+                let bridge_fn = extern_block::type_method_bridge_fn(ty, method, &handle_returned_types, &enum_names);
                 owned_vec_accessors.add_function(&bridge_fn)?;
             }
         }
@@ -417,7 +409,6 @@ fn emit_lib_rs(
             f,
             &handle_returned_types,
             &enum_names_owned,
-            &unit_enum_names,
             &swift_capsule_types,
             &opaque_type_names_ahash,
         )?;
@@ -437,7 +428,6 @@ fn emit_lib_rs(
                 &non_cfg_fns,
                 &handle_returned_types,
                 &enum_names_owned,
-                &unit_enum_names,
                 &deferred_empty_handle_types,
                 &swift_capsule_types,
                 &opaque_type_names_ahash,
@@ -454,7 +444,6 @@ fn emit_lib_rs(
                 fns,
                 &handle_returned_types,
                 &enum_names_owned,
-                &unit_enum_names,
                 &empty_set,
                 &swift_capsule_types,
                 &opaque_type_names_ahash,

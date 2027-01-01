@@ -1,26 +1,10 @@
 impl {{ wrapper }} {
-    /// Create a new bridge wrapping a PHP object.
-    ///
-    /// Validates that the PHP object provides all required methods.
+    /// Keep `php_obj` on this request thread and wrap the token that names it.
     pub fn new(php_obj: &mut ext_php_rs::types::ZendObject) -> Self {
-        // Validation of required methods is done in the registration function below.
-        // Skipping debug_assert in constructor to avoid type issues with get_property.
-
-        // Extract and cache name
-        let cached_name = php_obj
-            .try_call_method("name", vec![])
-            .ok()
-            .and_then(|v| v.string())
-            .unwrap_or("unknown".into())
-            .to_string();
-
-        Self {
-            inner: {
-                let mut owned = ext_php_rs::types::Zval::new();
-                owned.set_object(php_obj);
-                owned
-            },
-            cached_name,
-        }
+        let inner = crate::callbacks::HostRef::retain(php_obj, &[{% for method in methods %}"{{ method }}", {% endfor %}]);
+        let cached_name = inner
+            .call("name", false, vec![], |value: &ext_php_rs::types::Zval| value.string())
+            .unwrap_or_else(|_| "unknown".to_owned());
+        Self { inner, cached_name }
     }
 }

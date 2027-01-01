@@ -554,7 +554,7 @@ pub fn gen_visitor_file(
                 fn_convert => fn_convert,
                 fn_result_to_json => fn_result_to_json,
                 fn_result_free => fn_result_free,
-                result_type => return_type,
+                result_type => crate::codegen::naming::go_type_name(return_type),
                 text_result => text_result,
                 fn_free_string => fn_free_string,
             },

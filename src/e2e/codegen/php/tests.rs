@@ -296,6 +296,7 @@ mod trait_bridge_tests {
         let expected_setup = concat!(
             "$stub = new class implements DocumentExtractor {\n",
             "    public function name(): string { return 'test-extractor'; }\n",
+            "    public function version(): string { return '1.0.0'; }\n",
             "    public function extract_bytes($content, $mime_type, $config): mixed { return '{}'; }\n",
             "};\n",
         );
@@ -467,23 +468,19 @@ mod trait_bridge_tests {
         let methods = vec![&extract_bytes, &as_sync_extractor, &priority];
         let emission = super::super::stubs::emit_test_backend(&trait_bridge, &methods, &fixture);
 
-        // PHP requires implementations of ALL abstract methods, including those with
-        // default implementations in the Rust trait.
+        // The bridge forwards a defaulted method the class defines, so the stub leaves it to Rust.
         assert!(
             emission.setup_block.contains("public function extract_bytes("),
             "extract_bytes() must be emitted, got:\n{}",
             emission.setup_block
         );
-        assert!(
-            emission.setup_block.contains("public function as_sync_extractor()"),
-            "as_sync_extractor() with default impl must be emitted for PHP interface, got:\n{}",
-            emission.setup_block
-        );
-        assert!(
-            emission.setup_block.contains("public function priority()"),
-            "priority() with default impl must be emitted for PHP interface, got:\n{}",
-            emission.setup_block
-        );
+        for defaulted in ["as_sync_extractor", "priority"] {
+            assert!(
+                !emission.setup_block.contains(&format!("public function {defaulted}(")),
+                "an unauthored defaulted method must be left to Rust, got:\n{}",
+                emission.setup_block
+            );
+        }
         assert!(
             emission.setup_block.contains("test-default-impl"),
             "Backend name must be correct, got:\n{}",

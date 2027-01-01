@@ -289,6 +289,9 @@ pub(crate) enum Commands {
     /// stage: on a cache hit it logs `[test-apps] up to date (skipping)` and reuses
     /// the recorded paths. That log line means the stage ran and found nothing to
     /// do — it does NOT mean `alef all` skips test apps. Use `--clean` to force it.
+    ///
+    /// Orphaned files listed in `.alef-outputs.toml` are deleted if unmodified; declare a file
+    /// under `[workspace.ownership] user_owned` to keep it.
     All {
         /// Ignore cache, recomputing every stage from source.
         ///

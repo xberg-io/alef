@@ -24,6 +24,7 @@ pub(super) fn emit_free_function_forwarder(
 ) {
     let (sig, args, conversion_body) = build_params(func, types);
     let struct_name = swift_ident(writeback_type_name);
+    let is_data_enum = types.enums.is_data(writeback_type_name);
 
     if !func.doc.is_empty() {
         emit_doc_comment(&func.doc, "", out);
@@ -32,7 +33,11 @@ pub(super) fn emit_free_function_forwarder(
     if func.is_async {
         let bridge_call =
             super::super::bridged_call::bridged_call(&format!("RustBridge.{swift_name}({args})"), true, true);
-        let return_stmt = format!("        return try {struct_name}(_rb_obj)");
+        let return_stmt = if is_data_enum {
+            format!("        return {}", data_enum_from_bridge(&struct_name, "_rb_obj"))
+        } else {
+            format!("        return try {struct_name}(_rb_obj)")
+        };
         let body = crate::backends::swift::template_env::render(
             "swift_forwarder_dto_return_body.swift.jinja",
             crate::alef_context! {
@@ -49,17 +54,28 @@ pub(super) fn emit_free_function_forwarder(
         ));
         out.push('\n');
     } else {
-        let body = crate::backends::swift::template_env::render(
-            "swift_sync_forwarder_dto_return_body.swift.jinja",
-            crate::alef_context! {
-                bridge_call => super::super::bridged_call::bridged_call(
-                    &format!("RustBridge.{swift_name}({args})"),
-                    func.error_type.is_some(),
-                    false,
-                ),
-                dto_name => &struct_name,
-            },
+        let bridge_call = super::super::bridged_call::bridged_call(
+            &format!("RustBridge.{swift_name}({args})"),
+            func.error_type.is_some() || rejects_arguments(func, types.enums),
+            false,
         );
+        let body = if is_data_enum {
+            crate::backends::swift::template_env::render(
+                "swift_sync_forwarder_data_enum_return_body.swift.jinja",
+                crate::alef_context! {
+                    bridge_call => &bridge_call,
+                    decoded => data_enum_from_bridge(&struct_name, "_rb"),
+                },
+            )
+        } else {
+            crate::backends::swift::template_env::render(
+                "swift_sync_forwarder_dto_return_body.swift.jinja",
+                crate::alef_context! {
+                    bridge_call => &bridge_call,
+                    dto_name => &struct_name,
+                },
+            )
+        };
         out.push_str(&crate::backends::swift::template_env::render(
             "swift_sync_forwarder.swift.jinja",
             crate::alef_context! {

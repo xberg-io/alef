@@ -1,0 +1,7 @@
+{% if each %}
+for value in {{ each }} {
+    crate::callbacks::reject_busy({{ handle }})?;
+}
+{% else %}
+crate::callbacks::reject_busy({{ handle }})?;
+{% endif %}

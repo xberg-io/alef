@@ -3,7 +3,7 @@ use crate::codegen::generators::binding_helpers::{
     apply_return_newtype_unwrap, gen_async_body_with_error_type as gen_async_body, gen_call_args, gen_call_args_cfg,
     gen_call_args_with_let_bindings_json_str_cast_vec, gen_lossy_binding_to_core_fields,
     gen_lossy_binding_to_core_fields_mut, gen_named_let_bindings_pub_with_paths, gen_serde_let_bindings,
-    gen_unimplemented_body, has_named_params, is_simple_non_opaque_param, resolve_err_conv,
+    gen_unimplemented_body, has_named_params, is_simple_non_opaque_binding_param, resolve_err_conv,
     wrap_return_with_mutex_mapped,
 };
 use crate::codegen::generators::{AdapterBodies, AsyncPattern, RustBindingConfig};
@@ -36,7 +36,7 @@ pub(crate) fn opaque_method_can_delegate(method: &MethodDef, typ: &TypeDef, mute
 ///
 /// `opaque_types` is the set of opaque type names, used for correct return wrapping.
 /// `mutex_types` is the subset of opaque types whose `inner` field is `Arc<Mutex<T>>`;
-/// method dispatch uses `.lock().unwrap()` for these types.
+/// method dispatch uses `.lock().unwrap_or_else(std::sync::PoisonError::into_inner)` for these types.
 #[allow(clippy::too_many_arguments)]
 pub fn gen_method(
     method: &MethodDef,
@@ -160,12 +160,16 @@ pub fn gen_method(
         let call = if is_opaque {
             if is_owned_receiver {
                 if self_needs_mutex {
-                    format!("self.inner.lock().unwrap().clone().{method_name}({call_args})")
+                    format!(
+                        "self.inner.lock().unwrap_or_else(std::sync::PoisonError::into_inner).clone().{method_name}({call_args})"
+                    )
                 } else {
                     format!("(*self.inner).clone().{method_name}({call_args})")
                 }
             } else if self_needs_mutex {
-                format!("self.inner.lock().unwrap().{method_name}({call_args})")
+                format!(
+                    "self.inner.lock().unwrap_or_else(std::sync::PoisonError::into_inner).{method_name}({call_args})"
+                )
             } else {
                 format!("self.inner.{method_name}({call_args})")
             }
@@ -182,7 +186,7 @@ pub fn gen_method(
             return format!("{core_type_path}::from(self.clone()).{method_name}({call_args})");
         }
         let receiver = if self_needs_mutex {
-            "inner.lock().unwrap()"
+            "inner.lock().unwrap_or_else(std::sync::PoisonError::into_inner)"
         } else {
             "inner"
         };
@@ -249,7 +253,7 @@ pub fn gen_method(
         && method
             .params
             .iter()
-            .all(|p| !p.sanitized && is_simple_non_opaque_param(&p.ty))
+            .all(|p| !p.sanitized && is_simple_non_opaque_binding_param(p))
         && crate::codegen::shared::is_delegatable_return(&method.return_type);
     // PyO3 moves the rebuilt value into the future, which owns it until the core method is done. ~keep
     let pyo3_async_value = method.is_async
@@ -295,7 +299,10 @@ pub fn gen_method(
             )
             .join(", ");
             let core_call = if self_needs_mutex {
-                format!("self.inner.lock().unwrap().{}({serde_call_args})", method.name)
+                format!(
+                    "self.inner.lock().unwrap_or_else(std::sync::PoisonError::into_inner).{}({serde_call_args})",
+                    method.name
+                )
             } else {
                 format!("self.inner.{}({serde_call_args})", method.name)
             };
@@ -549,12 +556,18 @@ pub fn gen_method(
         {
             let core_call = if is_owned_receiver {
                 if self_needs_mutex {
-                    format!("self.inner.lock().unwrap().clone().{}({call_args})", method.name)
+                    format!(
+                        "self.inner.lock().unwrap_or_else(std::sync::PoisonError::into_inner).clone().{}({call_args})",
+                        method.name
+                    )
                 } else {
                     format!("(*self.inner).clone().{}({call_args})", method.name)
                 }
             } else if self_needs_mutex {
-                format!("self.inner.lock().unwrap().{}({call_args})", method.name)
+                format!(
+                    "self.inner.lock().unwrap_or_else(std::sync::PoisonError::into_inner).{}({call_args})",
+                    method.name
+                )
             } else {
                 format!("self.inner.{}({call_args})", method.name)
             };
@@ -574,7 +587,7 @@ pub fn gen_method(
             && method
                 .params
                 .iter()
-                .all(|p| !p.sanitized && is_simple_non_opaque_param(&p.ty))
+                .all(|p| !p.sanitized && is_simple_non_opaque_binding_param(p))
             && matches!(&method.return_type, TypeRef::Named(n) if n == type_name)
         {
             let is_ref_mut = matches!(method.receiver.as_ref(), Some(crate::core::ir::ReceiverKind::RefMut));
@@ -647,7 +660,7 @@ pub fn gen_method(
         let (detach_prelude, core_call) = if pyo3_sync_detach {
             if is_opaque {
                 let receiver = if self_needs_mutex {
-                    "inner.lock().unwrap()"
+                    "inner.lock().unwrap_or_else(std::sync::PoisonError::into_inner)"
                 } else {
                     "inner"
                 };

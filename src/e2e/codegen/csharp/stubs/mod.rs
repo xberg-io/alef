@@ -1,5 +1,6 @@
 //! C# e2e test-backend stub emission.
 
+mod authored;
 #[cfg(test)]
 mod class_scope_tests;
 #[cfg(test)]
@@ -12,8 +13,9 @@ mod writeback_tests;
 use crate::backends::csharp::trait_bridge::csharp_type_visible_pub;
 use crate::codegen::naming::{csharp_type_name, to_csharp_name};
 use crate::e2e::codegen::TestBackendEmission;
-use crate::e2e::escape::sanitize_ident;
-use heck::{ToLowerCamelCase, ToSnakeCase, ToUpperCamelCase};
+use crate::e2e::codegen::stub_returns;
+use crate::e2e::escape::{escape_csharp, sanitize_ident};
+use heck::{ToLowerCamelCase, ToUpperCamelCase};
 use std::fmt::Write as FmtWrite;
 
 /// Collect every `Named` type name referenced within `ty`, at any nesting depth.
@@ -102,37 +104,13 @@ fn non_null_stub_default(default_val: String, visible_type: &str) -> String {
     }
 }
 
-/// Extract a default value from fixture.input.backend for a stub method.
-///
-/// Given a method name and fixture, attempts to find the corresponding input
-/// value in fixture.input.backend. Returns C#-syntax literals for primitives
-/// and complex types. For numeric defaults, emits 1 instead of 0
-/// (downstream rejects 0 for counts like dimensions).
-fn extract_fixture_default(method_name: &str, fixture: &crate::e2e::fixture::Fixture) -> Option<String> {
-    let backend_input = fixture.input.get("backend").and_then(|v| v.as_object())?;
-
-    // Try snake_case first, then the original name.
-    let snake_name = method_name.to_snake_case();
-    let val = backend_input
-        .get(&snake_name)
-        .or_else(|| backend_input.get(method_name))?;
-
-    Some(match val {
-        serde_json::Value::Number(n) => {
-            // For numeric defaults, emit 1 instead of 0 if it's 0
-            // (downstream validation rejects 0 for counts like dimensions).
-            if let Some(i) = n.as_i64() {
-                if i == 0 { "1".to_string() } else { i.to_string() }
-            } else if let Some(u) = n.as_u64() {
-                if u == 0 { "1".to_string() } else { u.to_string() }
-            } else {
-                n.to_string()
-            }
-        }
-        serde_json::Value::String(s) => format!("\"{}\"", s),
-        serde_json::Value::Bool(b) => b.to_string(),
-        _ => return None, // Complex types not supported in fixture defaults
-    })
+/// What every method of one C# stub is emitted against.
+struct StubContext<'a> {
+    defaults: &'a dyn crate::codegen::defaults::LanguageDefaults,
+    visible_type_names: &'a std::collections::HashSet<&'a str>,
+    opaque_types: &'a std::collections::HashSet<String>,
+    data_enums: &'a std::collections::HashSet<&'a str>,
+    fixture: &'a crate::e2e::fixture::Fixture,
 }
 
 /// Emit a single C# stub method body into `out`.
@@ -144,12 +122,17 @@ fn emit_csharp_stub_method(
     out: &mut String,
     method_cs: &str,
     method: &crate::core::ir::MethodDef,
-    defaults: &dyn crate::codegen::defaults::LanguageDefaults,
-    visible_type_names: &std::collections::HashSet<&str>,
-    opaque_types: &std::collections::HashSet<String>,
-    fixture: &crate::e2e::fixture::Fixture,
+    context: &StubContext<'_>,
 ) {
     use crate::core::ir::TypeRef;
+
+    let &StubContext {
+        defaults,
+        visible_type_names,
+        opaque_types,
+        data_enums,
+        fixture,
+    } = context;
 
     // C# trait bridge interfaces expose synchronous methods even though Rust traits are async.
     // The bridge implementation blocks on the async Rust call. So stubs must always be sync
@@ -159,25 +142,43 @@ fn emit_csharp_stub_method(
     let ret_ty = csharp_type_visible_pub(&method.return_type, visible_type_names);
     // Use the visible type to determine the default value, not the original type
     // (e.g., HiddenRecord → string → "")
-    // Try to extract a value from fixture.input.backend first; fall back to language defaults.
-    let default_val = extract_fixture_default(&method.name, fixture).unwrap_or_else(|| {
-        if method.params.is_empty()
-            && matches!(
-                method.return_type,
-                TypeRef::Primitive(crate::core::ir::PrimitiveType::Usize | crate::core::ir::PrimitiveType::U64)
-            )
-        {
-            // For zero-parameter methods returning usize/u64 (properties), check for known
-            // properties that have validation requirements.
-            match method.name.to_lowercase().as_str() {
-                "dimensions" | "embedding_dimensions" | "model_dimensions" => "1".to_string(),
-                _ => emit_csharp_stub_default(&method.return_type, &ret_ty, defaults, visible_type_names),
-            }
-        } else {
-            emit_csharp_stub_default(&method.return_type, &ret_ty, defaults, visible_type_names)
+    let authored = stub_returns::authored(fixture, &method.name);
+    // A data enum is an abstract record, which has no instance to default to.
+    let default_val = match (authored, &method.return_type) {
+        (Some(value), ty) => Ok(authored::expression(value, ty, &ret_ty)),
+        (None, TypeRef::Named(name)) if data_enums.contains(name.as_str()) && ret_ty != "string" => {
+            Err(stub_returns::must_author("csharp", &fixture.id, &method.name))
         }
-    });
-    let default_val = non_null_stub_default(default_val, &ret_ty);
+        (None, _) => Ok(non_null_stub_default(
+            if method.params.is_empty()
+                && matches!(
+                    method.return_type,
+                    TypeRef::Primitive(crate::core::ir::PrimitiveType::Usize | crate::core::ir::PrimitiveType::U64)
+                )
+                // Properties with validation requirements.
+                && matches!(
+                    method.name.to_lowercase().as_str(),
+                    "dimensions" | "embedding_dimensions" | "model_dimensions"
+                )
+            {
+                "1".to_string()
+            } else {
+                emit_csharp_stub_default(&method.return_type, &ret_ty, defaults, visible_type_names)
+            },
+            &ret_ty,
+        )),
+    };
+    // A property cannot be initialized with `throw`, so it takes an expression body.
+    let (default_val, throws) = match default_val {
+        Ok(expression) => (expression, false),
+        Err(message) => (
+            format!(
+                "throw new System.NotSupportedException(\"{}\")",
+                escape_csharp(&message)
+            ),
+            true,
+        ),
+    };
 
     // Build parameter list using visible types (internal types like HiddenRecord
     // are mapped to string to avoid stub referencing non-public types).
@@ -206,6 +207,8 @@ fn emit_csharp_stub_method(
         let _ = writeln!(out, "            => {updated_name};");
     } else if matches!(method.return_type, TypeRef::Unit) {
         let _ = writeln!(out, "        public void {method_cs}({param_list}) {{ }}");
+    } else if method.params.is_empty() && throws {
+        let _ = writeln!(out, "        public {ret_ty} {method_cs} => {default_val};");
     } else if method.params.is_empty() {
         // Zero-parameter methods with non-void return become properties in C#
         let _ = writeln!(out, "        public {ret_ty} {method_cs} {{ get; }} = {default_val};");
@@ -244,6 +247,7 @@ pub fn emit_test_backend(
         "GeneratedBinding",
         &std::collections::HashSet::new(),
         &std::collections::HashSet::new(),
+        &std::collections::HashSet::new(),
     )
 }
 
@@ -254,6 +258,7 @@ pub(super) fn emit_test_backend_with_class_name(
     class_name: &str,
     excluded_types: &std::collections::HashSet<&str>,
     opaque_types: &std::collections::HashSet<String>,
+    data_enums: &std::collections::HashSet<&str>,
 ) -> TestBackendEmission {
     use crate::codegen::defaults::language_defaults;
 
@@ -283,12 +288,7 @@ pub(super) fn emit_test_backend_with_class_name(
         .filter(|name| !excluded_types.contains(name))
         .collect();
 
-    let plugin_name = fixture
-        .input
-        .get("name")
-        .and_then(|v| v.as_str())
-        .unwrap_or(&fixture.id)
-        .to_string();
+    let plugin_name = stub_returns::backend_name(fixture);
 
     let supports_default_delegates =
         crate::codegen::generators::trait_bridge::methods_support_default_delegates(methods.iter().copied());
@@ -328,6 +328,13 @@ pub(super) fn emit_test_backend_with_class_name(
     let _ = writeln!(setup, "    {{");
 
     // Track which super-trait methods we've already emitted to avoid duplication.
+    let context = StubContext {
+        defaults: &*defaults,
+        visible_type_names: &visible_type_names,
+        opaque_types,
+        data_enums,
+        fixture,
+    };
     let mut emitted_methods = std::collections::HashSet::new();
 
     // Super-trait properties and methods: when super_trait is configured, emit
@@ -351,15 +358,7 @@ pub(super) fn emit_test_backend_with_class_name(
                 continue;
             }
             let method_cs = to_csharp_name(&method.name);
-            emit_csharp_stub_method(
-                &mut setup,
-                &method_cs,
-                method,
-                &*defaults,
-                &visible_type_names,
-                opaque_types,
-                fixture,
-            );
+            emit_csharp_stub_method(&mut setup, &method_cs, method, &context);
             emitted_methods.insert(method.name.clone());
         }
     }
@@ -372,15 +371,7 @@ pub(super) fn emit_test_backend_with_class_name(
             continue;
         }
         let method_cs = to_csharp_name(&method.name);
-        emit_csharp_stub_method(
-            &mut setup,
-            &method_cs,
-            method,
-            &*defaults,
-            &visible_type_names,
-            opaque_types,
-            fixture,
-        );
+        emit_csharp_stub_method(&mut setup, &method_cs, method, &context);
     }
 
     let _ = writeln!(setup, "    }}");
@@ -395,7 +386,10 @@ pub(super) fn emit_test_backend_with_class_name(
     // pollutes subsequent tests in the same xUnit test run. Emit a cleanup unregister
     // keyed by the stub's Name property — same value we wrote into the stub above.
     let escaped_plugin_name = plugin_name.replace('\\', "\\\\").replace('"', "\\\"");
-    let teardown_block = format!("{class_name}.Unregister{trait_pascal}(\"{escaped_plugin_name}\");");
+    // The facade has no `Unregister<Trait>` without `unregister_fn`.
+    let teardown_block = trait_bridge.unregister_fn.as_ref().map_or_else(String::new, |_| {
+        format!("{class_name}.Unregister{trait_pascal}(\"{escaped_plugin_name}\");")
+    });
 
     TestBackendEmission {
         setup_block: setup,

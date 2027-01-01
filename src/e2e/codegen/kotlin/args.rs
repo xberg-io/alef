@@ -15,6 +15,32 @@ use typed_defaults::{
     typed_zero_default, wrap_in_request_type,
 };
 
+/// The types that trait signatures name and the Android binding does not declare.
+fn hidden_types(
+    config: &ResolvedCrateConfig,
+    methods: &[&crate::core::ir::MethodDef],
+    type_defs: &[crate::core::ir::TypeDef],
+    enums: &[crate::core::ir::EnumDef],
+) -> std::collections::HashSet<String> {
+    let mut named = std::collections::HashSet::new();
+    for method in methods {
+        for param in &method.params {
+            crate::backends::swift::gen_bindings::trait_bridge::collect_named_types(&param.ty, &mut named);
+        }
+        crate::backends::swift::gen_bindings::trait_bridge::collect_named_types(&method.return_type, &mut named);
+    }
+    named.retain(|name| {
+        let excluded = config
+            .kotlin_android
+            .as_ref()
+            .is_some_and(|android| android.exclude_types.contains(name));
+        let declared =
+            type_defs.iter().any(|t| t.name == *name && !t.binding_excluded) || enums.iter().any(|e| e.name == *name);
+        excluded || !declared
+    });
+    named
+}
+
 /// Build setup lines and the argument list for the function call.
 ///
 /// Returns `Ok((setup_lines, args_string))`, or an error when a `test_backend` arg
@@ -294,8 +320,11 @@ pub(super) fn build_args_and_setup(
                 .map(|t| t.methods.iter().collect())
                 .unwrap_or_default();
 
-            // If there's a super-trait, also collect its methods.
-            if let Some(super_trait) = &trait_bridge.super_trait {
+            // If there's a super-trait, also collect its methods. `I<Trait>` on Android declares
+            // its own lifecycle methods instead.
+            if let Some(super_trait) = &trait_bridge.super_trait
+                && !kotlin_android_style
+            {
                 // Extract the simple name from the full path (e.g., "Plugin" from "sample_core::plugins::Plugin").
                 let super_trait_simple = super_trait.rsplit("::").next().unwrap_or(super_trait.as_str());
                 if let Some(super_type) = type_defs.iter().find(|t| t.name == super_trait_simple) {
@@ -308,41 +337,26 @@ pub(super) fn build_args_and_setup(
                 }
             }
 
-            // For kotlin_android, filter out methods whose return type or parameters
-            // reference types in the `exclude_types` list.  The binding generator
-            // omits those methods from the generated interface, so the test stub
-            // must not attempt to implement them.
-            if kotlin_android_style {
-                let excluded: std::collections::HashSet<&str> = config
-                    .kotlin_android
-                    .as_ref()
-                    .map(|c| c.exclude_types.iter().map(String::as_str).collect())
-                    .unwrap_or_default();
-                if !excluded.is_empty() {
-                    methods.retain(|m| {
-                        !excluded.iter().any(|ex| m.return_type.references_named(ex))
-                            && m.params
-                                .iter()
-                                .all(|p| !excluded.iter().any(|ex| p.ty.references_named(ex)))
-                    });
-                }
-            }
-
             // `emit_test_backend` panics rather than return a placeholder when a
             // language has no real `test_backend` stub generator (e.g. Kotlin JVM
             // today) — see `TestBackendEmission`'s doc comment. ~keep
-            // The shared dispatcher has no type registry, and the Android interface keeps `Unit`
-            // for an opaque handle only the registry can name. ~keep
+            // The shared dispatcher has no type registry, which the Android interface's
+            // spelling depends on. ~keep
             let emission = if kotlin_android_style {
-                crate::e2e::codegen::kotlin_android::emit_test_backend_with_opaque_types(
+                let opaque = crate::e2e::codegen::recipe::opaque_type_names(type_defs);
+                let hidden = hidden_types(config, &methods, type_defs, enums);
+                crate::e2e::codegen::kotlin_android::emit_test_backend_with_types(
                     trait_bridge,
                     &methods,
                     fixture,
                     enums,
-                    &crate::e2e::codegen::recipe::opaque_type_names(type_defs),
+                    &crate::e2e::codegen::kotlin_android::BindingTypes {
+                        opaque: &opaque,
+                        hidden: &hidden,
+                    },
                 )
             } else {
-                crate::e2e::codegen::emit_test_backend(lang, trait_bridge, &methods, fixture, enums, "")
+                super::stubs::emit_test_backend(trait_bridge, &methods, fixture)
             };
             setup_lines.push(emission.setup_block);
             parts.push(emission.arg_expr);

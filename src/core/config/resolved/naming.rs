@@ -94,6 +94,18 @@ impl ResolvedCrateConfig {
         self.php.as_ref().and_then(|p| p.cargo_crate_name.as_deref())
     }
 
+    /// The package name of the PHP binding crate. The scaffold writes it, and cargo names the
+    /// extension library after it.
+    pub fn php_native_crate_name(&self) -> String {
+        self.php_cargo_crate_name()
+            .map_or_else(|| format!("{}-php", self.core_crate_dir()), str::to_string)
+    }
+
+    /// The file name of the gemspec the Ruby scaffold writes.
+    pub fn ruby_gemspec_file_name(&self) -> String {
+        format!("{}.gemspec", self.ruby_gem_name().replace('-', "_"))
+    }
+
     /// Get the Elixir app name.
     pub fn elixir_app_name(&self) -> String {
         self.elixir
@@ -101,6 +113,12 @@ impl ResolvedCrateConfig {
             .and_then(|e| e.app_name.as_ref())
             .cloned()
             .unwrap_or_else(|| self.name.replace('-', "_"))
+    }
+
+    /// The Elixir NIF crate's name: its directory, package and library. RustlerPrecompiled asks for
+    /// artifacts by it, so packaging and checksums must use it too. ~keep
+    pub fn elixir_nif_crate_name(&self) -> String {
+        format!("{}_nif", self.elixir_app_name())
     }
 
     /// Get the Zig module name.

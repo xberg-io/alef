@@ -73,13 +73,13 @@ fn a_mock_assertion_gets_both_its_call_and_the_helper_definition_in_one_file() {
 
     assert!(
         out.contains(
-            "    try testing.expectEqual(@as(u64, 1), alefMockRequestCount(if (std.c.getenv(\"MOCK_SERVER_URL\")) |v| std.mem.span(v) else \"http://localhost:8080\", \"/__alef/requests/total?prefix=\"));"
+            "    try testing.expectEqual(@as(u64, 1), alefMockRequestCount(if (std.c.getenv(\"MOCK_SERVER_URL\")) |v| std.mem.span(v) else return error.MissingMockServer, \"/__alef/requests/total?prefix=\"));"
         ),
         "expected the total-count call, got:\n{out}"
     );
     assert!(
         out.contains(
-            "    try testing.expect(alefMockRequestCount(if (std.c.getenv(\"MOCK_SERVER_URL\")) |v| std.mem.span(v) else \"http://localhost:8080\", \"/__alef/requests/one?key=POST%20%2Fv1%2Fchat\") >= @as(u64, 1));"
+            "    try testing.expect(alefMockRequestCount(if (std.c.getenv(\"MOCK_SERVER_URL\")) |v| std.mem.span(v) else return error.MissingMockServer, \"/__alef/requests/one?key=POST%20%2Fv1%2Fchat\") >= @as(u64, 1));"
         ),
         "expected the bracketed-key call, got:\n{out}"
     );

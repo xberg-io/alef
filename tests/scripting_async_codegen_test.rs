@@ -108,18 +108,21 @@ fn ruby_async_methods_lock_inside_the_detached_closure_and_wrap_infallible_resul
         "the lock must not be taken with the GVL held: {body}"
     );
     assert!(body.contains("Ok(result)"), "{body}");
-    assert!(source.contains("inner.lock().unwrap().events("), "{source}");
+    assert!(
+        source.contains("inner.lock().unwrap_or_else(std::sync::PoisonError::into_inner).events("),
+        "{source}"
+    );
 }
 
 #[test]
 fn php_converts_errors_on_the_php_stack_and_locks_stream_owners() {
     let source = native_source(&PhpBackend);
     assert!(
-        source.contains(".block_on(async { self.inner.lock().unwrap().try_refresh().await })\n"),
+        source.contains(".block_on(async { self.inner.lock().unwrap_or_else(std::sync::PoisonError::into_inner).try_refresh().await })?\n"),
         "building a PHP exception on the future's stack fails: {source}"
     );
     assert!(
-        source.contains("self.inner.lock().unwrap_or_else(|e| e.into_inner()).events("),
+        source.contains("self.inner.lock().unwrap_or_else(std::sync::PoisonError::into_inner).events("),
         "{source}"
     );
 }

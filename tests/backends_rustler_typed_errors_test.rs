@@ -113,6 +113,8 @@ fn api() -> ApiSurface {
             methods: vec![
                 method("status_code", TypeRef::Primitive(PrimitiveType::U16)),
                 method("retry_after", TypeRef::Optional(Box::new(TypeRef::Duration))),
+                method("is_transient", TypeRef::Primitive(PrimitiveType::Bool)),
+                method("error_type", TypeRef::String),
             ],
             binding_excluded: false,
             binding_exclusion_reason: None,
@@ -249,7 +251,7 @@ fn the_package_defines_the_error_exception() {
     let module = public_module();
     assert!(module.contains("defmodule TestLib.Error do"), "{module}");
     assert!(
-        module.contains("defexception [:kind, :message, :status, :retry_after_ms]"),
+        module.contains("defexception [:kind, :message, :status, :retry_after_ms, :is_transient, :error_type]"),
         "the exception must declare the typed fields:\n{module}"
     );
 }
@@ -275,5 +277,47 @@ fn a_raising_wrapper_re_raises_a_typed_error_instead_of_wrapping_it_in_argument_
     assert!(
         module.contains("{:error, %{__exception__: true} = error} -> raise error"),
         "an exception struct must be raised as is:\n{module}"
+    );
+}
+
+#[test]
+fn the_converter_reads_every_introspection_value_from_the_live_error() {
+    let lib = native_lib();
+    assert!(
+        lib.contains("(\"is_transient\", Box::new(e.is_transient()))"),
+        "is_transient must be read from the error:\n{lib}"
+    );
+    assert!(
+        lib.contains("(\"error_type\", Box::new(e.error_type().to_string()))"),
+        "error_type must be read from the error:\n{lib}"
+    );
+}
+
+#[test]
+fn the_introspection_functions_read_the_exception_struct_and_need_no_nif() {
+    let module = public_module();
+    for (name, field) in [
+        ("status_code", "status"),
+        ("retry_after", "retry_after_ms"),
+        ("is_transient", "is_transient"),
+        ("error_type", "error_type"),
+    ] {
+        let expected =
+            format!("def testliberror_{name}(%{{__struct__: TestLib.Error, {field}: value}}) do\n    value\n  end");
+        assert!(module.contains(&expected), "missing `{expected}`:\n{module}");
+    }
+    assert!(
+        !native_lib().contains("fn testliberror_"),
+        "no introspection NIF may remain:\n{}",
+        native_lib()
+    );
+}
+
+#[test]
+fn the_boxed_introspection_values_are_unwind_safe_so_the_nifs_compile() {
+    let lib = native_lib();
+    assert!(
+        lib.contains("Box<dyn rustler::Encoder + Send + std::panic::RefUnwindSafe>"),
+        "rustler requires every NIF return type to be RefUnwindSafe:\n{lib}"
     );
 }

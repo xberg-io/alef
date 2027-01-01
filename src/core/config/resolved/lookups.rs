@@ -371,7 +371,14 @@ impl ResolvedCrateConfig {
     /// crate's own hermetic-test hook (see [`super::ResolvedCrateConfig::build_commands`]), not a
     /// user-facing feature -- it never runs outside `cargo test`.
     pub fn build_command_config_for_language(&self, lang: Language) -> BuildCommandConfig {
-        let output_dir = self.package_dir(lang);
+        // PHP, Ruby and R build their binding crate by manifest, not their package directory:
+        // its package name follows the core crate, and the workspace may exclude it. ~keep
+        let output_dir = match lang {
+            Language::Php | Language::Ruby | Language::R => crate::publish::binding_crate::manifest_path(self, lang)
+                .and_then(|manifest| manifest.parent().map(|root| root.display().to_string())),
+            _ => None,
+        }
+        .unwrap_or_else(|| self.package_dir(lang));
         let run_wrapper = self.run_wrapper_for_language(lang);
         let project_file = self.project_file_for_language(lang);
         let ctx = LangContext {

@@ -1,0 +1,27 @@
+{% if has_write_only %}// Core reads these fields and never writes them: they serialize only while an input is being read. ~keep
+thread_local! {
+    static ALEF_READING_INPUT: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+#[allow(dead_code)]
+fn alef_unwritten<T>(_: &T) -> bool {
+    !ALEF_READING_INPUT.get()
+}
+
+#[allow(dead_code)]
+fn alef_input_json(val: magnus::Value) -> Result<String, magnus::Error> {
+    // The flag reaches every depth of `val`, the Rust one for DTOs and the Ruby one for variants. ~keep
+    let thread = unsafe { magnus::Ruby::get_unchecked() }.thread_current();
+    let previous = ALEF_READING_INPUT.replace(true);
+    let result = thread
+        .local_aset("alef_reading_input", true)
+        .and_then(|()| val.funcall::<_, _, String>("to_json", ()));
+    ALEF_READING_INPUT.set(previous);
+    thread.local_aset("alef_reading_input", previous)?;
+    result
+}
+{% else %}#[allow(dead_code)]
+fn alef_input_json(val: magnus::Value) -> Result<String, magnus::Error> {
+    val.funcall::<_, _, String>("to_json", ())
+}
+{% endif %}

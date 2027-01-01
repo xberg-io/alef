@@ -286,30 +286,19 @@ fn should_not_treat_a_data_carrying_enum_as_a_c_abi_discriminant() {
     );
 }
 
-/// The set is built from "can the FFI lower this to a discriminant", which is `Copy`-ness for a
-/// struct and all-variants-fieldless for an enum.
-///
-/// It used to be built from `Copy`-ness alone, and this test asserted exactly that. The FFI
-/// backend never implemented that rule for parameters: every one of its parameter-typing call
-/// sites (`gen_opaque_static_constructor`, `gen_method_wrapper`, `gen_free_function`) is handed
-/// the all-fieldless-enum set and emits `int32_t` for a member of it, `Copy` or not. The old
-/// assertion survived only because these tests fed the *same* `Copy`-only set to both sides,
-/// fabricating the C half instead of reading what the FFI emits — so a `Copy`-only view of the
-/// world was self-consistent here and contradicted by the header on disk. ~keep
+/// Only a fieldless enum lowers to a discriminant. `Copy` decides nothing: a `Copy` struct has no
+/// discriminant, so the FFI crate takes it as a handle (#1490).
 #[test]
-fn should_build_the_scalar_named_type_set_from_lowerability_not_copy_ness_alone() {
+fn should_build_the_scalar_named_type_set_from_fieldless_enums_not_copy_ness() {
     let mut api = fixture();
     api.types[0].is_copy = true;
     api.enums[0].is_copy = false;
     let scalar_named_types: AHashSet<String> = scalar_c_abi_param_named_types(&api);
 
-    assert!(
-        scalar_named_types.contains("Mode"),
-        "a fieldless enum is lowerable to a discriminant whether or not it is Copy"
-    );
-    assert!(
-        scalar_named_types.contains("Settings"),
-        "a Copy struct is still a discriminant-width param"
+    assert_eq!(scalar_named_types, AHashSet::from_iter(["Mode".to_string()]));
+    assert_eq!(
+        csharp_scalar_shape(&declared_param_types(&csharp_declaration(&api))[2]),
+        Some((Width::Bits(HANDLE_BITS), false)),
     );
 }
 

@@ -72,6 +72,7 @@ pub mod kotlin;
 pub mod kotlin_android;
 pub(crate) mod loop_binding;
 pub(crate) mod mock_assertions;
+mod mock_url;
 #[cfg(test)]
 mod named_call_options_type_tests;
 #[cfg(test)]
@@ -87,6 +88,8 @@ pub use presentation::SnippetRenderSession;
 pub mod python;
 pub mod r;
 pub mod recipe;
+#[cfg(test)]
+mod registry_cleanup_tests;
 pub mod ruby;
 pub mod rust;
 pub(crate) mod scalar_element;
@@ -256,7 +259,7 @@ fn sequence_exclusion(fixture: &Fixture, language: &str, e2e_config: &E2eConfig)
     if fixture.repeated_calls() == 0 && fixture.follow_up.is_empty() {
         return None;
     }
-    if !matches!(language, "brew" | "gleam" | "kotlin") {
+    if !matches!(language, "brew" | "gleam") {
         return None;
     }
     let registers_backend = with_follow_up_steps(fixture).any(|call| {
@@ -331,28 +334,6 @@ pub(crate) fn transform_json_keys_for_language(value: &serde_json::Value, wire_c
         }
     }
     walk(value, rewrite_key)
-}
-
-/// Placeholder that e2e fixtures can embed inside structured JSON arguments.
-///
-/// This is useful for APIs where a URL lives inside a request DTO rather than in a
-/// top-level `mock_url` argument. Language generators replace the token at test
-/// runtime with the per-fixture mock server base URL.
-pub(crate) const MOCK_URL_PLACEHOLDER: &str = "$mock_url";
-
-/// Return true when a fixture value recursively contains [`MOCK_URL_PLACEHOLDER`].
-pub(crate) fn value_contains_mock_url_placeholder(value: &serde_json::Value) -> bool {
-    match value {
-        serde_json::Value::String(value) => value.contains(MOCK_URL_PLACEHOLDER),
-        serde_json::Value::Array(values) => values.iter().any(value_contains_mock_url_placeholder),
-        serde_json::Value::Object(values) => values.values().any(value_contains_mock_url_placeholder),
-        serde_json::Value::Null | serde_json::Value::Bool(_) | serde_json::Value::Number(_) => false,
-    }
-}
-
-/// Environment variable used by the mock server for fixtures with a host-root listener.
-pub(crate) fn mock_url_env_key(fixture_id: &str) -> String {
-    format!("MOCK_SERVER_{}", fixture_id.to_uppercase())
 }
 
 /// The error text an `error` assertion declares, if any.
@@ -757,6 +738,10 @@ pub(crate) fn strict_assertion_failure(records: &[SkipRecord], strict: bool) -> 
         STRICT_ASSERTIONS_ENV,
     ))
 }
+
+pub(crate) use mock_url::{
+    MOCK_URL_PLACEHOLDER, fixture_uses_mock_server, mock_url_env_key, value_contains_mock_url_placeholder,
+};
 
 /// Trait for per-language e2e test code generation.
 pub trait E2eCodegen: Send + Sync {

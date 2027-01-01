@@ -339,6 +339,7 @@ fn shape_enum() -> EnumDef {
     EnumDef {
         serde_deny_unknown_fields: false,
         serde_variant_field_aliases: Default::default(),
+        serde_variant_write_only_fields: Default::default(),
         is_non_exhaustive: false,
         name: "Shape".to_string(),
         rust_path: "test_lib::Shape".to_string(),
@@ -394,6 +395,7 @@ fn variant_constructors_use_serde_shaped_named_field_type() {
     let def = EnumDef {
         serde_deny_unknown_fields: false,
         serde_variant_field_aliases: Default::default(),
+        serde_variant_write_only_fields: Default::default(),
         is_non_exhaustive: false,
         name: "Wrapper".to_string(),
         rust_path: "test_lib::Wrapper".to_string(),
@@ -569,7 +571,7 @@ fn variant_constructor_registrations_match_generated_constructors() {
     let registrations = data_enum_variant_constructor_registrations(&foreign, "crate", Some(&[]));
     let names: std::collections::BTreeSet<&str> = registrations
         .iter()
-        .map(|(ruby_name, _, _)| ruby_name.as_str())
+        .map(|(_, ruby_name, _, _)| ruby_name.as_str())
         .collect();
 
     assert_eq!(
@@ -656,7 +658,7 @@ fn opaque_async_method_without_error_type_still_returns_result() {
         "async opaque method must stay Result-shaped even without a declared error type, got: {code}"
     );
     assert!(
-        code.contains("alef_magnus_runtime().block_on("),
+        code.contains("alef_runtime.block_on("),
         "delegable async body must drive the shared runtime, got: {code}"
     );
     assert!(
@@ -680,7 +682,7 @@ fn non_opaque_async_method_without_error_type_still_returns_result() {
         "async instance method must stay Result-shaped even without a declared error type, got: {code}"
     );
     assert!(
-        code.contains("alef_magnus_runtime().block_on("),
+        code.contains("alef_runtime.block_on("),
         "delegable async body must drive the shared runtime, got: {code}"
     );
     assert!(

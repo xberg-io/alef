@@ -128,33 +128,12 @@ pub(in crate::backends::ffi::gen_bindings) fn presence_call_arg(p: &ParamDef) ->
                 rs
             }
         }
-        TypeRef::Map(_, _) if !p.optional => {
-            if p.is_mut {
-                format!("&mut {rs}")
-            } else if p.is_ref && p.map_is_btree && !param_has_explicit_newtype(p) {
-                format!("&{}_btree", p.name)
-            } else if p.is_ref {
-                format!("&{rs}")
-            } else if p.map_is_btree && !param_has_explicit_newtype(p) {
-                format!("{rs}.into_iter().collect::<std::collections::BTreeMap<_, _>>()")
-            } else {
-                rs
-            }
-        }
+        TypeRef::Map(_, _) => super::params::map_call_arg(p, &rs, param_has_explicit_newtype(p)),
         TypeRef::Vec(_) if p.optional => {
             if p.is_mut {
                 format!("{rs}.as_deref_mut()")
             } else if p.is_ref {
                 format!("{rs}.as_deref()")
-            } else {
-                rs
-            }
-        }
-        TypeRef::Map(_, _) if p.optional => {
-            if p.is_mut {
-                format!("{rs}.as_deref_mut()")
-            } else if p.is_ref {
-                format!("{rs}.as_ref()")
             } else {
                 rs
             }
@@ -239,19 +218,6 @@ fn render_presence_param_conversions(
                 }),
             },
         ));
-    }
-    for p in params {
-        if matches!(p.ty, TypeRef::Map(_, _))
-            && !p.optional
-            && p.is_ref
-            && p.map_is_btree
-            && !param_has_explicit_newtype(p)
-        {
-            out.push_str(&crate::backends::ffi::template_env::render(
-                "ffi_btree_binding.jinja",
-                crate::alef_context! { btree => format!("{}_btree", p.name), rs => format!("{}_rs", p.name) },
-            ));
-        }
     }
 }
 

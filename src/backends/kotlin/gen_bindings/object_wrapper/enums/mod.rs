@@ -379,9 +379,9 @@ pub(crate) fn emit_enum(en: &EnumDef, out: &mut String, package: &str, text_type
                     };
                     has_annotations |= !annotations.is_empty();
                     let annotations: String = annotations.iter().map(|line| format!("{line}\n        ")).collect();
-                    // Jackson fills the any-property bag after construction, so it starts empty. ~keep
+                    // Jackson passes the any-setter nothing when the document has no other member. ~keep
                     let (ty_str, default) = if field_is_flattened_json_map(f) {
-                        (format!("{}?", ty_str.trim_end_matches('?')), " = null")
+                        (ty_str.trim_end_matches('?').to_string(), " = emptyMap()")
                     } else {
                         (ty_str, "")
                     };

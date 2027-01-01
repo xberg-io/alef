@@ -2,6 +2,7 @@
 
 use super::build_method_preamble;
 use crate::backends::magnus::gen_bindings::functions::{ASYNC_RETURN_IS_FALLIBLE, gen_magnus_unimplemented_body};
+use crate::backends::magnus::gen_bindings::required_params::require_promoted;
 use crate::backends::magnus::trait_bridge::method_params::{self, BridgedTraits};
 use crate::backends::magnus::type_map::MagnusMapper;
 use crate::codegen::generators;
@@ -52,12 +53,12 @@ pub(super) fn gen_opaque_instance_method(
         let needs_let_bindings = !preamble.is_empty();
         let call_args = if needs_let_bindings {
             crate::codegen::str_slices::lend_optional_bindings(
-                generators::gen_call_args_with_let_bindings_json_str(&method.params, opaque_types),
+                generators::gen_call_args_with_let_bindings_json_str_no_promote(&method.params, opaque_types),
                 &method.params,
                 opaque_types,
             )
         } else {
-            generators::gen_call_args(&method.params, opaque_types)
+            generators::gen_call_args_no_promote(&method.params, opaque_types)
         };
         let refs_preamble = preamble;
         let is_owned_receiver = matches!(method.receiver, Some(ReceiverKind::Owned));
@@ -71,14 +72,14 @@ pub(super) fn gen_opaque_instance_method(
         let (receiver_setup, inner_access) = if is_owned_receiver && has_mut_methods {
             (
                 "let inner = std::sync::Arc::clone(&self.inner);\n        ",
-                "inner.lock().unwrap().clone()",
+                "inner.lock().unwrap_or_else(std::sync::PoisonError::into_inner).clone()",
             )
         } else if is_owned_receiver {
             ("let inner = self.inner.as_ref().clone();\n        ", "inner")
         } else if has_mut_methods {
             (
                 "let inner = std::sync::Arc::clone(&self.inner);\n        ",
-                "inner.lock().unwrap()",
+                "inner.lock().unwrap_or_else(std::sync::PoisonError::into_inner)",
             )
         } else {
             ("let inner = std::sync::Arc::clone(&self.inner);\n        ", "inner")
@@ -169,14 +170,20 @@ pub(super) fn gen_opaque_instance_method(
     } else {
         gen_magnus_unimplemented_body(&method.return_type, &method.name, method.error_type.is_some())
     };
-    // A body that borrows through `?`, refuses its arguments or builds a bridge must return a `Result`
-    // even when the core call cannot fail.
-    let refuses = body.contains("alef_magnus_busy") || !same_object.is_empty() || !bridges.is_empty();
+    // A body that borrows through `?`, refuses its arguments or builds a bridge must return a `Result` even when the
+    // core call cannot fail.
+    let require = if can_delegate {
+        require_promoted(&method.params, |_| false)
+    } else {
+        String::new()
+    };
+    let refuses =
+        body.contains("alef_magnus_busy") || !same_object.is_empty() || !require.is_empty() || !bridges.is_empty();
     let body = if refuses && method.error_type.is_none() {
         return_annotation = mapper.wrap_return(&return_type, true);
-        format!("{same_object}Ok({{\n        {body}\n        }})")
+        format!("{require}{same_object}Ok({{\n        {body}\n        }})")
     } else {
-        format!("{same_object}{body}")
+        format!("{require}{same_object}{body}")
     };
     let trait_allow = if generators::is_trait_method_name(&method.name) {
         "#[allow(clippy::should_implement_trait)]\n    "
@@ -236,12 +243,12 @@ pub(super) fn gen_opaque_async_instance_method(
         let needs_let_bindings = !preamble.is_empty();
         let call_args = if needs_let_bindings {
             crate::codegen::str_slices::lend_optional_bindings(
-                generators::gen_call_args_with_let_bindings_json_str(&method.params, opaque_types),
+                generators::gen_call_args_with_let_bindings_json_str_no_promote(&method.params, opaque_types),
                 &method.params,
                 opaque_types,
             )
         } else {
-            generators::gen_call_args(&method.params, opaque_types)
+            generators::gen_call_args_no_promote(&method.params, opaque_types)
         };
         let refs_preamble = preamble;
         let has_mut_methods = typ
@@ -256,7 +263,7 @@ pub(super) fn gen_opaque_async_instance_method(
                 if typ.methods.iter().any(|m| m.is_async) {
                     "#[allow(unused_mut)]\n            let mut inner = alef_magnus_hold(&inner);\n            "
                 } else {
-                    "#[allow(unused_mut)]\n            let mut inner = inner.lock().unwrap();\n            "
+                    "#[allow(unused_mut)]\n            let mut inner = inner.lock().unwrap_or_else(std::sync::PoisonError::into_inner);\n            "
                 },
             )
         } else {
@@ -279,7 +286,10 @@ pub(super) fn gen_opaque_async_instance_method(
                     method.returns_cow,
                 )
             });
-        let locked_receiver = format!("inner.lock().unwrap().{}({})", method.name, call_args);
+        let locked_receiver = format!(
+            "inner.lock().unwrap_or_else(std::sync::PoisonError::into_inner).{}({})",
+            method.name, call_args
+        );
         let locked = crate::codegen::handle_locks::held_await(
             if needs_mutex { &locked_receiver } else { &core_call },
             &method.params,
@@ -307,15 +317,18 @@ pub(super) fn gen_opaque_async_instance_method(
         } else {
             String::new()
         };
-        let drive = format!("{lock}alef_magnus_runtime().block_on(async {{ {awaited} }})");
-        let result =
-            format!("let result = alef_magnus_block_on(move || {{\n            {drive}\n        }})?;\n        ");
+        let drive = format!("{lock}alef_runtime.block_on(async {{ {awaited} }})");
+        let result = format!(
+            "let alef_runtime = alef_magnus_runtime()?;\n        \
+             let result = alef_magnus_block_on(move || {{\n            {drive}\n        }})?;\n        "
+        );
         let unwrap_error = if method.error_type.is_some() {
             "let result = result.map_err(alef_magnus_err)?;\n        "
         } else {
             ""
         };
-        format!("{same_object}{bridges}{refs_preamble}{inner_setup}{result}{unwrap_error}Ok({result_wrap})")
+        let require = require_promoted(&method.params, |_| false);
+        format!("{require}{same_object}{bridges}{refs_preamble}{inner_setup}{result}{unwrap_error}Ok({result_wrap})")
     } else {
         gen_magnus_unimplemented_body(
             &method.return_type,

@@ -212,6 +212,7 @@ pub(super) fn sample_api() -> ApiSurface {
         enums: vec![EnumDef {
             serde_deny_unknown_fields: false,
             serde_variant_field_aliases: Default::default(),
+            serde_variant_write_only_fields: Default::default(),
             is_non_exhaustive: false,
             name: "OutputFormat".to_string(),
             rust_path: "my_lib::OutputFormat".to_string(),

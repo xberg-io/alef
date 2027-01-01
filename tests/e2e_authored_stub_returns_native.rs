@@ -8,7 +8,9 @@ mod authored_stub_support;
 use std::path::Path;
 use std::process::Output;
 
-use authored_stub_support::{RECEIPT, available, generate, generate_files, generate_for, receipt_methods, run, write};
+#[cfg(unix)]
+use authored_stub_support::generate_files;
+use authored_stub_support::{RECEIPT, available, generate, generate_for, receipt_methods, run, write};
 
 const RECEIPT_TEXT: &str = "receipt from the stub";
 
@@ -247,7 +249,8 @@ fn rust_stub_returns_the_authored_receipt() {
             root,
             "Cargo.toml",
             "[package]\nname = \"sample\"\nversion = \"0.0.0\"\nedition = \"2024\"\n\
-             [dependencies]\nserde = { version = \"1\", features = [\"derive\"] }\nserde_json = \"1\"\n[workspace]\n",
+             [dependencies]\nserde = { version = \"1\", features = [\"derive\"] }\n\
+             [dev-dependencies]\nserde_json = \"1\"\n[workspace]\n",
         );
         write(
             root,
@@ -371,6 +374,7 @@ pub fn extract(path: []const u8) error{{Declined}}![]const u8 {{
     });
 }
 
+#[cfg(unix)]
 const C_HEADER: &str = r#"#include <stddef.h>
 #include <stdint.h>
 

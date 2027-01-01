@@ -173,7 +173,7 @@ pub(crate) fn scaffold_php_cargo(api: &ApiSurface, config: &ResolvedCrateConfig)
     let ws = detect_workspace_inheritance_for_crate(config.workspace_root.as_deref(), &crate_dir);
     let cargo_filters = crate::scaffold::cargo_package_file_filters(config);
     let pkg_header = cargo_package_header(
-        &format!("{core_crate_dir}-php"),
+        &config.php_native_crate_name(),
         version,
         "2024",
         &meta,

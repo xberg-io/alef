@@ -48,3 +48,5 @@ log; add a row in the same change as a new record.
 | [0038](../adrs/0038-document-that-async-calls-on-a-handle-are-not-reentrant-from-their-own-host.md) | Document that async calls on a handle are not reentrant from their own host callbacks | accepted | 2026-12-22 |
 | [0039](../adrs/0039-signal-the-core-cancellation-token-by-replacing-generated-core-calls.md)        | Signal the core cancellation token by replacing generated core calls                  | proposed | 2026-12-30 |
 | [0040](../adrs/0040-represent-rust-usize-as-bigint-in-the-dart-bridge.md)                           | Represent Rust usize as BigInt in the Dart bridge                                     | proposed | 2026-12-30 |
+| [0042](../adrs/0042-remove-orphaned-outputs-listed-in-a-committed-record.md)                        | Remove orphaned outputs listed in a committed record                                  | proposed | 2026-12-31 |
+| [0043](../adrs/0043-run-php-callbacks-on-their-request-thread-through-a-pumped-dispatcher.md)       | Run PHP callbacks on their request thread through a pumped dispatcher                 | proposed |

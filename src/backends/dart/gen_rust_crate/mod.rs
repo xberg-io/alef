@@ -119,6 +119,14 @@ pub fn emit(api: &ApiSurface, config: &ResolvedCrateConfig) -> anyhow::Result<Ve
         .map(|c| c.exclude_functions.iter().cloned().collect())
         .unwrap_or_default();
     let stub_methods: Vec<String> = config.dart.as_ref().map(|c| c.stub_methods.clone()).unwrap_or_default();
+    let stubbed = |name: &str| stub_methods.iter().any(|stub| stub == name);
+    crate::codegen::mut_writeback::reject::DART.reject_dropped_writes_among(
+        api,
+        config,
+        |name| exclude_functions.contains(name) || stubbed(name),
+        |name| exclude_types.contains(name),
+        stubbed,
+    )?;
 
     bridge_fn::borrowed_error_inputs::validate_surface(api, config, &exclude_functions, &exclude_types, &stub_methods)?;
 
@@ -291,10 +299,14 @@ fn emit_lib_rs(
                 .iter()
                 .filter(|e| !exclude_types.contains(&e.name))
                 .filter(|e| {
+                    // A build without the feature of a host-owned variant has a smaller core enum
+                    // than its mirror, so the two cannot be transmuted.
+                    let is_host_enum = crate::codegen::cfg::is_host_owned_rust_path(source_crate_name, &e.rust_path);
                     e.variants.iter().any(|v| {
-                        v.fields
-                            .iter()
-                            .any(|f| f.sanitized || f.optional || opaque::mirror_layout_differs(f))
+                        (is_host_enum && v.cfg.is_some())
+                            || v.fields
+                                .iter()
+                                .any(|f| f.sanitized || f.optional || opaque::mirror_layout_differs(f))
                     })
                 })
                 .map(|e| e.name.clone()),

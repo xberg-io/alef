@@ -21,6 +21,8 @@ mod rust;
 mod type_mapping;
 
 #[cfg(test)]
+mod busy_tests;
+#[cfg(test)]
 mod tests;
 
 use crate::core::backend::GeneratedFile;

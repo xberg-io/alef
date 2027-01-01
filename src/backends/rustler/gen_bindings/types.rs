@@ -767,6 +767,8 @@ pub(super) fn gen_enum(
             },
         ));
         for variant in &declared_variants {
+            let cfg = crate::codegen::cfg_variants::host_variant_cfg(variant, is_host_enum);
+            out.push_str(&crate::codegen::cfg_variants::cfg_prefix(cfg));
             if variant.fields.is_empty() {
                 out.push_str(&template_env::render(
                     "nif_tagged_enum_variant_unit.jinja",
@@ -818,7 +820,11 @@ pub(super) fn gen_enum(
         }
         out.push_str("}\n");
         if tagged_codec::uses_tagged_codec(enum_def) {
-            out.push_str(&tagged_codec::gen_tagged_codec(enum_def, &declared_variants));
+            out.push_str(&tagged_codec::gen_tagged_codec(
+                enum_def,
+                &declared_variants,
+                is_host_enum,
+            ));
         }
     } else {
         out.push_str(&template_env::render(
@@ -830,6 +836,8 @@ pub(super) fn gen_enum(
             },
         ));
         for variant in &declared_variants {
+            let cfg = crate::codegen::cfg_variants::host_variant_cfg(variant, is_host_enum);
+            out.push_str(&crate::codegen::cfg_variants::cfg_prefix(cfg));
             out.push_str(&template_env::render(
                 "nif_enum_variant.jinja",
                 crate::alef_context! {
@@ -839,51 +847,76 @@ pub(super) fn gen_enum(
         }
         out.push_str("}\n");
         if tagged_codec::uses_tagged_codec(enum_def) {
-            out.push_str(&tagged_codec::gen_tagged_codec(enum_def, &declared_variants));
+            out.push_str(&tagged_codec::gen_tagged_codec(
+                enum_def,
+                &declared_variants,
+                is_host_enum,
+            ));
         }
-        out.push_str(&unit_enum::gen_from_term(enum_def, &declared_variants));
+        out.push_str(&unit_enum::gen_from_term(enum_def, &declared_variants, is_host_enum));
     }
     out.push_str(&crate::codegen::generators::gen_redacted_enum_debug_impl(enum_def));
 
-    let default_variant = declared_variants
+    let preferred = declared_variants
         .iter()
         .find(|v| v.is_default)
         .or_else(|| declared_variants.first())
         .copied();
-    if let Some(dv) = default_variant {
-        out.push_str(&template_env::render(
-            "nif_enum_default_header.jinja",
-            crate::alef_context! {
-                name => name,
-            },
-        ));
-        if has_data && !dv.fields.is_empty() {
-            let field_defaults: Vec<String> = dv
-                .fields
+    let candidates: Vec<(&EnumVariant, Option<&str>)> = preferred
+        .into_iter()
+        .chain(
+            declared_variants
                 .iter()
-                .map(|f| format!("{}: Default::default()", f.name))
-                .collect();
-            out.push_str(&template_env::render(
-                "nif_enum_default_with_fields.jinja",
-                crate::alef_context! {
-                    variant_name => &dv.name,
-                    field_defaults => field_defaults.join(", "),
-                },
-            ));
-        } else {
-            out.push_str(&template_env::render(
-                "nif_enum_default_value.jinja",
-                crate::alef_context! {
-                    variant_name => &dv.name,
-                },
-            ));
-        }
-        out.push_str(&template_env::render(
-            "nif_enum_default_footer.jinja",
-            crate::alef_context! {},
-        ));
+                .copied()
+                .filter(|v| preferred.is_some_and(|preferred| preferred.name != v.name)),
+        )
+        .map(|variant| {
+            (
+                variant,
+                crate::codegen::cfg_variants::host_variant_cfg(variant, is_host_enum),
+            )
+        })
+        .collect();
+    for (dv, cfg) in crate::codegen::cfg_variants::default_cascade(&candidates) {
+        out.push_str(&crate::codegen::cfg_variants::cfg_prefix(cfg.as_deref()));
+        out.push_str(&gen_enum_default_impl(name, dv, has_data));
     }
 
+    out
+}
+
+fn gen_enum_default_impl(name: &str, dv: &EnumVariant, has_data: bool) -> String {
+    let mut out = template_env::render(
+        "nif_enum_default_header.jinja",
+        crate::alef_context! {
+            name => name,
+        },
+    );
+    if has_data && !dv.fields.is_empty() {
+        let field_defaults: Vec<String> = dv
+            .fields
+            .iter()
+            .map(|f| format!("{}: Default::default()", f.name))
+            .collect();
+        out.push_str(&template_env::render(
+            "nif_enum_default_with_fields.jinja",
+            crate::alef_context! {
+                variant_name => &dv.name,
+                field_defaults => field_defaults.join(", "),
+            },
+        ));
+    } else {
+        out.push_str(&template_env::render(
+            "nif_enum_default_value.jinja",
+            crate::alef_context! {
+                variant_name => &dv.name,
+            },
+        ));
+    }
+    out.push_str(&template_env::render(
+        "nif_enum_default_footer.jinja",
+        crate::alef_context! {},
+    ));
     out
 }
 

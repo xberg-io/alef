@@ -13,6 +13,9 @@
 {%- endfor %}
 pub enum {{ enum_name }} {
 {%- for variant in variants %}
+{%- if variant.cfg %}
+    #[cfg({{ variant.cfg }})]
+{%- endif %}
 {%- if variant.has_pyo3_rename %}
     #[pyo3(name = "{{ variant.pyo3_name }}")]
 {%- endif %}
@@ -41,14 +44,23 @@ impl {{ enum_name }} {
         if let Ok(s) = value.extract::<&str>() {
             let s_lower = s.to_lowercase();
 {% if variants | length == 1 %}
+{%- if variants[0].cfg %}
+            #[cfg({{ variants[0].cfg }})]
+{%- endif %}
             if matches!(s_lower.as_str(), "{{ variants[0].name | lower }}"{% if variants[0].wire_name and (variants[0].wire_name | lower) != (variants[0].name | lower) %} | "{{ variants[0].wire_name | lower }}"{% endif %}) {
                 return Ok(Self::{{ variants[0].name }});
             }
 {%- else %}
             match s_lower.as_str() {
 {%- for variant in variants %}
+{%- if variant.cfg %}
+                #[cfg({{ variant.cfg }})]
+{%- endif %}
                 "{{ variant.name | lower }}" => return Ok(Self::{{ variant.name }}),
 {%- if variant.wire_name and (variant.wire_name | lower) != (variant.name | lower) %}
+{%- if variant.cfg %}
+                #[cfg({{ variant.cfg }})]
+{%- endif %}
                 "{{ variant.wire_name | lower }}" => return Ok(Self::{{ variant.name }}),
 {%- endif %}
 {%- endfor %}
@@ -58,6 +70,9 @@ impl {{ enum_name }} {
         }
         // Try to extract as integer (by discriminant value)
 {% if variants | length == 1 %}
+{%- if variants[0].cfg %}
+        #[cfg({{ variants[0].cfg }})]
+{%- endif %}
         if let Ok(n) = value.extract::<i32>()
             && n == {{ variants[0].idx }}
         {
@@ -67,6 +82,9 @@ impl {{ enum_name }} {
         if let Ok(n) = value.extract::<i32>() {
             match n {
 {%- for variant in variants %}
+{%- if variant.cfg %}
+                #[cfg({{ variant.cfg }})]
+{%- endif %}
                 {{ variant.idx }} => return Ok(Self::{{ variant.name }}),
 {%- endfor %}
                 _ => {}

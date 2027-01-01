@@ -7,6 +7,7 @@
 {% endif %}pub struct {{ struct_name }} {
 {% for field in fields %}
 {% if field.serde_rename %}    #[serde(rename = {{ field.serde_rename }})]
+{% endif %}{% if field.serde_skip %}    #[serde({{ field.serde_skip }})]
 {% endif %}{% if field.wants_default_timeout %}    #[serde(default = "default_timeout")]
 {% endif %}{% if field.cfg %}    #[cfg({{ field.cfg }})]
 {% endif %}    {{ field.name }}: {{ field.field_type }},
@@ -22,7 +23,16 @@
 {% endfor %}
 }
 
-{% if cfg %}#[cfg({{ cfg }})]
+{% if defines_to_json %}{% if cfg %}#[cfg({{ cfg }})]
+{% endif %}impl {{ struct_name }} {
+    fn to_json(&self, _args: &[magnus::Value]) -> Result<String, magnus::Error> {
+        serde_json::to_string(self).map_err(|e| {
+            magnus::Error::new(unsafe { magnus::Ruby::get_unchecked() }.exception_type_error(), e.to_string())
+        })
+    }
+}
+
+{% endif %}{% if cfg %}#[cfg({{ cfg }})]
 {% endif %}unsafe impl IntoValueFromNative for {{ struct_name }} {}
 
 {% if cached_fields %}
@@ -45,7 +55,7 @@
         let json_str: String = if let Ok(s) = <String as magnus::TryConvert>::try_convert(val) {
             s
         } else {
-            val.funcall::<_, _, String>("to_json", ()).map_err(|e| {
+            alef_input_json(val).map_err(|e| {
                 magnus::Error::new(unsafe { magnus::Ruby::get_unchecked() }.exception_type_error(),
                     format!("no implicit conversion into {{ struct_name }}: {}", e))
             })?

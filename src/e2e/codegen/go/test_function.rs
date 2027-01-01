@@ -1,7 +1,8 @@
 //! Go per-fixture test rendering.
 
 use crate::codegen::naming::{go_free_function_name, go_param_name, to_go_name};
-use crate::e2e::escape::go_string_literal;
+use crate::core::config::{Language, ResolvedCrateConfig};
+use crate::e2e::escape::{escape_go, go_string_literal};
 use crate::e2e::fixture::Fixture;
 use heck::{ToSnakeCase, ToUpperCamelCase};
 use std::fmt::Write as FmtWrite;
@@ -12,33 +13,18 @@ use super::assertions::render_assertion;
 use super::client;
 use super::setup::{GoArgsContext, build_args_and_setup};
 use super::visitors::visitor_struct_name;
-/// Map a trait name to its Clear* function name.
-/// E.g., "DocumentExtractor" -> "ClearDocumentExtractors"
-fn clear_function_for_trait(trait_name: &str) -> Option<String> {
-    match trait_name {
-        "DocumentExtractor" => Some("ClearDocumentExtractors".to_string()),
-        "OcrBackend" => Some("ClearOcrBackends".to_string()),
-        "PostProcessor" => Some("ClearPostProcessors".to_string()),
-        "Validator" => Some("ClearValidators".to_string()),
-        "EmbeddingBackend" => Some("ClearEmbeddingBackends".to_string()),
-        "Renderer" => Some("ClearRenderers".to_string()),
-        _ => None,
-    }
-}
-
-/// Determine the trait type being registered from the function name.
-/// E.g., "RegisterDocumentExtractor" or "register_document_extractor" -> "DocumentExtractor"
-fn trait_from_register_function(fn_name: &str) -> Option<String> {
-    let lower = fn_name.to_lowercase();
-    match lower.as_str() {
-        "registerdocumentextractor" | "register_document_extractor" => Some("DocumentExtractor".to_string()),
-        "registerocrbackend" | "register_ocr_backend" => Some("OcrBackend".to_string()),
-        "registerpostprocessor" | "register_post_processor" => Some("PostProcessor".to_string()),
-        "registervalidator" | "register_validator" => Some("Validator".to_string()),
-        "registerembeddingbackend" | "register_embedding_backend" => Some("EmbeddingBackend".to_string()),
-        "registerrenderer" | "register_renderer" => Some("Renderer".to_string()),
-        _ => None,
-    }
+/// The Go name of a trait bridge's configured registry function, which Go derives from the trait.
+pub(super) fn go_bridge_function_name(config: &ResolvedCrateConfig, function: &str) -> Option<String> {
+    use crate::backends::go::trait_bridge::registration_surface as surface;
+    config.trait_bridges_for(Language::Go).find_map(|bridge| {
+        if bridge.register_fn.as_deref() == Some(function) {
+            Some(surface::register_fn_name(&bridge.trait_name))
+        } else if bridge.unregister_fn.as_deref() == Some(function) {
+            Some(surface::unregister_fn_name(&bridge.trait_name))
+        } else {
+            None
+        }
+    })
 }
 
 fn follow_up_name(fixture: &Fixture, position: usize) -> String {
@@ -55,18 +41,10 @@ pub(super) fn into_follow_up_helper(rendered: &str, step: &Fixture, position: us
         .replace(&stub, &format!("{stub}_then{position}"))
 }
 
-/// Emit what runs after the assertions: the follow-up calls, then the cleanup call for
-/// trait-bridge fixtures to avoid cgo finalizer panics.
-fn emit_closing(out: &mut String, fixture: &Fixture, base_function_name: &str, import_alias: &str) {
+/// Emit what runs after the assertions: the follow-up calls. A stub is unregistered by the
+/// `t.Cleanup` that [`super::test_backend::cleanup_lines`] declares ahead of the call.
+fn emit_closing(out: &mut String, fixture: &Fixture) {
     let mut lines = Vec::new();
-    if fixture.tags.contains(&"trait-bridge".to_string())
-        && let Some(trait_type) = trait_from_register_function(base_function_name)
-        && let Some(clear_fn) = clear_function_for_trait(&trait_type)
-    {
-        lines.push(format!(
-            "\tif err := {import_alias}.{clear_fn}(); err != nil {{\n\t\tt.Logf(\"{clear_fn} cleanup failed: %v\", err)\n\t}}"
-        ));
-    }
     crate::e2e::codegen::follow_up::settle_teardown(&mut lines, fixture, |position| {
         format!("\t{}(t)", follow_up_name(fixture, position))
     });
@@ -144,6 +122,8 @@ pub(super) fn render_test_function_with_facts(
     let base_function_name = overrides
         .and_then(|o| o.function.as_deref())
         .unwrap_or(&call_config.function);
+    let bridge_function_name = go_bridge_function_name(config, base_function_name);
+    let base_function_name = bridge_function_name.as_deref().unwrap_or(base_function_name);
     let function_name = go_free_function_name(base_function_name, crate_facts.reserved_type_names());
     let result_var = fixture.result_local(call_config, "go");
     let recipe = crate::e2e::codegen::recipe::ResolvedE2eCallRecipe::resolve(lang, fixture, call_config, type_defs);
@@ -316,6 +296,7 @@ pub(super) fn render_test_function_with_facts(
         final_args = arguments;
     }
 
+    setup_lines.extend(super::test_backend::cleanup_lines(args, fixture, config, import_alias));
     for line in &setup_lines {
         let _ = writeln!(out, "\t{line}");
     }
@@ -394,7 +375,7 @@ pub(super) fn render_test_function_with_facts(
         let reachable =
             declared_error_assertion::emit_field_checks(out, fixture, errors, import_alias, &config.go_package_name());
         crate::e2e::codegen::error_path_assertions::emit_runtime_with_errors(out, fixture, "\t// ", "go", &reachable);
-        emit_closing(out, fixture, base_function_name, import_alias);
+        emit_closing(out, fixture);
         let _ = writeln!(out, "}}");
         return;
     }
@@ -496,7 +477,7 @@ pub(super) fn render_test_function_with_facts(
         let _ = writeln!(out, "\tif err != nil {{");
         let _ = writeln!(out, "\t\tt.Fatalf(\"call failed: %v\", err)");
         let _ = writeln!(out, "\t}}");
-        emit_closing(out, fixture, base_function_name, import_alias);
+        emit_closing(out, fixture);
         let _ = writeln!(out, "}}");
         return;
     } else {
@@ -764,7 +745,7 @@ pub(super) fn render_test_function_with_facts(
     assertions_out.push_str(&warning);
     out.push_str(&assertions_out);
 
-    emit_closing(out, fixture, base_function_name, import_alias);
+    emit_closing(out, fixture);
     let _ = writeln!(out, "}}");
 }
 
@@ -836,7 +817,7 @@ impl client::TestClientRenderer for GoTestClientRenderer {
         let _ = writeln!(out, "\t}}");
 
         if ctx.body.is_some() {
-            let content_type = ctx.content_type.unwrap_or("application/json");
+            let content_type = escape_go(ctx.content_type.unwrap_or("application/json"));
             let _ = writeln!(out, "\treq.Header.Set(\"Content-Type\", \"{content_type}\")");
         }
 

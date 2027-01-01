@@ -985,8 +985,7 @@ fn language_residuals(config: &ResolvedCrateConfig, lang: Language, base_dir: &P
             vec![cargo_sort(vec![native_subdir], base_dir.join("packages/ruby"))]
         }
         Language::Elixir => {
-            let app_name = config.elixir_app_name();
-            let native_subdir = format!("native/{app_name}_nif");
+            let native_subdir = format!("native/{}", config.elixir_nif_crate_name());
             let elixir_dir = base_dir.join("packages/elixir");
             vec![
                 cargo_sort(vec![native_subdir], elixir_dir.clone()),

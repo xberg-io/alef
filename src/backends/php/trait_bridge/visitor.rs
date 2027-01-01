@@ -1,286 +1,109 @@
-use crate::codegen::generators::trait_bridge::{bridge_param_type as param_type, visitor_param_type};
-use crate::core::config::TraitBridgeConfig;
-use crate::core::ir::{ApiSurface, MethodDef, TypeDef, TypeRef};
-use std::collections::HashMap;
+//! Visitor bridges: a PHP object whose methods the core calls while it walks a document.
 
-use super::interfaces::named_type_name;
+use super::marshal::Marshal;
+use crate::codegen::generators::trait_bridge::{TraitBridgeSpec, visitor_param_type};
+use crate::core::ir::{ApiSurface, MethodDef, ParamDef, TypeRef};
+use std::collections::HashSet;
 
-/// Generate a visitor-style bridge wrapping a PHP `Zval` object reference.
-pub(super) fn gen_visitor_bridge(
-    trait_type: &TypeDef,
-    bridge_cfg: &TraitBridgeConfig,
-    struct_name: &str,
-    trait_path: &str,
-    type_paths: &HashMap<String, String>,
-    api: &ApiSurface,
-) -> String {
-    let mut out = String::with_capacity(4096);
-    let core_crate = trait_path
-        .split("::")
-        .next()
-        .filter(|s| !s.is_empty())
-        .unwrap_or_else(|| panic!("trait_path '{trait_path}' must be a qualified path of the form 'crate_name::...'; configure extension_name in alef.toml"))
-        .to_string();
-    let Some(result_type) = bridge_cfg.result_type.as_deref() else {
+/// The wrapper struct, its trait impl and the decoder of the result type.
+pub(super) fn gen_visitor_bridge(spec: &TraitBridgeSpec, api: &ApiSurface) -> String {
+    let bridge = spec.bridge_config;
+    let (Some(result_type), Some(metadata)) = (
+        bridge.result_type.as_deref(),
+        crate::codegen::visitor_result::visitor_result_metadata(api, bridge),
+    ) else {
         tracing::warn!(
-            "gen_visitor(php): skip visitor bridge `{}` because result_type is not configured",
-            bridge_cfg.trait_name
+            trait_name = %bridge.trait_name,
+            "skipping the PHP visitor bridge: its result_type is not in the API surface"
         );
         return String::new();
     };
-    let result_type_path = type_paths
+    let result_path = spec
+        .type_paths
         .get(result_type)
         .cloned()
-        .unwrap_or_else(|| format!("{core_crate}::{result_type}"));
-    let Some(context_type) = bridge_cfg.context_type.as_deref() else {
-        tracing::warn!(
-            "gen_visitor(php): skip visitor bridge `{}` because context_type is not configured",
-            bridge_cfg.trait_name
-        );
-        return String::new();
+        .unwrap_or_else(|| format!("{}::{result_type}", spec.core_import));
+    let methods: Vec<&MethodDef> = spec
+        .trait_def
+        .methods
+        .iter()
+        .filter(|method| method.trait_source.is_none())
+        .filter(|method| super::interfaces::named_type_name(&method.return_type) == Some(result_type))
+        .collect();
+    let empty = HashSet::new();
+    let marshal = Marshal {
+        type_paths: &spec.type_paths,
+        struct_params: &empty,
+        struct_returns: &empty,
+        context_type: bridge.context_type.as_deref(),
     };
-    let context_type_path = type_paths
-        .get(context_type)
-        .cloned()
-        .unwrap_or_else(|| format!("{core_crate}::{context_type}"));
-    let Some(result_metadata) = crate::codegen::visitor_result::visitor_result_metadata(api, bridge_cfg) else {
-        tracing::warn!(
-            "gen_visitor(php): skip visitor bridge `{}` because result_type `{result_type}` is not in IR",
-            bridge_cfg.trait_name
-        );
-        return String::new();
-    };
-    let default_variant = result_metadata.default_variant.name.as_str();
-
-    out.push_str(&crate::backends::php::template_env::render(
-        "visitor_nodecontext_helper.jinja",
-        crate::alef_context! {
-            context_type_path => &context_type_path,
-        },
-    ));
-    out.push('\n');
-
-    out.push_str(&crate::backends::php::template_env::render(
-        "visitor_zval_to_visitresult.jinja",
-        crate::alef_context! {
-            result_type_path => &result_type_path,
-            default_variant => default_variant,
-            unit_result_variants => crate::codegen::visitor_result::variant_contexts(&result_metadata.unit_variants),
-            payload_result_variants => crate::codegen::visitor_result::variant_contexts(
-                &result_metadata.string_payload_variants,
-            ),
-            unknown_string_result_expr => crate::codegen::visitor_result::unknown_string_result_expr(
-                &result_type_path,
-                &result_metadata,
-                "s.to_string()",
-            ),
-        },
-    ));
-    out.push('\n');
-
-    out.push_str(&crate::backends::php::template_env::render(
-        "php_visit_result_with_template.jinja",
-        crate::alef_context! {
-            result_type_path => &result_type_path,
-            payload_result_variants => crate::codegen::visitor_result::variant_contexts(
-                &result_metadata.string_payload_variants,
-            ),
-        },
-    ));
-    out.push_str("\n\n");
-
-    out.push_str(&crate::backends::php::template_env::render(
-        "visitor_bridge_struct.jinja",
-        crate::alef_context! {
-            struct_name => struct_name,
-        },
-    ));
-    out.push('\n');
-
-    out.push_str(&crate::backends::php::template_env::render(
-        "php_trait_impl_start.jinja",
-        crate::alef_context! {
-            trait_path => &trait_path,
-            struct_name => struct_name,
-        },
-    ));
-    for method in &trait_type.methods {
-        if method.trait_source.is_some() {
-            continue;
-        }
-        if named_type_name(&method.return_type) != bridge_cfg.result_type.as_deref()
-            || !method
+    let rendered: Vec<minijinja::Value> = methods
+        .iter()
+        .map(|method| {
+            let signature: Vec<String> = method
                 .params
                 .iter()
-                .any(|param| named_type_name(&param.ty) == bridge_cfg.context_type.as_deref())
-        {
-            continue;
-        }
-        gen_visitor_method_php(&mut out, method, bridge_cfg, type_paths, default_variant);
-    }
-    out.push_str("}\n");
-    out.push('\n');
+                .map(|p| {
+                    let ty = visitor_param_type(&p.ty, p.is_ref, p.optional, &spec.type_paths);
+                    format!("{}: {ty}", p.name)
+                })
+                .collect();
+            let template_values: Vec<minijinja::Value> = method
+                .params
+                .iter()
+                .filter_map(|p| {
+                    template_value(p, bridge.context_type.as_deref()).map(|value| {
+                        crate::alef_context! {
+                            key => p.name.strip_prefix('_').unwrap_or(&p.name),
+                            value => value,
+                        }
+                    })
+                })
+                .collect();
+            crate::alef_context! {
+                name => &method.name,
+                signature => signature,
+                args => method.params.iter().map(|p| marshal.arg(p)).collect::<Vec<_>>(),
+                template_values => template_values,
+            }
+        })
+        .collect();
+    let default_variant = &metadata.default_variant.name;
 
-    out
+    crate::backends::php::template_env::render(
+        "visitor_bridge.jinja",
+        crate::alef_context! {
+            struct_name => spec.wrapper_name(),
+            trait_path => spec.trait_path(),
+            method_names => methods.iter().map(|m| m.name.as_str()).collect::<Vec<_>>(),
+            methods => rendered,
+            result_path => &result_path,
+            default_variant => default_variant,
+            unit_variants => crate::codegen::visitor_result::variant_contexts(&metadata.unit_variants),
+            payload_variants => crate::codegen::visitor_result::variant_contexts(&metadata.string_payload_variants),
+            unknown_string_expr => crate::codegen::visitor_result::unknown_string_result_expr(
+                &result_path,
+                &metadata,
+                "text",
+            ),
+        },
+    )
 }
 
-/// Generate a single visitor method that checks for a snake_case PHP method and calls it.
-fn gen_visitor_method_php(
-    out: &mut String,
-    method: &MethodDef,
-    bridge_cfg: &TraitBridgeConfig,
-    type_paths: &HashMap<String, String>,
-    default_variant: &str,
-) {
-    let name = &method.name;
-
-    let mut sig_parts = vec!["&mut self".to_string()];
-    for p in &method.params {
-        let ty_str = visitor_param_type(&p.ty, p.is_ref, p.optional, type_paths);
-        sig_parts.push(format!("{}: {}", p.name, ty_str));
-    }
-    let sig = sig_parts.join(", ");
-
-    let ret_ty = match &method.return_type {
-        TypeRef::Named(n) => type_paths.get(n.as_str()).cloned().unwrap_or_else(|| n.clone()),
-        other => param_type(other, "", false, type_paths),
+/// The `String` that replaces `{name}` in a payload the callback returns, for scalar parameters.
+fn template_value(param: &ParamDef, context_type: Option<&str>) -> Option<String> {
+    let name = &param.name;
+    let (ty, optional) = match &param.ty {
+        TypeRef::Optional(inner) => (inner.as_ref(), true),
+        ty => (ty, param.optional),
     };
-
-    out.push_str(&crate::backends::php::template_env::render(
-        "php_visitor_method_signature.jinja",
-        crate::alef_context! {
-            name => name,
-            sig => &sig,
-            ret_ty => &ret_ty,
-        },
-    ));
-
-    out.push_str("        let php_obj_ref = &self.php_obj;\n");
-
-    let has_args = !method.params.is_empty();
-    if has_args {
-        out.push_str("        let mut args: Vec<ext_php_rs::types::Zval> = Vec::new();\n");
-        for p in &method.params {
-            if let TypeRef::Named(n) = &p.ty
-                && Some(n.as_str()) == bridge_cfg.context_type.as_deref()
-            {
-                out.push_str(&crate::backends::php::template_env::render(
-                    "php_visitor_arg_nodecontext.jinja",
-                    crate::alef_context! {
-                        name => &p.name,
-                        ref => if p.is_ref { "" } else { "&" },
-                    },
-                ));
-                out.push('\n');
-                continue;
-            }
-            if p.optional && matches!(&p.ty, TypeRef::String) && p.is_ref {
-                out.push_str(&crate::backends::php::template_env::render(
-                    "php_visitor_arg_optional_string_ref.jinja",
-                    crate::alef_context! {
-                        name => &p.name,
-                    },
-                ));
-                out.push('\n');
-                continue;
-            }
-            if matches!(&p.ty, TypeRef::String) {
-                if p.is_ref {
-                    out.push_str(&crate::backends::php::template_env::render(
-                        "php_visitor_arg_string_ref.jinja",
-                        crate::alef_context! {
-                            name => &p.name,
-                        },
-                    ));
-                } else {
-                    out.push_str(&crate::backends::php::template_env::render(
-                        "php_visitor_arg_string_owned.jinja",
-                        crate::alef_context! {
-                            name => &p.name,
-                        },
-                    ));
-                }
-                out.push('\n');
-                continue;
-            }
-            if matches!(&p.ty, TypeRef::Primitive(crate::core::ir::PrimitiveType::Bool)) {
-                out.push_str(&crate::backends::php::template_env::render(
-                    "php_visitor_arg_bool.jinja",
-                    crate::alef_context! {
-                        name => &p.name,
-                    },
-                ));
-                out.push('\n');
-                continue;
-            }
-            out.push_str(&crate::backends::php::template_env::render(
-                "php_visitor_arg_default.jinja",
-                crate::alef_context! {
-                    name => &p.name,
-                },
-            ));
-            out.push('\n');
-        }
-    }
-
-    if has_args {
-        out.push_str("        let dyn_args: Vec<&dyn ext_php_rs::convert::IntoZvalDyn> = args.iter().map(|z| z as &dyn ext_php_rs::convert::IntoZvalDyn).collect();\n");
-    }
-    let args_expr = if has_args { "dyn_args" } else { "vec![]" };
-    out.push_str(&crate::backends::php::template_env::render(
-        "php_visitor_method_php_call.jinja",
-        crate::alef_context! {
-            name => name,
-            args_expr => args_expr,
-        },
-    ));
-
-    let mut tmpl_var_names: Vec<String> = Vec::new();
-    for p in &method.params {
-        if let TypeRef::Named(n) = &p.ty
-            && Some(n.as_str()) == bridge_cfg.context_type.as_deref()
-        {
-            continue;
-        }
-        if matches!(&p.ty, TypeRef::Vec(_)) {
-            continue;
-        }
-        let key = p.name.strip_prefix('_').unwrap_or(&p.name);
-        let owned_var = format!("_{key}_s");
-        let expr: String = if p.optional && matches!(&p.ty, TypeRef::String) && p.is_ref {
-            format!("{}.map(|s| s.to_string()).unwrap_or_default()", p.name)
-        } else if matches!(&p.ty, TypeRef::String) && p.is_ref {
-            format!("{}.to_string()", p.name)
-        } else if matches!(&p.ty, TypeRef::String) {
-            format!("{}.clone()", p.name)
-        } else if matches!(&p.ty, TypeRef::Optional(_)) {
-            format!("{}.map(|v| v.to_string()).unwrap_or_default()", p.name)
+    match ty {
+        TypeRef::Named(type_name) if Some(type_name.as_str()) == context_type => None,
+        TypeRef::String | TypeRef::Char | TypeRef::Primitive(_) => Some(if optional {
+            format!("{name}.map(|value| value.to_string()).unwrap_or_default()")
         } else {
-            format!("{}.to_string()", p.name)
-        };
-        out.push_str(&crate::backends::php::template_env::render(
-            "php_visitor_template_var_let_binding.jinja",
-            crate::alef_context! {
-                owned_var => &owned_var,
-                expr => &expr,
-            },
-        ));
-        out.push('\n');
-        tmpl_var_names.push(format!("(\"{key}\", {owned_var}.as_str())"));
+            format!("{name}.to_string()")
+        }),
+        _ => None,
     }
-    let tmpl_vars_expr = if tmpl_var_names.is_empty() {
-        "&[]".to_string()
-    } else {
-        format!("&[{}]", tmpl_var_names.join(", "))
-    };
-
-    out.push_str(&crate::backends::php::template_env::render(
-        "php_visitor_method_result_match.jinja",
-        crate::alef_context! {
-            ret_ty => &ret_ty,
-            default_variant => format!("{ret_ty}::{default_variant}"),
-            tmpl_vars_expr => &tmpl_vars_expr,
-        },
-    ));
-    out.push('\n');
 }

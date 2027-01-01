@@ -4,7 +4,7 @@
 //! `emit_type_method_shims` (`wrappers/methods.rs`) reconstructs a unit-enum parameter from its
 //! wire `String` via a fallible helper and, when the method itself has no `error_type`, forces
 //! the SHIM's return type to `Result<_, AlefBridgeError>` purely so the reconstruction's `?` has
-//! somewhere to propagate -- see `has_fallible_enum_param`/`forced_fallible` there.
+//! somewhere to propagate -- see `forces_fallible_argument_bridge` there.
 //! `emit_extern_block_for_type_methods` (`extern_block.rs`) builds the separate
 //! `#[swift_bridge::bridge]` extern declaration for the same method; before this fix it computed
 //! the declared return type from `method.error_type.is_some()` alone, so it never noticed the
@@ -37,16 +37,13 @@ fn string_param(name: &str) -> ParamDef {
     }
 }
 
-fn enum_sets() -> (HashSet<&'static str>, HashSet<&'static str>) {
-    let enum_names: HashSet<&str> = [ENUM_NAME].into_iter().collect();
-    let unit_enum_names: HashSet<&str> = [ENUM_NAME].into_iter().collect();
-    (enum_names, unit_enum_names)
+fn enum_names() -> HashSet<&'static str> {
+    [ENUM_NAME].into_iter().collect()
 }
 
-fn render(ty: &TypeDef, enum_names: &HashSet<&str>, unit_enum_names: &HashSet<&str>) -> String {
+fn render(ty: &TypeDef, enum_names: &HashSet<&str>) -> String {
     let handle_returned = HashSet::new();
-    emit_extern_block_for_type_methods(ty, &handle_returned, enum_names, unit_enum_names)
-        .expect("emit_extern_block_for_type_methods")
+    emit_extern_block_for_type_methods(ty, &handle_returned, enum_names).expect("emit_extern_block_for_type_methods")
 }
 
 /// The exact shape that fails to compile today: a unit enum used as the parameter of an
@@ -62,7 +59,7 @@ fn render(ty: &TypeDef, enum_names: &HashSet<&str>, unit_enum_names: &HashSet<&s
 /// fn mixer_retint(client: &Mixer, tag: String) -> PaletteTag;`
 #[test]
 fn foreign_unit_enum_param_forces_a_result_wrapped_method_declaration() {
-    let (enum_names, unit_enum_names) = enum_sets();
+    let enum_names = enum_names();
     let ty = TypeDef {
         name: TYPE_NAME.to_string(),
         is_opaque: true,
@@ -77,7 +74,7 @@ fn foreign_unit_enum_param_forces_a_result_wrapped_method_declaration() {
         ..TypeDef::default()
     };
 
-    let block = render(&ty, &enum_names, &unit_enum_names);
+    let block = render(&ty, &enum_names);
 
     assert!(
         block.contains("fn mixer_retint(client: &Mixer, tag: String) -> Result<PaletteTag, AlefBridgeError>;"),
@@ -90,7 +87,7 @@ fn foreign_unit_enum_param_forces_a_result_wrapped_method_declaration() {
 /// already-correct case.
 #[test]
 fn already_fallible_method_is_unaffected() {
-    let (enum_names, unit_enum_names) = enum_sets();
+    let enum_names = enum_names();
     let ty = TypeDef {
         name: TYPE_NAME.to_string(),
         is_opaque: true,
@@ -105,7 +102,7 @@ fn already_fallible_method_is_unaffected() {
         ..TypeDef::default()
     };
 
-    let block = render(&ty, &enum_names, &unit_enum_names);
+    let block = render(&ty, &enum_names);
 
     assert!(
         block.contains("fn mixer_retint(client: &Mixer, tag: String) -> Result<PaletteTag, AlefBridgeError>;"),
@@ -114,10 +111,10 @@ fn already_fallible_method_is_unaffected() {
 }
 
 /// Negative control: a method with no enum parameter must not be forced fallible --
-/// `has_fallible_enum_param` must not spuriously match a plain `String` parameter.
+/// `the fallibility predicate` must not spuriously match a plain `String` parameter.
 #[test]
 fn non_enum_param_does_not_force_method_fallibility() {
-    let (enum_names, unit_enum_names) = enum_sets();
+    let enum_names = enum_names();
     let ty = TypeDef {
         name: TYPE_NAME.to_string(),
         is_opaque: true,
@@ -132,7 +129,7 @@ fn non_enum_param_does_not_force_method_fallibility() {
         ..TypeDef::default()
     };
 
-    let block = render(&ty, &enum_names, &unit_enum_names);
+    let block = render(&ty, &enum_names);
 
     assert!(
         block.contains("fn mixer_recolor_by_name(client: &Mixer, name: String) -> PaletteTag;"),
@@ -145,10 +142,10 @@ fn non_enum_param_does_not_force_method_fallibility() {
 }
 
 /// A `Vec<{Enum}>` parameter is reconstructed element-wise and is exactly as fallible as a
-/// single enum parameter -- `has_fallible_enum_param` must check the `Vec<Named>` shape too.
+/// single enum parameter -- `the fallibility predicate` must check the `Vec<Named>` shape too.
 #[test]
 fn vec_of_foreign_unit_enum_param_also_forces_a_result_wrapped_method_declaration() {
-    let (enum_names, unit_enum_names) = enum_sets();
+    let enum_names = enum_names();
     let ty = TypeDef {
         name: TYPE_NAME.to_string(),
         is_opaque: true,
@@ -167,7 +164,7 @@ fn vec_of_foreign_unit_enum_param_also_forces_a_result_wrapped_method_declaratio
         ..TypeDef::default()
     };
 
-    let block = render(&ty, &enum_names, &unit_enum_names);
+    let block = render(&ty, &enum_names);
 
     assert!(
         block.contains("fn mixer_retint_many(client: &Mixer, tags: Vec<String>) -> Result<(), AlefBridgeError>;"),

@@ -78,13 +78,14 @@ fn render_request_body(out: &mut String, body: &serde_json::Value, content_type:
         other => serde_json::to_string(other).unwrap_or_default(),
     };
     let escaped = escape_csharp(&body_str);
+    let escaped_type = escape_csharp(content_type);
 
     // For multipart/form-data with boundary, use ByteArrayContent with explicit header
     // because StringContent constructor rejects boundary in MediaType.
     if content_type.contains("multipart/form-data") && content_type.contains("boundary=") {
         // Extract the base content type and boundary parameter
         let boundary_pos = content_type.find("boundary=").unwrap_or(0);
-        let boundary_value = &content_type[boundary_pos + 9..];
+        let boundary_value = escape_csharp(&content_type[boundary_pos + 9..]);
 
         out.push_str("        var multipartBytes = System.Text.Encoding.UTF8.GetBytes(\"");
         out.push_str(&escaped);
@@ -110,11 +111,11 @@ fn render_request_body(out: &mut String, body: &serde_json::Value, content_type:
             "        var parameterizedContent = new System.Net.Http.StringContent(\"{escaped}\", System.Text.Encoding.UTF8);\n"
         ));
         out.push_str(&format!(
-            "        parameterizedContent.Headers.ContentType = System.Net.Http.Headers.MediaTypeHeaderValue.Parse(\"{content_type}\");\n"
+            "        parameterizedContent.Headers.ContentType = System.Net.Http.Headers.MediaTypeHeaderValue.Parse(\"{escaped_type}\");\n"
         ));
         out.push_str("        request.Content = parameterizedContent;\n");
     } else {
-        out.push_str(&format!("        request.Content = new System.Net.Http.StringContent(\"{escaped}\", System.Text.Encoding.UTF8, \"{content_type}\");\n"));
+        out.push_str(&format!("        request.Content = new System.Net.Http.StringContent(\"{escaped}\", System.Text.Encoding.UTF8, \"{escaped_type}\");\n"));
     }
 }
 

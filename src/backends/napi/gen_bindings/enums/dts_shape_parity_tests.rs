@@ -229,7 +229,7 @@ fn runtime_is_json_passthrough_for_fully_flattened_enum() {
     let runtime = gen_enum(&enum_def, "Js", true, "test_core", None, &types);
 
     assert!(
-        runtime.contains("pub struct JsFormatMetadata(pub serde_json::Value)"),
+        runtime.contains("pub struct JsFormatMetadata(pub serde_json::Value, #[serde(skip)] pub Option<String>)"),
         "must route through the JSON passthrough wrapper; got:\n{runtime}"
     );
     assert!(!runtime.contains("#[napi(object"), "got:\n{runtime}");

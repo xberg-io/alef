@@ -232,8 +232,8 @@ pub(super) static TEMPLATES: &[(&str, &str)] = &[
         include_str!("../templates/elixir_public_nif_call.ex.jinja"),
     ),
     (
-        "elixir_error_spec.ex.jinja",
-        include_str!("../templates/elixir_error_spec.ex.jinja"),
+        "elixir_error_reader.ex.jinja",
+        include_str!("../templates/elixir_error_reader.ex.jinja"),
     ),
     (
         "elixir_struct_type_field.ex.jinja",

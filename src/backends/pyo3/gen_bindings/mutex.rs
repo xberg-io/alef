@@ -63,7 +63,7 @@ pub(super) fn rewrite_to_tokio_mutex_impl(impl_code: &str) -> String {
         .replace("Arc<std::sync::Mutex<", "Arc<tokio::sync::Mutex<")
         .replace("Arc::new(std::sync::Mutex::new(", "Arc::new(tokio::sync::Mutex::new(")
         // A synchronous method cannot await the lock.
-        .replace("py.detach(move || inner.lock().unwrap()", "py.detach(move || inner.blocking_lock()")
-        .replace("self.inner.lock().unwrap()", "self.inner.blocking_lock()")
-        .replace(".lock().unwrap()", ".lock().await")
+        .replace("py.detach(move || inner.lock().unwrap_or_else(std::sync::PoisonError::into_inner)", "py.detach(move || inner.blocking_lock()")
+        .replace("self.inner.lock().unwrap_or_else(std::sync::PoisonError::into_inner)", "self.inner.blocking_lock()")
+        .replace(".lock().unwrap_or_else(std::sync::PoisonError::into_inner)", ".lock().await")
 }

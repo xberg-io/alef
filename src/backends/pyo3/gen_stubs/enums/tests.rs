@@ -121,6 +121,7 @@ fn enum_def(name: &str, variants: Vec<EnumVariant>) -> EnumDef {
     EnumDef {
         serde_deny_unknown_fields: false,
         serde_variant_field_aliases: Default::default(),
+        serde_variant_write_only_fields: Default::default(),
         is_non_exhaustive: false,
         name: name.to_string(),
         rust_path: format!("test_lib::{name}"),

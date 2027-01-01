@@ -576,7 +576,8 @@ pub(super) fn gen_go_file(
         );
     }
 
-    if body.contains("wrapLastError(") {
+    // `service.go` shares the package and calls it for a data enum parameter. ~keep
+    if body.contains("wrapLastError(") || super::service_api::needs_last_error_wrapper(api) {
         body.insert_str(context_helper_at, &format!("{}\n\n", gen_last_error_wrap_helper()));
     }
 
@@ -592,6 +593,10 @@ pub(super) fn gen_go_file(
     let mut imports = vec!["fmt"];
     if needs_json {
         imports.push("encoding/json");
+    }
+    // An absent optional float crosses as `math.NaN()`. ~keep
+    if body_uses_qualified_name(&body, "math.") {
+        imports.push("math");
     }
     if body_uses_qualified_name(&body, "bytes.") {
         imports.push("bytes");

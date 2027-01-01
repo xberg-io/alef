@@ -7,7 +7,7 @@ pub fn {{ register_fn }}(env: rustler::Env<'_>, genserver_pid: rustler::LocalPid
         .write()
         .register(arc{{ extra_args }})
     {
-        Ok(_) => rustler::types::atom::Atom::from_str(env, "ok").unwrap(),
-        Err(_) => rustler::types::atom::Atom::from_str(env, "error").unwrap(),
+        Ok(_) => rustler::types::atom::ok(),
+        Err(_) => rustler::types::atom::error(),
     }
 }

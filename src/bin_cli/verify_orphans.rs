@@ -11,7 +11,9 @@
 //! output-path set [`super::helpers::find_missing_and_frozen_generated_files`] already computes
 //! from a full in-memory regeneration.
 //!
-//! This module only ever reports. Deleting an orphan automatically is unrecoverable if the
+//! This module only ever reports. `alef all` deletes a subset of what it finds: the files the
+//! committed output record lists that are also unmodified (ADR 0042). Deleting on this finding
+//! alone would be wrong. Deleting an orphan automatically is unrecoverable if the
 //! detection is wrong even once, and it can be wrong for reasons that have nothing to do with
 //! the file being stale: a create-once seed a backend emits only when absent (`rust-toolchain.toml`,
 //! the wasm `.cargo/config.toml` -- see `src/scaffold/mod.rs`'s `rust_toolchain_file` and

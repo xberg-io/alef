@@ -1,12 +1,31 @@
 #[php_function]
 pub fn {{ register_fn }}(backend: &mut ext_php_rs::types::ZendObject) -> ext_php_rs::prelude::PhpResult<()> {
+{% if required_methods %}
+    crate::callbacks::require_methods(backend, &[{% for method in required_methods %}"{{ method }}", {% endfor %}])?;
+{% endif %}
     let wrapper = {{ wrapper }}::new(backend);
+    // `name()` threw: that exception is the outcome of this registration.
+    if ext_php_rs::zend::ExecutorGlobals::has_exception() {
+        return Ok(());
+    }
+    let name = wrapper.cached_name.clone();
     let arc: std::sync::Arc<dyn {{ trait_path }}> = std::sync::Arc::new(wrapper);
 
-    let registry = {{ registry_getter }}();
-    let mut registry = registry.write();
-    registry.register(arc{{ extra_args }}).map_err(|e| ext_php_rs::exception::PhpException::from_message(
+    let _registering = crate::callbacks::Registering::enter("{{ register_fn }}")?;
+    let registered = crate::callbacks::alef_call!({
+        let registry = {{ registry_getter }}();
+        let mut registry = registry.write();
+        registry.register(arc{{ extra_args }})
+    });
+    registered.map_err(|e| ext_php_rs::exception::PhpException::from_message(
         format!("Failed to register backend: {}", e)
     ))?;
+{% if unregister_path %}
+    crate::callbacks::record_registration("{{ trait_name }}", name.clone(), move || {
+        if let Err(error) = {{ unregister_path }}(&name) {
+            tracing::warn!(plugin = %name, %error, "could not remove a plugin at request shutdown");
+        }
+    });
+{% endif %}
     Ok(())
 }

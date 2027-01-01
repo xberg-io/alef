@@ -595,6 +595,17 @@ fn emit_streaming_client_method(adapter: &crate::core::config::AdapterConfig, ou
 
 const BRIDGE_ALIAS: &str = "Bridge";
 
+/// Whether the Kotlin package wraps the Java binding, whose `I<Trait>` interfaces and facade are
+/// then how a JVM host registers a backend.
+pub(crate) fn wraps_java_binding(config: &ResolvedCrateConfig) -> bool {
+    config.kotlin.as_ref().and_then(|k| k.mode.as_deref()) != Some("kmp")
+        && config.kotlin_ffi_style() != KotlinFfiStyle::Jni
+        && config
+            .kotlin
+            .as_ref()
+            .is_none_or(|k| matches!(k.target, KotlinTarget::Jvm))
+}
+
 pub struct KotlinBackend;
 
 impl Backend for KotlinBackend {
@@ -697,6 +708,7 @@ fn generate_jvm(api: &ApiSurface, config: &ResolvedCrateConfig) -> anyhow::Resul
 
     let exclude_functions = effective_kotlin_exclude_functions(config);
     let mut exclude_types = effective_kotlin_exclude_types(config, api);
+    let configured_excluded_types = exclude_types.clone();
 
     let client_type_names: std::collections::HashSet<String> = api
         .types
@@ -764,6 +776,12 @@ fn generate_jvm(api: &ApiSurface, config: &ResolvedCrateConfig) -> anyhow::Resul
         .filter(|t| t.is_opaque)
         .map(|t| t.name.clone())
         .collect();
+    crate::codegen::mut_writeback::reject::KOTLIN.reject_dropped_writes(
+        api,
+        config,
+        |name| exclude_functions.contains(name),
+        |name| configured_excluded_types.contains(name),
+    )?;
     for f in &visible_functions {
         crate::codegen::mut_writeback::reject_unsupported_writeback(
             &f.name,

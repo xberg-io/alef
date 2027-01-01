@@ -122,6 +122,16 @@ struct CaseContext {
     class_name: String,
     args: String,
     factory: bool,
+    /// Classes told apart by message prefix, tried before `class_name`. ~keep
+    prefixed: Vec<PrefixContext>,
+}
+
+#[derive(serde::Serialize)]
+struct PrefixContext {
+    prefix: String,
+    class_name: String,
+    args: String,
+    factory: bool,
 }
 
 fn local_name(field_name: &str) -> String {
@@ -210,26 +220,48 @@ pub(crate) fn gen_last_error_exception(api: &ApiSurface, prefix: &str, main_clas
             class_name: (*name).to_string(),
             args: String::new(),
             factory: false,
+            prefixed: Vec::new(),
         })
         .collect();
+    let construction = |error: Option<&ErrorDef>, class_name: &str| {
+        if infrastructure_names.contains(&class_name) {
+            return (String::new(), false);
+        }
+        let args = error
+            .map(|error| shared_class_args(api, error, class_name, &captured))
+            .unwrap_or_default();
+        let factory = !crate::codegen::error_gen::shared_extra_methods(&api.errors, class_name).is_empty();
+        (args, factory)
+    };
+    let prefixed: Vec<PrefixContext> = crate::codegen::error_gen::uncoded_variant_prefixes(&api.errors)
+        .into_iter()
+        .map(|(error, variant, prefix)| {
+            let class_name = format!("{}Exception", variant.name);
+            let (args, factory) = construction(Some(error), &class_name);
+            PrefixContext {
+                prefix: crate::codegen::java_literal::escape_java_string_literal(&prefix),
+                class_name,
+                args,
+                factory,
+            }
+        })
+        .collect();
+    if let Some(unknown) = cases
+        .iter_mut()
+        .find(|case| case.code == ApiSurface::FFI_ERROR_CODE_UNKNOWN)
+    {
+        unknown.prefixed = prefixed;
+    }
     for entry in api.error_taxonomy() {
         let class_name = format!("{}Exception", entry.variant);
-        let args = if infrastructure_names.contains(&class_name.as_str()) {
-            String::new()
-        } else {
-            api.errors
-                .iter()
-                .find(|error| error.rust_path == entry.error_type)
-                .map(|error| shared_class_args(api, error, &class_name, &captured))
-                .unwrap_or_default()
-        };
-        let factory = !infrastructure_names.contains(&class_name.as_str())
-            && !crate::codegen::error_gen::shared_extra_methods(&api.errors, &class_name).is_empty();
+        let error = api.errors.iter().find(|error| error.rust_path == entry.error_type);
+        let (args, factory) = construction(error, &class_name);
         cases.push(CaseContext {
             code: entry.code,
             class_name,
             args,
             factory,
+            prefixed: Vec::new(),
         });
     }
 
@@ -343,6 +375,36 @@ mod tests {
             method.contains("default -> new SampleException(errCode, msg);"),
             "{method}"
         );
+    }
+
+    /// A variant without `error_code` reaches Java as the FFI's "unknown" code, so only its
+    /// message identifies it, as in C#. ~keep
+    #[test]
+    fn variants_without_an_error_code_are_recognised_by_their_message_prefix() {
+        let mut surface = api();
+        surface.errors[0].methods.clear();
+        for (name, template) in [
+            ("Invalid", "invalid: {0}"),
+            ("InvalidHeader", "invalid: header \"{0}\""),
+            ("Opaque", "{0}"),
+        ] {
+            surface.errors[0].variants.push(ErrorVariant {
+                name: name.to_string(),
+                message_template: Some(template.to_string()),
+                ..Default::default()
+            });
+        }
+
+        let method = gen_last_error_exception(&surface, "sample", "Sample");
+
+        assert!(
+            method.contains(
+                "case 2 -> msg.startsWith(\"invalid: header \\\"\") ? new InvalidHeaderException(msg) : \
+                 msg.startsWith(\"invalid:\") ? new InvalidException(msg) : new CoreErrorException(msg);"
+            ),
+            "{method}"
+        );
+        assert!(!method.contains("new OpaqueException"), "{method}");
     }
 
     #[test]

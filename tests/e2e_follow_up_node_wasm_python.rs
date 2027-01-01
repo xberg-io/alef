@@ -53,6 +53,13 @@ const FAILING_STEP: &str = r#"{"id":"rejects_later","description":"a later call 
   ]}"#;
 
 fn generate(language: &str, fixture: &str, extra_config: &str) -> Vec<GeneratedFile> {
+    let (files, error) = try_generate(&[language], fixture, extra_config);
+    assert!(error.is_none(), "{language}: {error:?}");
+    files
+}
+
+/// Generate `languages`, keeping the error of any backend that refused.
+fn try_generate(languages: &[&str], fixture: &str, extra_config: &str) -> (Vec<GeneratedFile>, Option<String>) {
     let directory = tempfile::tempdir().expect("tempdir");
     let fixtures = directory.path().join("fixtures/contract");
     std::fs::create_dir_all(&fixtures).expect("fixtures directory");
@@ -70,7 +77,7 @@ fn generate(language: &str, fixture: &str, extra_config: &str) -> Vec<GeneratedF
     let config: NewAlefConfig = toml::from_str(&format!(
         r#"
 [workspace]
-languages = ["ffi", "{language}"]
+languages = ["ffi", "{}"]
 
 [[crates]]
 name = "sample"
@@ -104,6 +111,7 @@ field = "input.backend"
 type = "test_backend"
 trait = "OcrBackend"
 {extra_config}"#,
+        languages.join("\", \""),
         call("register_backend", &["name"], "returns_void = true"),
         call("unregister_backend", &["name"], "returns_void = true"),
         call("extract", &["path"], "result_is_simple = true"),
@@ -117,10 +125,10 @@ trait = "OcrBackend"
     .expect("config parses");
     let resolved = config.clone().resolve().expect("config resolves").remove(0);
     let e2e = config.crates[0].e2e.clone().expect("e2e config");
-    let (files, error) = alef::e2e::generate_e2e(&resolved, &e2e, Some(&[language.to_string()]), &[], &[], &[], &[])
-        .expect("generation succeeds");
-    assert!(error.is_none(), "{language}: {error:?}");
-    files
+    let languages: Vec<String> = languages.iter().map(ToString::to_string).collect();
+    let (files, error) =
+        alef::e2e::generate_e2e(&resolved, &e2e, Some(&languages), &[], &[], &[], &[]).expect("generation succeeds");
+    (files, error.map(|error| format!("{error:#}")))
 }
 
 fn test_source<'a>(files: &'a [GeneratedFile], language: &str) -> &'a str {
@@ -357,11 +365,6 @@ fn type_check(source: &str) {
 
 fn assert_runs(fixture: &str, python_test: &str, expected: &str) {
     for language in TARGETS {
-        // The WASM binding has no trait-bridge teardown.
-        let expected = match language {
-            "wasm" => expected.trim_end_matches(" teardown"),
-            _ => expected,
-        };
         let files = generate(language, fixture, "");
         let source = test_source(&files, language);
         if language == "python" {
@@ -476,4 +479,44 @@ fn a_step_does_not_unregister_the_backend_it_registered() {
         };
         assert!(at(teardown) > at(second_step), "{language}: {}", test.content);
     }
+}
+
+/// The main call registers a test stub and is expected to fail.
+const FAILING_REGISTRATION: &str = r#"{"id":"register_ocr_backend","description":"registration is refused",
+  "call":"register_ocr_backend","input":{"backend":{"type":"test-backend"}},
+  "assertions":[{"type":"error"}]}"#;
+
+#[test]
+fn an_expected_failure_still_unregisters_the_stub_in_finally() {
+    for language in ["node", "wasm"] {
+        let files = generate(language, FAILING_REGISTRATION, "");
+        let source = test_source(&files, language);
+        let finally = source
+            .find("} finally {")
+            .unwrap_or_else(|| panic!("{language}\n{source}"));
+        assert!(
+            source[finally..].contains("unregisterOcrBackend("),
+            "{language}\n{source}"
+        );
+        assert!(source[..finally].contains("rejects"), "{language}\n{source}");
+    }
+}
+
+/// The WASM package does not export an excluded function, so its cleanup cannot be emitted.
+/// Only the WASM backend fails: the others still generate.
+#[test]
+fn an_excluded_unregister_function_fails_only_the_wasm_backend() {
+    let exclude = "[crates.wasm]\nexclude_functions = [\"unregister_ocr_backend\"]";
+    let (files, error) = try_generate(&["node", "wasm"], STUBBED, exclude);
+    let error = error.expect("wasm refuses the fixture");
+    assert!(
+        error.contains("`unregister_ocr_backend` is listed in `[crates.wasm] exclude_functions`"),
+        "{error}"
+    );
+    assert!(error.contains("fixture `register_ocr_backend`"), "{error}");
+    let node = files
+        .iter()
+        .find(|file| file.path.starts_with("e2e/node") && file.path.ends_with("contract.test.ts"))
+        .expect("node suite");
+    assert!(node.content.contains("unregisterOcrBackend("), "{}", node.content);
 }

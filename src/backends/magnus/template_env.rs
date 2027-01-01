@@ -9,6 +9,7 @@ static TEMPLATES: &[(&str, &str)] = &[
         "instance_method.rs.jinja",
         include_str!("templates/instance_method.rs.jinja"),
     ),
+    ("input_json.rs.jinja", include_str!("templates/input_json.rs.jinja")),
     (
         "options_field_extract.rs.jinja",
         include_str!("templates/options_field_extract.rs.jinja"),
@@ -293,6 +294,10 @@ static TEMPLATES: &[(&str, &str)] = &[
     (
         "tagged_enum_variant_class.rb.jinja",
         include_str!("templates/tagged_enum_variant_class.rb.jinja"),
+    ),
+    (
+        "tagged_enum_to_json.rb.jinja",
+        include_str!("templates/tagged_enum_to_json.rb.jinja"),
     ),
     (
         "tagged_enum_flattened_from_hash.rb.jinja",

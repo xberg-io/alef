@@ -123,6 +123,7 @@ pub(super) fn simple_enum() -> EnumDef {
     EnumDef {
         serde_deny_unknown_fields: false,
         serde_variant_field_aliases: Default::default(),
+        serde_variant_write_only_fields: Default::default(),
         is_non_exhaustive: false,
         name: "Backend".to_string(),
         rust_path: "my_crate::Backend".to_string(),
@@ -462,6 +463,7 @@ fn untagged_tuple_enum() -> EnumDef {
     EnumDef {
         serde_deny_unknown_fields: false,
         serde_variant_field_aliases: Default::default(),
+        serde_variant_write_only_fields: Default::default(),
         is_non_exhaustive: false,
         name: "UserContent".to_string(),
         rust_path: "my_crate::UserContent".to_string(),
@@ -1119,7 +1121,7 @@ fn test_arc_vec_string_field_transparent() {
 }
 
 /// Regression: `Arc<Mutex<String>>` field — the `ArcMutex` CoreWrapper drives
-/// codegen to emit `.lock().unwrap().clone()` on the read path (core→binding) and
+/// codegen to emit `.lock().unwrap_or_else(std::sync::PoisonError::into_inner).clone()` on the read path (core→binding) and
 /// `Arc::new(Mutex::new(...))` on the write path (binding→core). Verifies the
 /// ArcMutex branch is wired end-to-end.
 #[test]
@@ -1129,8 +1131,8 @@ fn test_arc_mutex_string_field_transparent() {
     let typ = arc_field_type(field);
     let to_binding = gen_from_core_to_binding(&typ, "my_crate", &AHashSet::new());
     assert!(
-        to_binding.contains("val.state.lock().unwrap().clone().into()"),
-        "expected .lock().unwrap().clone().into() for Arc<Mutex<String>>, got: {to_binding}"
+        to_binding.contains("val.state.lock().unwrap_or_else(std::sync::PoisonError::into_inner).clone().into()"),
+        "expected .lock().unwrap_or_else(std::sync::PoisonError::into_inner).clone().into() for Arc<Mutex<String>>, got: {to_binding}"
     );
     let to_core = gen_from_binding_to_core(&typ, "my_crate");
     assert!(
@@ -1150,6 +1152,7 @@ fn cache_backend_like_enum() -> EnumDef {
     EnumDef {
         serde_deny_unknown_fields: false,
         serde_variant_field_aliases: Default::default(),
+        serde_variant_write_only_fields: Default::default(),
         is_non_exhaustive: false,
         name: "CacheBackend".to_string(),
         rust_path: "my_crate::CacheBackend".to_string(),

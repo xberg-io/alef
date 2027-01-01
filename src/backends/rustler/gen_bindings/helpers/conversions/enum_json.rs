@@ -133,7 +133,7 @@ pub(super) fn elixir_enum_json_transform_expr(
                 json_value_enums,
                 binary_leaves,
             )?;
-            let mapped = format!("Map.new({expr}, fn {{__alef_key, alef_item}} -> {{__alef_key, {item}}} end)");
+            let mapped = format!("Map.new({expr}, fn {{alef_key, alef_item}} -> {{alef_key, {item}}} end)");
             Some(wrap_optional(mapped, expr))
         }
         TypeRef::Bytes if binary_leaves => Some(format!(
@@ -386,6 +386,17 @@ mod tests {
             name: name.to_string(),
             ..EnumVariant::default()
         }
+    }
+
+    #[test]
+    fn should_bind_a_map_key_to_a_variable_without_a_leading_underscore() {
+        let ty = TypeRef::Map(Box::new(TypeRef::String), Box::new(TypeRef::Named("Level".to_string())));
+        let enums: AHashSet<String> = ["Level".to_string()].into_iter().collect();
+
+        assert_eq!(
+            elixir_enum_json_transform_expr("value", &ty, false, "App", &enums, false).as_deref(),
+            Some("Map.new(value, fn {alef_key, alef_item} -> {alef_key, App.Level.to_json(alef_item)} end)")
+        );
     }
 
     #[test]

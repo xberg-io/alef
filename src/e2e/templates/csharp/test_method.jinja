@@ -40,6 +40,10 @@
 {% if client_factory_setup %}
 {{ client_factory_setup }}
 {% endif %}
+{% if teardown_lines %}
+        try
+        {
+{% endif %}
 {% if return_type == "async Task" %}
 {% if binds_thrown %}
         var thrown = await Assert.ThrowsAnyAsync<{{ exception_class }}>(async () =>
@@ -83,6 +87,15 @@
 {% endif %}
 {% if unrenderable_error_assertions %}
 {{ unrenderable_error_assertions }}
+{% endif %}
+{% if teardown_lines %}
+        }
+        finally
+        {
+{% for line in teardown_lines %}
+            {{ line }}
+{% endfor %}
+        }
 {% endif %}
 {% if coverage_warning %}
 {{ coverage_warning }}

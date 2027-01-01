@@ -102,6 +102,28 @@ fn tuple_text_newtype_shadow(param: &ParamDef, rs_name: &str) -> String {
     }
 }
 
+/// The value that stands for `None` when an optional numeric primitive crosses the C ABI by value.
+pub(in crate::backends::ffi::gen_bindings) fn optional_primitive_sentinel(
+    primitive: &crate::core::ir::PrimitiveType,
+) -> &'static str {
+    use crate::core::ir::PrimitiveType;
+    match primitive {
+        PrimitiveType::U8 => "u8::MAX",
+        PrimitiveType::U16 => "u16::MAX",
+        PrimitiveType::U32 => "u32::MAX",
+        PrimitiveType::U64 => "u64::MAX",
+        PrimitiveType::I8 => "i8::MAX",
+        PrimitiveType::I16 => "i16::MAX",
+        PrimitiveType::I32 => "i32::MAX",
+        PrimitiveType::I64 => "i64::MAX",
+        PrimitiveType::F32 => "f32::NAN",
+        PrimitiveType::F64 => "f64::NAN",
+        PrimitiveType::Usize => "usize::MAX",
+        PrimitiveType::Isize => "isize::MAX",
+        PrimitiveType::Bool => unreachable!("an optional bool crosses as `-1`, `0` or `1`"),
+    }
+}
+
 pub(in crate::backends::ffi::gen_bindings) fn param_has_explicit_newtype(param: &ParamDef) -> bool {
     param
         .newtype_wrapper
@@ -186,6 +208,51 @@ fn render_newtype_core_type(
             format!("{collection}<{key_type}, {value_type}>")
         }
         _ => type_ref_to_rust_type(ty, core_import),
+    }
+}
+
+/// The turbofish for decoding a map's JSON text. An `AHashMap` is decoded as a `HashMap`, which the
+/// call collects, so the binding crate needs neither `ahash` nor its `serde` feature.
+fn decoded_map_hint(param: &ParamDef, key: &TypeRef, value: &TypeRef, core_import: &str) -> String {
+    let collection = if param.map_is_btree && !param.map_is_ahash {
+        "BTreeMap"
+    } else {
+        "HashMap"
+    };
+    let key = if param.map_key_is_cow {
+        "std::borrow::Cow<'static, str>".to_string()
+    } else {
+        type_ref_to_rust_type(key, core_import)
+    };
+    let value = type_ref_to_rust_type(value, core_import);
+    format!("::<std::collections::{collection}<{key}, {value}>>")
+}
+
+/// The argument a map decoded into `rs` passes to the core. Writes through `&mut` stay in `rs`.
+pub(in crate::backends::ffi::gen_bindings) fn map_call_arg(param: &ParamDef, rs: &str, has_newtype: bool) -> String {
+    let collects = param.map_is_ahash && !has_newtype;
+    if param.optional {
+        let map = if collects {
+            format!("{rs}.map(|m| m.into_iter().collect())")
+        } else {
+            format!("{{ {rs} }}")
+        };
+        return match (param.is_ref, param.is_mut) {
+            (_, true) => format!("{map}.as_mut()"),
+            (true, false) => format!("{map}.as_ref()"),
+            _ if collects => map,
+            _ => rs.to_string(),
+        };
+    }
+    let map = if collects {
+        format!("{rs}.into_iter().collect()")
+    } else {
+        rs.to_string()
+    };
+    match (param.is_ref, param.is_mut) {
+        (_, true) => format!("&mut {map}"),
+        (true, false) => format!("&{map}"),
+        _ => map,
     }
 }
 
@@ -319,21 +386,7 @@ pub(in crate::backends::ffi::gen_bindings) fn gen_param_conversion_with_enums(
                 ));
             }
             TypeRef::Primitive(prim) => {
-                let max_val = match prim {
-                    crate::core::ir::PrimitiveType::U8 => "u8::MAX",
-                    crate::core::ir::PrimitiveType::U16 => "u16::MAX",
-                    crate::core::ir::PrimitiveType::U32 => "u32::MAX",
-                    crate::core::ir::PrimitiveType::U64 => "u64::MAX",
-                    crate::core::ir::PrimitiveType::I8 => "i8::MAX",
-                    crate::core::ir::PrimitiveType::I16 => "i16::MAX",
-                    crate::core::ir::PrimitiveType::I32 => "i32::MAX",
-                    crate::core::ir::PrimitiveType::I64 => "i64::MAX",
-                    crate::core::ir::PrimitiveType::F32 => "f32::NAN",
-                    crate::core::ir::PrimitiveType::F64 => "f64::NAN",
-                    crate::core::ir::PrimitiveType::Usize => "usize::MAX",
-                    crate::core::ir::PrimitiveType::Isize => "isize::MAX",
-                    crate::core::ir::PrimitiveType::Bool => unreachable!("handled above"),
-                };
+                let max_val = optional_primitive_sentinel(prim);
                 let is_float = matches!(
                     prim,
                     crate::core::ir::PrimitiveType::F32 | crate::core::ir::PrimitiveType::F64
@@ -354,18 +407,7 @@ pub(in crate::backends::ffi::gen_bindings) fn gen_param_conversion_with_enums(
                     TypeRef::Vec(_) => {
                         format!("::<{}>", type_ref_to_rust_type(&param.ty, core_import))
                     }
-                    TypeRef::Map(_, val_ty) if param.map_is_ahash => {
-                        let val_rust = type_ref_to_rust_type(val_ty, core_import);
-                        let key_rust = if param.map_key_is_cow {
-                            "std::borrow::Cow<'static, str>".to_string()
-                        } else {
-                            "String".to_string()
-                        };
-                        format!("::<ahash::AHashMap<{key_rust}, {val_rust}>>")
-                    }
-                    TypeRef::Map(_, _) => {
-                        format!("::<{}>", type_ref_to_rust_type(&param.ty, core_import))
-                    }
+                    TypeRef::Map(key, value) => decoded_map_hint(param, key, value, core_import),
                     _ => String::new(),
                 };
                 out.push(' ');
@@ -503,18 +545,7 @@ pub(in crate::backends::ffi::gen_bindings) fn gen_param_conversion_with_enums(
                     TypeRef::Vec(_) => {
                         format!("::<{}>", type_ref_to_rust_type(&param.ty, core_import))
                     }
-                    TypeRef::Map(_, val_ty) if param.map_is_ahash => {
-                        let val_rust = type_ref_to_rust_type(val_ty, core_import);
-                        let key_rust = if param.map_key_is_cow {
-                            "std::borrow::Cow<'static, str>".to_string()
-                        } else {
-                            "String".to_string()
-                        };
-                        format!("::<ahash::AHashMap<{key_rust}, {val_rust}>>")
-                    }
-                    TypeRef::Map(_, _) => {
-                        format!("::<{}>", type_ref_to_rust_type(&param.ty, core_import))
-                    }
+                    TypeRef::Map(key, value) => decoded_map_hint(param, key, value, core_import),
                     _ => String::new(),
                 };
                 out.push_str(&crate::backends::ffi::template_env::render(

@@ -113,7 +113,7 @@ pub(super) fn build_args_and_setup(
                 // Resolve the mock server base URL at runtime via envoy, then append the fixture path.
                 let name = &arg.name;
                 setup_lines.push(format!(
-                    "let {name} = case envoy.get(\"MOCK_SERVER_URL\") {{ Ok(base) -> base <> \"/fixtures/{fixture_id}\" Error(_) -> \"http://localhost:8080/fixtures/{fixture_id}\" }}"
+                    "let {name} = case envoy.get(\"MOCK_SERVER_URL\") {{ Ok(base) -> base <> \"/fixtures/{fixture_id}\" Error(_) -> panic as \"MOCK_SERVER_URL is not set: start the mock server or export its address\" }}"
                 ));
                 parts.push(name.clone());
                 continue;

@@ -181,7 +181,7 @@ fn visitor_docblock_describes_the_context_parameter_from_its_own_type_doc() {
     );
 
     assert!(
-        content.contains("@param NodeContext $context Position, depth and path of the item being visited."),
+        content.contains("@param array<string, mixed> $context NodeContext fields. Position, depth and path of the item being visited."),
         "the context @param must carry the context type's own documented summary, got:\n{content}"
     );
 }
@@ -193,7 +193,7 @@ fn visitor_docblock_lists_the_result_values_the_callback_may_return() {
     let content = rendered_visitor_interface(Some(context_type_def("Context.")), vec![visit_result_enum()]);
 
     assert!(
-        content.contains("@return VisitResult How to proceed with traversal (Proceed, Halt, or Replace)"),
+        content.contains("@return string|array<string, string> VisitResult: how to proceed with traversal (Proceed, Halt, or Replace)"),
         "the return @return must enumerate the result enum's variants, got:\n{content}"
     );
 }
@@ -218,11 +218,11 @@ fn undocumented_context_and_unresolvable_result_gain_no_invented_prose() {
     let content = rendered_visitor_interface(Some(context_type_def("")), Vec::new());
 
     assert!(
-        content.contains("@param NodeContext $context Visitor context information\n"),
+        content.contains("@param array<string, mixed> $context NodeContext fields. Visitor context information\n"),
         "an undocumented context type must keep the neutral description, got:\n{content}"
     );
     assert!(
-        content.contains("@return VisitResult How to proceed with traversal\n"),
+        content.contains("@return string|array<string, string> VisitResult: how to proceed with traversal\n"),
         "an unresolvable result type must get no variant list, got:\n{content}"
     );
     assert!(

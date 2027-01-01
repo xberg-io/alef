@@ -10,20 +10,23 @@ pub fn emit_test_backend(
     fixture: &crate::e2e::fixture::Fixture,
     enums: &[crate::core::ir::EnumDef],
 ) -> crate::e2e::codegen::TestBackendEmission {
-    emit_test_backend_with_opaque_types(trait_bridge, methods, fixture, enums, &Default::default())
+    let types = BindingTypes {
+        opaque: &Default::default(),
+        hidden: &Default::default(),
+    };
+    emit_test_backend_with_types(trait_bridge, methods, fixture, enums, &types)
 }
 
 /// [`emit_test_backend`] with the opaque handle names, which the binding never writes back.
-pub(in crate::e2e::codegen) fn emit_test_backend_with_opaque_types(
+pub(in crate::e2e::codegen) fn emit_test_backend_with_types(
     trait_bridge: &crate::core::config::TraitBridgeConfig,
     methods: &[&crate::core::ir::MethodDef],
     fixture: &crate::e2e::fixture::Fixture,
     enums: &[crate::core::ir::EnumDef],
-    opaque_types: &std::collections::HashSet<String>,
+    types: &BindingTypes<'_>,
 ) -> crate::e2e::codegen::TestBackendEmission {
-    use crate::backends::kotlin::type_map::KotlinMapper;
     use crate::codegen::defaults::language_defaults;
-    use crate::codegen::type_mapper::TypeMapper as _;
+    use crate::e2e::escape::escape_kotlin;
     use heck::{ToLowerCamelCase, ToUpperCamelCase};
     use std::fmt::Write as _;
 
@@ -34,17 +37,9 @@ pub(in crate::e2e::codegen) fn emit_test_backend_with_opaque_types(
     // Use the canonical naming helper so both production and e2e emit the same bridge object name.
     let bridge_object = crate::backends::kotlin_android::naming::bridge_object_name(&trait_bridge.trait_name);
 
-    // Prefer the fixture's input "name" field (e.g. "test-extractor") over the
-    // fixture id, which is an internal snake_case identifier, not a backend name.
-    let plugin_name = fixture
-        .input
-        .get("name")
-        .and_then(|v| v.as_str())
-        .unwrap_or(&fixture.id)
-        .to_string();
+    let plugin_name = crate::e2e::codegen::stub_returns::backend_name(fixture);
 
     let defaults = language_defaults("kotlin_android");
-    let mapper = KotlinMapper;
 
     // Collect all type imports needed by method parameters and return types.
     // Exclude Kotlin built-in types and the interface itself (which is always imported).
@@ -79,22 +74,55 @@ pub(in crate::e2e::codegen) fn emit_test_backend_with_opaque_types(
                 type_imports.insert(name.clone());
             }
         }
-        // Collect return type.
-        if let crate::core::ir::TypeRef::Named(name) = &method.return_type
-            && !KOTLIN_BUILTINS.contains(&name.as_str())
-        {
-            type_imports.insert(name.clone());
-        }
+        // Collect return types, however deeply they are wrapped.
+        let mut named = std::collections::HashSet::new();
+        crate::backends::swift::gen_bindings::trait_bridge::collect_named_types(&method.return_type, &mut named);
+        type_imports.extend(
+            named
+                .into_iter()
+                .filter(|name| !KOTLIN_BUILTINS.contains(&name.as_str())),
+        );
     }
+
+    // Every type a signature names and the binding declares.
+    let mut named = std::collections::HashSet::new();
+    for method in methods {
+        for param in &method.params {
+            crate::backends::swift::gen_bindings::trait_bridge::collect_named_types(&param.ty, &mut named);
+        }
+        crate::backends::swift::gen_bindings::trait_bridge::collect_named_types(&method.return_type, &mut named);
+    }
+    named.extend(enums.iter().map(|definition| definition.name.clone()));
+    named.extend(trait_bridge.result_type.clone());
+    let visible: std::collections::HashSet<&str> = named
+        .iter()
+        .map(String::as_str)
+        .filter(|name| !types.hidden.contains(*name))
+        .collect();
 
     let mut setup = String::new();
     let _ = writeln!(setup, "class {class_name} : {interface_name} {{");
 
-    // Plugin super-trait `name()` function.
+    // `I<Trait>` declares `name()` and `version()` for any super-trait, whether or not the IR
+    // holds it, and gives the rest of the lifecycle default bodies.
     let mut emitted_methods = std::collections::HashSet::new();
     if trait_bridge.super_trait.is_some() {
-        let _ = writeln!(setup, "    override fun name(): String = \"{plugin_name}\"");
-        emitted_methods.insert("name".to_string());
+        let version = crate::e2e::codegen::stub_returns::authored(fixture, "version")
+            .and_then(serde_json::Value::as_str)
+            .unwrap_or("1.0.0");
+        let _ = writeln!(
+            setup,
+            "    override fun name(): String = \"{}\"",
+            escape_kotlin(&plugin_name)
+        );
+        let _ = writeln!(
+            setup,
+            "    override fun version(): String = \"{}\"",
+            escape_kotlin(version)
+        );
+        for name in ["name", "version", "initialize", "shutdown", "description", "author"] {
+            emitted_methods.insert(name.to_string());
+        }
     }
 
     // Emit all methods to ensure test stubs are concrete and non-abstract.
@@ -109,76 +137,64 @@ pub(in crate::e2e::codegen) fn emit_test_backend_with_opaque_types(
         }
         let method_name = method.name.to_lower_camel_case();
 
-        // Build parameter list with concrete Kotlin types.
-        let params: Vec<String> = method
-            .params
-            .iter()
-            .map(|p| format!("{}: {}", p.name.to_lower_camel_case(), mapper.map_type(&p.ty)))
-            .collect();
-        let params_str = params.join(", ");
-
-        // A method that mutates one `&mut` DTO parameter returns that DTO (nullable) in the
-        // generated `I{Trait}` interface so the bridge can write it back; `null` means the
-        // host left it unchanged. The stub must declare the same return type or it no longer
-        // overrides the interface member. Resolved through the helper the binding uses. ~keep
-        if let Some(wb) = crate::codegen::generators::trait_bridge::writeback_param(method, opaque_types) {
-            let wb_type = mapper.map_type(&wb.ty);
-            let suspend = if method.is_async { "suspend " } else { "" };
-            let _ = writeln!(
-                setup,
-                "    override {suspend}fun {method_name}({params_str}): {wb_type}? = null"
+        // The interface's own spelling, from the renderer that declares it.
+        let mut imports = std::collections::BTreeSet::new();
+        let (params, return_type) =
+            crate::backends::kotlin_android::gen_bindings::trait_interfaces::method_signature_types(
+                trait_bridge,
+                method,
+                &visible,
+                types.opaque,
+                &|name| types.hidden.contains(name) || types.opaque.contains(name),
+                &mut imports,
             );
-            emitted_methods.insert(method.name.clone());
-            continue;
-        }
-
-        let return_type = mapper.map_type(&method.return_type);
-
-        // For Unit return types, use block syntax {} instead of assignment.
-        // For other types, use expression syntax = default_val.
-        let is_unit = matches!(&method.return_type, crate::core::ir::TypeRef::Unit);
-
-        if is_unit {
-            if method.is_async {
-                let _ = writeln!(
-                    setup,
-                    "    override suspend fun {method_name}({params_str}): {return_type} {{}}"
-                );
+        // The stub's file does not import what the renderer expects the interface's file to.
+        let qualify = |ty: &str| {
+            if imports.contains("import kotlin.time.Duration") {
+                ty.replace("Duration", "kotlin.time.Duration")
             } else {
-                let _ = writeln!(
-                    setup,
-                    "    override fun {method_name}({params_str}): {return_type} {{}}"
-                );
+                ty.to_string()
             }
+        };
+        let params_str = params
+            .iter()
+            .map(|(name, ty)| format!("{name}: {}", qualify(ty)))
+            .collect::<Vec<_>>()
+            .join(", ");
+        let return_type = qualify(&return_type);
+        let suspend = if method.is_async { "suspend " } else { "" };
+        let signature = format!("    override {suspend}fun {method_name}({params_str}): {return_type}");
+        let authored = crate::e2e::codegen::stub_returns::authored(fixture, &method.name);
+        let unauthored = || {
+            let message = crate::e2e::codegen::stub_returns::must_author("kotlin_android", &fixture.id, &method.name);
+            format!("throw UnsupportedOperationException(\"{message}\")")
+        };
+
+        // A method that mutates one `&mut` DTO parameter returns that DTO (nullable) so the
+        // bridge can write it back; `null` means the host left it unchanged. ~keep
+        if let Some(param) = crate::codegen::generators::trait_bridge::writeback_param(method, types.opaque) {
+            let body = authored.map_or_else(
+                || "null".to_string(),
+                |value| super::stub_authored::expression(value, &param.ty, &return_type),
+            );
+            let _ = writeln!(setup, "{signature} = {body}");
+        } else if matches!(&method.return_type, crate::core::ir::TypeRef::Unit) {
+            let _ = writeln!(setup, "{signature} {{}}");
         } else {
-            // Try to extract default from fixture.input.backend first.
-            let default_val = super::enum_fixtures::extract_kotlin_android_fixture_default(&method.name, fixture)
-                .unwrap_or_else(|| {
-                    // Fall back to language defaults.
-                    if let crate::core::ir::TypeRef::Named(name) = &method.return_type {
-                        kotlin_android_enum_default(name, enums)
-                            .unwrap_or_else(|| defaults.emit_default(&method.return_type))
-                    } else {
-                        // A stub that reports "zero of everything" is indistinguishable
-                        // from a broken backend, so callers that validate their inputs
-                        // reject it. Use a non-degenerate default for non-boolean
-                        // primitive returns instead of the type's literal zero.
-                        let def = defaults.emit_default(&method.return_type);
-                        if def == "0" { "1".to_string() } else { def }
-                    }
-                });
-
-            if method.is_async {
-                let _ = writeln!(
-                    setup,
-                    "    override suspend fun {method_name}({params_str}): {return_type} = {default_val}"
-                );
-            } else {
-                let _ = writeln!(
-                    setup,
-                    "    override fun {method_name}({params_str}): {return_type} = {default_val}"
-                );
-            }
+            let default_val = match (authored, &method.return_type) {
+                (Some(value), ty) => super::stub_authored::expression(value, ty, &return_type),
+                (None, crate::core::ir::TypeRef::Named(name)) if !visible.contains(name.as_str()) => unauthored(),
+                (None, crate::core::ir::TypeRef::Named(name)) if enums.iter().any(|e| e.name == *name) => {
+                    kotlin_android_enum_default(name, enums).unwrap_or_else(unauthored)
+                }
+                (None, ty) => {
+                    // A stub that reports "zero of everything" is indistinguishable from a
+                    // broken backend, so callers that validate their inputs reject it.
+                    let def = defaults.emit_default(ty);
+                    if def == "0" { "1".to_string() } else { def }
+                }
+            };
+            let _ = writeln!(setup, "{signature} = {default_val}");
         }
         emitted_methods.insert(method.name.clone());
     }
@@ -242,6 +258,14 @@ fn kotlin_android_enum_default(name: &str, enums: &[crate::core::ir::EnumDef]) -
     } else {
         format!("{name}.{}", variant.name)
     })
+}
+
+/// What the binding declares, which decides how `I<Trait>` spells a type.
+pub(in crate::e2e::codegen) struct BindingTypes<'a> {
+    /// Opaque handle types, which a `&mut` parameter never writes back.
+    pub(in crate::e2e::codegen) opaque: &'a std::collections::HashSet<String>,
+    /// Types named in trait signatures that the binding does not declare.
+    pub(in crate::e2e::codegen) hidden: &'a std::collections::HashSet<String>,
 }
 
 #[cfg(test)]
@@ -739,5 +763,26 @@ mod tests {
             setup.contains("override suspend fun notify(result: ExtractedDocument): Unit {}"),
             "got:\n{setup}"
         );
+    }
+
+    #[test]
+    fn mut_dto_parameter_stub_returns_the_authored_document() {
+        let process = method(
+            "process",
+            vec![param("result", TypeRef::Named("ExtractedDocument".to_string()), true)],
+            false,
+        );
+        let fixture: Fixture = serde_json::from_value(serde_json::json!({
+            "id": "post_processor",
+            "description": "test",
+            "input": {"backend": {"process": {"content": "authored"}}}
+        }))
+        .expect("fixture deserializes");
+        let bridge = TraitBridgeConfig {
+            trait_name: "PostProcessor".to_string(),
+            ..TraitBridgeConfig::default()
+        };
+        let setup = emit_test_backend(&bridge, &[&process], &fixture, &[]).setup_block;
+        assert!(setup.contains("authored") && !setup.contains("= null"), "{setup}");
     }
 }

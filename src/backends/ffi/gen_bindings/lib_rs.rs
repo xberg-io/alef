@@ -1,5 +1,6 @@
 use super::legacy_params::LegacyParamEnv;
 use crate::adapters::AdapterBodies;
+use crate::backends::ffi::gen_bindings::enum_params::enum_pointer_params;
 use crate::backends::ffi::gen_bindings::functions::{
     gen_cancellable_free_function, gen_cancellable_method_wrapper, gen_free_function, gen_free_function_len_companion,
     gen_free_function_result_presence_wrapper, gen_method_result_presence_wrapper, gen_method_wrapper,
@@ -15,6 +16,7 @@ use crate::backends::ffi::gen_bindings::lib_setup::{
     build_lib_setup_context, crosses_borrowed_handle_boundary, function_param_bridge_for_visitor_callbacks,
     has_trait_bridge_param, options_field_bridge_for_function, visitor_wrapped_function,
 };
+use crate::backends::ffi::gen_bindings::method_checks::{ensure_accessor_stands_in, reject_moved_params};
 use crate::backends::ffi::gen_bindings::types::{
     gen_enum_free, gen_enum_from_i32, gen_enum_from_i32_rs_helper, gen_enum_from_json, gen_enum_to_i32,
     gen_enum_to_json, gen_enum_to_string, gen_field_accessor, gen_field_presence_accessor,
@@ -24,6 +26,7 @@ use crate::backends::ffi::gen_bindings::types::{
 use crate::backends::ffi::type_map::optional_leaf_needs_presence_signal;
 use crate::codegen::builder::RustFileBuilder;
 use crate::codegen::generators;
+use crate::codegen::mut_writeback::reject::FFI;
 use crate::core::config::{AdapterPattern, Language, ResolvedCrateConfig};
 use crate::core::ir::{ApiSurface, TypeRef};
 use heck::ToPascalCase;
@@ -404,9 +407,15 @@ pub(super) fn gen_lib_rs(api: &ApiSurface, prefix: &str, config: &ResolvedCrateC
             }
         }
 
+        // A wrapper is emitted whatever types its parameters name, so none is excluded here. ~keep
+        let reject_writes = |method| FFI.reject_method(api, config, typ, method, |_| false);
+        let ffi_exclude_methods: ahash::AHashSet<String> = config.exclude.methods.iter().cloned().collect();
         if typ.is_opaque {
             for method in &typ.methods {
-                if is_static_constructor(method, &typ.name) {
+                if is_static_constructor(method, &typ.name)
+                    && !ffi_exclude_methods.contains(&format!("{}.{}", typ.name, method.name))
+                {
+                    reject_writes(method)?;
                     let variants: &[bool] = if method.is_async { &[false, true] } else { &[false] };
                     for &cancellable in variants {
                         builder.add_item(&gen_opaque_static_constructor(
@@ -422,8 +431,6 @@ pub(super) fn gen_lib_rs(api: &ApiSurface, prefix: &str, config: &ResolvedCrateC
                 }
             }
         }
-
-        let ffi_exclude_methods: ahash::AHashSet<String> = config.exclude.methods.iter().cloned().collect();
 
         for method in &typ.methods {
             let method_key = format!("{}.{}", typ.name, method.name);
@@ -442,9 +449,15 @@ pub(super) fn gen_lib_rs(api: &ApiSurface, prefix: &str, config: &ResolvedCrateC
                 continue;
             }
 
+            if emitted_field_names.contains(method.name.as_str())
+                && let Some(field) = typ.fields.iter().find(|field| field.name == method.name)
+            {
+                ensure_accessor_stands_in(typ, field, method, prefix)?;
+            }
             if should_skip_method_wrapper(method, typ, path_map, &emitted_field_names) {
                 continue;
             }
+            reject_writes(method)?;
 
             let streaming_adapter = config.adapters.iter().find(|a| {
                 matches!(a.pattern, AdapterPattern::Streaming)
@@ -583,51 +596,7 @@ pub(super) fn gen_lib_rs(api: &ApiSurface, prefix: &str, config: &ResolvedCrateC
             }
         }
 
-        // `enum_pointer_param` must walk every parameter position an enum can occupy, not just
-        // free functions: `enum_pointer_return` above already does that (functions, methods,
-        // fields), but this set previously covered only `api.functions[].params`. A
-        // data-carrying enum reached solely through a `TypeDef::methods[].params` position (no
-        // free function ever consumed it) got no `_from_json`, even though the C# backend
-        // declares the DllImport for any `has_serde` parameter-position enum regardless of
-        // whether a free function or a method carries it.
-        //
-        // Fieldless `is_copy` enums must stay excluded from this set: they cross the C ABI as a
-        // scalar `int32_t` (`ffi::type_map::scalar_c_abi_named_types`), and the FFI deliberately
-        // gives them `from_i32`/`from_str` instead, never a handle-returning `from_json`. Without
-        // this filter, broadening the scan to method params would resurrect the symbol the C#
-        // fix in scalar_c_abi_named_types's callers (task #48) had to work around: an
-        // `EntryPointNotFoundException`-shaped export that no caller expects. ~keep
-        // A `Copy` enum carrying data is not among them: it is built from JSON like any data enum. ~keep
-        let scalar_named_enums: ahash::AHashSet<String> = crate::backends::ffi::type_map::scalar_c_abi_named_types(api)
-            .intersection(&crate::backends::ffi::type_map::scalar_c_abi_param_named_types(api))
-            .cloned()
-            .collect();
-        let mut enum_pointer_param: ahash::AHashSet<String> = ahash::AHashSet::new();
-        for func in &api.functions {
-            if ffi_exclude_set.contains(func.name.as_str()) {
-                continue;
-            }
-            for param in &func.params {
-                if let Some(name) = named_type_ref(&param.ty)
-                    && api.enums.iter().any(|e| e.name == name)
-                    && !scalar_named_enums.contains(&name)
-                {
-                    enum_pointer_param.insert(name);
-                }
-            }
-        }
-        for typ in api.types.iter().filter(|t| !t.is_trait) {
-            for method in &typ.methods {
-                for param in &method.params {
-                    if let Some(name) = named_type_ref(&param.ty)
-                        && api.enums.iter().any(|e| e.name == name)
-                        && !scalar_named_enums.contains(&name)
-                    {
-                        enum_pointer_param.insert(name);
-                    }
-                }
-            }
-        }
+        let enum_pointer_param = enum_pointer_params(api, ffi_param_enums, &ffi_exclude_set);
 
         let mut emitted_enum_free: ahash::AHashSet<String> = ahash::AHashSet::new();
         for enum_def in &api.enums {
@@ -696,7 +665,12 @@ pub(super) fn gen_lib_rs(api: &ApiSurface, prefix: &str, config: &ResolvedCrateC
         .then(|| visitor_wrapped_function(api, &active_trait_bridges, &ffi_exclude_functions))
         .flatten();
     for func in &ffi_functions {
-        if ffi_exclude_functions.contains(&func.name) || wrapped_function == Some(func.name.as_str()) {
+        if ffi_exclude_functions.contains(&func.name) {
+            continue;
+        }
+        let reject_writes = || FFI.reject_function(api, config, func, |_| false);
+        if wrapped_function == Some(func.name.as_str()) {
+            reject_writes()?;
             continue;
         }
         let returns_owned_borrowed_handle = !func.returns_ref
@@ -716,6 +690,7 @@ pub(super) fn gen_lib_rs(api: &ApiSurface, prefix: &str, config: &ResolvedCrateC
         if visitor_callbacks_enabled && func.sanitized && has_trait_bridge_param(func, &active_trait_bridges) {
             continue;
         }
+        reject_writes()?;
         if has_options_field_bridge
             && let Some((options_param, options_type_name)) =
                 options_field_bridge_for_function(func, ffi_options_field_bridges.iter().copied())
@@ -1031,41 +1006,4 @@ pub(super) fn gen_lib_rs(api: &ApiSurface, prefix: &str, config: &ResolvedCrateC
         crate::core::hash::HANDLE_ABI_STAMP_KEY,
         crate::core::template_versions::abi::HANDLE_ABI_VERSION,
     ))
-}
-
-/// A handle parameter taken by value is cloned out of the registry, which a type without `Clone`
-/// cannot do: fail here instead of emitting a wrapper that does not compile.
-fn reject_moved_params(
-    api: &ApiSurface,
-    config: &ResolvedCrateConfig,
-    discriminant_enums: &ahash::AHashSet<String>,
-    item: &str,
-    params: &[crate::core::ir::ParamDef],
-) -> anyhow::Result<()> {
-    for param in params.iter().filter(|param| !param.is_ref && !param.is_mut) {
-        let name = match &param.ty {
-            TypeRef::Optional(inner) => inner.as_ref(),
-            ty => ty,
-        };
-        let TypeRef::Named(name) = name else { continue };
-        if discriminant_enums.contains(name) {
-            continue;
-        }
-        let moved_enum = api.enums.iter().any(|e| &e.name == name && !e.is_clone && !e.is_copy);
-        // Whether a configured opaque type or a bridge alias is `Clone` is not in the IR. ~keep
-        let moved_struct = !config.opaque_types.contains_key(name)
-            && !config
-                .trait_bridges_for(Language::Ffi)
-                .any(|bridge| bridge.type_alias.as_ref() == Some(name))
-            && api
-                .types
-                .iter()
-                .any(|t| &t.name == name && !t.is_clone && !t.is_copy && !t.is_trait && !t.binding_excluded);
-        anyhow::ensure!(
-            !(moved_enum || moved_struct),
-            "the C ABI cannot pass `{name}` by value to `{item}`: derive `Clone` for `{name}`, \
-             take `&{name}`, or add `{item}` to `[crates.ffi] exclude_functions`"
-        );
-    }
-    Ok(())
 }

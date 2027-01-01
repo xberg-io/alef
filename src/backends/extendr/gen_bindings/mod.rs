@@ -602,6 +602,17 @@ impl Backend for ExtendrBackend {
             .as_ref()
             .map(|c| c.exclude_functions.iter().cloned().collect())
             .unwrap_or_default();
+        crate::codegen::mut_writeback::reject::R.reject_dropped_writes(
+            api,
+            config,
+            |name| r_exclude_functions.contains(name),
+            |name| {
+                config
+                    .r
+                    .as_ref()
+                    .is_some_and(|r| r.exclude_types.iter().any(|excluded| excluded == name))
+            },
+        )?;
         crate::codegen::handle_locks::reject_unsupported_mut_handles(
             api.functions.iter().filter(|f| !r_exclude_functions.contains(&f.name)),
             api.types.iter().filter(|t| !t.binding_excluded),

@@ -1,19 +1,18 @@
-mod bridge_function;
 mod generator;
 mod interfaces;
+mod marshal;
+mod visitor;
 
-pub use crate::codegen::generators::trait_bridge::find_bridge_param;
-pub use bridge_function::gen_bridge_function;
+pub(crate) use generator::is_visitor_bridge;
 pub use generator::{PhpBridgeGenerator, gen_trait_bridge};
 pub use interfaces::{gen_registration_interface, gen_visitor_interface, visitor_interface_class_name};
 
 use crate::core::config::{Language, ResolvedCrateConfig, TraitBridgeConfig};
 use crate::core::ir::{ApiSurface, TypeDef};
 
-pub(crate) const DISABLED_MESSAGE: &str = "PHP callback bridges are disabled because Zend values are request-thread-bound and cannot safely implement Send or Sync; exclude PHP from this bridge";
-
+/// What `service.rs` holds instead of a bridge the consumer did not allow.
 pub(crate) fn disabled_code() -> String {
-    format!("compile_error!({DISABLED_MESSAGE:?});")
+    "compile_error!(\"PHP service handler callbacks are not enabled: set `allow_service_handler_callbacks` in [crates.php]\");".to_string()
 }
 
 /// The `exclude_languages` spellings that name this target. PHP has no second spelling — the
@@ -31,12 +30,9 @@ pub fn active_bridges(config: &ResolvedCrateConfig) -> impl Iterator<Item = &Tra
     config.trait_bridges_for(Language::Php)
 }
 
-pub(crate) fn reject_unsafe_bridges(config: &ResolvedCrateConfig) -> anyhow::Result<()> {
+pub(crate) fn reject_unsupported_bridges(config: &ResolvedCrateConfig) -> anyhow::Result<()> {
     for bridge in active_bridges(config) {
-        if !bridge.php_callbacks_unsupported() {
-            anyhow::bail!(bridge.php_safety_error());
-        }
-        if let Some(error) = bridge.php_lifecycle_only_error() {
+        if let Some(error) = bridge.php_unsupported_error() {
             anyhow::bail!(error);
         }
     }

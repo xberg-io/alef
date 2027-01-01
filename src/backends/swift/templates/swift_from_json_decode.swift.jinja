@@ -1,4 +1,5 @@
 public func {{ function_name }}(_ json: String) throws -> {{ type_name }} {
-    let data = json.data(using: .utf8) ?? Data()
+{% if validated|default(false) %}    _ = try alefBridgedCall { try RustBridge.{{ function_name }}(json) }
+{% endif %}    let data = json.data(using: .utf8) ?? Data()
     return try JSONDecoder().decode({{ type_name }}.self, from: data)
 }

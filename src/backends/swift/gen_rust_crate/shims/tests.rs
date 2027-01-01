@@ -150,7 +150,6 @@ fn infallible_async_extern_and_shim_signatures_agree_for_string_returns() {
             std::slice::from_ref(&f),
             &HashSet::new(),
             &HashSet::new(),
-            &HashSet::new(),
             &std::collections::BTreeSet::new(),
             &HashMap::new(),
             &ahash::AHashSet::default(),
@@ -381,11 +380,13 @@ fn referenced_tagged_enum_param_is_deserialized_before_source_call() {
     );
     assert!(
         shim.contains(
-            "&::serde_json::from_str::<sample_crawler::OutputFormat>(&output_format)\
-             .expect(\"valid JSON for output_format\")"
+            "let __output_format_json = \
+             ::serde_json::from_str::<sample_crawler::OutputFormat>(&output_format)\
+             .map_err(|error| format!(\"invalid JSON for output_format: {error}\"))?;"
         ),
-        "the bridge string must be deserialized into the source enum before borrowing:\n{shim}"
+        "the bridge string must be decoded, returning a rejection as an error:\n{shim}"
     );
+    assert!(shim.contains("&__output_format_json"), "{shim}");
     assert!(
         !shim.contains("output_format.0"),
         "a bridge String has no opaque-wrapper field:\n{shim}"
@@ -488,6 +489,36 @@ fn shim_context(inputs: ShimContextInputs<'_>) -> FunctionShimContext<'_> {
         capsule_types,
         opaque_types,
     }
+}
+
+#[test]
+fn mut_data_enum_param_returns_the_decoded_value_the_core_wrote() {
+    let f = unit_function("retune", vec![mut_param("engine", "Engine")]);
+    let type_paths = HashMap::from([("Engine".to_string(), "sample_crawler::Engine".to_string())]);
+    let empty_str = HashSet::new();
+    let tagged_enum_names = HashSet::from(["Engine"]);
+    let handle_returned_types = HashSet::new();
+    let capsule_types = std::collections::HashMap::new();
+    let opaque_types = ahash::AHashSet::default();
+    let context = shim_context(ShimContextInputs {
+        type_paths: &type_paths,
+        unit_enum_names: &empty_str,
+        tagged_enum_names: &tagged_enum_names,
+        no_serde_names: &empty_str,
+        handle_returned_types: &handle_returned_types,
+        capsule_types: &capsule_types,
+        opaque_types: &opaque_types,
+    });
+
+    let shim = emit_function_shim(&f, &context).expect("emit_function_shim");
+
+    assert!(
+        shim.contains("pub fn retune(engine: String) -> Result<Engine, AlefBridgeError> {"),
+        "{shim}"
+    );
+    assert!(shim.contains("let mut __engine_json = "), "{shim}");
+    assert!(shim.contains("sample_crawler::retune(&mut __engine_json)"), "{shim}");
+    assert!(shim.contains("Ok(Engine::from(__engine_json))"), "{shim}");
 }
 
 #[test]

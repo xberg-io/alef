@@ -14,9 +14,9 @@ pub struct PhpConfig {
     #[serde(default)]
     pub constructor_defaults: bool,
     pub extension_name: Option<String>,
-    /// Cargo crate name for the PHP binding (e.g. `"parser-core-core-php"`).
-    /// Used to derive the shared library filename in the e2e test runner.
-    /// When absent, the lib name is derived from `extension_name` by appending `_php`.
+    /// Cargo crate name for the PHP binding (e.g. `"parser-core-php"`).
+    /// The scaffold writes it as the package name, and the shared library is named after it.
+    /// When absent, it is `<core_crate_dir>-php`.
     #[serde(default)]
     pub cargo_crate_name: Option<String>,
     /// Override the PHP namespace used for class registration and PSR-4 autoloading.

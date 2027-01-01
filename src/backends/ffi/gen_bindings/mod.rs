@@ -1,6 +1,7 @@
 mod capsule;
 mod components;
 mod duplicate_exports;
+mod enum_params;
 mod field_ownership;
 mod functions;
 mod helpers;
@@ -8,6 +9,7 @@ mod last_error;
 mod legacy_params;
 mod lib_rs;
 mod lib_setup;
+mod method_checks;
 mod rust_literal;
 pub(crate) mod service_api;
 mod stable_exports;
@@ -92,7 +94,6 @@ impl Backend for FfiBackend {
         let ffi_capsule_types: std::collections::HashMap<String, crate::core::config::FfiCapsuleTypeConfig> =
             config.ffi.as_ref().map(|c| c.capsule_types.clone()).unwrap_or_default();
         let cbindgen_exclude_types = cbindgen_exclude_type_names(api, config);
-
         let lib_rs_content = lib_rs::gen_lib_rs(api, &prefix, config)?;
         let free_symbols: Vec<String> = api
             .functions

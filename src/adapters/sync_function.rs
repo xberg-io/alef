@@ -10,7 +10,7 @@ pub fn generate_body(
         Language::Python => gen_python_body(adapter, config),
         Language::Node => gen_node_body(adapter, config),
         Language::Ruby => gen_ruby_body(adapter, config),
-        Language::Php => gen_php_body(adapter, config),
+        Language::Php => gen_php_body(adapter, config)?,
         Language::Elixir => gen_elixir_body(adapter, config),
         Language::Wasm => gen_wasm_body(adapter, config)?,
         Language::Ffi => gen_ffi_body(adapter, config),
@@ -101,18 +101,28 @@ fn gen_ruby_body(adapter: &AdapterConfig, _config: &ResolvedCrateConfig) -> Stri
     )
 }
 
-fn gen_php_body(adapter: &AdapterConfig, _config: &ResolvedCrateConfig) -> String {
+fn gen_php_body(adapter: &AdapterConfig, _config: &ResolvedCrateConfig) -> anyhow::Result<String> {
     let core_path = &adapter.core_path;
-    let returns = adapter.returns.as_deref().unwrap_or("()");
+    let returns = adapter.returns.as_deref();
+    if adapter.owner_type.is_none() {
+        let args = call_args(adapter).join(", ");
+        let map = returns.map_or_else(String::new, |returns| format!(".map({returns}::from)\n        "));
+        return Ok(format!("{core_path}({args})\n        {map}.map_err(alef_php_err)"));
+    }
+    php_method_body(adapter, "self.inner", "&self.inner")
+}
 
-    let args = call_args(adapter);
-    let call_str = args.join(", ");
-
-    format!(
-        "{core_path}({call_str})\n        \
-         .map({returns}::from)\n        \
-         .map_err(alef_php_err)"
-    )
+/// Only a configured `error_type` says the core method returns a `Result`.
+pub(super) fn php_method_body(adapter: &AdapterConfig, receiver: &str, borrowed: &str) -> anyhow::Result<String> {
+    let returns = adapter.returns.as_deref();
+    let args = call_args(adapter).join(", ");
+    let call = super::rust_callable::receiver_call(&adapter.core_path, receiver, borrowed, &args)?;
+    Ok(match (returns, adapter.error_type.is_some()) {
+        (Some(returns), true) => format!("{call}\n        .map({returns}::from)\n        .map_err(alef_php_err)"),
+        (Some(returns), false) => format!("{returns}::from({call})"),
+        (None, true) => format!("{call}\n        .map_err(alef_php_err)"),
+        (None, false) => call,
+    })
 }
 
 fn gen_elixir_body(adapter: &AdapterConfig, _config: &ResolvedCrateConfig) -> String {
@@ -304,5 +314,89 @@ fn rust_type_to_c_go(ty: &str) -> &str {
         "f32" => "float",
         "f64" => "double",
         _ => "int",
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::core::config::{AdapterParam, AdapterPattern};
+
+    fn owned_adapter(core_path: &str, returns: Option<&str>, error_type: Option<&str>) -> AdapterConfig {
+        AdapterConfig {
+            name: "peek".into(),
+            pattern: AdapterPattern::SyncFunction,
+            core_path: core_path.into(),
+            params: vec![AdapterParam {
+                name: "name".into(),
+                ty: "String".into(),
+                optional: false,
+            }],
+            returns: returns.map(Into::into),
+            error_type: error_type.map(Into::into),
+            owner_type: Some("Source".into()),
+            item_type: None,
+            gil_release: false,
+            trait_name: None,
+            trait_method: None,
+            detect_async: false,
+            request_type: None,
+            skip_languages: Vec::new(),
+        }
+    }
+
+    fn php_body(adapter: &AdapterConfig) -> String {
+        let body = generate_body(adapter, Language::Php, &ResolvedCrateConfig::default()).unwrap();
+        syn::parse_str::<syn::Expr>(&body).unwrap_or_else(|error| panic!("{error}: {body}"));
+        body
+    }
+
+    #[test]
+    fn a_php_method_adapter_calls_its_receiver_and_converts_only_what_is_configured() {
+        assert_eq!(
+            php_body(&owned_adapter("peek", None, None)),
+            "self.inner.peek(name.into())"
+        );
+        assert_eq!(
+            php_body(&owned_adapter("peek", Some("String"), None)),
+            "String::from(self.inner.peek(name.into()))"
+        );
+        assert_eq!(
+            php_body(&owned_adapter("sample::Source::peek", Some("String"), Some("Error"))),
+            "sample::Source::peek(&self.inner, name.into())\n        .map(String::from)\n        .map_err(alef_php_err)"
+        );
+        assert_eq!(
+            php_body(&owned_adapter("peek", None, Some("Error"))),
+            "self.inner.peek(name.into())\n        .map_err(alef_php_err)"
+        );
+    }
+
+    #[test]
+    fn a_php_method_adapter_locks_a_mutex_held_owner_for_either_spelling_of_its_path() {
+        let guard = "self.inner.lock().unwrap_or_else(std::sync::PoisonError::into_inner)";
+        let owners = ["Source".to_owned()].into_iter().collect();
+        for (core_path, call) in [
+            ("peek", format!("{guard}.peek(name.into())")),
+            (
+                "sample::Source::peek",
+                format!("sample::Source::peek(&mut {guard}, name.into())"),
+            ),
+        ] {
+            let config = ResolvedCrateConfig {
+                adapters: vec![owned_adapter(core_path, None, None)],
+                ..ResolvedCrateConfig::default()
+            };
+            let mut bodies = crate::adapters::build_adapter_bodies(&config, Language::Php).unwrap();
+
+            crate::adapters::finish_php_method_bodies(
+                &mut bodies,
+                &config,
+                &crate::core::ir::ApiSurface::default(),
+                &owners,
+            )
+            .unwrap();
+
+            assert_eq!(bodies.get("Source.peek"), Some(&call));
+        }
     }
 }

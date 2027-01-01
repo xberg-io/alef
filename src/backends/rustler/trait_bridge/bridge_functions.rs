@@ -306,6 +306,7 @@ pub fn gen_bridge_function(
             handle_path => handle_path,
             core_fn_path => core_fn_path,
             with_call_args_str => with_call_args_str,
+            is_fallible => func.error_type.is_some(),
             return_type => return_type.clone(),
             result => match &func.return_type {
                 TypeRef::Named(name) if opaque_types.contains(name.as_str()) => return_wrap.clone(),
@@ -357,7 +358,17 @@ pub fn gen_bridge_field_function(
     let field_name = &bridge_match.field_name;
     let options_param = &bridge_match.param_name;
     let options_type = &bridge_match.options_type;
-    let core_options_type = format!("{core_import}::options::{options_type}");
+    let options_definition = api.types.iter().find(|definition| definition.name == *options_type);
+    let core_options_type = options_definition.map_or_else(
+        || format!("{core_import}::options::{options_type}"),
+        |definition| definition.rust_path.replace('-', "_"),
+    );
+    // A core type without serde, such as one that holds the visitor, is read through its mirror.
+    let decode = if options_definition.is_some_and(|definition| !definition.has_serde) {
+        format!("serde_json::from_str::<{options_type}>(&s).unwrap_or_default().into()")
+    } else {
+        format!("serde_json::from_str::<{core_options_type}>(&s).unwrap_or_default()")
+    };
 
     let options_param_is_optional = func
         .params
@@ -402,13 +413,9 @@ pub fn gen_bridge_field_function(
         .map(|p| {
             if p.name == *options_param {
                 if options_param_is_optional {
-                    format!(
-                        "{options_param}.map(|s| serde_json::from_str::<{core_options_type}>(&s).unwrap_or_default())"
-                    )
+                    format!("{options_param}.map(|s| {decode})")
                 } else {
-                    format!(
-                        "{options_param}.map(|s| serde_json::from_str::<{core_options_type}>(&s).unwrap_or_default()).unwrap_or_default()"
-                    )
+                    format!("{options_param}.map(|s| {decode}).unwrap_or_default()")
                 }
             } else {
                 match &p.ty {
@@ -476,6 +483,7 @@ pub fn gen_bridge_field_function(
         crate::alef_context! {
             options_param => options_param,
             core_options_type => core_options_type,
+            decode => decode,
             struct_name => struct_name,
             field_name => field_name,
             handle_path => handle_path,
@@ -512,6 +520,7 @@ pub fn gen_bridge_field_function(
         core_fn_path => core_fn_path,
         vis_call_args_str => vis_call_args_str,
         return_type => return_type.clone(),
+        is_fallible => func.error_type.is_some(),
     };
     out.push_str(&crate::backends::rustler::template_env::render(
         "nif_with_visitor_field_async_body.rs.jinja",

@@ -24,6 +24,9 @@ use crate::core::ir::{
     TypeRef, WrapperConstructorArg,
 };
 use heck::ToUpperCamelCase;
+use params::{
+    FfiParamBinding, conversion_body, ffi_param_binding, param_decl_suffix, param_name_suffix, pointer_null_checks,
+};
 use std::path::PathBuf;
 
 /// Find the `HandlerContractDef` by trait name in the surface.
@@ -244,123 +247,6 @@ fn typeref_to_rust_ffi_type(ty: &TypeRef, core_import: &str) -> String {
             }
         }
         _ => "serde_json::Value".to_owned(),
-    }
-}
-
-/// A C-ABI binding for one non-callback parameter (registration metadata or entrypoint param).
-struct FfiParamBinding {
-    /// The Rust `extern "C"` parameter declaration (`name: type`).
-    decl: String,
-    /// A statement (possibly empty) that rebinds the raw value to a usable owned Rust value.
-    conversion: String,
-    /// The expression to pass at the call site.
-    arg: String,
-    /// Whether the raw parameter is a pointer that must be null-checked before use.
-    pointer: bool,
-}
-
-/// The names of the parameters `param_decl_suffix` declares, to forward them in a delegating call.
-fn param_name_suffix(bindings: &[FfiParamBinding]) -> String {
-    bindings
-        .iter()
-        .filter_map(|binding| binding.decl.split_once(':'))
-        .map(|(name, _)| format!(", {name}"))
-        .collect()
-}
-
-fn param_decl_suffix(bindings: &[FfiParamBinding]) -> String {
-    bindings
-        .iter()
-        .map(|binding| format!(",\n    {}", binding.decl))
-        .collect()
-}
-
-fn pointer_null_checks<'a>(
-    params: impl Iterator<Item = &'a crate::core::ir::ParamDef>,
-    bindings: &[FfiParamBinding],
-    null_return: &str,
-) -> String {
-    params
-        .zip(bindings)
-        .filter(|(_, binding)| binding.pointer)
-        .map(|(param, _)| {
-            render(
-                "service_api_null_check.rs.jinja",
-                crate::alef_context! { name => param.name.clone(), null_return => null_return.to_owned() },
-            )
-        })
-        .collect()
-}
-
-fn conversion_body(bindings: &[FfiParamBinding], add_trailing_blank: bool) -> String {
-    let mut body: String = bindings.iter().map(|binding| binding.conversion.as_str()).collect();
-    if add_trailing_blank && bindings.iter().any(|binding| !binding.conversion.is_empty()) {
-        body.push('\n');
-    }
-    body
-}
-
-/// Bind a non-callback parameter to its C-ABI form.
-///
-/// - `String` crosses as `*const c_char` and is rebound to an owned `String`.
-/// - An enum crosses as `i32` discriminant and is reconstructed via `from_i32`.
-/// - A `Named` type this surface wraps crosses as a `*mut {core}::{name}` opaque pointer and is
-///   reconstructed (consumed) via `Box::from_raw`.
-/// - Everything else crosses by value via [`typeref_to_rust_ffi_type`].
-fn ffi_param_binding(
-    p: &crate::core::ir::ParamDef,
-    core_import: &str,
-    api: &ApiSurface,
-    failure_return: &str,
-) -> FfiParamBinding {
-    match &p.ty {
-        TypeRef::String => FfiParamBinding {
-            decl: format!("{}: *const c_char", p.name),
-            conversion: format!(
-                "    let {0} = if {0}.is_null() {{\n        \
-                     String::new()\n    \
-                 }} else {{\n        \
-                     // SAFETY: caller guarantees a valid null-terminated C string.\n        \
-                     unsafe {{ CStr::from_ptr({0}) }}.to_string_lossy().into_owned()\n    \
-                 }};\n",
-                p.name
-            ),
-            arg: p.name.clone(),
-            pointer: true,
-        },
-        TypeRef::Named(n) if api.enums.iter().any(|e| e.name == *n) => {
-            let enum_snake = heck::ToSnakeCase::to_snake_case(n.as_str());
-            FfiParamBinding {
-                decl: format!("{}: i32", p.name),
-                conversion: format!(
-                    "    let Some({0}) = {1}::{0}_from_i32({0}) else {{\n        \
-                     set_last_error(ALEF_FFI_INVALID_ARGUMENT_ERROR, \"invalid discriminant for {2}\");\n        \
-                     return {failure_return};\n    \
-                     }};\n",
-                    enum_snake, core_import, n
-                ),
-                arg: enum_snake,
-                pointer: false,
-            }
-        }
-        TypeRef::Named(n) if api.types.iter().any(|t| t.name == *n) => FfiParamBinding {
-            decl: format!("{}: AlefHandle", p.name),
-            conversion: format!(
-                "    let {0} = match with_handle::<{1}::{2}, _>({0}, Clone::clone) {{\n        \
-                 Ok(value) => value,\n        \
-                 Err(error) => {{ set_handle_error(&error); return {3}; }}\n    \
-                 }};\n",
-                p.name, core_import, n, failure_return
-            ),
-            arg: p.name.clone(),
-            pointer: false,
-        },
-        _ => FfiParamBinding {
-            decl: format!("{}: {}", p.name, typeref_to_rust_ffi_type(&p.ty, core_import)),
-            conversion: String::new(),
-            arg: p.name.clone(),
-            pointer: false,
-        },
     }
 }
 
@@ -690,7 +576,7 @@ fn gen_registration_variant(
             WrapperConstructorArg::Free { param } => {
                 let binding = sig_bindings
                     .iter()
-                    .find(|b| b.decl.starts_with(&format!("{}: ", param.name)) || b.arg == param.name)
+                    .find(|b| b.decl.starts_with(&format!("{}: ", param.name)))
                     .map(|b| b.arg.as_str())
                     .unwrap_or(param.name.as_str());
                 ctor_args.push_str(&render(
@@ -719,7 +605,7 @@ fn gen_registration_variant(
             } else {
                 let binding_arg = sig_bindings
                     .iter()
-                    .find(|b| b.arg == meta_param.name)
+                    .find(|b| b.decl.starts_with(&format!("{}: ", meta_param.name)))
                     .map(|b| b.arg.as_str())
                     .unwrap_or(meta_param.name.as_str());
                 args.push_str(&render_service_api_arg(binding_arg));
@@ -928,6 +814,8 @@ pub fn generate(api: &ApiSurface, config: &ResolvedCrateConfig) -> anyhow::Resul
         generated_header: true,
     }])
 }
+
+mod params;
 
 #[cfg(test)]
 mod tests;

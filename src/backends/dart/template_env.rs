@@ -694,6 +694,10 @@ static TEMPLATES: &[(&str, &str)] = &[
         include_str!("templates/rust_from_mirror_enum_open.jinja"),
     ),
     (
+        "rust_enum_gated_off_variant_arm.jinja",
+        include_str!("templates/rust_enum_gated_off_variant_arm.jinja"),
+    ),
+    (
         "rust_from_impl_close.jinja",
         include_str!("templates/rust_from_impl_close.jinja"),
     ),

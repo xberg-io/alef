@@ -1,6 +1,9 @@
 //! Swift e2e test-backend stub emission.
 
-use crate::e2e::codegen::TestBackendEmission;
+use super::stub_authored as authored;
+use crate::backends::swift::gen_bindings::trait_bridge::{collect_named_types, protocol_method_return_type};
+use crate::e2e::codegen::{TestBackendEmission, stub_returns};
+use crate::e2e::escape::escape_swift;
 
 /// Emit a Swift test backend stub class for a trait bridge.
 ///
@@ -25,10 +28,8 @@ pub(in crate::e2e::codegen) fn emit_test_backend_with_opaque_types(
     enums: &[crate::core::ir::EnumDef],
     opaque_types: &std::collections::HashSet<String>,
 ) -> TestBackendEmission {
-    use crate::backends::swift::type_map::SwiftMapper;
     use crate::codegen::defaults::language_defaults;
-    use crate::codegen::type_mapper::TypeMapper as _;
-    use heck::{ToLowerCamelCase, ToSnakeCase, ToUpperCamelCase};
+    use heck::{ToLowerCamelCase, ToUpperCamelCase};
     use std::fmt::Write as _;
 
     let pascal_id = fixture.id.to_upper_camel_case();
@@ -37,28 +38,25 @@ pub(in crate::e2e::codegen) fn emit_test_backend_with_opaque_types(
     // codegen in `src/backends/swift/gen_bindings/trait_bridge.rs`.
     let protocol_name = crate::backends::swift::naming::bridge_protocol_name(&trait_bridge.trait_name);
 
-    // Prefer the fixture's input "name" field (e.g. "test-extractor") over the
-    // fixture id, which is an internal snake_case identifier, not a backend name.
-    let plugin_name = fixture
-        .input
-        .get("name")
-        .and_then(|value| value.as_str())
-        .unwrap_or(&fixture.id)
-        .to_string();
-
-    // Extract the backend input block if present (e.g., fixture.input.backend).
-    // Used to populate method defaults like dimensions(), backend name, etc.
-    let backend_input = fixture.input.get("backend").and_then(|v| v.as_object());
+    let plugin_name = stub_returns::backend_name(fixture);
 
     let defaults = language_defaults("swift");
-    let mapper = SwiftMapper;
+
+    // The protocol spells every struct and enum in the trait's signatures as JSON text.
+    let mut json_types = std::collections::HashSet::new();
+    for method in methods {
+        for param in &method.params {
+            collect_named_types(&param.ty, &mut json_types);
+        }
+        collect_named_types(&method.return_type, &mut json_types);
+    }
 
     let mut setup = String::new();
     let _ = writeln!(setup, "class {class_name}: {protocol_name} {{");
 
     // Plugin super-trait conformance: emit all SwiftPluginBridge required methods
     if trait_bridge.super_trait.is_some() {
-        let _ = writeln!(setup, "    var name: String {{ \"{plugin_name}\" }}");
+        let _ = writeln!(setup, "    var name: String {{ \"{}\" }}", escape_swift(&plugin_name));
         let _ = writeln!(setup, "    func version() -> String {{ \"1.0.0\" }}");
         let _ = writeln!(setup, "    func initialize() throws {{}}");
         let _ = writeln!(setup, "    func shutdown() throws {{}}");
@@ -74,19 +72,13 @@ pub(in crate::e2e::codegen) fn emit_test_backend_with_opaque_types(
     for method in methods {
         let method_name = method.name.to_lower_camel_case();
 
-        // Build parameter list. Named types (excluded/internal) are marshalled as String in trait bridges.
-        let params: Vec<String> = method
-            .params
-            .iter()
-            .map(|param| {
-                let param_type = match &param.ty {
-                    crate::core::ir::TypeRef::Named(_) => "String".to_string(),
-                    _ => mapper.map_type(&param.ty).to_string(),
-                };
-                format!("{}: {}", param.name.to_lower_camel_case(), param_type)
-            })
-            .collect();
-        let params_str = params.join(", ");
+        // The protocol's own parameter spelling, over the same set of JSON-marshalled types.
+        let params_str =
+            crate::backends::swift::gen_bindings::trait_bridge::swift_method_param_list(&method.params, &json_types)
+                .into_iter()
+                .map(|(name, ty)| format!("{name}: {ty}"))
+                .collect::<Vec<_>>()
+                .join(", ");
 
         // A `&mut` DTO write-back method returns the optional updated document to the bridge
         // (`nil` leaves it unchanged). The generated protocol declares its JSON-marshalled
@@ -95,70 +87,28 @@ pub(in crate::e2e::codegen) fn emit_test_backend_with_opaque_types(
         // binding uses. ~keep
         let writeback = crate::codegen::generators::trait_bridge::writeback_param(method, opaque_types);
 
-        // Return type: Named types are marshalled as String (JSON).
-        let return_type = if let Some(wb) = writeback {
-            let wb_type = match &wb.ty {
-                crate::core::ir::TypeRef::Named(_) => "String".to_string(),
-                _ => mapper.map_type(&wb.ty).to_string(),
-            };
-            format!("{wb_type}?")
-        } else {
-            match &method.return_type {
-                crate::core::ir::TypeRef::Named(_) => "String".to_string(),
-                _ => mapper.map_type(&method.return_type).to_string(),
+        let return_type = protocol_method_return_type(method, &json_types, opaque_types);
+
+        let authored = stub_returns::authored(fixture, &method.name);
+        let body = match (authored, &method.return_type) {
+            (Some(value), ty) => {
+                let ty = writeback.map_or(ty, |param| &param.ty);
+                authored::expression(value, ty, &return_type)
+                    .unwrap_or_else(|| unauthored(fixture, &method.name, &return_type))
             }
-        };
-
-        // Default value: try to extract from fixture.input.backend first,
-        // then fall back to language defaults. For primitives that would emit 0,
-        // emit 1 instead (downstream rejects 0 for counts like dimensions()).
-        let default_val = if writeback.is_some() {
-            "nil".to_string()
-        } else {
-            match &method.return_type {
-                crate::core::ir::TypeRef::Named(name) => {
-                    // Check if this Named type is an enum in the IR
-                    if let Some(enum_def) = enums.iter().find(|e| e.name == *name) {
-                        // Emit JSON-encoded first variant of the enum
-                        if let Some(first_variant) = enum_def.variants.first() {
-                            format!("\"\\\"{}\\\"\"", first_variant.name)
-                        } else {
-                            // Enum with no variants (shouldn't happen), fall back to null
-                            "\"null\"".to_string()
-                        }
-                    } else {
-                        // Named type is a struct or other non-enum: emit null
-                        "\"null\"".to_string()
-                    }
+            (None, _) if writeback.is_some() => "nil".to_string(),
+            (None, crate::core::ir::TypeRef::Named(name)) => match stub_returns::default_variant(enums, name) {
+                Some(variant) => {
+                    let json = serde_json::Value::String(variant).to_string();
+                    format!("\"{}\"", escape_swift(&json))
                 }
-                _ => {
-                    // Try to find the fixture value keyed by snake_case method name.
-                    let fixture_val = backend_input
-                        .and_then(|b| b.get(&method.name.to_snake_case()))
-                        .or_else(|| {
-                            // Also try the lower_camel_case variant in case fixture uses that.
-                            backend_input.and_then(|b| b.get(&method_name))
-                        });
-
-                    if let Some(val) = fixture_val {
-                        // Emit the fixture value directly (primitives, numbers, etc.)
-                        match val {
-                            serde_json::Value::Number(n) => n.to_string(),
-                            serde_json::Value::String(s) => format!("\"{}\"", s),
-                            serde_json::Value::Bool(b) => b.to_string(),
-                            _ => {
-                                // Complex types: fall back to default, but inject 1 for 0 values
-                                let def = defaults.emit_default(&method.return_type);
-                                if def == "0" { "1".to_string() } else { def }
-                            }
-                        }
-                    } else {
-                        // No fixture value: use language default, but emit 1 instead of 0
-                        // for numeric types (downstream requires counts > 0).
-                        let def = defaults.emit_default(&method.return_type);
-                        if def == "0" { "1".to_string() } else { def }
-                    }
-                }
+                None => unauthored(fixture, &method.name, &return_type),
+            },
+            (None, ty) => {
+                // A stub that reports "zero of everything" is indistinguishable from a broken
+                // backend, so callers that validate their inputs reject it.
+                let def = defaults.emit_default(ty);
+                if def == "0" { "1".to_string() } else { def }
             }
         };
 
@@ -167,30 +117,48 @@ pub(in crate::e2e::codegen) fn emit_test_backend_with_opaque_types(
         if method.error_type.is_some() {
             let _ = writeln!(
                 setup,
-                "    func {method_name}({params_str}) throws -> {return_type} {{ {default_val} }}"
+                "    func {method_name}({params_str}) throws -> {return_type} {{ {body} }}"
             );
         } else {
             let _ = writeln!(
                 setup,
-                "    func {method_name}({params_str}) -> {return_type} {{ {default_val} }}"
+                "    func {method_name}({params_str}) -> {return_type} {{ {body} }}"
             );
         }
     }
 
     let _ = writeln!(setup, "}}");
 
-    // Emit teardown: unregister call to prevent test backends from leaking into subsequent tests.
-    // Use the actual plugin_name that the stub declares via its `name` property, not a
-    // generic adapter name. This ensures the unregister matches what was registered.
-    let unregister_fn = format!("unregister{}", trait_bridge.trait_name.to_upper_camel_case());
-    // Emit without module qualification: caller will add it when needed.
-    let teardown = format!("try? {unregister_fn}(\"{plugin_name}\")");
+    // The stub's own `name`, so that the unregister matches what was registered. Without module
+    // qualification: the caller adds it. No forwarder exists without `unregister_fn`.
+    let teardown = trait_bridge
+        .unregister_fn
+        .as_deref()
+        .map_or_else(String::new, |unregister_fn| {
+            format!(
+                "try? {}(\"{}\")",
+                crate::backends::swift::swift_trait_forwarder_name(unregister_fn),
+                escape_swift(&plugin_name)
+            )
+        });
 
     TestBackendEmission {
         setup_block: setup,
         arg_expr: format!("{class_name}()"),
         type_imports: Vec::new(),
         teardown_block: teardown,
+    }
+}
+
+/// A body that fails the running test, naming the value the fixture has to author. A method with
+/// no return value to fall back on still has to return JSON text.
+fn unauthored(fixture: &crate::e2e::fixture::Fixture, method: &str, return_type: &str) -> String {
+    let message = escape_swift(&stub_returns::must_author("swift", &fixture.id, method));
+    // Only a JSON-text method has a value to return after recording the failure.
+    if return_type.starts_with("String") {
+        format!("XCTFail(\"{message}\"); return \"null\"")
+    } else {
+        format!("fatalError(\"{message}\")")
     }
 }
 

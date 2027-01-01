@@ -1,26 +1,71 @@
 {# Data enum definition with IntoValue/TryConvert via JSON #}
 {% if has_data %}
 {% set typed_variants = variants|selectattr("typed_newtype")|list %}
+{% set hidden_newtypes = variants|selectattr("write_only_newtype")|list %}
 #[derive(Clone{% if not has_sensitive %}, Debug{% endif %}, serde::Serialize, serde::Deserialize)]
 {% if native_payload %}#[magnus::wrap(class = "{{ module_name }}::{{ enum_name }}")]
 {% endif %}
 {% if serde_tag %}#[serde(tag = "{{ serde_tag }}"{% if serde_content %}, content = "{{ serde_content }}"{% endif %})]
 {% endif %}{% if serde_untagged %}#[serde(untagged)]
 {% endif %}{% if serde_rename_all %}#[serde(rename_all = "{{ serde_rename_all }}")]
+{% endif %}{% if hidden_newtypes %}#[serde(remote = "Self")]
 {% endif %}pub enum {{ enum_name }} {
 {% for variant in variants %}
-{% if variant.serde_rename %}    #[serde(rename = "{{ variant.serde_rename }}")]
+{% if variant.cfg %}    #[cfg({{ variant.cfg }})]
+{% endif %}{% if variant.serde_rename %}    #[serde(rename = "{{ variant.serde_rename }}")]
 {% endif %}{% if variant.fields %}
-{%- if variant.emits_as_tuple %}    {{ variant.name }}({% for field in variant.fields %}{{ field.field_type }}{{ ", " if not loop.last }}{% endfor %}),
-{%- else %}    {{ variant.name }} { {% for field in variant.fields %}{% if field.flatten_newtype %}#[serde(flatten)] {% endif %}{% if field.serde_rename_literal %}#[serde(rename = {{ field.serde_rename_literal }})] {% endif %}{% if field.serde_alias_literal %}#[serde(alias = {{ field.serde_alias_literal }})] {% endif %}{{ field.name }}: {{ field.field_type }}{{ ", " if not loop.last }}{% endfor %} },
+{%- if variant.emits_as_tuple %}    {{ variant.name }}({% for field in variant.fields %}{% if field.serde_skip %}#[serde({{ field.serde_skip }})] {% endif %}{{ field.field_type }}{{ ", " if not loop.last }}{% endfor %}),
+{%- else %}    {{ variant.name }} { {% for field in variant.fields %}{% if field.flatten_newtype %}#[serde(flatten)] {% endif %}{% if field.serde_rename_literal %}#[serde(rename = {{ field.serde_rename_literal }})] {% endif %}{% if field.serde_alias_literal %}#[serde(alias = {{ field.serde_alias_literal }})] {% endif %}{% if field.serde_skip %}#[serde({{ field.serde_skip }})] {% endif %}{{ field.name }}: {{ field.field_type }}{{ ", " if not loop.last }}{% endfor %} },
 {%- endif %}
 {% else %}    {{ variant.name }},
 {% endif %}{% endfor %}}
 
-{% if has_default %}impl Default for {{ enum_name }} {
-    fn default() -> Self { Self::{{ default_variant }}{{ first_variant_default }} }
+{% if hidden_newtypes %}
+impl serde::Serialize for {{ enum_name }} {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        // Outside input reading, these variants are written as core writes them: without the value. ~keep
+        if !ALEF_READING_INPUT.get() {
+            match self {
+{%- for variant in variants %}
+{%- if variant.write_only_newtype %}
+{%- if variant.cfg %}
+                #[cfg({{ variant.cfg }})]
+{%- endif %}
+                Self::{{ variant.name }}(_) => {
+{%- if serde_untagged %}
+                    return serializer.serialize_unit();
+{%- elif serde_tag %}
+                    use serde::ser::SerializeStruct;
+                    let mut state = serializer.serialize_struct("{{ enum_name }}", 1)?;
+                    state.serialize_field("{{ serde_tag }}", "{{ variant.wire_name }}")?;
+                    return state.end();
+{%- else %}
+                    return serializer.serialize_unit_variant("{{ enum_name }}", {{ loop.index0 }}, "{{ variant.wire_name }}");
+{%- endif %}
+                }
+{%- endif %}
+{%- endfor %}
+{%- if hidden_newtypes|length < variants|length %}
+                _ => {}
+{%- endif %}
+            }
+        }
+        {{ enum_name }}::serialize(self, serializer)
+    }
+}
+
+impl<'de> serde::Deserialize<'de> for {{ enum_name }} {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        {{ enum_name }}::deserialize(deserializer)
+    }
 }
 {% endif %}
+
+{% if has_default %}{% for default in defaults %}{% if default.cfg %}#[cfg({{ default.cfg }})]
+{% endif %}impl Default for {{ enum_name }} {
+    fn default() -> Self { Self::{{ default.name }}{{ default.payload }} }
+}
+{% endfor %}{% endif %}
 
 {% if not native_payload %}{% if serde_tag and typed_variants %}
 // Reconstruct the generated Data variant class instead of a plain Hash, keeping
@@ -31,6 +76,9 @@ impl {{ enum_name }} {
         match self {
 {%- for variant in variants %}
 {%- if variant.typed_newtype and variant.fields and (variant.fields|length) == 1 %}
+{%- if variant.cfg %}
+            #[cfg({{ variant.cfg }})]
+{%- endif %}
 {%- if variant.emits_as_tuple %}
             {{ enum_name }}::{{ variant.name }}(payload) => {
 {%- else %}
@@ -82,6 +130,9 @@ impl magnus::TryConvert for {{ enum_name }} {
         let class_name: Option<String> = val.class().funcall("name", ())?;
 {%- for variant in variants %}
 {%- if variant.typed_newtype %}
+{%- if variant.cfg %}
+        #[cfg({{ variant.cfg }})]
+{%- endif %}
         if class_name.as_deref() == Some("{{ module_name }}::{{ enum_name }}{{ variant.name }}") {
             let payload: {{ variant.payload_type }} = val.funcall("value", ())?;
             return Ok(Self::{{ variant.name }}{% if variant.emits_as_tuple %}({% if variant.payload_boxed %}Box::new(payload){% else %}payload{% endif %}){% else %} { _0: {% if variant.payload_boxed %}Box::new(payload){% else %}payload{% endif %} }{% endif %});
@@ -94,7 +145,7 @@ impl magnus::TryConvert for {{ enum_name }} {
         let json_str: String = if let Ok(s) = <String as magnus::TryConvert>::try_convert(val) {
             s
         } else {
-            val.funcall::<_, _, String>("to_json", ()).map_err(|e| {
+            alef_input_json(val).map_err(|e| {
                 magnus::Error::new(unsafe { Ruby::get_unchecked() }.exception_type_error(),
                     format!("no implicit conversion into {{ enum_name }}: {}", e))
             })?
@@ -125,10 +176,12 @@ unsafe impl TryConvertOwned for {{ enum_name }} {}
 {% if native_payload %}
 impl {{ enum_name }} {
 {% for variant in variants %}
-    pub fn from_{{ variant.snake_name }}(value: {{ variant.payload_type }}) -> Self {
+{% if variant.cfg %}    #[cfg({{ variant.cfg }})]
+{% endif %}    pub fn from_{{ variant.snake_name }}(value: {{ variant.payload_type }}) -> Self {
         Self::{{ variant.name }}({% if variant.payload_boxed %}Box::new(value){% else %}value{% endif %})
     }
-    pub fn {{ variant.snake_name }}(&self) -> Option<{{ variant.payload_type }}> {
+{% if variant.cfg %}    #[cfg({{ variant.cfg }})]
+{% endif %}    pub fn {{ variant.snake_name }}(&self) -> Option<{{ variant.payload_type }}> {
         match self {
             Self::{{ variant.name }}(value) => Some({% if variant.payload_boxed %}(**value).clone(){% else %}value.clone(){% endif %}),
             _ => None,
@@ -144,7 +197,8 @@ impl {{ enum_name }} {
 impl {{ enum_name }} {
 {%- for variant in variants %}
 {%- if variant.fields | length == 1 and variant.fields[0].name == "_0" %}
-    pub fn {{ variant.snake_name }}(&self) -> Option<&{{ variant.payload_type }}> {
+{% if variant.cfg %}    #[cfg({{ variant.cfg }})]
+{% endif %}    pub fn {{ variant.snake_name }}(&self) -> Option<&{{ variant.payload_type }}> {
         match self {
 {% if variant.emits_as_tuple %}            Self::{{ variant.name }}(_0) => Some({% if variant.payload_boxed %}&**_0{% else %}_0{% endif %}),
 {% else %}            Self::{{ variant.name }} { _0 } => Some({% if variant.payload_boxed %}&**_0{% else %}_0{% endif %}),
@@ -164,18 +218,22 @@ impl {{ enum_name }} {
 {% if serde_rename_all %}#[serde(rename_all = "{{ serde_rename_all }}")]
 {% endif %}pub enum {{ enum_name }} {
 {% for variant in variants %}
-{% if variant.serde_rename %}    #[serde(rename = "{{ variant.serde_rename }}")]
+{% if variant.cfg %}    #[cfg({{ variant.cfg }})]
+{% endif %}{% if variant.serde_rename %}    #[serde(rename = "{{ variant.serde_rename }}")]
 {% endif %}    {{ variant.name }},
 {% endfor %}}
 
-impl Default for {{ enum_name }} {
-    fn default() -> Self { Self::{{ default_variant }} }
+{% for default in defaults %}{% if default.cfg %}#[cfg({{ default.cfg }})]
+{% endif %}impl Default for {{ enum_name }} {
+    fn default() -> Self { Self::{{ default.name }} }
 }
+{% endfor %}
 
 impl magnus::IntoValue for {{ enum_name }} {
     fn into_value_with(self, handle: &Ruby) -> magnus::Value {
         let sym = match self {
-{% for variant in variants %}            {{ enum_name }}::{{ variant.name }} => "{{ variant.wire_name }}",
+{% for variant in variants %}{% if variant.cfg %}            #[cfg({{ variant.cfg }})]
+{% endif %}            {{ enum_name }}::{{ variant.name }} => "{{ variant.wire_name }}",
 {% endfor %}        };
         handle.to_symbol(sym).into_value_with(handle)
     }
@@ -195,7 +253,8 @@ impl magnus::TryConvert for {{ enum_name }} {
         // emit unconditionally, and the verbatim PascalCase Rust variant name, so fixtures and
         // existing consumer code written in any of those styles keep working.
         match s.as_str() {
-{% for variant in variants %}            {% for spelling in variant.accepted_input_values %}"{{ spelling }}"{{ " | " if not loop.last }}{% endfor %} => Ok({{ enum_name }}::{{ variant.name }}),
+{% for variant in variants %}{% if variant.cfg %}            #[cfg({{ variant.cfg }})]
+{% endif %}            {% for spelling in variant.accepted_input_values %}"{{ spelling }}"{{ " | " if not loop.last }}{% endfor %} => Ok({{ enum_name }}::{{ variant.name }}),
 {% endfor %}            other => Err(magnus::Error::new(
                 unsafe { Ruby::get_unchecked() }.exception_arg_error(),
                 format!("invalid {{ enum_name }} value: {other}"),

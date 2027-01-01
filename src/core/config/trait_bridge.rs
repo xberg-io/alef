@@ -69,11 +69,11 @@ pub struct TraitBridgeConfig {
     /// functions, the options setter, the registration surface — are omitted from that
     /// target's output.
     ///
-    /// For PHP, use `"php:callbacks"` to retain the public interface/class and configured
-    /// register, unregister, and clear symbols while disabling host callback execution.
-    /// Registration then returns a deterministic unsupported error, while unregister and clear
-    /// continue to call the Rust host. This preserves an existing PHP plugin API without
-    /// retaining request-bound Zend values behind `Send + Sync` Rust trait objects. No other
+    /// PHP runs a bridge's callbacks on the request thread that registered the object, unless
+    /// PHP is excluded here. Use `"php:callbacks"` to retain the public interface/class and
+    /// configured register, unregister, and clear symbols without running PHP callbacks:
+    /// registration returns a deterministic unsupported error, while unregister and clear
+    /// continue to call the Rust host. No other
     /// language supports this suffix. It uses this existing string list so adding the mode does
     /// not break Rust callers that construct `TraitBridgeConfig` exhaustively.
     ///
@@ -208,41 +208,26 @@ impl TraitBridgeConfig {
         None
     }
 
-    pub(crate) fn php_lifecycle_only_error(&self) -> Option<String> {
-        let attachment_shape = self.php_callback_attachment_shape()?;
-        Some(format!(
-            "PHP trait bridge `{}` uses `php:callbacks`, which is lifecycle-only and cannot attach through a {attachment_shape}. Remove its callback attachment metadata, exclude PHP entirely with plain `php`, or remove PHP from the crate's languages.",
-            self.trait_name
-        ))
-    }
-
-    pub(crate) fn php_safety_error(&self) -> String {
-        if let Some(attachment_shape) = self.php_callback_attachment_shape() {
-            let omitted_surface = if self.bind_via == BridgeBinding::OptionsField
-                || self.options_type.is_some()
-                || self.options_field.is_some()
-            {
-                "callback interface and its options-field carrier"
-            } else {
-                "callback interface"
-            };
-            return format!(
-                "PHP trait bridge `{}` is disabled: generated wrappers cannot safely retain \
-                 request-bound Zend values behind Rust Send + Sync trait objects. \
-                 `php:callbacks` cannot preserve this {attachment_shape} because it supports \
-                 lifecycle symbols only. Add plain `php` to this bridge's `exclude_languages` \
-                 to omit the PHP {omitted_surface}, or remove PHP from the crate's languages.",
+    /// Why PHP cannot emit this bridge as configured, or `None` when it can.
+    pub(crate) fn php_unsupported_error(&self) -> Option<String> {
+        if self.php_callbacks_unsupported() {
+            let attachment_shape = self.php_callback_attachment_shape()?;
+            return Some(format!(
+                "PHP trait bridge `{}` uses `php:callbacks`, which is lifecycle-only and cannot attach through a \
+                 {attachment_shape}. Remove `php:callbacks` to run its PHP callbacks, or exclude PHP entirely with \
+                 plain `php`.",
                 self.trait_name
-            );
+            ));
         }
-        format!(
-            "PHP trait bridge `{}` is disabled: generated wrappers cannot safely retain \
-             request-bound Zend values behind Rust Send + Sync trait objects. Add `php` to this \
-             bridge's `exclude_languages` as `php:callbacks` to preserve its public lifecycle \
-             surface with deterministic unsupported registration, add plain `php` to omit the \
-             surface, or remove PHP from the crate's languages.",
-            self.trait_name
-        )
+        let by_parameter =
+            self.bind_via == BridgeBinding::FunctionParam && (self.type_alias.is_some() || self.param_name.is_some());
+        by_parameter.then(|| {
+            format!(
+                "PHP trait bridge `{}` attaches through a function parameter, which PHP callback bridges do not \
+                 support. Use `bind_via = \"options_field\"`, or add `php` to its `exclude_languages`.",
+                self.trait_name
+            )
+        })
     }
 
     /// Resolve the field name on `options_type` that holds this bridge.

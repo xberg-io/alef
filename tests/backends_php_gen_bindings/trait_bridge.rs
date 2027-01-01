@@ -1,21 +1,7 @@
 use super::*;
 
-fn assert_php_callback_generation_is_disabled(code: &str) {
-    assert!(code.contains("compile_error!"), "expected an explicit failure: {code}");
-    for forbidden in [
-        "Zval",
-        "ZendCallable",
-        "unsafe impl Send",
-        "unsafe impl Sync",
-        "Arc<dyn",
-        "Arc::new",
-    ] {
-        assert!(!code.contains(forbidden), "unsafe token `{forbidden}` in: {code}");
-    }
-}
-
 #[test]
-fn raw_trait_bridge_generator_fails_closed_for_every_bridge_shape() {
+fn should_hold_a_token_instead_of_a_php_value_in_every_callback_bridge() {
     use alef::backends::php::trait_bridge::gen_trait_bridge;
 
     let trait_def = make_trait_def_php(
@@ -23,40 +9,33 @@ fn raw_trait_bridge_generator_fails_closed_for_every_bridge_shape() {
         vec![make_method_php("process", TypeRef::String, true, false)],
     );
     let api = make_api_php();
-    let mut direct = make_plugin_bridge_cfg_php("OcrBackend");
-    direct.registry_getter = None;
-    let mut function_param = make_plugin_bridge_cfg_php("OcrBackend");
-    function_param.bind_via = alef::core::config::BridgeBinding::FunctionParam;
-    let mut options_field = make_plugin_bridge_cfg_php("OcrBackend");
-    options_field.bind_via = alef::core::config::BridgeBinding::OptionsField;
-    let visitor = make_visitor_bridge_cfg_php("OcrBackend", "OcrBackend");
 
-    for bridge in [
-        make_plugin_bridge_cfg_php("OcrBackend"),
-        direct,
-        function_param,
-        options_field,
-        visitor,
+    let output = gen_trait_bridge(
+        &trait_def,
+        &make_plugin_bridge_cfg_php("OcrBackend"),
+        "my_lib",
+        "Error",
+        "Error::from({msg})",
+        &api,
+    );
+
+    assert!(
+        output.code.contains("inner: crate::callbacks::HostRef"),
+        "{}",
+        output.code
+    );
+    for forbidden in [
+        "compile_error!",
+        "unsafe impl",
+        "inner: ext_php_rs::types::Zval",
+        "ZendCallable",
     ] {
-        let output = gen_trait_bridge(&trait_def, &bridge, "my_lib", "Error", "Error::from({msg})", &api);
-        assert!(output.imports.is_empty());
-        assert_php_callback_generation_is_disabled(&output.code);
+        assert!(!output.code.contains(forbidden), "`{forbidden}` in: {}", output.code);
     }
 }
 
 #[test]
-fn php_backend_entrypoints_reject_an_active_trait_bridge() {
-    let backend = PhpBackend;
-    let mut config = make_config();
-    config.replace_trait_bridges(vec![alef::core::config::TraitBridgeConfig {
-        trait_name: "OcrBackend".to_string(),
-        super_trait: Some("Plugin".to_string()),
-        registry_getter: Some("my_lib::get_registry".to_string()),
-        register_fn: Some("register_ocr_backend".to_string()),
-        unregister_fn: Some("unregister_ocr_backend".to_string()),
-        clear_fn: Some("clear_ocr_backends".to_string()),
-        ..Default::default()
-    }]);
+fn should_emit_the_callback_runtime_only_for_an_active_trait_bridge() {
     let api = ApiSurface {
         unresolved_modules: Vec::new(),
         types: vec![make_trait_def_php(
@@ -65,23 +44,22 @@ fn php_backend_entrypoints_reject_an_active_trait_bridge() {
         )],
         ..make_api_php()
     };
+    for (excluded, expected) in [(vec![], true), (vec!["php:callbacks".to_string()], false)] {
+        let mut config = make_config();
+        config.replace_trait_bridges(vec![alef::core::config::TraitBridgeConfig {
+            trait_name: "OcrBackend".to_string(),
+            super_trait: Some("Plugin".to_string()),
+            registry_getter: Some("my_lib::get_registry".to_string()),
+            register_fn: Some("register_ocr_backend".to_string()),
+            exclude_languages: excluded,
+            ..Default::default()
+        }]);
 
-    for result in [
-        backend.generate_bindings(&api, &config),
-        backend.generate_public_api(&api, &config),
-        backend.generate_type_stubs(&api, &config),
-        backend.generate_service_api(&api, &config),
-    ] {
-        let error = result.expect_err("every PHP output entrypoint must fail closed");
-        assert!(
-            error.to_string().contains("PHP trait bridge `OcrBackend` is disabled"),
-            "the backend gate must identify the unsafe bridge: {error}"
-        );
+        let files = PhpBackend.generate_bindings(&api, &config).unwrap();
+
+        let runtime = files.iter().any(|file| file.path.ends_with("callbacks.rs"));
+        assert_eq!(runtime, expected);
     }
-    assert!(
-        backend.trait_bridge_registration_surface(&api, &config).is_empty(),
-        "an unsafe bridge must not advertise callable registration symbols"
-    );
 }
 
 #[test]
@@ -360,4 +338,10 @@ fn test_php_typed_interface_emitted_for_plugin_bridge() {
         "PHPDoc must type the serde struct param:\n{iface}"
     );
     assert!(iface.contains("@return Doc"), "PHPDoc must type the return:\n{iface}");
+    for method in ["public function name(): string;", "public function version(): string;"] {
+        assert!(
+            iface.contains(method),
+            "the bridge reads `{method}` off a plugin:\n{iface}"
+        );
+    }
 }

@@ -927,12 +927,10 @@ fn infallible_async_json_result_payloads_agree_across_all_generated_surfaces() {
         func.is_async = true;
         let handle_returned_types: HashSet<String> = HashSet::new();
         let enum_names: HashSet<String> = HashSet::new();
-        let unit_enum_names: HashSet<&str> = HashSet::new();
         let extern_block = crate::backends::swift::gen_rust_crate::extern_block::emit_extern_block_for_functions(
             std::slice::from_ref(&func),
             &handle_returned_types,
             &enum_names,
-            &unit_enum_names,
             &std::collections::BTreeSet::new(),
             &std::collections::HashMap::new(),
             &ahash::AHashSet::default(),
@@ -1003,12 +1001,10 @@ fn async_optional_handle_result_remains_native_in_all_generated_surfaces() {
     func.is_async = true;
     let handle_returned_types = HashSet::from(["OpaqueThing".to_string()]);
     let enum_names: HashSet<String> = HashSet::new();
-    let unit_enum_names: HashSet<&str> = HashSet::new();
     let extern_block = crate::backends::swift::gen_rust_crate::extern_block::emit_extern_block_for_functions(
         std::slice::from_ref(&func),
         &handle_returned_types,
         &enum_names,
-        &unit_enum_names,
         &std::collections::BTreeSet::new(),
         &std::collections::HashMap::new(),
         &ahash::AHashSet::default(),
@@ -1060,4 +1056,72 @@ fn async_optional_handle_result_remains_native_in_all_generated_surfaces() {
     );
     assert!(!swift.contains("JSONDecoder"), "{swift}");
     assert!(!swift.contains(".toString()"), "{swift}");
+}
+
+fn forwarder_of(func: &FunctionDef, data_enum: &str, unit_enum: &str) -> String {
+    let all: HashSet<String> = [data_enum.to_string(), unit_enum.to_string()].into_iter().collect();
+    let unit = HashSet::from([unit_enum.to_string()]);
+    let mut swift = String::new();
+    emit_single_free_function_forwarder(
+        func,
+        &func.name,
+        &all,
+        EnumParamTypes { all: &all, unit: &unit },
+        FreeFunctionForwarderContext {
+            owned_vector_types: &HashSet::new(),
+            client_class_names: &HashSet::new(),
+            handle_returned_types: &HashSet::new(),
+            error_type_name: "MyLibError",
+        },
+        &mut swift,
+    );
+    swift
+}
+
+#[test]
+fn a_data_enum_return_is_decoded_from_the_bridge_json() {
+    let func = make_function("current", vec![], TypeRef::Named("Engine".to_string()));
+
+    let swift = forwarder_of(&func, "Engine", "Mode");
+
+    assert!(
+        swift.contains("return try JSONDecoder().decode(Engine.self, from: Data(_rb.to_string().toString().utf8))"),
+        "a Swift enum has no init from the bridge class, got:\n{swift}"
+    );
+}
+
+#[test]
+fn a_rejectable_enum_argument_calls_the_bridge_through_the_error_conversion() {
+    for param in ["Engine", "Mode"] {
+        let func = make_function(
+            "start",
+            vec![("value", TypeRef::Named(param.to_string()))],
+            TypeRef::Primitive(PrimitiveType::U32),
+        );
+
+        let swift = forwarder_of(&func, "Engine", "Mode");
+
+        assert!(swift.contains(" throws -> UInt32"), "{swift}");
+        assert!(
+            swift.contains("return try alefBridgedCall { try RustBridge.start(_rb_value) }"),
+            "the bridge function returns a Result, got:\n{swift}"
+        );
+    }
+}
+
+#[test]
+fn an_optional_data_enum_argument_tries_the_encoding_inside_the_closure() {
+    let mut func = make_function(
+        "maybe",
+        vec![("engine", TypeRef::Named("Engine".to_string()))],
+        TypeRef::Unit,
+    );
+    func.params[0].optional = true;
+
+    let swift = forwarder_of(&func, "Engine", "Mode");
+
+    assert!(
+        swift.contains("try engine.map { RustString(try String(data: JSONEncoder().encode($0)"),
+        "{swift}"
+    );
 }

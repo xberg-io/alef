@@ -478,9 +478,9 @@ impl NifRuntime {{
     }}
 }}
 
-fn alef_nif_runtime() -> &'static NifRuntime {{
+fn alef_nif_runtime() -> Result<&'static NifRuntime, String> {{
     static RUNTIME: NifRuntime = NifRuntime;
-    &RUNTIME
+    Ok(&RUNTIME)
 }}
 
 mod tokio {{

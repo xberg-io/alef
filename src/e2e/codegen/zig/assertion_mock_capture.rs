@@ -30,9 +30,9 @@ use crate::e2e::fixture::Assertion;
 
 /// Zig expression for the mock server's base URL -- read the same way `http.rs`'s `render_call`
 /// already reads it for every other per-fixture HTTP call in this backend
-/// (`std.c.getenv("MOCK_SERVER_URL")`), with the identical localhost fallback.
+/// (`std.c.getenv("MOCK_SERVER_URL")`); the test fails when it is unset.
 const MOCK_SERVER_URL_EXPR: &str =
-    "if (std.c.getenv(\"MOCK_SERVER_URL\")) |v| std.mem.span(v) else \"http://localhost:8080\"";
+    "if (std.c.getenv(\"MOCK_SERVER_URL\")) |v| std.mem.span(v) else return error.MissingMockServer";
 
 /// Renders an assertion against a `mock.*` virtual field into `out` and returns `true` when
 /// `assertion.field` names one (and the assertion was handled), signaling the caller to return

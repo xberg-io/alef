@@ -8,9 +8,11 @@
 //! Enum wrappers live in `enums.rs`.
 
 use crate::backends::swift::gen_rust_crate::bridge_error::result_type;
+use crate::backends::swift::gen_rust_crate::json_params::{bind_decoded, is_json_container, json_argument};
 use crate::backends::swift::gen_rust_crate::type_bridge::{
-    apply_return_newtype, bridge_result_ok_type_with_handles, enum_from_string_fn_name, forces_fallible_enum_bridge,
-    method_bridge_param_type, needs_json_bridge, needs_json_bridge_with_handles, swift_bridge_rust_type,
+    apply_return_newtype, bridge_result_ok_type_with_handles, enum_from_string_fn_name,
+    forces_fallible_argument_bridge, method_bridge_param_type, needs_json_bridge, needs_json_bridge_with_handles,
+    swift_bridge_rust_type,
 };
 use crate::codegen::conversions::helpers::{
     apply_param_newtype_to_core, is_explicit_newtype, is_legacy_scalar_newtype, is_legacy_text_newtype,
@@ -45,7 +47,7 @@ fn param_has_newtype_conversion(p: &ParamDef) -> bool {
 /// `E0308`: `enum_names` (ALL enums) decides the bridge type — every enum crosses as `String` —
 /// while `unit_enum_names` (fieldless variants only) decides both the fallible reverse conversion
 /// (`enum_from_string_fn_name`, a helper `enums.rs` emits for unit enums only) and, through
-/// `forces_fallible_enum_bridge`, whether the wrapper's return type is forced to `Result`. ~keep
+/// `forces_fallible_argument_bridge`, whether the wrapper's return type is forced to `Result`. ~keep
 pub(crate) fn emit_type_method_shims(
     ty: &TypeDef,
     _source_crate: &str,
@@ -103,12 +105,11 @@ pub(crate) fn emit_type_method_shims(
         }
         let params_str = params_vec.join(", ");
 
-        // An unrecognised wire string used to `panic!` inside the enum's `_from_swift_string`
-        // helper, unwinding across the FFI boundary. That helper now returns `Result<_, String>`,
-        // so this wrapper is forced fallible to give the `?` somewhere to go. The paired extern
-        // declaration calls the same helper -- see `forces_fallible_enum_bridge`. ~keep
-        let forced_fallible =
-            method.is_async || forces_fallible_enum_bridge(&method.params, method.error_type.as_ref(), unit_enum_names);
+        // An argument the core rejects is returned as an error, so the wrapper is forced fallible to
+        // give the `?` somewhere to go. The paired extern declaration calls the same helper -- see
+        // `forces_fallible_argument_bridge`. ~keep
+        let forced_fallible = method.is_async
+            || forces_fallible_argument_bridge(&method.params, method.error_type.as_ref(), |n| enum_names.contains(n));
 
         let return_ty = if method.error_type.is_some() || forced_fallible {
             let ok_ty = bridge_result_ok_type_with_handles(&method.return_type, handle_returned_types);
@@ -146,9 +147,8 @@ pub(crate) fn emit_type_method_shims(
                         } else {
                             binding_ty
                         };
-                        format!(
-                            "::serde_json::from_str::<{binding_ty}>(&{name}){redact}.expect(\"valid JSON for {name}\")"
-                        )
+                        let decoded = format!("::serde_json::from_str::<{binding_ty}>(&{name}){redact}");
+                        bind_decoded(&mut pre_call_bindings, &name, false, &decoded)
                     } else {
                         name.clone()
                     };
@@ -204,43 +204,38 @@ return format!("{bound}.{}()", p.optional_borrow());
                 {
                     let native_ty = source_type(n);
                     let map_expr = format!(
-                        "values.into_iter().map(|s| ::serde_json::from_str::<{native_ty}>(&s){redact}.expect(\"valid JSON for {name} element\")).collect::<Vec<_>>()"
+                        "values.into_iter().map(|s| ::serde_json::from_str::<{native_ty}>(&s){redact}).collect::<Result<Vec<_>, _>>()"
                     );
-                    if p.optional {
-                        return format!("{name}.map(|values| {map_expr})");
+                    let decoded = if p.optional {
+                        format!("{name}.map(|values| {map_expr}).transpose()")
+                    } else {
+                        format!("{{ let values = {name}; {map_expr} }}")
+                    };
+                    let bound = bind_decoded(&mut pre_call_bindings, &name, false, &decoded);
+                    if p.is_ref && !p.optional {
+                        return format!("&{bound}");
                     }
-                    if p.is_ref {
-                        return format!("&{{ let values = {name}; {map_expr} }}");
-                    }
-                    return format!("{{ let values = {name}; {map_expr} }}");
+                    return bound;
                 }
                 if let TypeRef::Named(n) = &p.ty
                     && enum_names.contains(n.as_str())
                     && !unit_enum_names.contains(n.as_str())
                 {
                     let native_ty = source_type(n);
-                    let deserialize = |value: &str| {
-                        format!("::serde_json::from_str::<{native_ty}>({value}){redact}.expect(\"valid JSON for {name}\")")
+                    let deserialize = |value: &str| format!("::serde_json::from_str::<{native_ty}>({value}){redact}");
+                    let decoded = if p.optional {
+                        format!("{name}.as_ref().map(|value| {}).transpose()", deserialize("value"))
+                    } else {
+                        deserialize(&format!("&{name}"))
                     };
-                    if p.optional {
-                        let converted = format!("{name}.as_ref().map(|value| {})", deserialize("value"));
-                        if p.is_ref {
-                            return if p.is_mut {
-                                format!("{converted}.as_mut()")
-                            } else {
-                                format!("{converted}.as_ref()")
-                            };
-                        }
-                        return converted;
-                    }
-                    let converted = deserialize(&format!("&{name}"));
-                    if p.is_ref {
-                        if p.is_mut {
-                            return format!("&mut {converted}");
-                        }
-                        return format!("&{converted}");
-                    }
-                    return converted;
+                    let bound = bind_decoded(&mut pre_call_bindings, &name, p.is_ref && p.is_mut, &decoded);
+                    return match (p.is_ref, p.is_mut, p.optional) {
+                        (true, true, true) => format!("{bound}.as_mut()"),
+                        (true, false, true) => format!("{bound}.as_ref()"),
+                        (true, true, false) => format!("&mut {bound}"),
+                        (true, false, false) => format!("&{bound}"),
+                        _ => bound,
+                    };
                 }
                 if let TypeRef::Named(n) = &p.ty
                     && unit_enum_names.contains(n.as_str())
@@ -260,9 +255,13 @@ return format!("{bound}.{}()", p.optional_borrow());
                 if matches!(p.ty, TypeRef::Bytes) && p.core_wrapper == CoreWrapper::Bytes {
                     return core_bytes_from_owned(&name, p.optional, p.is_ref);
                 }
+                if needs_json_bridge(&p.ty) && is_json_container(&p.ty) {
+                    return json_argument(p, &name, &redact, false, &mut pre_call_bindings);
+                }
                 if needs_json_bridge(&p.ty) {
                     let native_ty = swift_bridge_rust_type(&p.ty);
-                    return format!("serde_json::from_str::<{native_ty}>(&{name}){redact}.expect(\"valid JSON for {name}\")");
+                    let decoded = format!("serde_json::from_str::<{native_ty}>(&{name}){redact}");
+                    return bind_decoded(&mut pre_call_bindings, &name, false, &decoded);
                 }
                 if p.optional
                     && let TypeRef::Named(n) = &p.ty
@@ -520,7 +519,7 @@ pub(crate) fn emit_first_class_dto_method_wrappers(
                 _ => "String".to_string(),
             };
             // `#[swift_bridge::bridge]` declaration and this impl stay in agreement.
-            let ty_str = if p.optional && !needs_json_bridge(&p.ty) {
+            let ty_str = if p.optional && !needs_json_bridge(&p.ty) && !is_json_container(&p.ty) {
                 format!("Option<{base_ty}>")
             } else {
                 base_ty
@@ -574,9 +573,8 @@ pub(crate) fn emit_first_class_dto_method_wrappers(
                         } else {
                             binding_ty
                         };
-                        format!(
-                            "::serde_json::from_str::<{binding_ty}>(&{name}){redact}.expect(\"valid JSON for {name}\")"
-                        )
+                        let decoded = format!("::serde_json::from_str::<{binding_ty}>(&{name}){redact}");
+                        bind_decoded(&mut pre_call_bindings, &name, false, &decoded)
                     } else {
                         name.clone()
                     };
@@ -585,7 +583,7 @@ pub(crate) fn emit_first_class_dto_method_wrappers(
                     if p.is_ref {
                         let bound = format!("__{name}_newtype");
                         let mutability = if p.is_mut { "mut " } else { "" };
-                        pre_call_bindings.push(format!("    let {mutability}{bound} = {converted};\n"));
+                        pre_call_bindings.push(format!("    let {mutability}{bound} = {converted};"));
                         if p.optional {
                             return format!("{bound}.{}()", p.optional_borrow());
                         }
@@ -599,6 +597,10 @@ pub(crate) fn emit_first_class_dto_method_wrappers(
                 }
                 if matches!(p.ty, TypeRef::Bytes) && p.core_wrapper == CoreWrapper::Bytes {
                     return core_bytes_from_owned(&name, p.optional, p.is_ref);
+                }
+                // A first-class DTO method takes every list and map as JSON text. ~keep
+                if is_json_container(&p.ty) {
+                    return json_argument(p, &name, &redact, false, &mut pre_call_bindings);
                 }
                 match &p.ty {
                     TypeRef::Path if p.optional && p.is_ref => {
@@ -617,6 +619,7 @@ pub(crate) fn emit_first_class_dto_method_wrappers(
             .collect();
         for binding in pre_call_bindings {
             out.push_str(&binding);
+            out.push('\n');
         }
         let __call = format!("__self.{}({})", method.name, method_call_args.join(", "));
         let __call = if method.is_async {

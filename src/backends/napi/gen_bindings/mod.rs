@@ -738,16 +738,16 @@ impl Backend for NapiBackend {
                     wire_types.register_enum(e);
                     let to_core = wire_types.js_value_to_core_result_expr(e, "val.0", &core_path);
                     let to_js = wire_types.core_to_js_value_expr(e, "val");
-                    builder.add_item(&inputs::serde_try_from_impl(&binding_name, &core_path, &to_core));
+                    builder.add_item(&inputs::wrapper_try_from_impl(&binding_name, &core_path, &to_core));
                     builder.add_item(&format!(
                         "impl From<{core_path}> for {binding_name} {{\n    \
                              fn from(val: {core_path}) -> Self {{\n        \
-                                 Self({to_js})\n    \
+                                 Self({to_js}, None)\n    \
                              }}\n\
                          }}\n"
                     ));
                 } else {
-                    builder.add_item(&inputs::serde_try_from_impl(
+                    builder.add_item(&inputs::wrapper_try_from_impl(
                         &binding_name,
                         &core_path,
                         "serde_json::from_value(val.0)",
@@ -755,7 +755,14 @@ impl Backend for NapiBackend {
                     builder.add_item(&format!(
                         "impl From<{core_path}> for {binding_name} {{\n    \
                              fn from(val: {core_path}) -> Self {{\n        \
-                                 Self(serde_json::to_value(val).expect(\"serializing {core_path} to JSON failed\"))\n    \
+                                 match serde_json::to_value(val) {{\n            \
+                                     Ok(value) => Self(value, None),\n            \
+                                     // Thrown when the value is handed to JavaScript. ~keep\n            \
+                                     Err(error) => Self(\n                \
+                                         serde_json::Value::Null,\n                \
+                                         Some(format!(\"serializing {core_path} to JSON failed: {{error}}\")),\n            \
+                                     ),\n        \
+                                 }}\n    \
                              }}\n\
                          }}\n"
                     ));

@@ -1,6 +1,7 @@
 use heck::{ToLowerCamelCase, ToUpperCamelCase};
 
-use crate::e2e::codegen::TestBackendEmission;
+use super::stub_literals::StubTypes;
+use crate::e2e::codegen::{TestBackendEmission, stub_returns};
 
 pub(super) fn java_type_fqn(ty: &crate::core::ir::TypeRef) -> String {
     use crate::backends::java::type_map::java_type;
@@ -192,77 +193,6 @@ pub(super) fn java_stub_default_with_context(
     }
 }
 
-/// Return a default value for a method, extracting from fixture input if available.
-///
-/// Attempts to extract the value from `fixture.input.backend` using the method name
-/// (snake_case or lower_camel_case), falling back to language defaults.
-/// For Named types, emits JSON-valid default ("null"), and for numeric defaults
-/// that would be 0, emits 1 instead.
-pub(super) fn java_stub_default_from_fixture(
-    method: &crate::core::ir::MethodDef,
-    ty: &crate::core::ir::TypeRef,
-    excluded_types: &std::collections::HashSet<&str>,
-    backend_input: Option<&serde_json::Map<String, serde_json::Value>>,
-    defaults: &dyn crate::codegen::defaults::LanguageDefaults,
-) -> String {
-    use heck::ToLowerCamelCase;
-
-    // Try to extract from fixture.input.backend first.
-    let fixture_val = backend_input
-        .and_then(|b| b.get(&method.name.to_lowercase()))
-        .or_else(|| backend_input.and_then(|b| b.get(&method.name.to_lower_camel_case())));
-
-    if let Some(val) = fixture_val {
-        // Emit the fixture value directly (primitives, numbers, strings, etc.)
-        match val {
-            serde_json::Value::Number(n) => return n.to_string(),
-            serde_json::Value::String(s) => return format!("\"{}\"", s),
-            serde_json::Value::Bool(b) => return b.to_string(),
-            _ => {
-                // Complex types: fall back to default context logic
-            }
-        }
-    }
-
-    // Fall back to context-aware defaults (which handle named/excluded types + numeric 1-vs-0).
-    java_stub_default_with_context(ty, excluded_types, defaults)
-}
-
-/// Build a direct DTO return from an explicitly supplied backend fixture object.
-/// Optional and excluded types have different Java representations and keep their
-/// existing defaults. ~keep
-fn java_stub_named_fixture(
-    method: &crate::core::ir::MethodDef,
-    binding_pkg: &str,
-    excluded_types: &std::collections::HashSet<&str>,
-    opaque_types: &std::collections::HashSet<String>,
-    backend_input: Option<&serde_json::Map<String, serde_json::Value>>,
-) -> Option<String> {
-    let crate::core::ir::TypeRef::Named(name) = &method.return_type else {
-        return None;
-    };
-    if excluded_types.contains(name.as_str()) || opaque_types.contains(name.as_str()) {
-        return None;
-    }
-    let input = backend_input?;
-    let value = input
-        .get(&method.name.to_lowercase())
-        .or_else(|| input.get(&method.name.to_lower_camel_case()))?;
-    if !value.is_object() {
-        return None;
-    }
-    let json = serde_json::to_string(value).ok()?;
-    let qualifier = if binding_pkg.is_empty() {
-        String::new()
-    } else {
-        format!("{binding_pkg}.")
-    };
-    Some(format!(
-        "{qualifier}JsonUtil.fromJson({}, {qualifier}{name}.class)",
-        super::values::java_string_literal(&json)
-    ))
-}
-
 /// Emit a single Java stub method with excluded-types context.
 ///
 /// Like `emit_java_stub_method` but with excluded_types substitution.
@@ -274,32 +204,37 @@ pub(super) fn emit_java_stub_method_with_context(
     method_java: &str,
     method: &crate::core::ir::MethodDef,
     defaults: &dyn crate::codegen::defaults::LanguageDefaults,
-    binding_pkg: &str,
-    excluded_types: &std::collections::HashSet<&str>,
-    opaque_types: &std::collections::HashSet<String>,
+    types: &StubTypes<'_>,
+    fixture_id: &str,
     backend_input: Option<&serde_json::Map<String, serde_json::Value>>,
 ) {
     use std::fmt::Write as _;
 
     // The interface returns a `&mut` DTO parameter's updated value instead of `void`.
-    let writeback = crate::codegen::generators::trait_bridge::writeback_param(method, opaque_types);
+    let writeback = crate::codegen::generators::trait_bridge::writeback_param(method, types.opaque_types);
     let return_type = writeback.map_or(&method.return_type, |param| &param.ty);
-    let ret_java = java_stub_type_with_context(return_type, binding_pkg, excluded_types);
-    let named_fixture = if writeback.is_none() {
-        java_stub_named_fixture(method, binding_pkg, excluded_types, opaque_types, backend_input)
-    } else {
-        None
-    };
-    let throws = if named_fixture.is_some() {
-        " throws Exception"
-    } else {
-        ""
-    };
-    let default_val = match writeback {
-        Some(param) => param.name.to_lower_camel_case(),
-        None => named_fixture.unwrap_or_else(|| {
-            java_stub_default_from_fixture(method, &method.return_type, excluded_types, backend_input, defaults)
+    let ret_java = java_stub_type_with_context(return_type, types.binding_pkg, types.excluded_types);
+    let authored = backend_input.and_then(|input| stub_returns::authored_in(input, &method.name));
+    let value = match (authored, writeback) {
+        (Some(value), _) => types
+            .literal(value, return_type)
+            .ok_or_else(|| stub_returns::must_author("java", fixture_id, &method.name)),
+        (None, Some(param)) => Ok(param.name.to_lower_camel_case()),
+        (None, None) => types.default(method, fixture_id, || {
+            java_stub_default_with_context(&method.return_type, types.excluded_types, defaults)
         }),
+    };
+    // `JsonUtil.fromJson` throws a checked exception, which the interface allows.
+    let throws = match &value {
+        Ok(expression) if expression.contains("JsonUtil.fromJson(") => " throws Exception",
+        _ => "",
+    };
+    let body = match value {
+        Ok(expression) => format!("return {expression};"),
+        Err(message) => format!(
+            "throw new UnsupportedOperationException({});",
+            super::values::java_string_literal(&message)
+        ),
     };
 
     // Use java_stub_type_with_context for all parameter types to handle excluded types
@@ -309,7 +244,7 @@ pub(super) fn emit_java_stub_method_with_context(
         .map(|p| {
             format!(
                 "{} {}",
-                java_stub_type_with_context(&p.ty, binding_pkg, excluded_types),
+                java_stub_type_with_context(&p.ty, types.binding_pkg, types.excluded_types),
                 p.name.to_lower_camel_case()
             )
         })
@@ -325,7 +260,7 @@ pub(super) fn emit_java_stub_method_with_context(
         let _ = writeln!(out, "    public void {method_java}({params_str}) {{}}");
     } else {
         let _ = writeln!(out, "    public {ret_java} {method_java}({params_str}){throws} {{");
-        let _ = writeln!(out, "        return {default_val};");
+        let _ = writeln!(out, "        {body}");
         let _ = writeln!(out, "    }}");
     }
 }
@@ -347,7 +282,13 @@ pub fn emit_test_backend(
     binding_pkg: &str,
 ) -> TestBackendEmission {
     let (excluded, opaque) = Default::default();
-    emit_test_backend_with_context(trait_bridge, methods, fixture, binding_pkg, &excluded, &opaque, "")
+    let types = StubTypes {
+        binding_pkg,
+        excluded_types: &excluded,
+        opaque_types: &opaque,
+        enums: &[],
+    };
+    emit_test_backend_with_context(trait_bridge, methods, fixture, &types, "")
 }
 
 /// Like `emit_test_backend` but with excluded_types context.
@@ -361,11 +302,10 @@ pub(super) fn emit_test_backend_with_context(
     trait_bridge: &crate::core::config::TraitBridgeConfig,
     methods: &[&crate::core::ir::MethodDef],
     fixture: &crate::e2e::fixture::Fixture,
-    binding_pkg: &str,
-    excluded_types: &std::collections::HashSet<&str>,
-    opaque_types: &std::collections::HashSet<String>,
+    types: &StubTypes<'_>,
     binding_class: &str,
 ) -> TestBackendEmission {
+    let binding_pkg = types.binding_pkg;
     use crate::codegen::defaults::language_defaults;
     use crate::e2e::escape::escape_java;
     use std::fmt::Write as _;
@@ -413,9 +353,8 @@ pub(super) fn emit_test_backend_with_context(
                     method_java,
                     method,
                     &*defaults,
-                    binding_pkg,
-                    excluded_types,
-                    opaque_types,
+                    types,
+                    &fixture.id,
                     backend_input,
                 );
             }
@@ -448,9 +387,8 @@ pub(super) fn emit_test_backend_with_context(
                 method_java,
                 method,
                 &*defaults,
-                binding_pkg,
-                excluded_types,
-                opaque_types,
+                types,
+                &fixture.id,
                 backend_input,
             );
         }
@@ -519,6 +457,17 @@ mod test_backend_tests {
     use crate::core::config::TraitBridgeConfig;
     use crate::core::ir::{MethodDef, PrimitiveType, TypeRef};
     use crate::e2e::fixture::Fixture;
+
+    fn stub_types<'a>(excluded: &'a std::collections::HashSet<&'a str>) -> super::StubTypes<'a> {
+        static OPAQUE: std::sync::LazyLock<std::collections::HashSet<String>> =
+            std::sync::LazyLock::new(Default::default);
+        super::StubTypes {
+            binding_pkg: "",
+            excluded_types: excluded,
+            opaque_types: &OPAQUE,
+            enums: &[],
+        }
+    }
 
     fn make_trait_bridge(trait_name: &str) -> TraitBridgeConfig {
         TraitBridgeConfig {
@@ -591,14 +540,20 @@ mod test_backend_tests {
         let excluded = std::collections::HashSet::new();
         let defaults = crate::codegen::defaults::language_defaults("java");
         let mut output = String::new();
+        let opaque = Default::default();
+        let types = super::StubTypes {
+            binding_pkg: "dev.example",
+            excluded_types: &excluded,
+            opaque_types: &opaque,
+            enums: &[],
+        };
         super::emit_java_stub_method_with_context(
             &mut output,
             "process_image",
             &method,
             &*defaults,
-            "dev.example",
-            &excluded,
-            &Default::default(),
+            &types,
+            "fixture",
             backend.as_object(),
         );
         assert!(output.contains("dev.example.ExtractedDocument process_image() throws Exception"));
@@ -831,8 +786,7 @@ mod test_backend_tests {
         let mut excluded = std::collections::HashSet::new();
         excluded.insert("ProcessingConfig");
 
-        let emission =
-            super::emit_test_backend_with_context(&bridge, &methods, &fixture, "", &excluded, &Default::default(), "");
+        let emission = super::emit_test_backend_with_context(&bridge, &methods, &fixture, &stub_types(&excluded), "");
         let output = &emission.setup_block;
 
         // Named types (trait-bridge JSON-marshalled) must use JSON-valid default "null", not ""
@@ -878,8 +832,7 @@ mod test_backend_tests {
         let fixture = make_fixture("register_embedding_backend");
         let excluded = std::collections::HashSet::new();
 
-        let emission =
-            super::emit_test_backend_with_context(&bridge, &methods, &fixture, "", &excluded, &Default::default(), "");
+        let emission = super::emit_test_backend_with_context(&bridge, &methods, &fixture, &stub_types(&excluded), "");
         let output = &emission.setup_block;
 
         // Numeric defaults must be 1, not 0 (downstream rejects 0 for counts)
@@ -954,8 +907,7 @@ mod test_backend_tests {
         };
         let excluded = std::collections::HashSet::new();
 
-        let emission =
-            super::emit_test_backend_with_context(&bridge, &methods, &fixture, "", &excluded, &Default::default(), "");
+        let emission = super::emit_test_backend_with_context(&bridge, &methods, &fixture, &stub_types(&excluded), "");
         let output = &emission.setup_block;
 
         // The stub must extract and use the fixture value 768, not the default 1

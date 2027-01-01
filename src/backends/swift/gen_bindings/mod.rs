@@ -25,6 +25,7 @@ pub(crate) mod dto;
 mod enums;
 pub(crate) mod errors;
 mod forwarders;
+pub(crate) use forwarders::swift_trait_forwarder_name;
 mod initializer_defaults;
 mod lenient_serde;
 mod module_imports;
@@ -235,6 +236,12 @@ impl Backend for SwiftBackend {
         // same exclusion set and bridgeability predicate `gen_rust_crate` applies. Every
         // emitter below that calls a `RustBridge` symbol or a typed forwarder filters with it.
         let exclude_functions = gen_rust_crate::excluded_function_names(api, config);
+        crate::codegen::mut_writeback::reject::SWIFT.reject_dropped_writes(
+            api,
+            config,
+            |name| exclude_functions.contains(name),
+            |name| exclude_types.contains(name),
+        )?;
         let bridgeability = gen_rust_crate::shims::BridgeabilityFilter::new(
             api,
             &exclude_types,
@@ -555,7 +562,24 @@ impl Backend for SwiftBackend {
             }
         }
 
-        client::emit_convenience_wrappers(api, &exclude_types, &exclude_functions, &bridgeability, &mut body);
+        let all_enum_names: std::collections::HashSet<String> = unit_serde_enum_names
+            .iter()
+            .chain(untagged_enum_names.iter())
+            .cloned()
+            .collect();
+        client::emit_convenience_wrappers(
+            api,
+            &exclude_types,
+            &bridgeability,
+            &known_dto_names,
+            &all_enum_names,
+            &config
+                .swift
+                .as_ref()
+                .map(|swift| swift.capsule_types.clone())
+                .unwrap_or_default(),
+            &mut body,
+        );
 
         overloads::emit_json_string_overloads(api, &exclude_types, &bridgeability, &mut body);
 
@@ -565,16 +589,12 @@ impl Backend for SwiftBackend {
             &mapper,
             &exclude_fields,
             client::ClientReturnTypes::new(&known_dto_names, &client_class_names),
+            &lenient_serde::rust_validated(api, config),
             &mut body,
         );
 
         bridge_artifacts::emit_inbound_protocols(api, config, &exclude_types, &mut body);
 
-        let all_enum_names: std::collections::HashSet<String> = unit_serde_enum_names
-            .iter()
-            .chain(untagged_enum_names.iter())
-            .cloned()
-            .collect();
         // Mirrors the fallback used above for first-class struct emission: prefer the ~keep
         // crate's declared error type, falling back to `{module_name}Error` when the IR ~keep
         // uses the generic placeholder name `Error`. ~keep
