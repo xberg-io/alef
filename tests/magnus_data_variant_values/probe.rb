@@ -49,4 +49,19 @@ end
 check('nested in a hash', { 'keys' => [{ 'type' => 'secret', 'secret' => 'n' }] }) do
   Sample.describe_ring({ keys: [Sample::KeySecret.new(secret: 'n')] })
 end
+limits = Sample::Limits.new(max_uses: 3)
+limited = { 'type' => 'limited', 'max_uses' => 3 }
+check('newtype holding a native struct', limited) do
+  Sample.describe_key(Sample::KeyLimited.new(value: limits))
+end
+check('newtype holding a native struct, nested in a hash', { 'keys' => [limited] }) do
+  Sample.describe_ring({ keys: [Sample::KeyLimited.new(value: limits)] })
+end
+check('adjacent newtype holding a native struct', { 'kind' => 'Bounded', 'data' => { 'max_uses' => 3 } }) do
+  Sample.describe_body(Sample::BodyBounded.new(value: limits))
+end
+window = { 'type' => 'window', 'outer' => { 'max_uses' => 3 }, 'inner' => [{ 'max_uses' => 3 }] }
+check('struct variant holding native structs', window) do
+  Sample.describe_key(Sample::KeyWindow.new(outer: limits, inner: [limits]))
+end
 puts 'PASS'

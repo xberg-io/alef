@@ -7,10 +7,20 @@ pub enum Level {
     HighPower,
 }
 
+#[derive(Clone, Default, serde::Serialize, serde::Deserialize)]
+pub struct Limits {
+    pub max_uses: u32,
+}
+
 #[derive(Clone, serde::Serialize, serde::Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case", rename_all_fields = "camelCase")]
 pub enum Key {
     Missing,
+    Limited(Limits),
+    Window {
+        outer: Limits,
+        inner: Vec<Limits>,
+    },
     Secret {
         secret: String,
     },
@@ -31,6 +41,7 @@ pub enum Key {
 #[serde(tag = "kind", content = "data")]
 pub enum Body {
     Text(String),
+    Bounded(Limits),
     Sized { size: u32 },
 }
 

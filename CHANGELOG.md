@@ -56,11 +56,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 
 - Ruby: the `Data` variant objects of a tagged enum can be passed back to native code. Each class now defines `to_json`
-  with the serde tag and wire field names; before, a parameter given one raised `TypeError` (#1482). A variant holding a
-  struct object, other than a sole newtype payload, still takes a Hash for it.
-- Python: enum defaults in `options.py` are the strings serde reads, honouring `rename` and `rename_all`, and so are the
-  values of its `str` enums. A default such as `"atx"` for a variant with neither is now `"Atx"`; both are accepted as
-  input. A converter also accepts any wire name, such as `"text/plain"` (#1489).
+  with the serde tag and wire field names; before, a parameter given one raised `TypeError` (#1482). DTO classes define
+  `to_json` too, so a variant holding one converts as well.
 - Elixir: a `Jason.Encoder` for a map of tagged enums no longer warns about the used variable `__alef_key` (#1460).
 - `alef setup` no longer reports a failed install command or before hook as a timeout; a real timeout is still reported
   by the underlying error, and the per-language log lines now include that cause (#1481).
@@ -455,6 +452,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed (BREAKING)
 
+- **Breaking** (Python): enum defaults in `options.py` and the values of its `str` enums are now the names serde reads,
+  honouring `rename` and `rename_all`. A variant with neither is `"Atx"` where it was `"atx"`, so `HeadingStyle("atx")`
+  raises and `options.heading_style == "atx"` is false: compare against the wire name. Converters still accept either
+  spelling as input, and now accept any wire name, such as `"text/plain"` (#1489).
 - **Breaking** (every binding): a method with a `&mut` list-of-newtype parameter, such as `&mut Vec<Label>` or
   `Option<&mut Vec<Label>>`, or one that returns a borrowed list of newtypes, such as `&[Label]`, is now a generation
   error. A per-language exclude does not lift it: exclude the method for the whole crate with

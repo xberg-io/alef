@@ -175,6 +175,18 @@ pub(in crate::backends::magnus::gen_bindings) fn gen_module_init(
                 // ~keep
                 lines.push(gate_statement(field.cfg_within(typ_cfg).as_deref(), registration));
             }
+            if classes::defines_to_json(typ) {
+                let registration = crate::backends::magnus::template_env::render(
+                    "module_class_method_register.rs.jinja",
+                    crate::alef_context! {
+                        ruby_name => "to_json",
+                        type_name => &typ.name,
+                        function_name => "to_json",
+                        arity => -1,
+                    },
+                );
+                lines.push(gate_statement(typ_cfg, registration));
+            }
             if classes::has_content_string_field(typ) {
                 let registration = crate::backends::magnus::template_env::render(
                     "module_class_method_register.rs.jinja",

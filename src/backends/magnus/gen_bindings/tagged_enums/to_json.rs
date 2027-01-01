@@ -33,8 +33,8 @@ fn wire_value(enum_def: &EnumDef, variant: &EnumVariant, tag: &str, types: &[Typ
         return format!("{{ {tag} }}");
     }
     if serde_flattens_newtype_payload(enum_def, variant, types) {
-        // Only a Hash payload has keys to merge; a native object matches `TryConvert` by class. ~keep
-        return format!("fields.fetch(:value).to_h.transform_keys(&:to_s).merge({tag})");
+        // A DTO payload has no `to_h`, so its keys are read back from its own `to_json`. ~keep
+        return format!("::JSON.parse(::JSON.generate(fields.fetch(:value))).merge({tag})");
     }
     let content = serde_enum_repr(enum_def).content().map(ruby_string);
     if let Some(content) = &content

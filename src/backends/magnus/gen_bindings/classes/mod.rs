@@ -216,6 +216,14 @@ fn build_method_preamble(
     out
 }
 
+/// Whether a DTO class gets a `to_json` of its own. Without one, a DTO held by a `Data` variant
+/// serializes as its inspect string. A field or method of that name wins.
+pub(super) fn defines_to_json(typ: &TypeDef) -> bool {
+    !typ.is_opaque
+        && typ.fields.iter().all(|field| field.name != "to_json")
+        && typ.methods.iter().all(|method| method.name != "to_json")
+}
+
 /// Generate a Magnus-wrapped struct definition using the shared TypeMapper.
 ///
 /// `delegate_deserialize` must only be true when the caller has already confirmed (via the same
@@ -313,6 +321,7 @@ pub(super) fn gen_struct(
             has_default => typ.has_default,
             generates_default => generates_default,
             delegate_deserialize => delegate_deserialize,
+            defines_to_json => defines_to_json(typ),
             has_sensitive => filtered_fields.iter().any(|field| field.sensitive),
             cfg => typ_cfg,
         },
