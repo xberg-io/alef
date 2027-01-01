@@ -8,6 +8,7 @@
 //! Enum wrappers live in `enums.rs`.
 
 use crate::backends::swift::gen_rust_crate::bridge_error::result_type;
+use crate::backends::swift::gen_rust_crate::json_params::{is_json_container, json_argument};
 use crate::backends::swift::gen_rust_crate::type_bridge::{
     apply_return_newtype, bridge_result_ok_type_with_handles, enum_from_string_fn_name, forces_fallible_enum_bridge,
     method_bridge_param_type, needs_json_bridge, needs_json_bridge_with_handles, swift_bridge_rust_type,
@@ -259,6 +260,9 @@ return format!("{bound}.{}()", p.optional_borrow());
                 }
                 if matches!(p.ty, TypeRef::Bytes) && p.core_wrapper == CoreWrapper::Bytes {
                     return core_bytes_from_owned(&name, p.optional, p.is_ref);
+                }
+                if needs_json_bridge(&p.ty) && is_json_container(&p.ty) {
+                    return json_argument(p, &name, &redact, false);
                 }
                 if needs_json_bridge(&p.ty) {
                     let native_ty = swift_bridge_rust_type(&p.ty);
@@ -520,7 +524,7 @@ pub(crate) fn emit_first_class_dto_method_wrappers(
                 _ => "String".to_string(),
             };
             // `#[swift_bridge::bridge]` declaration and this impl stay in agreement.
-            let ty_str = if p.optional && !needs_json_bridge(&p.ty) {
+            let ty_str = if p.optional && !needs_json_bridge(&p.ty) && !is_json_container(&p.ty) {
                 format!("Option<{base_ty}>")
             } else {
                 base_ty
@@ -599,6 +603,10 @@ pub(crate) fn emit_first_class_dto_method_wrappers(
                 }
                 if matches!(p.ty, TypeRef::Bytes) && p.core_wrapper == CoreWrapper::Bytes {
                     return core_bytes_from_owned(&name, p.optional, p.is_ref);
+                }
+                // A first-class DTO method takes every list and map as JSON text. ~keep
+                if is_json_container(&p.ty) {
+                    return json_argument(p, &name, &redact, false);
                 }
                 match &p.ty {
                     TypeRef::Path if p.optional && p.is_ref => {

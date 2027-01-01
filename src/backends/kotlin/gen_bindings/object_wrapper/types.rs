@@ -178,7 +178,7 @@ pub(crate) fn default_constructible_type_names(
 /// Whether every constructor parameter the data class emits carries a Kotlin default.
 ///
 /// Mirrors the field walk in `emit_type_with_imports`: `binding_excluded` fields are dropped
-/// entirely, and `#[serde(flatten)]` fields are always emitted nullable with `= null`.
+/// entirely, and every `#[serde(flatten)]` field has a default: `= emptyMap()` for a map, `= null` otherwise.
 fn every_field_has_a_kotlin_default(
     ty: &crate::core::ir::TypeDef,
     enum_defaults: &std::collections::HashMap<String, String>,

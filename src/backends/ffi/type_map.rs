@@ -343,31 +343,18 @@ pub fn scalar_c_abi_named_types(api: &crate::core::ir::ApiSurface) -> AHashSet<S
         .collect()
 }
 
-/// Named types that cross the C ABI as [`SCALAR_NAMED_C_PARAM_TYPE`] in *parameter* position.
+/// Named types that cross the C ABI as [`SCALAR_NAMED_C_PARAM_TYPE`] in *parameter* position:
+/// the fieldless enums, `Copy` or not.
 ///
-/// Strictly wider than [`scalar_c_abi_named_types`], and deliberately so: that set answers
-/// "is this type `Copy`", but a parameter's C width is decided by whether the FFI crate can
-/// lower it to a discriminant, and it emits a `<enum>_from_i32` helper for **any** enum whose
-/// variants are all fieldless -- `Copy` or not. A consumer's `Method` is the worked example: not
-/// `Copy`, so the `Copy` set omits it, yet the C header declares
-/// `<crate>_route_builder_new(int32_t method, …)` and the C# wrapper casts `(int)method`, while
-/// the C# `[DllImport]` derived from the `Copy` set declared `ulong`. Three renderings of one
-/// parameter, two of them agreeing and the declaration between them disagreeing -- a CS1503 at
-/// best and a silent ABI violation at worst.
-///
-/// Every backend that declares a foreign signature against the C header must read parameter
-/// widths from here, not from [`scalar_c_abi_named_types`]. ~keep
+/// Not [`scalar_c_abi_named_types`]: a `Copy` struct or data enum has no discriminant to lower, so
+/// its parameter is an `AlefHandle`. The FFI crate and every backend that declares a foreign
+/// signature against the C header must read parameter widths from here. ~keep
 pub fn scalar_c_abi_param_named_types(api: &crate::core::ir::ApiSurface) -> AHashSet<String> {
-    let mut named = scalar_c_abi_named_types(api);
-    for enum_def in &api.enums {
-        // An enum carrying data has no discriminant to lower, `Copy` or not. ~keep
-        if is_fieldless(enum_def) {
-            named.insert(enum_def.name.clone());
-        } else {
-            named.remove(&enum_def.name);
-        }
-    }
-    named
+    api.enums
+        .iter()
+        .filter(|enum_def| is_fieldless(enum_def))
+        .map(|enum_def| enum_def.name.clone())
+        .collect()
 }
 
 pub(crate) fn is_fieldless(enum_def: &crate::core::ir::EnumDef) -> bool {
@@ -377,15 +364,8 @@ pub(crate) fn is_fieldless(enum_def: &crate::core::ir::EnumDef) -> bool {
         .all(|variant| variant.fields.is_empty() && !variant.is_tuple)
 }
 
-/// True when the IR type called `name` has parameter positions that cross the C ABI as
-/// [`SCALAR_NAMED_C_PARAM_TYPE`]. Convenience over [`scalar_c_abi_named_types`] for callers that
-/// resolve one name at a time; it builds the set so there is still only one such construction.
-pub fn is_scalar_c_abi_named_type(api: &crate::core::ir::ApiSurface, name: &str) -> bool {
-    scalar_c_abi_named_types(api).contains(name)
-}
-
 /// True when `ty` occupies a `Named` (or `Optional<Named>`) position that crosses the C ABI as
-/// [`SCALAR_NAMED_C_PARAM_TYPE`]. Pair with [`scalar_c_abi_named_types`].
+/// [`SCALAR_NAMED_C_PARAM_TYPE`]. Pair with [`scalar_c_abi_param_named_types`].
 pub fn crosses_c_abi_as_scalar(ty: &TypeRef, scalar_named_types: &AHashSet<String>) -> bool {
     let named = match ty {
         TypeRef::Named(name) => Some(name),

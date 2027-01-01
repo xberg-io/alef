@@ -18,9 +18,7 @@ func (h *ServerHandle) Stop() error {
 // connections when this call returns.
 func (s *{{ service_name }}) StartBackground(host string, port uint16) (*ServerHandle, error) {
 	// Configure the service with the requested host and port before starting.
-	hostPtr := host
-	portPtr := port
-	if err := s.Config(&ServerConfig{Host: &hostPtr, Port: &portPtr}); err != nil {
+	if err := s.Config(&{{ config_type }}{Host: {% if host_pointer %}&{% endif %}host, Port: {% if port_pointer %}&{% endif %}port}); err != nil {
 		return nil, err
 	}
 

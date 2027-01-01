@@ -2,6 +2,6 @@
 {{ binding }}
 {% endfor %}
 let stream = WORKER_RUNTIME
-        .block_on({{ core_call }})
+        .block_on({{ core_call }})?
         .map_err(alef_php_err)?;
     {{ handle }}::into_generator(stream)

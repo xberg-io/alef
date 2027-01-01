@@ -366,10 +366,10 @@ impl E2eCodegen for ZigE2eCodegen {
         // override. Zig has no test-suite init hook, so when true the generated
         // `build.zig` runs every test binary under a launcher that starts the mock-server
         // binary and exports `MOCK_SERVER_URL`. Without it the
-        // tests fall back to `http://localhost:8080` and fail with connection
-        // refused (the server binds an ephemeral 127.0.0.1 port).
+        // tests fail with `error.MissingMockServer` (the server binds an ephemeral
+        // 127.0.0.1 port).
         let needs_mock_server = all_calls().any(|f| {
-            if f.needs_mock_server() {
+            if super::fixture_uses_mock_server(f, e2e_config) {
                 return true;
             }
             let cc = e2e_config.resolve_call_for_fixture(
@@ -379,13 +379,6 @@ impl E2eCodegen for ZigE2eCodegen {
                 &f.tags,
                 &f.input,
             );
-            if cc
-                .args
-                .iter()
-                .any(|a| a.arg_type == "mock_url" || a.arg_type == "mock_url_list")
-            {
-                return true;
-            }
             cc.overrides
                 .get("zig")
                 .or_else(|| e2e_config.call.overrides.get("zig"))

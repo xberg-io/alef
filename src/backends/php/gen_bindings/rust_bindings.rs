@@ -1,3 +1,4 @@
+use super::enum_returns::{returns_enum, serializes, serializes_as_variant_string};
 use super::php_config::{binding_config, php_crate_requires_serde, php_output_dir};
 use crate::backends::php::gen_bindings::functions::{
     PhpFunctionTarget, PhpParamTypeSets, gen_async_function_as_static_method, gen_function_as_static_method,
@@ -24,52 +25,10 @@ use crate::codegen::generators::{self, RustBindingConfig};
 use crate::codegen::shared::binding_fields;
 use crate::core::backend::GeneratedFile;
 use crate::core::config::{Language, ResolvedCrateConfig};
-use crate::core::ir::{ApiSurface, TypeRef, ValueTrait};
+use crate::core::ir::{ApiSurface, TypeRef};
 use ahash::{AHashMap, AHashSet};
 use std::collections::HashMap;
 use std::path::PathBuf;
-
-/// Whether serde writes every value of `enum_def` as its variant's wire name, variants left out of
-/// the binding included. `serde(into)` and a skipped variant are not recorded in the IR.
-fn serializes_as_variant_string(enum_def: &crate::core::ir::EnumDef) -> bool {
-    enum_def.has_serde
-        && !enum_def.serde_untagged
-        && enum_def.serde_tag.is_none()
-        && enum_def
-            .variants
-            .iter()
-            .chain(&enum_def.excluded_variants)
-            .all(|variant| variant.fields.is_empty() && !variant.originally_had_data_fields && !variant.serde_untagged)
-}
-
-/// Whether the source records `serde::Serialize` for `enum_def`.
-fn derives_serialize(api: &ApiSurface, enum_def: &crate::core::ir::EnumDef) -> bool {
-    let traits = &api.docs_only.value_traits;
-    traits
-        .get(&enum_def.original_rust_path)
-        .or_else(|| traits.get(&enum_def.rust_path))
-        .is_some_and(|traits| traits.contains(&ValueTrait::Serialize))
-}
-
-/// Whether a function or method returns the enum `name`, by itself or, with `wrapped`, in an
-/// `Option` or a `Vec`.
-fn returns_enum(api: &ApiSurface, name: &str, wrapped: bool) -> bool {
-    let methods = api
-        .types
-        .iter()
-        .flat_map(|typ| &typ.methods)
-        .map(|method| &method.return_type);
-    api.functions
-        .iter()
-        .map(|function| &function.return_type)
-        .chain(methods)
-        .any(|ty| match ty {
-            TypeRef::Optional(inner) | TypeRef::Vec(inner) if wrapped => {
-                matches!(inner.as_ref(), TypeRef::Named(named) if named == name)
-            }
-            other => matches!(other, TypeRef::Named(named) if named == name),
-        })
-}
 
 pub(super) fn generate_bindings(api: &ApiSurface, config: &ResolvedCrateConfig) -> anyhow::Result<Vec<GeneratedFile>> {
     // host method so the generated `#[php_impl]` block does not emit duplicate associated
@@ -107,13 +66,13 @@ pub(super) fn generate_bindings(api: &ApiSurface, config: &ResolvedCrateConfig) 
         .cloned()
         .collect();
 
-    // A plain unit enum with serde serializes to its variant string and a data enum with serde to
-    // JSON; `variant_names` covers the others. ~keep
+    // A plain unit enum with serde serializes to its variant string and a data enum that serializes
+    // to JSON; `variant_names` covers the others. ~keep
     let debug_enum_names: AHashSet<String> = api
         .enums
         .iter()
         .filter(|e| all_string_enums.contains(&e.name) && !serializes_as_variant_string(e))
-        .filter(|e| !(e.has_serde && json_string_enum_names.contains(&e.name)))
+        .filter(|e| !(serializes(api, e) && json_string_enum_names.contains(&e.name)))
         .map(|e| e.name.clone())
         .collect();
 
@@ -167,6 +126,12 @@ pub(super) fn generate_bindings(api: &ApiSurface, config: &ResolvedCrateConfig) 
     let php_config = config.php.as_ref();
     let exclude_functions = php_config.map(|c| c.exclude_functions.clone()).unwrap_or_default();
     let exclude_types = php_config.map(|c| c.exclude_types.clone()).unwrap_or_default();
+    crate::codegen::mut_writeback::reject::PHP.reject_dropped_writes(
+        api,
+        config,
+        |name| exclude_functions.iter().any(|excluded| excluded == name),
+        |name| exclude_types.iter().any(|excluded| excluded == name),
+    )?;
 
     let output_dir = php_output_dir(config);
     // `gen_flat_data_enum`/`gen_flat_data_enum_methods` hardcode serde derives and `from_json`
@@ -456,14 +421,15 @@ pub(super) fn generate_bindings(api: &ApiSurface, config: &ResolvedCrateConfig) 
     }
     for enum_def in &api.enums {
         let is_host_enum = crate::codegen::cfg::is_host_owned_rust_path(&core_import, &enum_def.rust_path);
-        // Only a returned enum is named. A data enum, whose name needs `Debug`, is named only without
-        // serde and returned by itself: with serde, or in an `Option` or `Vec`, it is written as JSON. ~keep
+        // Only a returned enum is named. A data enum, whose name needs `Debug`, is named only when it
+        // does not serialize and is returned by itself: otherwise, or in an `Option` or `Vec`, it is
+        // written as JSON. ~keep
         let unit = !mapper.json_string_enum_names.contains(&enum_def.name);
         if mapper.enum_names.contains(&enum_def.name)
-            && (unit || !enum_def.has_serde)
+            && (unit || !serializes(api, enum_def))
             && returns_enum(api, &enum_def.name, unit)
         {
-            let serialize = enum_def.has_serde || derives_serialize(api, enum_def);
+            let serialize = serializes(api, enum_def);
             builder.add_item(&variant_name_impl(
                 enum_def,
                 is_host_enum,
@@ -997,7 +963,12 @@ pub(super) fn generate_bindings(api: &ApiSurface, config: &ResolvedCrateConfig) 
 
     let extension_name = config.php_extension_name();
     let feature_gate = config.php.as_ref().and_then(|php| php.feature_gate.as_deref());
-    let config_m4 = generate_config_m4(&extension_name, &config.name, feature_gate);
+    let config_m4 = generate_config_m4(
+        &extension_name,
+        &config.core_crate_dir(),
+        &config.php_native_crate_name(),
+        feature_gate,
+    );
     let mut config_m4_path = PathBuf::from(&output_dir);
     config_m4_path.pop();
     config_m4_path.pop();

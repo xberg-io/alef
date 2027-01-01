@@ -1,8 +1,7 @@
 //! Tests: every language whose generated e2e tests read the mock-server URL
 //! from `MOCK_SERVER_URL` must also generate a harness that spawns the
-//! mock-server binary and exports that URL. Without the harness the tests fall
-//! back to a hardcoded `http://localhost:8080` and fail with connection
-//! refused, because the mock-server binds an ephemeral `127.0.0.1` port.
+//! mock-server binary and exports that URL. Without the harness the tests have no
+//! address, because the mock-server binds an ephemeral `127.0.0.1` port.
 //!
 //! Languages with a self-contained spawn pattern that is exercised here:
 //!   * Dart — `setUpAll` spawns the binary and exports `MOCK_SERVER_URL`.

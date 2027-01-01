@@ -9,7 +9,15 @@ use std::cell::RefCell;
 use std::sync::Arc;
 
 thread_local! {
-    static PHP_HANDLER_REGISTRY: RefCell<Vec<Zval>> = const { RefCell::new(Vec::new()) };
+    static PHP_HANDLER_REGISTRY: RefCell<Vec<(u64, Zval)>> = const { RefCell::new(Vec::new()) };
+}
+
+/// Names a registered callable. The token is never reused in the process, so a key that outlives its
+/// call, or reaches another thread, finds no handler instead of someone else's.
+#[derive(Clone, Copy)]
+struct PhpHandlerKey {
+    token: u64,
+    owner: std::thread::ThreadId,
 }
 
 /// Releases the callables registered during one service call, on every way out of it.
@@ -28,14 +36,17 @@ impl Drop for PhpHandlerScope {
     }
 }
 
-fn register_php_handler(callable: &Zval) -> PhpResult<usize> {
+fn register_php_handler(callable: &Zval) -> PhpResult<PhpHandlerKey> {
+    static NEXT_TOKEN: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
     if !callable.is_callable() {
         return Err(PhpException::from_message("the handler is not callable".into()));
     }
-    Ok(PHP_HANDLER_REGISTRY.with_borrow_mut(|registry| {
-        registry.push(callable.shallow_clone());
-        registry.len() - 1
-    }))
+    let key = PhpHandlerKey {
+        token: NEXT_TOKEN.fetch_add(1, std::sync::atomic::Ordering::Relaxed),
+        owner: std::thread::current().id(),
+    };
+    PHP_HANDLER_REGISTRY.with_borrow_mut(|registry| registry.push((key.token, callable.shallow_clone())));
+    Ok(key)
 }
 
 /// The message of the PHP exception a call left pending, which this clears, or the call's error.
@@ -46,12 +57,20 @@ fn php_call_error(error: ext_php_rs::error::Error) -> String {
         .unwrap_or_else(|| error.to_string())
 }
 
-/// Call the handler at `index` with the decoded request and return its reply as JSON.
-fn call_php_handler(index: usize, request: &str) -> Result<String, String> {
+/// Call the handler `key` names with the decoded request and return its reply as JSON.
+fn call_php_handler(key: PhpHandlerKey, request: &str) -> Result<String, String> {
+    if key.owner != std::thread::current().id() {
+        return Err("a PHP handler can only be called on the thread that registered it".to_owned());
+    }
     // Cloned out so the handler can use a service itself without the registry being borrowed.
     let handler = PHP_HANDLER_REGISTRY
-        .with_borrow(|registry| registry.get(index).map(Zval::shallow_clone))
-        .ok_or_else(|| format!("no handler at index {index} on this thread"))?;
+        .with_borrow(|registry| {
+            registry
+                .iter()
+                .find(|(token, _)| *token == key.token)
+                .map(|(_, handler)| handler.shallow_clone())
+        })
+        .ok_or_else(|| "the PHP handler was released when its service call returned".to_owned())?;
     let decode = ZendCallable::try_from_name("json_decode").map_err(php_call_error)?;
     let request = decode.try_call(vec![&request, &true]).map_err(php_call_error)?;
     let handler = ZendCallable::new(&handler).map_err(php_call_error)?;

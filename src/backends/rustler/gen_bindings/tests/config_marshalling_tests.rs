@@ -133,22 +133,25 @@ fn native_receiver_conversion_should_be_emitted_only_when_the_receiver_type_diff
 }
 
 #[test]
-fn free_functions_should_pass_mutable_named_vectors_by_mutable_reference() {
-    let content = generated_native(&config_marshalling_api_surface());
-    for function_name in ["mutate_configs", "mutate_configs_async"] {
-        let function_start = content
-            .find(&format!("pub fn {function_name}"))
-            .expect("expected generated function");
-        let function = &content[function_start..];
-        assert!(
-            function.contains("let mut configs_core: Vec<my_lib::Config> ="),
-            "{function_name} must create a mutable core vector:\n{function}"
-        );
-        assert!(
-            function.contains(&format!("my_lib::{function_name}(&mut configs_core)")),
-            "{function_name} must pass the core vector by mutable reference:\n{function}"
-        );
-    }
+fn a_free_function_taking_a_dto_list_by_mutable_reference_is_rejected() {
+    let mut api = config_marshalling_api_surface();
+    let mut mutable_configs = super::config_marshalling_fixtures::configs_param();
+    mutable_configs.is_ref = true;
+    mutable_configs.is_mut = true;
+    api.functions.push(super::config_marshalling_fixtures::free_function(
+        "mutate_configs",
+        mutable_configs,
+        false,
+    ));
+
+    let error = RustlerBackend
+        .generate_bindings(&api, &test_config())
+        .expect_err("writes to the list would be dropped");
+
+    assert!(
+        error.to_string().contains("`mutate_configs` takes a `&mut` parameter"),
+        "{error}"
+    );
 }
 
 pub(super) fn assert_opaque_methods_json_encode_named_params() {

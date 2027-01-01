@@ -100,7 +100,7 @@ const GUARD: &str = "lock().unwrap_or_else(std::sync::PoisonError::into_inner)";
 fn node_drives_locked_calls_off_the_send_runtime() {
     let lib = generated(&NapiBackend, "lib.rs");
 
-    assert!(lib.contains("fn alef_init_async_runtime()"), "{lib}");
+    assert!(lib.contains("fn alef_init_async_runtime("), "{lib}");
     assert!(
         lib.contains("async fn alef_run_local<F, Fut>(mut handles: Vec<usize>, make: F)"),
         "{lib}"

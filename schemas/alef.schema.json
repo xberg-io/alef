@@ -5251,7 +5251,7 @@
         },
         "cargo_crate_name": {
           "default": null,
-          "description": "Cargo crate name for the PHP binding (e.g. `\"parser-core-core-php\"`).\nUsed to derive the shared library filename in the e2e test runner.\nWhen absent, the lib name is derived from `extension_name` by appending `_php`.",
+          "description": "Cargo crate name for the PHP binding (e.g. `\"parser-core-php\"`).\nThe scaffold writes it as the package name, and the shared library is named after it.\nWhen absent, it is `<core_crate_dir>-php`.",
           "type": [
             "string",
             "null"
@@ -5751,6 +5751,13 @@
           "default": {},
           "description": "Per-dependency version overrides for the manifests alef regenerates for this\nlanguage. Keys are ecosystem-qualified (`cargo:pyo3`, `pypi:pyrefly`, `maven:junit`,\n`hex:credo`, `gem:rspec`, `cran:rextendr`) and are listed, with the literal each one\ndefaults to, by `alef::core::managed_versions`. An unknown key is rejected outright\nrather than ignored: silently dropping an override is the exact failure this table\nexists to prevent.",
           "type": "object"
+        },
+        "editable_profile": {
+          "description": "Cargo profile for editable installs, emitted as `editable-profile` under\n`[tool.maturin]` in the scaffold-generated `pyproject.toml`, e.g. `\"dev\"`.\nWheel and sdist builds keep the `release` profile. Unset by default, so editable\ninstalls use `release` too.",
+          "type": [
+            "string",
+            "null"
+          ]
         },
         "exclude_functions": {
           "default": [],
@@ -7682,7 +7689,7 @@
         },
         "lenient_serde_types": {
           "default": [],
-          "description": "Types and enums whose Swift decoder is generated without `serde(deny_unknown_fields)`: it ignores unknown\nkeys instead of rejecting them. For strict types whose fields use custom input codecs\n(`deserialize_with`, `with`) that the strict Swift decoder cannot mirror. Each entry must name\na type or enum with `deny_unknown_fields`.",
+          "description": "Types and enums whose Swift decoder is generated without `serde(deny_unknown_fields)`: it ignores unknown\nkeys instead of rejecting them. For strict types whose fields use custom input codecs\n(`deserialize_with`, `with`) that the strict Swift decoder cannot mirror. Each entry must name\na type or enum with `deny_unknown_fields`. The `*FromJson` helper of a listed type, and of a type that\nholds one, runs the Rust deserializer first, so it rejects what Rust rejects; decoding with `JSONDecoder`\ndirectly stays lenient.",
           "items": {
             "type": "string"
           },

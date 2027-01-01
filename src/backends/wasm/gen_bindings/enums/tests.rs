@@ -241,7 +241,7 @@ fn gen_enum_to_api_str_no_rename_all_uses_variant_name() {
 /// so `Extended` must be declared, and declared unconditionally (no `#[cfg(...)]` token at all,
 /// anywhere in the output, or wasm-bindgen's expansion breaks exactly as described above). ~keep
 #[test]
-fn gen_enum_declares_host_cfg_variant_unconditionally_when_feature_configured() {
+fn gen_enum_declares_host_cfg_variant_under_its_feature_when_configured() {
     let enum_def = EnumDef {
         name: "RenderMode".to_string(),
         rust_path: "core_crate::RenderMode".to_string(),
@@ -263,12 +263,16 @@ fn gen_enum_declares_host_cfg_variant_unconditionally_when_feature_configured() 
     let output = gen_enum(&enum_def, &mapper("Wasm"), "core_crate", &configured, &[], &[]);
 
     assert!(
-        !output.contains("#[cfg("),
+        output.contains("pub enum WasmRenderMode { $($variants)* }"),
         "a wasm_bindgen enum must never carry a #[cfg(...)] attribute on any variant, got:\n{output}"
     );
     assert!(
-        output.contains("Extended = 1,"),
-        "the configured variant must be declared unconditionally, got:\n{output}"
+        output.contains("#[cfg(feature = \"extended-mode\")]\nmacro_rules!"),
+        "the variant must be declared under its feature, got:\n{output}"
+    );
+    assert!(
+        output.contains("$($variants)*     Extended = 1,"),
+        "the configured variant must be declared, got:\n{output}"
     );
     assert!(
         output.contains("Self::Extended => "),
@@ -305,15 +309,15 @@ fn gen_enum_declares_a_forwarded_host_variant_when_feature_not_configured() {
     let output = gen_enum(&enum_def, &mapper("Wasm"), "core_crate", &configured, &[], &[]);
 
     assert!(
-        !output.contains("#[cfg("),
+        output.contains("pub enum WasmRenderMode { $($variants)* }"),
         "a wasm_bindgen enum must never carry a #[cfg(...)] attribute on any variant, got:\n{output}"
     );
     assert!(
-        output.contains("Extended = 1,"),
+        output.contains("$($variants)*     Extended = 1,"),
         "a forwarded variant must be declared, got:\n{output}"
     );
     assert!(
-        output.contains("Fast = 0,"),
+        output.contains("$($variants)*     Fast = 0,"),
         "the ungated variant must remain, got:\n{output}"
     );
 }

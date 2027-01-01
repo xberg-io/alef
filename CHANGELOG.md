@@ -28,7 +28,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `Extension::transform_service_api_files` (#1432).
 - `alef test --e2e --coverage` instruments the project's own `e2e` commands for Python (pytest-cov), Ruby (`Coverage`),
   C# (coverlet) and Java (JaCoCo), so these need no `e2e_coverage` command. The report names repository paths. The
-  generated e2e projects depend on `pytest-cov` and `coverlet.collector`: run `alef e2e generate` once (#1297).
+  generated e2e projects depend on `pytest-cov` and `coverlet.collector`: run `alef e2e generate` once. The README
+  section "Binding coverage" shows the `alef.toml` setup (#1297).
 - Python: a unit variant of an enum that also has data variants is a class attribute, such as `Backend.CPU`, and is
   declared in the `.pyi` (#1357). Without `PartialEq` on the Rust enum, `==` is identity comparison, so a variant a
   method or function returns does not equal `Backend.CPU`.
@@ -50,9 +51,31 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Cancelling a call from Python (asyncio), Node (`AbortSignal`) or a C FFI host such as C# or Java can signal the
   core's own per-call cancellation token, named with its options type and per-call entry points in the new
   `[crates.core_cancellation]` table (#1389, #1390, #1391).
+- Python: `[crates.python] editable_profile` sets maturin's `editable-profile` in the generated `pyproject.toml`, so
+  editable installs can build with a faster profile while wheels stay on `release`.
 
 ### Changed
 
+- **Breaking:** generation fails, naming the item, for a `&mut` DTO parameter whose writes the binding would drop.
+  Before, the binding built (or generated code that did not compile) and the core's changes never reached the caller.
+  This covers every method taking a DTO by `&mut`; every free function doing so in the Ruby, wasm, R, Elixir, Kotlin
+  Android, JNI, C# and Zig bindings; and, in every binding, the C ABI included, any list, map, string, path or JSON
+  value by `&mut` (`&mut Vec<_>`, `&mut HashMap<_, _>`, `&mut String`, `&mut PathBuf`, `&mut serde_json::Value`,
+  optional or not). A unit free
+  function with one required `&mut` DTO still returns the updated value in the Python, Node, PHP, Dart, Swift, Go,
+  Java and Kotlin bindings, and C callers still see writes through the handle. Change the core signature to take the
+  value by move and return it, or exclude the item (`[crates.<language>] exclude_functions`,
+  `[crates.exclude] methods`) (#1465, #1474).
+- **Breaking** (Node, Python, Ruby, Elixir, PHP, R and WASM): a variant behind a feature the binding is built
+  without is no longer declared, so the host cannot name it (`Mode.Turbo` does not exist) and passing its value
+  raises the host's invalid-value error. It used to be declared and panic when converted (#1444). Dart and Swift
+  still declare the variant and fail at run time when given it: Dart panics, which flutter_rust_bridge raises as
+  a Dart exception, and Swift can still panic while decoding a JSON argument that names it.
+- **Breaking** (Ruby): a method or free function raises `ArgumentError` for `nil` in a required parameter that follows
+  an optional one, instead of aborting the call with a panic (#1444).
+- **Breaking** (generated Rust): the async runtime helpers of the Node, PHP, Ruby and Elixir bindings return a
+  `Result`, and the Node wrapper of an untagged data enum has a second field. Regenerate any hand-written code that
+  calls or builds them together with the bindings (#1444).
 - The TypeScript e2e global setup keeps a preset `MOCK_SERVER_URL` when `SUT_URL` names another server (#1442).
 - Node: the unused second `service.ts` under `packages/node` is no longer written (#1432).
 - Ruby, Elixir and R: without `[crates.output]` or `[workspace.output_template]`, the sources are written into the
@@ -68,6 +91,137 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   when `returns` or `error_type` configure it, instead of generating code that does not compile (#1513).
 - PHP: `async_method` and `streaming` adapters lock a mutex-held owner, including through a qualified `core_path`,
   instead of generating code that does not compile.
+- Swift: the `*FromJson` helper of a `[crates.swift] lenient_serde_types` type, and of any type that holds one, now
+  runs the Rust deserializer before it decodes, so a misspelled member is rejected as it is in Rust. The type stays a
+  Swift struct; decoding it with `JSONDecoder` directly still ignores unknown keys (#1497).
+- e2e: Dart, Java, Kotlin and Gleam HTTP tests keep a fixture-declared `Cookie` header beside `request.cookies`
+  (#1484).
+- e2e: the Ruby, PHP, Dart and Elixir HTTP snippets and Elixir's HTTP tests send a fixture-declared `Cookie` header and
+  `request.cookies` as one header (#1484).
+- e2e: generated literals escape control characters in Zig and line terminators in C#, keep non-ASCII text intact in
+  Go, and escape a quoted Content-Type parameter or boundary in Java, Kotlin, Go and C# (#1485).
+- e2e: every generated HTTP test, and the Ruby, Elixir, Dart and PHP HTTP snippets, send a string `request.body` as
+  written, with the fixture's content type, instead of JSON-quoting it, so plain text, XML and malformed-JSON cases reach the server unchanged. A fixture that
+  meant a JSON string must now write it with its quotes, such as `"\"text\""` (#1485).
+- e2e: the HTTP tests of Node, WASM, Ruby, Swift, Python, Rust and Zig send `request.cookies`, and PHP's cookie no
+  longer replaces the request's other headers (#1484).
+- Kotlin, Kotlin Android: a `#[serde(flatten)]` map is `Map<String, Any> = emptyMap()`, no longer nullable with a
+  `null` default, so a document with no other member reads back equal to the value sent. Code that passes `null` to
+  such a property must drop the argument (#1483).
+- E2E suites unregister a fixture backend also when the test fails: PHP runs it from `finally`, and PHP, Python, C#
+  and R tests that expect an error no longer leave it registered (#1510).
+- Generated Swift, TypeScript and C# tests unregister a stub backend through the function the binding exports for `unregister_fn`, and emit no unregister call when it is unset.
+- TypeScript E2E tests that expect an error also unregister their backends in `finally`, and WASM suites leave out an
+  unregister function listed in `[crates.wasm] exclude_functions` (#1403).
+- `alef all` removes orphaned binding files on a fresh checkout (#1487). It records the files it writes under the
+  language output directories in `.alef-outputs.toml`, which you must commit. A listed file is deleted only if it was
+  committed without changes, its content matches the hash recorded for it, and nothing generates it now; nothing is deleted under
+  `--crate`, after a failed stage, or by a binary lacking a recorded extension. Declare a file under
+  `[workspace.ownership] user_owned` to keep it. Files orphaned before the record exists are still only reported by
+  `alef verify`.
+- `alef all` and `alef generate` no longer re-stamp an edited file they did not emit (one whose `alef:hash:` did not
+  match its content before the run), so `alef verify` reports the edit.
+- Markdown whitespace normalization keeps blank lines inside fenced code blocks, so a README or docs snippet matches its
+  source program (#1488).
+- C FFI: a service method with an enum parameter compiles. A fieldless enum is read from its discriminant, a data enum
+  crosses as a handle, and its `_from_json` and `_free` are exported (#1507).
+- Go: opaque and DTO returns, write-back results and visitor conversions name a type as it is declared, so a package
+  with a type such as `HttpClient` compiles. Service registration and entrypoint parameters that are records are built
+  from JSON instead of read from a `.ptr` field the record does not have (#1508).
+- Go: `service.go` compiles. Named types are spelled as the binding declares them (`HTTPConfig`), service API
+  parameters that are enums are marshalled like method parameters, numeric configurator parameters are converted with
+  `C.` types, only the imports the file uses are written, and
+  `StartBackground` is emitted only for a service with a `config` configurator taking a record with `host` and `port`
+  fields and a fallible `run` entrypoint without parameters (#1508).
+- Go: a registration variant passes every parameter its C function declares, not only those of the wrapper
+  constructor. A variant without a wrapper constructor has no C function and is omitted with a warning instead of
+  calling one (#1508).
+- C FFI and Go: an `Option` service parameter that is an enum, record or opaque type compiles, and an absent value
+  reaches the core as `None`. Go declares it as a pointer, or as the interface or `json.RawMessage` it already is
+  (#1508).
+- C#: a `Copy` struct parameter is declared as an `AlefHandle` with its `FromJson` and `Free` imports, as the C header
+  declares it, instead of an `int`. Service API parameters follow the same rule, so a fieldless enum that is not `Copy`
+  is an `int` there too (#1490).
+- `alef setup` no longer reports a failed install command or before hook as a timeout; a real timeout is still reported
+  by the underlying error, and the per-language log lines now include that cause (#1481).
+- `dart:ffi` style: list, map, struct, fieldless enum and byte parameters are marshalled as the C FFI reads them.
+  Before, the generated package did not compile. A shape that cannot be passed faithfully, such as an enum with data,
+  now fails generation and names the function to add to `[crates.dart] exclude_functions` (#1410).
+- `dart:ffi` style: list, map, struct, fieldless enum and byte return values are read as the C FFI hands them back.
+  Before, the generated package did not compile. An argument that fails to encode no longer leaks the buffers
+  allocated before it, and a result that cannot be read, such as an opaque type, fails generation (#1410).
+- Dart trait callbacks convert an excluded type inside a list, map or option to and from its JSON carrier, so the bridge
+  crate compiles (#1410).
+- Dart trait bridges spell a slice of optional or nested values, such as `&[Option<T>]`, with the trait's own types,
+  so the bridge crate compiles.
+- Dart trait bridges no longer wrap the converted result of an infallible `async` method in `Ok`, which did not
+  compile.
+- End-to-end tests and snippets skip, for each language, a call to an item its binding leaves out because it cannot lend
+  a borrowed parameter. Whether a call is a client method follows the factory the renderers use (#1412).
+- PHP: a data enum that derives `Serialize` without `Deserialize` is returned as JSON and no longer needs `Debug`
+  (#1412).
+- Python: a free function taking an optional DTO that implements `Default` compiles; the generated binding wrapped the
+  value in `Some` twice (#1476).
+- E2e: a `[crates.e2e.call]` without a `module` imports the name each binding is published under, not an empty one,
+  and writes a valid Python `pyproject.toml`. The brew suite runs the binary named after the crate (#1477).
+- Go: the e2e tests type a `json_object` argument without `options_type` from the Rust signature, instead of passing a
+  string (#1478).
+- Go: a module path ending in a keyword, such as `.../go`, takes the package name from the crate name instead of
+  generating `package go` (#1479).
+- PHP static, async and non-opaque struct methods, and Ruby struct methods and free functions, that return a tuple
+  newtype or a list of them compile (#1469, #1475).
+- Non-opaque struct methods taking a list of strings compile in the Python, Ruby and R bindings instead of emitting
+  `compile_error!`, and in the Swift bindings, which pass it as JSON text (#1469, #1475).
+- Maps of structs or enums, and `AHashMap`s, compile as parameters in the Node, PHP, Elixir, Dart, wasm, JNI, Swift
+  and C bindings (#1464).
+- Node: the Tokio runtime is installed through an exported constant, `ALEF_ASYNC_RUNTIME`, instead of
+  `#[napi(module_exports)]`, which napi allows once per addon (#1444).
+- Node: an untagged data enum whose core value fails to serialize reports the error when the wrapper is
+  serialized or converted back, not only when it is returned to JavaScript (#1444).
+- Node: a defaultable DTO parameter that follows an optional one compiles.
+- Dart: the wrapper crate compiles without the feature of a feature-gated enum variant; such an enum is now
+  converted field by field instead of transmuted (#1444).
+- Dart: functions and opaque methods compile when they take an enum or struct, or a list of one, by value, as
+  `&T` or `&mut T`, or as any of these in an `Option`.
+- Node: a crate with both a plugin bridge and a visitor bridge no longer imports the same names twice (#1501).
+- Elixir: a unit enum can be a map key, a visitor bridge compiles on a function that cannot fail, and an options
+  type without serde is read through its generated mirror.
+- PHP: a service handler is looked up by a token of its own on the thread that registered it, so a handler bridge on
+  another ZTS thread, or kept past its service call, fails instead of calling another handler (#1491).
+- Node, PHP, Ruby and Elixir: a failed async runtime start, a poisoned handle lock, an unserializable value and a
+  missing required argument reach the host as its error, or are recovered from, instead of a panic. Ruby methods with
+  such an argument did not compile (#1444).
+- Generated suites start the mock server when its only use is a `mock_url` or `mock_url_list` argument, including one
+  in a follow-up call: Python, Elixir, Ruby, C#, C and Rust missed the argument, and Go, Java, Kotlin, Kotlin Android,
+  PHP, Node and WASM also missed follow-up calls (#1499).
+- Java: a `mock_url_list` argument no longer falls back to `http://localhost:8000` when `MOCK_SERVER_URL` is not set
+  (#1471).
+- `alef publish build` builds the FFI, PHP, Ruby and R binding crates by their manifest path, and `alef publish` and
+  the FFI staging of `alef build` and `alef test` look for their libraries in the crate's own target directory, so a
+  crate excluded from the workspace builds and packages (#1498).
+- `alef publish package` looks for the PHP and Ruby libraries under the names the scaffolded crates build,
+  `<core_crate_dir>_php` and `<core_crate_dir>_rb`, and the Ruby gem names its extension the same way. It reads the
+  gemspec the scaffold writes when `gem_name` has a hyphen.
+- `[crates.php] cargo_crate_name` names the scaffolded PHP binding crate, and `config.m4` and packaging look for its
+  library; `config.m4` also finds the crate when the core crate directory differs from the package name.
+- The remaining Elixir and Ruby lookups of `MOCK_SERVER_URL` fail when it is not set instead of building a relative
+  URL (#1499).
+- `alef build` builds the PHP, JNI, Ruby and R binding crates by their manifest path when no output path is
+  configured, so a crate excluded from the workspace builds, and R no longer asks for a package that does not exist
+  (#1498).
+- `alef build --lang dart` builds the bridge crate by its manifest path, so a crate excluded from the workspace builds,
+  and stages the native library from that crate's target directory (#1480).
+- `alef build --lang dart` runs flutter_rust_bridge_codegen and the other source-writing post-build steps before it
+  compiles the binding crate, so stale committed bridge sources no longer fail the build (#1473).
+- Java: an error variant without `#[alef(error_code = N)]` whose `#[error("...")]` message starts with literal text
+  throws its own exception class, as in C#, instead of `CoreErrorException`; catch the variant's class where you
+  caught that one (#1470).
+- Java and C#: a message prefix that two error variants of different names share identifies neither, so both reach
+  the base exception instead of the first variant's class, and generated tests no longer expect either class (#1470).
+- Generated C#, Zig, Gleam, Elixir, Python, Ruby and C tests that use the mock server fail when `MOCK_SERVER_URL` is
+  not set, instead of calling `http://localhost:8080` or, in C# and Zig, a relative URL (#1471).
+- Rust documentation snippets no longer fail on an unused dependency of the scratch crate when cargo's
+  `build.warnings` is `deny` (#1472).
 - Node: generation fails, naming the item, for a method of an opaque type that takes a DTO or a list of DTOs by `&mut`.
   Node and Python: the same for a free function, and Python for an opaque method, that takes a list of DTOs or an
   optional DTO by `&mut`. The generated binding did not compile.
@@ -142,6 +296,37 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   Fields serde or the NAPI DTO never needs are left out, a fieldless enum variant is a default, and NAPI
   duration, char and optional returns type-check. An authored char or duration (milliseconds or
   `{secs, nanos}`) is returned instead of the default.
+- Go, Java, C#, Kotlin Android and Swift E2E trait-bridge stubs return the authored value too, and unregister after
+  a failed assertion (#1403). An authored `0` is no longer replaced by `1`, and the stub is registered under the
+  fixture's backend name. A struct return Java or Swift has no default for now fails the test until the fixture
+  authors it, as does a data enum return in C# and Kotlin Android. Kotlin Android imports the stub interface of
+  every bridge, not only of six fixed names.
+- Kotlin JVM: E2E suites render trait-bridge fixtures instead of panicking during generation (#1403). The stub is a
+  Java class implementing the Java binding's `I<Trait>`, registered through its facade. In `kmp`, JNI, native and
+  multiplatform modes the test is disabled with the reason, and a Kotlin JVM snippet for such a fixture is an error.
+- Swift and Kotlin Android E2E stubs declare the parameter and return types of the binding's protocol or interface,
+  including `version()`, and a `&mut` write-back method returns the authored value.
+- Swift: a fallible trait bridge method returns `{"ok": ...}` in the shape Rust decodes. Structs, maps, `Vec`, bytes
+  and optional results were encoded twice and every such call failed (#1495).
+- A trait bridge `register_fn` other than `register_<trait>` no longer breaks the Java facade, binds a symbol the FFI
+  crate does not export in Java, C# and Zig, or makes Go E2E suites call a function Go does not declare (#1492).
+- C#: E2E projects copy native libraries from beside the referenced `[packages.csharp] path` project (#1493).
+- A relative `version_from` is read under `workspace_root` when that is configured, not the current directory (#1494).
+- C#: the `TestSetup.cs` of an e2e suite that registers or clears trait bridges compiles with the pinned xunit 4,
+  which rejects `CollectionBehavior(DisableTestParallelization = true)` as an error.
+- Elixir, R, Dart, Rust and Zig E2E trait-bridge stubs, and new C stubs, return the value a fixture authors in
+  `input.backend.<method>`, register under `input.backend.name`, and unregister the backend after the test, also
+  when an assertion fails. Authored Rust-defaulted methods are bridged. Without an authored value a stub returns a
+  trivial default or, where the type has none, fails naming the value to author (#1403).
+  - C suites keep a fixture that registers a backend and makes follow-up calls instead of leaving it out, and no
+    longer panic while rendering it.
+  - Elixir stubs no longer reply `{:ok, value}`, which the bridge cannot encode.
+  - Zig compares an expected string with `expectEqualStrings` when the result is a plain value.
+  - Ruby passes authored JSON-typed values as JSON text and runs teardown in `ensure`.
+  - Python, Node and WASM suites unregister their backends in `finally`, also after a failed assertion. Node and
+    WASM call the configured `unregister_fn` for any trait and any follow-up call; WASM suites never unregistered.
+  - A follow-up call that registers a backend gets its own C callbacks and vtable and its own Elixir modules.
+    Elixir unregisters the name it registered. Rust stubs return authored text for a bytes method.
 - Go, Java, C#, Zig, Swift and Kotlin E2E tests and snippets leave out, with a warning, a call the configured
   features compile out. The Kotlin JVM JNI bridge no longer declares externs for excluded types. Protocol fixtures, and a name an enabled method also has, are kept (#1450).
 - Extraction resolves a `Default` constant imported from another module or a sibling crate, integer arithmetic
@@ -446,6 +631,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed (BREAKING)
 
+- **Breaking** (Rust API): `backends::ffi::type_map::is_scalar_c_abi_named_type` is removed, and
+  `scalar_c_abi_param_named_types` returns only fieldless enums (#1490). Migration: use the latter for parameters.
+- **Breaking** (C FFI, and the C#, Go, Java, Zig and Kotlin/Native bindings on it): generation fails for a method that
+  shares its name with a field unless it is a plain getter returning the field's type, or the bare `Vec` or map of an
+  optional field. The getter takes `&self`, or `self` on a `Copy` type. Getters of byte fields fail too. The FFI crate
+  exported only the field accessor, so Go and C# called it with the method's signature (#1486). Migration: rename the method, or add
+  `"Type.method"` to `[crates.exclude] methods`, which removes it from every binding, Python's `from_<name>` included.
 - **Breaking** (every binding): a method with a `&mut` list-of-newtype parameter, such as `&mut Vec<Label>` or
   `Option<&mut Vec<Label>>`, or one that returns a borrowed list of newtypes, such as `&[Label]`, is now a generation
   error. A per-language exclude does not lift it: exclude the method for the whole crate with

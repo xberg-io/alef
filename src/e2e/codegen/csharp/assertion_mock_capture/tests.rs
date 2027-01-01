@@ -18,7 +18,7 @@ fn renders_the_exact_text_for_a_total_equals_assertion() {
     assert!(try_render_mock_capture_assertion(&mut out, &assertion));
     assert_eq!(
         out,
-        "        Assert.Equal(3, alefMockRequestCount(Environment.GetEnvironmentVariable(\"MOCK_SERVER_URL\") ?? \"http://localhost:8080\", \"/__alef/requests/total?prefix=\"));\n"
+        "        Assert.Equal(3, alefMockRequestCount((System.Environment.GetEnvironmentVariable(\"MOCK_SERVER_URL\") ?? throw new System.InvalidOperationException(\"MOCK_SERVER_URL is not set: start the mock server or export its address\")), \"/__alef/requests/total?prefix=\"));\n"
     );
 }
 
@@ -36,7 +36,7 @@ fn renders_the_exact_text_for_a_method_and_path_key_greater_than_or_equal_assert
     assert!(try_render_mock_capture_assertion(&mut out, &assertion));
     assert_eq!(
         out,
-        "        Assert.True(alefMockRequestCount(Environment.GetEnvironmentVariable(\"MOCK_SERVER_URL\") ?? \"http://localhost:8080\", \"/__alef/requests/one?key=POST%20%2Fv1%2Fchat\") >= 2);\n"
+        "        Assert.True(alefMockRequestCount((System.Environment.GetEnvironmentVariable(\"MOCK_SERVER_URL\") ?? throw new System.InvalidOperationException(\"MOCK_SERVER_URL is not set: start the mock server or export its address\")), \"/__alef/requests/one?key=POST%20%2Fv1%2Fchat\") >= 2);\n"
     );
 }
 

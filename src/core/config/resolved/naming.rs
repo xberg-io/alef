@@ -94,6 +94,18 @@ impl ResolvedCrateConfig {
         self.php.as_ref().and_then(|p| p.cargo_crate_name.as_deref())
     }
 
+    /// The package name of the PHP binding crate. The scaffold writes it, and cargo names the
+    /// extension library after it.
+    pub fn php_native_crate_name(&self) -> String {
+        self.php_cargo_crate_name()
+            .map_or_else(|| format!("{}-php", self.core_crate_dir()), str::to_string)
+    }
+
+    /// The file name of the gemspec the Ruby scaffold writes.
+    pub fn ruby_gemspec_file_name(&self) -> String {
+        format!("{}.gemspec", self.ruby_gem_name().replace('-', "_"))
+    }
+
     /// Get the Elixir app name.
     pub fn elixir_app_name(&self) -> String {
         self.elixir

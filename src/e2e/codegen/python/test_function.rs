@@ -52,6 +52,19 @@ pub(super) struct RenderTestFunctionContext<'a> {
     pub options_wrapped_types: &'a HashSet<String>,
 }
 
+/// The test's statements under `try`, so the teardown also follows a failed assertion.
+fn guarded_by_teardown(body: &str, teardown: &str) -> String {
+    let mut out = String::from("    try:\n");
+    for line in body.trim_end().lines().filter(|line| !line.is_empty()) {
+        let _ = writeln!(out, "    {line}");
+    }
+    out.push_str("    finally:\n");
+    for line in teardown.lines() {
+        let _ = writeln!(out, "    {line}");
+    }
+    out
+}
+
 /// Render a pytest test function for a non-HTTP fixture.
 pub(super) fn render_test_function(out: &mut String, fixture: &Fixture, context: RenderTestFunctionContext<'_>) {
     render_call_function(out, fixture, context, None, &mut String::new());
@@ -480,6 +493,12 @@ fn render_call_function(
         );
         // ~keep The ledger recording now lives inside `error_path_assertions::render`, which every
         // backend's error block shares. Gating here as well would double-count every python marker.
+        // A stub that was registered before the expected failure must not outlive the test.
+        if step.is_some() {
+            deferred_teardown.push_str(&teardown_block);
+        } else if !teardown_block.is_empty() {
+            error_assertion_block = guarded_by_teardown(&error_assertion_block, &teardown_block);
+        }
 
         let ctx = crate::alef_context! {
             skip_decorator => skip_decorator,
@@ -496,9 +515,6 @@ fn render_call_function(
         };
         let rendered = crate::e2e::template_env::render("python/test_function.jinja", ctx);
         out.push_str(&rendered);
-        if step.is_some() {
-            deferred_teardown.push_str(&teardown_block);
-        }
         return function_is_async;
     }
 
@@ -555,11 +571,11 @@ fn render_call_function(
     } else {
         teardown_block.push_str(&std::mem::take(deferred_teardown));
     }
+    let mut arg_bindings_str = arg_bindings_str;
     if !teardown_block.is_empty() {
-        if !result_assertions.ends_with('\n') {
-            result_assertions.push('\n');
-        }
-        result_assertions.push_str(&teardown_block);
+        let body = format!("{arg_bindings_str}\n{result_assertions}");
+        result_assertions = guarded_by_teardown(&body, &teardown_block);
+        arg_bindings_str.clear();
     }
 
     let ctx = crate::alef_context! {

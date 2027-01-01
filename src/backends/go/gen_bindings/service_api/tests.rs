@@ -207,7 +207,11 @@ fn go_service_response_deallocator_compiles_and_runs_when_go_is_available() {
     std::fs::write(directory.path().join("test_crate.h"), GO_ALLOCATOR_HEADER).expect("write allocator header");
     let preamble = crate::backends::go::template_env::render(
         "service_file_preamble.jinja",
-        crate::alef_context! { pkg_name => "binding", ffi_header => "test_crate.h" },
+        crate::alef_context! {
+            pkg_name => "binding",
+            ffi_header => "test_crate.h",
+            imports => ["encoding/json", "errors", "fmt", "net", "sync", "time", "unsafe"],
+        },
     );
     let registry = crate::backends::go::template_env::render("service_handler_registry.jinja", crate::alef_context! {});
     let source = format!("{preamble}\n{registry}\n{GO_ALLOCATOR_CONTROL}");
@@ -424,7 +428,16 @@ fn test_c_ffi_imports_generated() {
 
 #[test]
 fn test_registration_variant_method_exists() {
-    let api = make_fixture_surface();
+    let mut api = make_fixture_surface();
+    let variant = &mut api.services[0].registrations[0].variants[0];
+    variant.wrapper_call = Some(crate::core::ir::WrapperConstructorCall {
+        metadata_param: "path".to_owned(),
+        wrapper_type_path: "test_crate::Route".to_owned(),
+        wrapper_type_name: "Route".to_owned(),
+        constructor_method: "new".to_owned(),
+        args: Vec::new(),
+        options: Vec::new(),
+    });
     let config = ResolvedCrateConfig {
         name: "test_crate".to_owned(),
         ..ResolvedCrateConfig::default()
@@ -440,9 +453,49 @@ fn test_registration_variant_method_exists() {
     assert!(go.contains("C.CString(path)"));
 }
 
+/// The FFI backend exports no symbol for a variant without a wrapper call.
+#[test]
+fn test_registration_variant_without_wrapper_is_omitted() {
+    let api = make_fixture_surface();
+    let config = ResolvedCrateConfig {
+        name: "test_crate".to_owned(),
+        ..ResolvedCrateConfig::default()
+    };
+
+    let go = gen_service_go(&api, &config, "binding", "test_crate");
+
+    assert!(!go.contains("func (s *TestService) Get("));
+    assert!(!go.contains("C.test_crate_test_service_get"));
+}
+
 #[test]
 fn test_start_background_method_exists() {
-    let api = make_fixture_surface();
+    let mut api = make_fixture_surface();
+    let field = |name: &str, ty: TypeRef| crate::core::ir::FieldDef {
+        name: name.to_owned(),
+        ty,
+        optional: true,
+        ..Default::default()
+    };
+    api.types.push(crate::core::ir::TypeDef {
+        name: "ListenOptions".to_owned(),
+        fields: vec![
+            field("host", TypeRef::String),
+            field("port", TypeRef::Primitive(crate::core::ir::PrimitiveType::U16)),
+        ],
+        ..Default::default()
+    });
+    // `StartBackground` calls `Run()` without arguments.
+    api.services[0].entrypoints[0].params.clear();
+    api.services[0].configurators = vec![MethodDef {
+        name: "config".to_owned(),
+        params: vec![ParamDef {
+            name: "options".to_owned(),
+            ty: TypeRef::Named("ListenOptions".to_owned()),
+            ..ParamDef::default()
+        }],
+        ..MethodDef::default()
+    }];
     let config = ResolvedCrateConfig {
         name: "test_crate".to_owned(),
         ..ResolvedCrateConfig::default()
@@ -455,6 +508,20 @@ fn test_start_background_method_exists() {
     assert!(go.contains("func (h *ServerHandle) Stop()"));
     assert!(go.contains("host string, port uint16"));
     assert!(go.contains("*ServerHandle, error"));
+    assert!(go.contains("s.Config(&ListenOptions{Host: &host, Port: &port})"));
+}
+
+#[test]
+fn test_start_background_needs_a_listen_configurator() {
+    let api = make_fixture_surface();
+    let config = ResolvedCrateConfig {
+        name: "test_crate".to_owned(),
+        ..ResolvedCrateConfig::default()
+    };
+
+    let go = gen_service_go(&api, &config, "binding", "test_crate");
+
+    assert!(!go.contains("StartBackground"));
 }
 
 #[test]
@@ -525,10 +592,16 @@ fn marshalled_dto_handle_uses_scalar_zero_sentinel() {
         }],
         ..ApiSurface::default()
     };
-    let (setup, argument) = service_c_arg_expr_with_marshal("config", &TypeRef::Named("Config".into()), &api, "sample");
-    assert_eq!(argument, "c_config");
-    assert!(setup.contains("if c_config == 0"), "{setup}");
-    assert!(!setup.contains("if c_config == nil"), "{setup}");
+    let param = ParamDef {
+        name: "config".to_owned(),
+        ty: TypeRef::Named("Config".into()),
+        ..ParamDef::default()
+    };
+    let setup = named_param_setup(std::iter::once(&param), &api, "sample", Some(""));
+    let argument = service_c_arg_expr(&param.name, &param.ty, &api);
+    assert_eq!(argument, "cConfig");
+    assert!(setup.contains("if cConfig == 0"), "{setup}");
+    assert!(!setup.contains("if cConfig == nil"), "{setup}");
 
     let Some(go) = required_go() else {
         return;
@@ -547,8 +620,11 @@ import "C"
 import (
     "encoding/json"
     "errors"
+    "fmt"
+    "unsafe"
 )
 type Config struct{{}}
+func wrapLastError(what string) error {{ return errors.New(what) }}
 func use(config Config) error {{
 {setup}
     _ = {argument}
@@ -798,4 +874,24 @@ fn go_ci_guard_rejects_ignored_failures_and_conditional_execution() {
             assert!(!go_ci_requirement_is_enforced(&mutant), "accepted {name}: {field}");
         }
     }
+}
+
+#[test]
+fn test_named_types_are_spelled_as_the_binding_declares_them() {
+    let mut api = make_fixture_surface();
+    api.types.push(crate::core::ir::TypeDef {
+        name: "HttpRouter".to_owned(),
+        ..Default::default()
+    });
+    api.services[0].entrypoints[0].return_type = TypeRef::Named("HttpRouter".to_owned());
+    let config = ResolvedCrateConfig {
+        name: "test_crate".to_owned(),
+        ..ResolvedCrateConfig::default()
+    };
+
+    let go = gen_service_go(&api, &config, "binding", "test_crate");
+
+    assert!(go.contains("(*HTTPRouter, error)"), "{go}");
+    assert!(!go.contains("HttpRouter{"), "{go}");
+    assert!(!go.contains("*HttpRouter"), "{go}");
 }

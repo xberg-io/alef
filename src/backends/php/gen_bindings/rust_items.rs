@@ -107,12 +107,16 @@ pub(crate) fn php_variant_wrapper_constructor_method(
 ///
 /// `PHP_NEW_EXTENSION` is deliberately absent: with no C sources its make rules link an empty module
 /// over the library cargo built. `modules/` alone is what `make install` copies. ~keep
-pub(super) fn generate_config_m4(extension_name: &str, package_name: &str, feature_gate: Option<&str>) -> String {
-    // Cargo's cdylib output filename replaces EVERY hyphen in the crate name with `_`
-    // (crate `{package_name}-php` -> `lib{package_name.replace('-', "_")}_php.{dylib,so}`),
+pub(super) fn generate_config_m4(
+    extension_name: &str,
+    core_crate_dir: &str,
+    native_crate_name: &str,
+    feature_gate: Option<&str>,
+) -> String {
+    // Cargo's cdylib output filename replaces EVERY hyphen in the package name with `_`,
     // independent of `extension_name` (which may be overridden via `[crates.php] extension_name`
     // and need not match the crate name at all). ~keep
-    let lib_stem = format!("{}_php", package_name.replace('-', "_"));
+    let lib_stem = native_crate_name.replace('-', "_");
     let ext_upper = extension_name.to_uppercase();
     let features = feature_gate
         .map(|feature| format!(" --features {feature}"))
@@ -131,23 +135,23 @@ PHP_ARG_ENABLE([{extension_name}],
 if test "$PHP_{ext_upper}" != "no"; then
   dnl Invoke cargo build to compile the Rust FFI library and copy it to modules/.
   AC_CONFIG_COMMANDS([cargo-build], [
-    if test -f "crates/{package_name}-php/Cargo.toml"; then
-      (cd crates/{package_name}-php && CARGO_TARGET_DIR=target cargo build --release{features}) || exit 1
+    if test -f "crates/{core_crate_dir}-php/Cargo.toml"; then
+      (cd crates/{core_crate_dir}-php && CARGO_TARGET_DIR=target cargo build --release{features}) || exit 1
 
       dnl Detect output filename based on platform
-      if test -f "crates/{package_name}-php/target/release/lib{lib_stem}.dylib"; then
-        cargo_lib="crates/{package_name}-php/target/release/lib{lib_stem}.dylib"
-      elif test -f "crates/{package_name}-php/target/release/lib{lib_stem}.so"; then
-        cargo_lib="crates/{package_name}-php/target/release/lib{lib_stem}.so"
+      if test -f "crates/{core_crate_dir}-php/target/release/lib{lib_stem}.dylib"; then
+        cargo_lib="crates/{core_crate_dir}-php/target/release/lib{lib_stem}.dylib"
+      elif test -f "crates/{core_crate_dir}-php/target/release/lib{lib_stem}.so"; then
+        cargo_lib="crates/{core_crate_dir}-php/target/release/lib{lib_stem}.so"
       else
-        echo "ERROR: cargo build succeeded but .so/.dylib not found in crates/{package_name}-php/target/release" >&2
+        echo "ERROR: cargo build succeeded but .so/.dylib not found in crates/{core_crate_dir}-php/target/release" >&2
         exit 1
       fi
 
       mkdir -p modules
       cp "$cargo_lib" "modules/{extension_name}.so" || exit 1
     else
-      echo "ERROR: crates/{package_name}-php/Cargo.toml not found" >&2
+      echo "ERROR: crates/{core_crate_dir}-php/Cargo.toml not found" >&2
       exit 1
     fi
   ], [])

@@ -4,6 +4,7 @@
 //! languages from JSON fixture files. Each project is self-contained with
 //! build files, test files, and local package references.
 
+mod call_module_defaults;
 mod cfg_gate;
 pub mod codegen;
 pub mod config;
@@ -15,6 +16,7 @@ pub mod fixture;
 mod fixture_api;
 pub mod format;
 mod inert_report;
+mod omitted_calls;
 pub mod scaffold;
 pub mod snippets;
 pub mod template_env;
@@ -224,6 +226,7 @@ fn generate_e2e_with_extensions(
     extensions: &[Box<dyn crate::Extension>],
     log: &DiagnosticLog,
 ) -> Result<(Vec<GeneratedFile>, Option<anyhow::Error>)> {
+    let e2e_config = &*call_module_defaults::with_default_call_modules(e2e_config, config);
     let projected_errors = crate::codegen::binding_projection::project_errors(api.errors);
     let api = FixtureApi {
         errors: projected_errors.as_ref(),
@@ -236,6 +239,8 @@ fn generate_e2e_with_extensions(
         errors,
         ..
     } = api;
+    let narrowed = omitted_calls::skip_omitted_calls(e2e_config, config, type_defs, enums, functions);
+    let e2e_config = narrowed.as_ref();
     let fixtures_dir = Path::new(&e2e_config.fixtures);
     let fixtures = load_fixtures(fixtures_dir)
         .with_context(|| format!("failed to load fixtures from {}", fixtures_dir.display()))?;

@@ -602,6 +602,10 @@ fn an_opaque_mutable_parameter_keeps_the_unit_stub_signature() {
             is_opaque: true,
             ..Default::default()
         },
+        TypeDef {
+            name: "Settings".into(),
+            ..Default::default()
+        },
     ];
     let config = ResolvedCrateConfig {
         trait_bridges: vec![TraitBridgeConfig {

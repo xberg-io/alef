@@ -206,6 +206,12 @@ impl Backend for GoBackend {
                 .filter(|(_, path)| path.contains('<'))
                 .map(|(name, _)| name.clone()),
         );
+        crate::codegen::mut_writeback::reject::GO.reject_dropped_writes(
+            api,
+            config,
+            |name| ffi_exclude_functions.contains(name),
+            |name| exclude_types.contains(name),
+        )?;
 
         let value_only_types: HashSet<String> = api
             .types

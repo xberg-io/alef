@@ -34,13 +34,28 @@ impl BuildConfig {
         matches!(self.build_dep, BuildDependency::Ffi)
     }
 
-    /// Whether the post-build steps write sources the build tool compiles, so `alef build` must run
-    /// them before it: Swift's package reads the swift-bridge files its cargo step materializes.
-    /// ~keep
-    pub fn post_build_precedes_compile(&self) -> bool {
-        self.post_build
-            .iter()
-            .any(|step| matches!(step, PostBuildStep::MaterializeSwiftBridge { .. }))
+    /// Removes and returns the post-build steps `alef build` must run before the build tool, because
+    /// they write sources it compiles: the swift-bridge files of the Swift package, the
+    /// flutter_rust_bridge glue of the Dart crate. Steps that stage build artifacts stay. Empty for a
+    /// backend whose post-build writes no compiled source. ~keep
+    pub fn take_steps_preceding_compile(&mut self) -> Vec<PostBuildStep> {
+        let writes_sources = self.post_build.iter().any(|step| {
+            matches!(
+                step,
+                PostBuildStep::MaterializeSwiftBridge { .. } | PostBuildStep::CarryFrbCfgGates { .. }
+            )
+        });
+        if !writes_sources {
+            return Vec::new();
+        }
+        let (staging, sources) = std::mem::take(&mut self.post_build).into_iter().partition(|step| {
+            matches!(
+                step,
+                PostBuildStep::StageDartNatives { .. } | PostBuildStep::StageFfiLibrary
+            )
+        });
+        self.post_build = staging;
+        sources
     }
 }
 

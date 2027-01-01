@@ -25,15 +25,9 @@
 
 use std::fmt::Write as FmtWrite;
 
+use super::MOCK_SERVER_URL_EXPR;
 use crate::e2e::codegen::mock_assertions::{build_path_and_query, mock_capture, parse_mock_field};
 use crate::e2e::fixture::Assertion;
-
-/// C# expression for the mock server's base URL -- the same `Environment.GetEnvironmentVariable`
-/// fallback every other per-fixture mock-URL call site in this backend already uses (see
-/// `csharp/http.rs`'s `render_http_test_method`). `Environment` resolves unqualified because
-/// `using System;` is in every generated test file's unconditional using-list.
-const MOCK_SERVER_URL_EXPR: &str =
-    "Environment.GetEnvironmentVariable(\"MOCK_SERVER_URL\") ?? \"http://localhost:8080\"";
 
 /// Renders an assertion against a `mock.*` virtual field into `out` and returns `true` when
 /// `assertion.field` names one (and the assertion was handled), signaling the caller to return

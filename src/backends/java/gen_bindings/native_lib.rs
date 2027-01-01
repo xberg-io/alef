@@ -567,7 +567,11 @@ pub(crate) fn gen_native_lib(
         let vtable_layout = "ValueLayout.ADDRESS".to_string();
 
         let register_handle_name = format!("{}_REGISTER_{}", prefix.to_uppercase(), trait_upper);
-        let register_ffi_name = format!("{}_register_{}", prefix, trait_snake);
+        // The FFI crate exports the register function under the configured name. ~keep
+        let register_ffi_name = match bridge_cfg.register_fn.as_deref() {
+            Some(register_fn) => crate::codegen::c_consumer::trait_register_symbol(prefix, register_fn),
+            None => format!("{prefix}_register_{trait_snake}"),
+        };
         if emitted_register_handles.insert(register_handle_name.clone()) {
             let handle_code = crate::backends::java::template_env::render(
                 "method_handle_register.jinja",

@@ -91,7 +91,7 @@ impl client::TestClientRenderer for GleamTestClientRenderer {
             );
         }
 
-        for (name, value) in ctx.headers {
+        for (name, value) in &client::headers_with_cookies(ctx.headers, ctx.cookies) {
             let lower = name.to_lowercase();
             if matches!(lower.as_str(), "content-length" | "host" | "transfer-encoding") {
                 continue;
@@ -104,18 +104,8 @@ impl client::TestClientRenderer for GleamTestClientRenderer {
             );
         }
 
-        if !ctx.cookies.is_empty() {
-            let cookie_str: Vec<String> = ctx.cookies.iter().map(|(k, v)| format!("{k}={v}")).collect();
-            let escaped_cookie = escape_gleam(&cookie_str.join("; "));
-            let _ = writeln!(
-                out,
-                "  let req = request.set_header(req, \"cookie\", \"{escaped_cookie}\")"
-            );
-        }
-
         if let Some(body) = ctx.body {
-            let json_str = serde_json::to_string(body).unwrap_or_default();
-            let escaped = escape_gleam(&json_str);
+            let escaped = escape_gleam(&client::wire_body(body));
             let _ = writeln!(out, "  let req = request.set_body(req, \"{escaped}\")");
         }
 

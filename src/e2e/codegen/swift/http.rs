@@ -66,9 +66,11 @@ impl client::TestClientRenderer for SwiftTestClientRenderer {
         let _ = writeln!(out, "        _req.httpMethod = \"{method}\"");
 
         // Headers
-        let mut header_pairs: Vec<(&String, &String)> = ctx.headers.iter().collect();
-        header_pairs.sort_by_key(|(k, _)| k.as_str());
-        for (k, v) in &header_pairs {
+        if !ctx.cookies.is_empty() {
+            // Otherwise URLSession's own cookie storage owns the `Cookie` header.
+            out.push_str("        _req.httpShouldHandleCookies = false\n");
+        }
+        for (k, v) in &client::headers_with_cookies(ctx.headers, ctx.cookies) {
             let expanded_v = expand_fixture_templates(v);
             let ek = escape_swift(k);
             let ev = escape_swift(&expanded_v);
@@ -77,13 +79,15 @@ impl client::TestClientRenderer for SwiftTestClientRenderer {
 
         // Body
         if let Some(body) = ctx.body {
-            let json_str = serde_json::to_string(body).unwrap_or_default();
-            let escaped_body = escape_swift(&json_str);
+            let escaped_body = escape_swift(&client::wire_body(body));
             let _ = writeln!(out, "        _req.httpBody = \"{escaped_body}\".data(using: .utf8)");
-            let _ = writeln!(
-                out,
-                "        _req.setValue(\"application/json\", forHTTPHeaderField: \"Content-Type\")"
-            );
+            if let Some(content_type) = client::missing_content_type(ctx.headers, ctx.content_type) {
+                let escaped_type = escape_swift(content_type);
+                let _ = writeln!(
+                    out,
+                    "        _req.setValue(\"{escaped_type}\", forHTTPHeaderField: \"Content-Type\")"
+                );
+            }
         }
 
         let _ = writeln!(out, "        var {}: HTTPURLResponse?", ctx.response_var);

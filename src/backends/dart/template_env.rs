@@ -4,6 +4,9 @@ use minijinja::Environment;
 #[path = "static_error_registry_tests.rs"]
 mod static_error_registry_tests;
 
+mod marshal;
+use marshal::MARSHAL_TEMPLATES;
+
 static TEMPLATES: &[(&str, &str)] = &[
     (
         "dart_callback_serializer_guard.jinja",
@@ -691,6 +694,10 @@ static TEMPLATES: &[(&str, &str)] = &[
         include_str!("templates/rust_from_mirror_enum_open.jinja"),
     ),
     (
+        "rust_enum_gated_off_variant_arm.jinja",
+        include_str!("templates/rust_enum_gated_off_variant_arm.jinja"),
+    ),
+    (
         "rust_from_impl_close.jinja",
         include_str!("templates/rust_from_impl_close.jinja"),
     ),
@@ -902,6 +909,8 @@ static TEMPLATES: &[(&str, &str)] = &[
         "ffi_wrapper_fn_open.jinja",
         include_str!("templates/ffi_wrapper_fn_open.jinja"),
     ),
+    ("ffi_wire_struct.jinja", include_str!("templates/ffi_wire_struct.jinja")),
+    ("ffi_wire_enum.jinja", include_str!("templates/ffi_wire_enum.jinja")),
     (
         "ffi_argument_check.jinja",
         include_str!("templates/ffi_argument_check.jinja"),
@@ -911,16 +920,8 @@ static TEMPLATES: &[(&str, &str)] = &[
         include_str!("templates/ffi_library_path.jinja"),
     ),
     (
-        "ffi_param_alloc_string.jinja",
-        include_str!("templates/ffi_param_alloc_string.jinja"),
-    ),
-    (
         "ffi_return_value.jinja",
         include_str!("templates/ffi_return_value.jinja"),
-    ),
-    (
-        "ffi_param_free_string.jinja",
-        include_str!("templates/ffi_param_free_string.jinja"),
     ),
     (
         "dart_streaming_method.jinja",
@@ -1019,7 +1020,7 @@ static TEMPLATES: &[(&str, &str)] = &[
 pub(crate) fn make_env() -> Environment<'static> {
     let mut env = Environment::new();
     crate::template::configure_env(&mut env);
-    for (name, src) in TEMPLATES {
+    for (name, src) in TEMPLATES.iter().chain(MARSHAL_TEMPLATES) {
         env.add_template(name, src)
             .unwrap_or_else(|e| panic!("failed to add template {name}: {e}"));
     }

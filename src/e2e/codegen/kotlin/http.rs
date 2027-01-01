@@ -88,11 +88,11 @@ impl client::TestClientRenderer for KotlinTestClientRenderer {
         let _ = writeln!(out, "        val uri = java.net.URI.create(\"$baseUrl{encoded_path}\")");
 
         let body_publisher = if let Some(body) = ctx.body {
-            let json = serde_json::to_string(body).unwrap_or_default();
+            let wire = client::wire_body(body);
             // A full literal expression (see `values::kotlin_string_literal`): quoted, or
             // `+`-chunked when the fixture body is long enough to threaten the JVM's
             // 65535-byte constant cap.
-            let literal = super::values::kotlin_string_literal(&json);
+            let literal = super::values::kotlin_string_literal(&wire);
             format!("java.net.http.HttpRequest.BodyPublishers.ofString({literal})")
         } else {
             "java.net.http.HttpRequest.BodyPublishers.noBody()".to_string()
@@ -102,30 +102,21 @@ impl client::TestClientRenderer for KotlinTestClientRenderer {
         let _ = writeln!(out, "            .method(\"{method}\", {body_publisher})");
 
         // Content-Type header when there is a body.
-        if ctx.body.is_some() {
-            let content_type = ctx.content_type.unwrap_or("application/json");
-            let _ = writeln!(out, "            .header(\"Content-Type\", \"{content_type}\")");
+        if ctx.body.is_some()
+            && let Some(content_type) = client::missing_content_type(ctx.headers, ctx.content_type)
+        {
+            let escaped_type = escape_kotlin(content_type);
+            let _ = writeln!(out, "            .header(\"Content-Type\", \"{escaped_type}\")");
         }
 
         // Explicit request headers (sorted for deterministic output).
-        let mut header_pairs: Vec<(&String, &String)> = ctx.headers.iter().collect();
-        header_pairs.sort_by_key(|(k, _)| k.as_str());
-        for (name, value) in &header_pairs {
+        for (name, value) in &client::headers_with_cookies(ctx.headers, ctx.cookies) {
             if JAVA_RESTRICTED_HEADERS.contains(&name.to_lowercase().as_str()) {
                 continue;
             }
             let escaped_name = escape_kotlin(name);
             let escaped_value = escape_kotlin(value);
             let _ = writeln!(out, "            .header(\"{escaped_name}\", \"{escaped_value}\")");
-        }
-
-        // Cookies as a single Cookie header.
-        if !ctx.cookies.is_empty() {
-            let mut cookie_pairs: Vec<(&String, &String)> = ctx.cookies.iter().collect();
-            cookie_pairs.sort_by_key(|(k, _)| k.as_str());
-            let cookie_str: Vec<String> = cookie_pairs.iter().map(|(k, v)| format!("{k}={v}")).collect();
-            let cookie_header = escape_kotlin(&cookie_str.join("; "));
-            let _ = writeln!(out, "            .header(\"Cookie\", \"{cookie_header}\")");
         }
 
         let _ = writeln!(

@@ -2,185 +2,11 @@
 //! the value shows the registered backend was called (#1403). The generated tests run against
 //! stand-ins for the binding; a missing toolchain skips the run unless `ALEF_REQUIRE_<TOOL>` is set.
 
+mod authored_stub_support;
+
+use alef::core::ir::{EnumDef, EnumVariant, MethodDef, PrimitiveType, TypeRef};
+use authored_stub_support::{assert_receipt, available, generate, generate_for, run, write};
 use std::path::Path;
-use std::process::{Command, Output};
-
-use alef::core::config::NewAlefConfig;
-use alef::core::ir::{EnumDef, EnumVariant, FieldDef, MethodDef, ParamDef, PrimitiveType, TypeDef, TypeRef};
-
-const RECEIPT: &str = r#"{"id":"invokes_backend","description":"the registered backend is called",
-  "call":"register_backend",
-  "input":{"backend":{"name":"test-backend","supports_language":true,
-                      "process_image":{"content":"receipt from the stub"}}},
-  "follow_up":[{"call":"extract","input":{"path":"page.png"},
-    "assertions":[{"type":"equals","value":"receipt from the stub"}]}]}"#;
-
-fn generate(language: &str, test_file: &str) -> String {
-    let parameter = |name: &str, ty: TypeRef| ParamDef {
-        name: name.to_string(),
-        ty,
-        ..ParamDef::default()
-    };
-    let methods = vec![
-        MethodDef {
-            name: "supports_language".to_string(),
-            params: vec![parameter("language", TypeRef::String)],
-            return_type: TypeRef::Primitive(PrimitiveType::Bool),
-            has_default_impl: true,
-            ..MethodDef::default()
-        },
-        MethodDef {
-            name: "process_image".to_string(),
-            params: vec![parameter("image", TypeRef::Bytes)],
-            return_type: TypeRef::Named("Document".to_string()),
-            ..MethodDef::default()
-        },
-    ];
-    generate_for(language, test_file, RECEIPT, methods, &[])
-}
-
-fn generate_for(language: &str, test_file: &str, fixture: &str, methods: Vec<MethodDef>, enums: &[EnumDef]) -> String {
-    let directory = tempfile::tempdir().expect("tempdir");
-    let fixtures = directory.path().join("fixtures/contract");
-    std::fs::create_dir_all(&fixtures).expect("fixtures directory");
-    std::fs::write(fixtures.join("receipt.json"), fixture).expect("fixture");
-    let config: NewAlefConfig = toml::from_str(&format!(
-        r#"
-[workspace]
-languages = ["ffi", "{language}"]
-
-[[crates]]
-name = "sample"
-sources = ["src/lib.rs"]
-
-[[crates.trait_bridges]]
-trait_name = "Backend"
-super_trait = "Plugin"
-register_fn = "register_backend"
-unregister_fn = "unregister_backend"
-
-[crates.e2e]
-fixtures = '{fixtures}'
-output = "e2e"
-
-[crates.e2e.packages.node]
-name = "sample"
-[crates.e2e.packages.wasm]
-name = "sample"
-
-[crates.e2e.call]
-function = "extract"
-module = "sample"
-
-[crates.e2e.calls.register_backend]
-function = "register_backend"
-returns_void = true
-[[crates.e2e.calls.register_backend.args]]
-name = "backend"
-field = "input.backend"
-type = "test_backend"
-trait = "Backend"
-
-[crates.e2e.calls.extract]
-function = "extract"
-result_var = "result"
-result_is_simple = true
-[[crates.e2e.calls.extract.args]]
-name = "path"
-field = "input.path"
-type = "string"
-"#,
-        fixtures = directory.path().join("fixtures").display()
-    ))
-    .expect("config parses");
-    let resolved = config.clone().resolve().expect("config resolves").remove(0);
-    let e2e = config.crates[0].e2e.clone().expect("e2e config");
-    let backend = TypeDef {
-        name: "Backend".to_string(),
-        rust_path: "sample::Backend".to_string(),
-        is_trait: true,
-        methods,
-        ..TypeDef::default()
-    };
-    let document = TypeDef {
-        name: "Document".to_string(),
-        rust_path: "sample::Document".to_string(),
-        has_serde: true,
-        fields: vec![
-            field("content", TypeRef::String),
-            field("page_count", TypeRef::Primitive(PrimitiveType::U32)),
-            field(
-                "extra",
-                TypeRef::Map(
-                    Box::new(TypeRef::String),
-                    Box::new(TypeRef::Primitive(PrimitiveType::U32)),
-                ),
-            ),
-        ],
-        ..TypeDef::default()
-    };
-    let (files, error) = alef::e2e::generate_e2e(
-        &resolved,
-        &e2e,
-        Some(&[language.to_string()]),
-        &[backend, document],
-        enums,
-        &[],
-        &[],
-    )
-    .expect("generation succeeds");
-    assert!(error.is_none(), "{language}: {error:?}");
-    files
-        .into_iter()
-        .find(|file| file.path.ends_with(test_file))
-        .unwrap_or_else(|| panic!("{language}: no {test_file}"))
-        .content
-}
-
-fn field(name: &str, ty: TypeRef) -> FieldDef {
-    FieldDef {
-        name: name.to_string(),
-        ty,
-        ..FieldDef::default()
-    }
-}
-
-/// npm installs `tsc` as a batch file on Windows, which `Command` finds only by its full name, and CI
-/// names the Windows Ruby that holds the gems in `ALEF_TEST_RUBY_EXECUTABLE`. ~keep
-fn program(tool: &str) -> std::ffi::OsString {
-    match tool {
-        "tsc" if cfg!(windows) => "tsc.cmd".into(),
-        "ruby" if cfg!(windows) => std::env::var_os("ALEF_TEST_RUBY_EXECUTABLE").unwrap_or_else(|| tool.into()),
-        _ => tool.into(),
-    }
-}
-
-fn available(tool: &str, probe: &[&str]) -> bool {
-    let found = Command::new(program(tool))
-        .args(probe)
-        .output()
-        .is_ok_and(|output| output.status.success());
-    let required = format!("ALEF_REQUIRE_{}", tool.to_uppercase());
-    assert!(
-        found || std::env::var_os(&required).is_none(),
-        "{required} is set but {tool} is unavailable"
-    );
-    found
-}
-
-fn write(root: &Path, path: &str, content: &str) {
-    let path = root.join(path);
-    std::fs::create_dir_all(path.parent().expect("parent")).expect("directory");
-    std::fs::write(path, content).expect("source");
-}
-
-fn run(root: &Path, tool: &str, arguments: &[&str]) -> Output {
-    Command::new(program(tool))
-        .args(arguments)
-        .current_dir(root)
-        .output()
-        .unwrap_or_else(|error| panic!("run {tool}: {error}"))
-}
 
 /// The generated suite with stand-ins for the binding and `vitest`.
 fn write_node_project(root: &Path, source: &str, sample: &str, types: &str) {
@@ -220,22 +46,6 @@ fn write_node_project(root: &Path, source: &str, sample: &str, types: &str) {
     );
 }
 
-/// The run passes against a binding that calls the backend and fails against one that never does.
-fn assert_receipt(tool: &str, source: &str, outcome: impl Fn(bool) -> Output) {
-    for calls_backend in [true, false] {
-        let output = outcome(calls_backend);
-        let report = format!(
-            "{}{}",
-            String::from_utf8_lossy(&output.stdout),
-            String::from_utf8_lossy(&output.stderr)
-        );
-        assert_eq!(output.status.success(), calls_backend, "{tool}\n{report}\n{source}");
-        if !calls_backend {
-            assert!(report.contains("receipt from the stub"), "{tool}\n{report}");
-        }
-    }
-}
-
 #[test]
 fn python_stub_returns_the_authored_receipt() {
     let source = generate("python", "test_contract.py");
@@ -255,7 +65,7 @@ fn python_stub_returns_the_authored_receipt() {
             "sample.py",
             &format!(
                 "registry = []\ndef register_backend(backend):\n    registry.append(backend)\n\
-                 def unregister_backend(name):\n    registry.clear()\n\
+                 def unregister_backend(name):\n    print('unregistered', name)\n\
                  def extract(path):\n    backend = registry[0]\n{body}"
             ),
         );
@@ -291,7 +101,7 @@ fn ruby_stub_returns_the_authored_receipt() {
             "sample.rb",
             &format!(
                 "module Sample\n  def self.register_backend(backend, *)\n    @backend = backend\n  end\n\
-                 def self.unregister_backend(_name)\n    @backend = nil\n  end\n\
+                 def self.unregister_backend(name)\n    puts \"unregistered #{{name}}\"\n  end\n\
                  def self.extract(_path)\n{body}\n  end\nend\n"
             ),
         );
@@ -304,7 +114,16 @@ fn ruby_stub_returns_the_authored_receipt() {
 
 #[test]
 fn node_stub_returns_the_authored_receipt() {
-    let source = generate("node", "contract.test.ts");
+    assert_typescript_receipt("node", "", "registry[0].processImage(null).content");
+}
+
+#[test]
+fn wasm_stub_returns_the_authored_receipt() {
+    assert_typescript_receipt("wasm", "Wasm", "JSON.parse(registry[0].processImage(null)).content");
+}
+
+fn assert_typescript_receipt(language: &str, prefix: &str, receipt: &str) {
+    let source = generate(language, "contract.test.ts");
     if !available("node", &["--version"]) {
         return;
     }
@@ -312,15 +131,14 @@ fn node_stub_returns_the_authored_receipt() {
         let directory = tempfile::tempdir().expect("tempdir");
         let root = directory.path();
         let body = if calls_backend {
-            "if (!registry[0].supportsLanguage('xx')) throw new Error('declined');\n\
-             return registry[0].processImage(null).content;"
+            format!("if (!registry[0].supportsLanguage('xx')) throw new Error('declined');\nreturn {receipt};")
         } else {
-            "return 'plain text';"
+            "return 'plain text';".to_string()
         };
         let sample = format!(
-            "const registry = [];\nexport const Document = null;\n\
+            "const registry = [];\nexport const {prefix}Document = null;\n\
              export function registerBackend(backend) {{ registry.push(backend); }}\n\
-             export function unregisterBackend() {{ registry.length = 0; }}\n\
+             export function unregisterBackend(name) {{ console.log(`unregistered ${{name}}`); }}\n\
              export function extract() {{ {body} }}\n"
         );
         write_node_project(root, &source, &sample, "");

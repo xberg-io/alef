@@ -132,7 +132,7 @@ fn bytes_async_instance_method_declares_binary_return() {
 
     assert_binary_return(
         &code,
-        "pub fn sample_bytes(&self) -> ext_php_rs::binary::Binary<u8>",
+        "pub fn sample_bytes(&self) -> PhpResult<ext_php_rs::binary::Binary<u8>>",
         "pub fn sample_bytes(&self) -> Vec<u8>",
     );
 }
@@ -147,7 +147,7 @@ fn optional_bytes_async_instance_method_declares_optional_binary_return() {
 
     assert_binary_return(
         &code,
-        "pub fn sample_bytes(&self) -> Option<ext_php_rs::binary::Binary<u8>>",
+        "pub fn sample_bytes(&self) -> PhpResult<Option<ext_php_rs::binary::Binary<u8>>>",
         "pub fn sample_bytes(&self) -> Option<Vec<u8>>",
     );
 }

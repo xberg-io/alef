@@ -7,6 +7,7 @@ mod cached_getters;
 mod components;
 pub mod functions;
 mod method_result_wrap;
+mod required_params;
 pub mod service_api;
 mod streaming;
 mod tagged_enums;
@@ -186,6 +187,12 @@ impl Backend for MagnusBackend {
             .map(|c| c.exclude_types.iter().map(|s| s.as_str()).collect())
             .unwrap_or_default();
         exclude_types.extend(binding_excluded_names.iter().map(|s| s.as_str()));
+        crate::codegen::mut_writeback::reject::RUBY.reject_dropped_writes(
+            api,
+            config,
+            |name| exclude_functions.contains(name),
+            |name| exclude_types.contains(name),
+        )?;
 
         let mut builder = RustFileBuilder::new().with_generated_header();
         builder.add_inner_attribute("allow(dead_code, unused_imports, unused_variables)");
@@ -788,7 +795,8 @@ impl Backend for MagnusBackend {
             &streaming_adapters,
         ));
 
-        let content = crate::codegen::mandatory_features::widen_feature_gates(&builder.build(), config, Language::Ruby);
+        let code = crate::codegen::cfg_variants::gate_variant_defaults(builder.build(), &api.enums, &core_import);
+        let content = crate::codegen::mandatory_features::widen_feature_gates(&code, config, Language::Ruby);
 
         let output_dir = resolve_output_dir(
             config.output_paths.get("ruby"),

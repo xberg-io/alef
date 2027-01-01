@@ -1,0 +1,8 @@
+
+/// Copy a string the library owns, then release it.
+String _alefText(Pointer<Char> value) {
+  if (value == nullptr) throw StateError('the native library returned no value');
+  final text = value.cast<Utf8>().toDartString();
+  _freeString(value);
+  return text;
+}

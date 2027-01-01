@@ -5,5 +5,5 @@ fn nodecontext_to_elixir_map<'a>(
     let pairs: Vec<(rustler::Term<'a>, rustler::Term<'a>)> = vec![
 {{ context_field_lines }}
     ];
-    rustler::Term::map_from_pairs(env, &pairs).unwrap_or_else(|_| rustler::types::atom::Atom::from_str(env, "nil").unwrap().to_term(env))
+    rustler::Term::map_from_pairs(env, &pairs).unwrap_or_else(|_| rustler::types::atom::nil().to_term(env))
 }

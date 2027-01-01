@@ -40,7 +40,7 @@
    - refusal_body: optional string — the rendered skip markers plus alef's reason, emitted as an
        `it.skip` body when the fixture declared assertions and none of them rendered a runnable
        expectation. Carries the markers so the refusal is not a silent skip.
-   - bridge_cleanup: optional string for async trait bridge dispose() calls
+   - bridge_cleanup: optional unregister calls of the registered backends, run from `finally`
    - unrenderable_error_assertions: skip markers for error-path assertions this backend cannot render
    - is_step: bool — a follow-up call, rendered as a block of its own inside another case
    - follow_up_blocks: the rendered follow-up calls, run before any bridge cleanup
@@ -58,6 +58,9 @@
 	{
 {% else %}
 	it("{{ test_name }}: {{ description }}", async () => {
+{% endif %}
+{% if bridge_cleanup %}
+		try {
 {% endif %}
 {% if client_setup %}
 		{{ client_setup }}
@@ -103,6 +106,11 @@
 {% if unrenderable_error_assertions %}
 {{ unrenderable_error_assertions }}
 {% endif %}
+{% if bridge_cleanup %}
+		} finally {
+			{{ bridge_cleanup }}
+		}
+{% endif %}
 {% if coverage_warning %}
 {{ coverage_warning }}
 {% endif %}
@@ -116,6 +124,9 @@
 	{
 {% else %}
 	it("{{ test_name }}: {{ description }}", {{ async_kw }}() => {
+{% endif %}
+{% if bridge_cleanup %}
+		try {
 {% endif %}
 {% if client_setup %}
 		{{ client_setup }}
@@ -142,7 +153,9 @@
 {{ block }}
 {% endfor %}
 {% if bridge_cleanup %}
-		{{ bridge_cleanup }}
+		} finally {
+			{{ bridge_cleanup }}
+		}
 {% endif %}
 {% if coverage_warning %}
 {{ coverage_warning }}

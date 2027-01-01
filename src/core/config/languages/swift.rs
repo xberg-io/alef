@@ -53,7 +53,9 @@ pub struct SwiftConfig {
     /// Types and enums whose Swift decoder is generated without `serde(deny_unknown_fields)`: it ignores unknown
     /// keys instead of rejecting them. For strict types whose fields use custom input codecs
     /// (`deserialize_with`, `with`) that the strict Swift decoder cannot mirror. Each entry must name
-    /// a type or enum with `deny_unknown_fields`.
+    /// a type or enum with `deny_unknown_fields`. The `*FromJson` helper of a listed type, and of a type that
+    /// holds one, runs the Rust deserializer first, so it rejects what Rust rejects; decoding with `JSONDecoder`
+    /// directly stays lenient.
     #[serde(default)]
     pub lenient_serde_types: Vec<String>,
     /// Prefix wrapper for default tool invocations.

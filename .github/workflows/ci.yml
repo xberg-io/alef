@@ -103,8 +103,8 @@ jobs:
         with:
           install-args: >-
             ${{ runner.os == 'Windows'
-                && 'python uv node github:Goldziher/poly'
-                || 'python uv bats node github:Goldziher/poly' }}
+                && 'python uv node github:polylint/polylint'
+                || 'python uv bats node github:polylint/polylint' }}
       - name: Check the Cargo task boundary before compilation
         run: python scripts/test_run_test_cargo.py -v
       - name: Hosted Swift consumer harness controls
@@ -348,6 +348,16 @@ jobs:
         # `ci_poly_pin_gate` across two releases that way -- the log showed one red test and
         # looked complete. Run every target and report every failure. ~keep
         run: mise run test:run -- --no-fail-fast
+      # A missing toolchain must not pass as a skip here. ~keep
+      - name: Generated trait-bridge stubs reach the registered backend
+        if: runner.os != 'Windows'
+        env:
+          ALEF_REQUIRE_CARGO: "1"
+          ALEF_REQUIRE_CC: "1"
+          ALEF_REQUIRE_DART: "1"
+          ALEF_REQUIRE_ELIXIR: "1"
+          ALEF_REQUIRE_ZIG: "1"
+        run: mise run test:run -- --test e2e_authored_stub_returns_native -- --nocapture
       - name: Verify generated Node capsules load natively
         run: mise run test:run -- --test napi_capsule_native -- --ignored --exact generated_tagged_capsule_builds_and_loads_in_node --nocapture
       - name: u64 results and arguments in Node
@@ -410,6 +420,9 @@ jobs:
         if: runner.os != 'Windows'
         timeout-minutes: 30
         run: mise run test:run -- --test ffi_trait_optional_params_native -- --ignored --test-threads=1 --nocapture
+      - name: Generated Go, Java, C# and Kotlin suites reach an authored OCR stub
+        if: runner.os != 'Windows'
+        run: mise run test:run -- --test e2e_ocr_stub_native -- --ignored --test-threads=1 --nocapture
       - name: Typed enum and config arguments in C and Zig snippets
         if: runner.os != 'Windows'
         run: mise run test:run -- --test snippet_typed_args_native -- --ignored --nocapture
@@ -458,6 +471,11 @@ jobs:
       - name: Set up R for the borrowed opaque handle fixtures
         if: runner.os == 'Linux'
         uses: r-lib/actions/setup-r@v2
+      - name: Generated R trait-bridge stubs reach the registered backend
+        if: runner.os == 'Linux'
+        env:
+          ALEF_REQUIRE_RSCRIPT: "1"
+        run: mise run test:run -- --test e2e_authored_stub_returns_native r_stub -- --nocapture
       - name: Borrowed opaque handles compile in the Python, Node, Ruby, wasm, R and Elixir bindings
         if: runner.os == 'Linux'
         timeout-minutes: 30
@@ -466,6 +484,18 @@ jobs:
         if: runner.os == 'Linux'
         timeout-minutes: 30
         run: mise run test:run -- --test borrow_shapes_native -- --ignored --skip php --test-threads=1 --nocapture
+      - name: Newtype lists and map parameters compile in every binding
+        if: runner.os == 'Linux'
+        timeout-minutes: 30
+        env:
+          ALEF_BINDING_COMPILE_TARGET_DIR: ${{ github.workspace }}/target/binding-compile
+        run: >-
+          mise run test:run -- --test newtype_params_native --test map_params_native --
+          --ignored --skip php --test-threads=1 --nocapture
+      - name: Generated Node, Ruby and Elixir bindings report errors instead of panicking
+        if: runner.os == 'Linux'
+        timeout-minutes: 30
+        run: mise run test:run -- --test host_errors_native -- --ignored --skip php --test-threads=1 --nocapture
       - name: Verify emitted Swift callback policy
         if: runner.os == 'macOS'
         timeout-minutes: 10
@@ -591,8 +621,14 @@ jobs:
           --ignored --exact should_compile_the_php_binding_when_functions_borrow_opaque_handles --nocapture
       - name: Borrowed parameter shapes and unit enum returns compile in the PHP binding
         run: mise run test:run -- --test borrow_shapes_native -- --ignored php --test-threads=1 --nocapture
+      - name: Newtype lists and map parameters compile in the PHP binding
+        run: >-
+          mise run test:run -- --test newtype_params_native --test map_params_native --
+          --ignored php --test-threads=1 --nocapture
       - name: Transparent strings in free functions compile in the PHP binding
         run: mise run test:run -- --test php_transparent_string_native -- --ignored --nocapture
+      - name: A generated PHP binding throws instead of panicking
+        run: mise run test:run -- --test host_errors_native -- --ignored php --test-threads=1 --nocapture
       - name: Generated PHP service API, built with cargo and phpize
         run: >-
           mise run test:run -- --test service_api_native --
@@ -636,6 +672,11 @@ jobs:
           cargo fetch --manifest-path "$warm/packages/dart/rust/Cargo.toml"
       - name: Emitted Dart callers round-trip wide integers
         run: mise run test:run -- --lib actual_emitted_u64_callers_roundtrip_through_frb -- --ignored --nocapture
+      - name: Dart FFI-style lists, structs, enums and bytes cross C
+        env:
+          ALEF_REQUIRE_DART: "1"
+        run: >-
+          mise run test:run -- --lib -- native_marshal_tests native_return_tests --ignored --nocapture
       - name: Dart usize streams round-trip
         run: mise run test:run -- --test backends_dart_stream_usize -- --ignored --nocapture
       - name: Dart e2e trait stubs pass dart analyze

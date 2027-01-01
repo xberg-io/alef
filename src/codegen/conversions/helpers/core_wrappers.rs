@@ -36,7 +36,9 @@ pub(crate) fn wrap_smart_pointer_in_option(expr: &str, wrapper: &CoreWrapper) ->
 pub(crate) fn unwrap_smart_pointer(expr: &str, wrapper: &CoreWrapper) -> Option<String> {
     match wrapper {
         CoreWrapper::Arc => Some(format!("(*{expr}).clone()")),
-        CoreWrapper::ArcMutex => Some(format!("({expr}).lock().unwrap().clone()")),
+        CoreWrapper::ArcMutex => Some(format!(
+            "({expr}).lock().unwrap_or_else(std::sync::PoisonError::into_inner).clone()"
+        )),
         _ => None,
     }
 }
@@ -89,7 +91,7 @@ mod tests {
     fn unwrap_arc_mutex_locks_before_cloning() {
         assert_eq!(
             unwrap_smart_pointer("result", &CoreWrapper::ArcMutex).as_deref(),
-            Some("(result).lock().unwrap().clone()")
+            Some("(result).lock().unwrap_or_else(std::sync::PoisonError::into_inner).clone()")
         );
     }
 

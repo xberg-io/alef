@@ -1,7 +1,7 @@
 //! Go e2e test-backend stub emission.
 
 use crate::codegen::naming::go_param_name;
-use heck::{ToSnakeCase, ToUpperCamelCase};
+use heck::ToUpperCamelCase;
 use std::fmt::Write as FmtWrite;
 
 /// Emit a Go test backend stub.
@@ -75,6 +75,7 @@ pub fn emit_test_backend_with_context(
 
     let defaults = language_defaults("go");
     let safe_id = sanitize_ident(&fixture.id);
+    let backend_name = serde_json::Value::from(crate::e2e::codegen::stub_returns::backend_name(fixture)).to_string();
     let struct_name = format!("testStub_{safe_id}");
 
     let mut setup = String::new();
@@ -96,7 +97,7 @@ pub fn emit_test_backend_with_context(
             if method.name == "name" {
                 let _ = writeln!(
                     setup,
-                    "func ({struct_name}) {go_method}() string {{ return \"{safe_id}\" }}"
+                    "func ({struct_name}) {go_method}() string {{ return {backend_name} }}"
                 );
             } else {
                 emit_go_stub_method_body(
@@ -152,7 +153,7 @@ pub fn emit_test_backend_with_context(
         if method.name == "name" {
             let _ = writeln!(
                 setup,
-                "func ({struct_name}) {go_method}() string {{ return \"{safe_id}\" }}"
+                "func ({struct_name}) {go_method}() string {{ return {backend_name} }}"
             );
             continue;
         }
@@ -178,9 +179,10 @@ pub fn emit_test_backend_with_context(
             matches!(ty, TypeRef::Named(n) if excluded_types.contains(n.as_str()))
         }
     };
-    let needs_json = methods
-        .iter()
-        .any(|m| uses_json_with_context(&m.return_type) || m.params.iter().any(|p| uses_json_with_context(&p.ty)));
+    let needs_json = setup.contains("json.")
+        || methods
+            .iter()
+            .any(|m| uses_json_with_context(&m.return_type) || m.params.iter().any(|p| uses_json_with_context(&p.ty)));
 
     let mut type_imports = Vec::new();
     if needs_json {
@@ -296,39 +298,6 @@ fn go_enum_variant_default_expression(name: &str, enum_def: &crate::core::ir::En
             "has_named_constants() already returned true for UnitString/NewtypeTupleString and returned above"
         ),
     }
-}
-
-/// Extract a default value from fixture.input.backend for a stub method.
-///
-/// Given a method name and fixture, attempts to find the corresponding input
-/// value in fixture.input.backend. Returns JSON-marshalled values for Named types,
-/// and raw values for primitives. For numeric defaults, emits 1 instead of 0
-/// (downstream rejects 0 for counts like dimensions).
-fn extract_fixture_default(method_name: &str, fixture: &crate::e2e::fixture::Fixture) -> Option<String> {
-    let backend_input = fixture.input.get("backend").and_then(|v| v.as_object())?;
-
-    // Try snake_case first, then the lower_camel_case variant.
-    let snake_name = method_name.to_snake_case();
-    let val = backend_input
-        .get(&snake_name)
-        .or_else(|| backend_input.get(method_name))?;
-
-    Some(match val {
-        serde_json::Value::Number(n) => {
-            // For numeric defaults, emit 1 instead of 0 if it's 0
-            // (downstream validation rejects 0 for counts like dimensions).
-            if let Some(i) = n.as_i64() {
-                if i == 0 { "1".to_string() } else { i.to_string() }
-            } else if let Some(u) = n.as_u64() {
-                if u == 0 { "1".to_string() } else { u.to_string() }
-            } else {
-                n.to_string()
-            }
-        }
-        serde_json::Value::String(s) => format!("\"{}\"", s),
-        serde_json::Value::Bool(b) => b.to_string(),
-        _ => return None, // Complex types not supported in fixture defaults
-    })
 }
 
 /// Check if a type (or its top-level structure) is an excluded type in a way that would
@@ -487,23 +456,15 @@ fn emit_go_stub_method_body(
     };
 
     // Build return expression.
-    let return_expr = if method.error_type.is_some() {
-        match &method.return_type {
-            TypeRef::Unit => "return nil".to_string(),
-            _ => {
-                let default_val = extract_fixture_default(&method.name, fixture).unwrap_or_else(|| {
-                    go_stub_default_with_context(&method.return_type, enum_names, excluded_types, import_alias, enums)
-                });
-                format!("return {default_val}, nil")
-            }
-        }
-    } else if matches!(method.return_type, TypeRef::Unit) {
-        String::new()
-    } else {
-        let default_val = extract_fixture_default(&method.name, fixture).unwrap_or_else(|| {
-            go_stub_default_with_context(&method.return_type, enum_names, excluded_types, import_alias, enums)
-        });
-        format!("return {default_val}")
+    let value = || match crate::e2e::codegen::stub_returns::authored(fixture, &method.name) {
+        Some(value) => authored::expression(value, &ret_ty, &method.name),
+        None => go_stub_default_with_context(&method.return_type, enum_names, excluded_types, import_alias, enums),
+    };
+    let return_expr = match (&method.return_type, method.error_type.is_some()) {
+        (TypeRef::Unit, true) => "return nil".to_string(),
+        (TypeRef::Unit, false) => String::new(),
+        (_, true) => format!("return {}, nil", value()),
+        (_, false) => format!("return {}", value()),
     };
 
     // Drop the `defaults` parameter — the stub uses go_stub_default directly.
@@ -513,6 +474,33 @@ fn emit_go_stub_method_body(
         out,
         "func ({struct_name}) {go_method}({param_str}) {return_type_str} {{ {return_expr} }}"
     );
+}
+
+/// Unregister each stub backend when the test ends, also after a failed assertion. `t.Cleanup`
+/// outlives a follow-up helper, so a backend a step registers stays registered for later steps.
+pub(super) fn cleanup_lines(
+    args: &[crate::e2e::config::ArgMapping],
+    fixture: &crate::e2e::fixture::Fixture,
+    config: &crate::core::config::ResolvedCrateConfig,
+    import_alias: &str,
+) -> Vec<String> {
+    let name = serde_json::Value::from(crate::e2e::codegen::stub_returns::backend_name(fixture)).to_string();
+    args.iter()
+        .filter(|arg| arg.arg_type == "test_backend")
+        .filter_map(|arg| {
+            config
+                .trait_bridges_for(crate::core::config::Language::Go)
+                .find(|bridge| Some(&bridge.trait_name) == arg.trait_name.as_ref() && bridge.unregister_fn.is_some())
+        })
+        .map(|bridge| {
+            let unregister =
+                crate::backends::go::trait_bridge::registration_surface::unregister_fn_name(&bridge.trait_name);
+            format!(
+                "t.Cleanup(func() {{\n\t\tif err := {import_alias}.{unregister}({name}); err != nil {{\n\t\t\t\
+                 t.Logf(\"{unregister} cleanup failed: %v\", err)\n\t\t}}\n\t}})"
+            )
+        })
+        .collect()
 }
 
 /// Names of the four `Plugin` super-trait methods every Go trait-bridge interface
@@ -609,6 +597,8 @@ pub(super) fn resolve_test_backend_emission(
         enums,
     )
 }
+
+mod authored;
 
 #[cfg(test)]
 mod trait_bridge_tests;

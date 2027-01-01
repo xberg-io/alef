@@ -77,7 +77,8 @@ impl E2eCodegen for GoCodegen {
             .and_then(|o| o.module.as_ref())
             .cloned()
             .or_else(|| configured_go_module_path.clone())
-            .unwrap_or_else(|| call.module.clone());
+            .or_else(|| Some(call.module.clone()).filter(|module| !module.is_empty()))
+            .unwrap_or_else(|| config.go_module());
         let import_alias = overrides
             .and_then(|o| o.alias.as_ref())
             .cloned()
@@ -213,13 +214,15 @@ impl E2eCodegen for GoCodegen {
         });
 
         // Determine if any fixture needs the mock-server binary or HTTP integration tests.
-        let needs_mock_server = every_call.iter().any(|f| f.http.is_none() && f.needs_mock_server());
+        let needs_mock_server = every_call
+            .iter()
+            .any(|f| f.http.is_none() && super::fixture_uses_mock_server(f, e2e_config));
         let needs_http_tests = groups.iter().flat_map(|g| g.fixtures.iter()).any(|f| f.http.is_some());
 
         let needs_main_test = has_file_fixtures
             || needs_http_tests
             || every_call.iter().any(|f| {
-                if f.http.is_none() && f.needs_mock_server() {
+                if f.http.is_none() && super::fixture_uses_mock_server(f, e2e_config) {
                     return true;
                 }
                 let cc = e2e_config.resolve_call_for_fixture(
@@ -854,6 +857,8 @@ use test_function::fixture_has_go_callable;
 mod adapter_flatten_snippet_tests;
 #[cfg(test)]
 mod assertion_wildcard_element_tests;
+#[cfg(test)]
+mod declared_json_object_tests;
 #[cfg(test)]
 mod file_dto_tests;
 #[cfg(test)]

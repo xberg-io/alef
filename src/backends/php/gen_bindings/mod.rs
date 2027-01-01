@@ -6,6 +6,7 @@ pub(crate) mod callbacks;
 mod cfg_variant_e2e_tests;
 mod components;
 mod enum_cfg;
+mod enum_returns;
 #[cfg(test)]
 mod function_field_shared_feature_tests;
 mod functions;

@@ -4,6 +4,8 @@ mod borrow_shapes;
 pub(super) mod borrowed_error_inputs;
 #[path = "bridge_fn/boxed_trait.rs"]
 mod boxed_trait;
+#[path = "bridge_fn/named_args.rs"]
+pub(super) mod named_args;
 #[path = "bridge_fn/newtypes.rs"]
 mod newtypes;
 #[path = "bridge_fn/unsigned_checks.rs"]
@@ -49,7 +51,10 @@ pub(crate) fn emit_bridge_fn(
     newtypes::validate(f)?;
     borrow_shapes::validate_opaque(f, opaque_type_names)?;
     let opaque_ahash: ahash::AHashSet<String> = opaque_type_names.iter().cloned().collect();
-    mut_writeback::reject_unsupported_writeback(&f.name, &f.params, &f.return_type, &opaque_ahash)?;
+    // A stubbed function never calls the core, so it drops no write. ~keep
+    if !stub_methods.contains(&f.name) {
+        mut_writeback::reject_unsupported_writeback(&f.name, &f.params, &f.return_type, &opaque_ahash)?;
+    }
     let writeback_plan: Option<WritebackPlan> =
         mut_writeback::writeback_param(&f.params, &f.return_type, &opaque_ahash).map(|p| {
             let mirror_name = mut_writeback::writeback_type_name(p)
@@ -438,10 +443,8 @@ fn dart_call_arg_with_mirror_transmute(
 
     if let TypeRef::Named(type_name) = &p.ty {
         let core_ty = resolve_core_type(type_name, source_crate_name, type_paths);
-        if types_needing_from_conversion.contains(type_name.as_str()) {
-            return build_named_in_from(name, type_name, &core_ty, p.is_ref, p.is_mut, p.optional);
-        }
-        return build_named_in_transmute(name, type_name, &core_ty, p.is_ref, p.is_mut, p.optional);
+        let converted = types_needing_from_conversion.contains(type_name.as_str());
+        return named_args::named_argument(name, type_name, &core_ty, converted, p);
     }
 
     if let TypeRef::Vec(inner) = &p.ty
@@ -459,35 +462,8 @@ fn dart_call_arg_with_mirror_transmute(
         && let TypeRef::Named(type_name) = inner.as_ref()
     {
         let core_ty = resolve_core_type(type_name, source_crate_name, type_paths);
-        if types_needing_from_conversion.contains(type_name.as_str()) {
-            if p.optional {
-                return format!("{name}.map(|v| v.into_iter().map({core_ty}::from).collect::<Vec<_>>())");
-            }
-            let collected = format!("{name}.into_iter().map({core_ty}::from).collect::<Vec<_>>()");
-            return if p.is_ref { format!("&{collected}") } else { collected };
-        }
-        if p.optional {
-            return format!(
-                "{name}.map(|v| v.into_iter().map(|x| unsafe {{ std::mem::transmute::<{type_name}, {core_ty}>(x) }}).collect::<Vec<_>>())"
-            );
-        }
-        if p.is_ref {
-            return format!(
-                "unsafe {{ std::slice::from_raw_parts(\
-                        std::mem::transmute::<*const {type_name}, *const {core_ty}>({name}.as_ptr()), \
-                        {name}.len()) }}"
-            );
-        }
-        if p.is_mut {
-            return format!(
-                "unsafe {{ std::slice::from_raw_parts_mut(\
-                        std::mem::transmute::<*mut {type_name}, *mut {core_ty}>({name}.as_mut_ptr()), \
-                        {name}.len()) }}"
-            );
-        }
-        return format!(
-            "{name}.into_iter().map(|x| unsafe {{ std::mem::transmute::<{type_name}, {core_ty}>(x) }}).collect::<Vec<_>>()"
-        );
+        let converted = types_needing_from_conversion.contains(type_name.as_str());
+        return named_args::vec_argument(name, type_name, &core_ty, converted, p);
     }
 
     if let TypeRef::Optional(inner) = &p.ty
@@ -560,52 +536,6 @@ fn resolve_core_type(
         Some(path) => path.clone(),
         None => format!("{source_crate_name}::{type_name}"),
     }
-}
-
-/// Emit a From-based conversion for a single Named parameter going INTO the core fn.
-///
-/// Used when the mirror type has sanitized fields that make transmute unsound.
-/// Relies on the generated `From<MirrorT> for CoreT` impl from `emit_from_mirror_to_core_struct`.
-fn build_named_in_from(
-    name: &str,
-    _mirror_name: &str,
-    core_ty: &str,
-    is_ref: bool,
-    is_mut: bool,
-    optional: bool,
-) -> String {
-    if optional {
-        return format!("{name}.map({core_ty}::from)");
-    }
-    if is_mut {
-        return format!("&mut {core_ty}::from({name})");
-    }
-    if is_ref {
-        return format!("&{core_ty}::from({name})");
-    }
-    format!("{core_ty}::from({name})")
-}
-
-/// Emit the transmute call for a single Named parameter going INTO the core fn.
-fn build_named_in_transmute(
-    name: &str,
-    mirror_name: &str,
-    core_ty: &str,
-    is_ref: bool,
-    is_mut: bool,
-    optional: bool,
-) -> String {
-    if optional {
-        return format!("{name}.map(|v| unsafe {{ std::mem::transmute::<{mirror_name}, {core_ty}>(v) }})");
-    }
-    if is_mut {
-        // SAFETY: MirrorT and CoreT are guaranteed layout-compatible (same fields, repr(C) or
-        return format!("unsafe {{ std::mem::transmute::<&mut {mirror_name}, &mut {core_ty}>(&mut {name}) }}");
-    }
-    if is_ref {
-        return format!("unsafe {{ std::mem::transmute::<&{mirror_name}, &{core_ty}>(&{name}) }}");
-    }
-    format!("unsafe {{ std::mem::transmute::<{mirror_name}, {core_ty}>({name}) }}")
 }
 
 /// Describes how to transform the raw core-fn return value into the bridge return value.

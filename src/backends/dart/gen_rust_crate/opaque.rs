@@ -392,40 +392,14 @@ fn emit_static_opaque_method_body(
                         return format!("{param_name}.inner");
                     }
                     let core_ty = resolve_type_path(mirror_name, source_crate_name, type_paths);
-                    if types_needing_from_conversion.contains(mirror_name.as_str()) {
-                        if p.optional {
-                            format!("{param_name}.map({core_ty}::from)")
-                        } else if p.is_ref {
-                            format!("&{core_ty}::from({param_name})")
-                        } else {
-                            format!("{core_ty}::from({param_name})")
-                        }
-                    } else {
-                        if p.optional {
-                            format!("{param_name}.map(|v| unsafe {{ ::std::mem::transmute::<{mirror_name}, {core_ty}>(v) }})")
-                        } else if p.is_ref {
-                            format!("unsafe {{ ::std::mem::transmute::<&{mirror_name}, &{core_ty}>(&{param_name}) }}")
-                        } else {
-                            format!("unsafe {{ ::std::mem::transmute::<{mirror_name}, {core_ty}>({param_name}) }}")
-                        }
-                    }
+                    let converted = types_needing_from_conversion.contains(mirror_name.as_str());
+                    bridge_fn::named_args::named_argument(param_name, mirror_name, &core_ty, converted, p)
                 }
                 TypeRef::Vec(inner) => {
                     if let TypeRef::Named(mirror_name) = inner.as_ref() {
                         let core_ty = resolve_type_path(mirror_name, source_crate_name, type_paths);
-                        if types_needing_from_conversion.contains(mirror_name.as_str()) {
-                            if p.optional {
-                                format!("{param_name}.map(|v| v.into_iter().map({core_ty}::from).collect())")
-                            } else {
-                                format!("{param_name}.into_iter().map({core_ty}::from).collect()")
-                            }
-                        } else {
-                            if p.optional {
-                                format!("{param_name}.map(|v| unsafe {{ ::std::mem::transmute::<Vec<{mirror_name}>, Vec<{core_ty}>>(v) }})")
-                            } else {
-                                format!("unsafe {{ ::std::mem::transmute::<Vec<{mirror_name}>, Vec<{core_ty}>>({param_name}) }}")
-                            }
-                        }
+                        let converted = types_needing_from_conversion.contains(mirror_name.as_str());
+                        bridge_fn::named_args::vec_argument(param_name, mirror_name, &core_ty, converted, p)
                     } else if matches!(inner.as_ref(), TypeRef::String) && p.is_ref && p.vec_inner_is_ref {
                         format!("&{param_name}.iter().map(|s| s.as_str()).collect::<Vec<_>>()")
                     } else if p.is_ref {
@@ -452,7 +426,10 @@ fn emit_static_opaque_method_body(
                     if native == frb_ty {
                         param_name.clone()
                     } else if p.optional {
-                        format!("{param_name}.map(|v| {})", conversions::from_frb_cast("v", prim, param_name, native))
+                        format!(
+                            "{param_name}.map(|v| {})",
+                            conversions::from_frb_cast("v", prim, param_name, native)
+                        )
                     } else {
                         conversions::from_frb_cast(param_name, prim, param_name, native)
                     }
@@ -584,58 +561,14 @@ fn emit_opaque_method_body(
                         return format!("{param_name}.inner");
                     }
                     let core_ty = resolve_type_path(mirror_name, source_crate_name, type_paths);
-                    if types_needing_from_conversion.contains(mirror_name.as_str()) {
-                        if p.optional {
-                            format!("{param_name}.map({core_ty}::from)")
-                        } else if p.is_mut {
-                            format!("&mut {core_ty}::from({param_name})")
-                        } else if p.is_ref {
-                            format!("&{core_ty}::from({param_name})")
-                        } else {
-                            format!("{core_ty}::from({param_name})")
-                        }
-                    } else {
-                        if p.optional {
-                            format!("{param_name}.map(|v| unsafe {{ ::std::mem::transmute::<{mirror_name}, {core_ty}>(v) }})")
-                        } else if p.is_mut {
-                            format!("unsafe {{ ::std::mem::transmute::<&mut {mirror_name}, &mut {core_ty}>(&mut {param_name}) }}")
-                        } else if p.is_ref {
-                            format!("unsafe {{ ::std::mem::transmute::<&{mirror_name}, &{core_ty}>(&{param_name}) }}")
-                        } else {
-                            format!("unsafe {{ ::std::mem::transmute::<{mirror_name}, {core_ty}>({param_name}) }}")
-                        }
-                    }
+                    let converted = types_needing_from_conversion.contains(mirror_name.as_str());
+                    bridge_fn::named_args::named_argument(param_name, mirror_name, &core_ty, converted, p)
                 }
                 TypeRef::Vec(inner) => {
                     if let TypeRef::Named(mirror_name) = inner.as_ref() {
                         let core_ty = resolve_type_path(mirror_name, source_crate_name, type_paths);
-                        if types_needing_from_conversion.contains(mirror_name.as_str()) {
-                            if p.optional {
-                                format!("{param_name}.map(|v| v.into_iter().map({core_ty}::from).collect::<Vec<_>>())")
-                            } else if p.is_ref {
-                                format!("&{param_name}.iter().map(|x| {core_ty}::from(x.clone())).collect::<Vec<_>>()")
-                            } else {
-                                format!("{param_name}.into_iter().map({core_ty}::from).collect::<Vec<_>>()")
-                            }
-                        } else {
-                            if p.optional {
-                                format!("{param_name}.map(|v| unsafe {{ ::std::mem::transmute::<Vec<{mirror_name}>, Vec<{core_ty}>>(v) }})")
-                            } else if p.is_mut {
-                                format!(
-                                    "unsafe {{ ::std::slice::from_raw_parts_mut(\
-                                        ::std::mem::transmute::<*mut {mirror_name}, *mut {core_ty}>({param_name}.as_mut_ptr()), \
-                                        {param_name}.len()) }}"
-                                )
-                            } else if p.is_ref {
-                                format!(
-                                    "unsafe {{ ::std::slice::from_raw_parts(\
-                                        ::std::mem::transmute::<*const {mirror_name}, *const {core_ty}>({param_name}.as_ptr()), \
-                                        {param_name}.len()) }}"
-                                )
-                            } else {
-                                format!("unsafe {{ ::std::mem::transmute::<Vec<{mirror_name}>, Vec<{core_ty}>>({param_name}) }}")
-                            }
-                        }
+                        let converted = types_needing_from_conversion.contains(mirror_name.as_str());
+                        bridge_fn::named_args::vec_argument(param_name, mirror_name, &core_ty, converted, p)
                     } else if matches!(inner.as_ref(), TypeRef::String) && p.is_ref && p.vec_inner_is_ref {
                         format!("&{param_name}.iter().map(|s| s.as_str()).collect::<Vec<_>>()")
                     } else if p.is_ref {
@@ -662,7 +595,10 @@ fn emit_opaque_method_body(
                     if native == frb_ty {
                         param_name.clone()
                     } else if p.optional {
-                        format!("{param_name}.map(|v| {})", conversions::from_frb_cast("v", prim, param_name, native))
+                        format!(
+                            "{param_name}.map(|v| {})",
+                            conversions::from_frb_cast("v", prim, param_name, native)
+                        )
                     } else {
                         conversions::from_frb_cast(param_name, prim, param_name, native)
                     }

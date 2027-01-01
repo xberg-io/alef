@@ -59,6 +59,16 @@ pub fn is_simple_non_opaque_param(ty: &TypeRef) -> bool {
     }
 }
 
+/// [`is_simple_non_opaque_param`], or a list of strings, which `gen_call_args` passes or lends as is.
+pub fn is_simple_non_opaque_binding_param(param: &ParamDef) -> bool {
+    let ty = match &param.ty {
+        TypeRef::Optional(inner) => inner.as_ref(),
+        other => other,
+    };
+    is_simple_non_opaque_param(&param.ty)
+        || (!param.is_mut && matches!(ty, TypeRef::Vec(inner) if matches!(inner.as_ref(), TypeRef::String)))
+}
+
 /// Whether the binding of `api` can name `HashMap`: a field, parameter or return holds a map.
 pub(crate) fn api_has_maps(api: &ApiSurface) -> bool {
     let is_map = |ty: &TypeRef| matches!(ty, TypeRef::Map(_, _));

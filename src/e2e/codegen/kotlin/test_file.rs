@@ -335,27 +335,9 @@ pub(super) fn render_test_file_inner(
                 && let Some(bridge_class) = &overrides.class
             {
                 trait_bridge_classes.insert(bridge_class.clone());
-                // Map bridge classes to their plugin interfaces
-                match bridge_class.as_str() {
-                    "DocumentExtractorBridge" => {
-                        plugin_interfaces.insert("IDocumentExtractor".to_string());
-                    }
-                    "EmbeddingBackendBridge" => {
-                        plugin_interfaces.insert("IEmbeddingBackend".to_string());
-                    }
-                    "OcrBackendBridge" => {
-                        plugin_interfaces.insert("IOcrBackend".to_string());
-                    }
-                    "PostProcessorBridge" => {
-                        plugin_interfaces.insert("IPostProcessor".to_string());
-                    }
-                    "RendererBridge" => {
-                        plugin_interfaces.insert("IRenderer".to_string());
-                    }
-                    "ValidatorBridge" => {
-                        plugin_interfaces.insert("IValidator".to_string());
-                    }
-                    _ => {}
+                // The stub implements `I{Trait}`, which `{Trait}Bridge` registers.
+                if let Some(trait_name) = bridge_class.strip_suffix("Bridge") {
+                    plugin_interfaces.insert(format!("I{trait_name}"));
                 }
             }
         }

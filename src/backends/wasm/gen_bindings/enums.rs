@@ -667,7 +667,15 @@ fn mixed_field_binding_to_core_expr(field: &FieldDef, field_ident: &str, core_im
 }
 
 /// The `to_api_str`/`from_api_str` impl for a fieldless enum, or nothing when it declares no variants.
-fn wire_string_impl_lines(enum_def: &EnumDef, declared_variants: &[&EnumVariant], js_name: &str) -> Vec<String> {
+fn wire_string_impl_lines(
+    enum_def: &EnumDef,
+    declared_variants: &[&EnumVariant],
+    js_name: &str,
+    is_host_enum: bool,
+) -> Vec<String> {
+    let guard = |variant: &EnumVariant| {
+        crate::codegen::cfg_variants::cfg_prefix(crate::codegen::cfg_variants::host_variant_cfg(variant, is_host_enum))
+    };
     let mut lines = vec![];
     if declared_variants.is_empty() {
         return lines;
@@ -685,7 +693,12 @@ fn wire_string_impl_lines(enum_def: &EnumDef, declared_variants: &[&EnumVariant]
             variant.serde_rename.as_deref(),
             enum_def.serde_rename_all.as_deref(),
         );
-        lines.push(format!("            Self::{} => \"{}\",", variant.name, wire));
+        lines.push(format!(
+            "            {}Self::{} => \"{}\",",
+            guard(variant),
+            variant.name,
+            wire
+        ));
     }
     lines.push("        }".to_string());
     lines.push("    }".to_string());
@@ -703,7 +716,12 @@ fn wire_string_impl_lines(enum_def: &EnumDef, declared_variants: &[&EnumVariant]
             variant.serde_rename.as_deref(),
             enum_def.serde_rename_all.as_deref(),
         );
-        lines.push(format!("            \"{}\" => Some(Self::{}),", wire, variant.name));
+        lines.push(format!(
+            "            {}\"{}\" => Some(Self::{}),",
+            guard(variant),
+            wire,
+            variant.name
+        ));
     }
     lines.push("            _ => None,".to_string());
     lines.push("        }".to_string());
@@ -735,30 +753,35 @@ fn declared_wrapper_variants<'a>(
         .collect()
 }
 
-/// The wrapper's default value: the core's default variant, or the first. A host-owned feature-gated
-/// default holds only where `--features` compiles it, whatever this build configures, so the other
-/// builds take an ungated variant. A foreign gate names no feature of this crate. ~keep
-fn default_expression(
-    variants: &[&EnumVariant],
-    is_host_enum: bool,
-    configured_features: &std::collections::HashSet<&str>,
-) -> Option<String> {
+/// The body of the wrapper's `Default`: the core's default variant, or the first. A host-owned
+/// feature-gated default exists only where `--features` compiles it, so the other builds take an
+/// ungated variant, or the next gated one they do compile. A foreign gate names no feature of this
+/// crate. ~keep
+fn default_expression(variants: &[&EnumVariant], is_host_enum: bool) -> Option<String> {
     let default = variants.iter().find(|v| v.is_default).or_else(|| variants.first())?;
-    let unconditional = format!("Self::{}", default.name);
-    let Some(cfg) = default.cfg.as_deref().filter(|_| is_host_enum) else {
-        return Some(unconditional);
-    };
-    let fallback = variants.iter().find(|v| v.cfg.is_none()).or_else(|| {
-        variants.iter().find(|v| {
-            v.name != default.name && crate::core::ir::cfg_feature_satisfied(v.cfg.as_deref(), configured_features)
+    let mut candidates = vec![*default];
+    candidates.extend(variants.iter().filter(|v| v.name != default.name && v.cfg.is_none()));
+    candidates.extend(variants.iter().filter(|v| v.name != default.name && v.cfg.is_some()));
+    let candidates: Vec<(&str, Option<&str>)> = candidates
+        .into_iter()
+        .map(|variant| {
+            let cfg = crate::codegen::cfg_variants::host_variant_cfg(variant, is_host_enum);
+            (variant.name.as_str(), cfg)
         })
-    });
-    Some(match fallback {
-        Some(fallback) => format!(
-            "if cfg!({cfg}) {{ {unconditional} }} else {{ Self::{} }}",
-            fallback.name
-        ),
-        None => unconditional,
+        .collect();
+    let cascade = crate::codegen::cfg_variants::default_cascade(&candidates);
+    Some(match cascade.as_slice() {
+        [(name, None)] => format!("Self::{name}"),
+        cascade => {
+            let bindings: String = cascade
+                .iter()
+                .map(|(name, guard)| {
+                    let guard = crate::codegen::cfg_variants::cfg_prefix(guard.as_deref());
+                    format!("{guard}let value = Self::{name}; ")
+                })
+                .collect();
+            format!("{bindings}value")
+        }
     })
 }
 
@@ -801,8 +824,9 @@ pub(crate) fn gen_enum(
     lines.extend([
         "#[wasm_bindgen]".to_string(),
         "#[derive(Clone, Copy, PartialEq, Eq)]".to_string(),
-        format!("pub enum {} {{", js_name),
+        format!("pub enum {js_name}"),
     ]);
+    let header = lines.join("\n");
 
     // The SAME authority the conversion arms consult
     // (`codegen::conversions::enum_variant_declaration_without_cfg_attribute`) decides which
@@ -818,13 +842,19 @@ pub(crate) fn gen_enum(
         });
     }
 
-    for (idx, variant) in declared_variants.iter().enumerate() {
-        lines.push(format!("    {} = {},", variant.name, idx));
-    }
+    let variants: Vec<(Option<&str>, String)> = declared_variants
+        .iter()
+        .enumerate()
+        .map(|(idx, variant)| {
+            let cfg = crate::codegen::cfg_variants::host_variant_cfg(variant, is_host_enum);
+            (cfg, format!("    {} = {idx},", variant.name))
+        })
+        .collect();
+    let mut lines = vec![crate::codegen::cfg_variants::declare_for_attribute_macro(
+        &js_name, &header, &variants,
+    )];
 
-    lines.push("}".to_string());
-
-    if let Some(default) = default_expression(&declared_variants, is_host_enum, configured_features) {
+    if let Some(default) = default_expression(&declared_variants, is_host_enum) {
         lines.push(String::new());
         lines.push("#[allow(clippy::derivable_impls)]".to_string());
         lines.push(format!("impl Default for {} {{", js_name));
@@ -832,7 +862,12 @@ pub(crate) fn gen_enum(
         lines.push("}".to_string());
     }
 
-    lines.extend(wire_string_impl_lines(enum_def, &declared_variants, &js_name));
+    lines.extend(wire_string_impl_lines(
+        enum_def,
+        &declared_variants,
+        &js_name,
+        is_host_enum,
+    ));
 
     lines.join("\n")
 }

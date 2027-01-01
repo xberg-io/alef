@@ -185,7 +185,9 @@ fn locked_opaque_method_returning_option_ref_clones_before_convert() {
         "locked opaque method returning Option<&T> must auto-delegate:\n{result}"
     );
     assert!(
-        result.contains("self.inner.lock().unwrap().get(&id).map(|v| v.clone().into())"),
+        result.contains(
+            "self.inner.lock().unwrap_or_else(std::sync::PoisonError::into_inner).get(&id).map(|v| v.clone().into())"
+        ),
         "borrowed Option<&T> return on a locked wrapper should lock, clone, then convert:\n{result}"
     );
 }
@@ -234,7 +236,7 @@ fn locked_opaque_method_returning_bare_ref_clones_before_convert() {
         "locked opaque method returning &T must auto-delegate:\n{result}"
     );
     assert!(
-        result.contains("self.inner.lock().unwrap().first().clone().into()"),
+        result.contains("self.inner.lock().unwrap_or_else(std::sync::PoisonError::into_inner).first().clone().into()"),
         "borrowed &T return on a locked wrapper should lock, clone, then convert:\n{result}"
     );
 }

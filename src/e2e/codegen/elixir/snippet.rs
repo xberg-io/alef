@@ -18,10 +18,12 @@ pub(super) fn render_snippet_body(
 
 one_shot_snippet_renderer!(pub(super) render_snippet_body_with_ir -> Result<String>, render_in_session);
 
-fn snippet_module(override_config: Option<&CallOverride>, call: &CallConfig) -> String {
+fn snippet_module(override_config: Option<&CallOverride>, call: &CallConfig, base: &CallConfig) -> String {
     let raw_module = override_config
         .and_then(|value| value.module.as_deref())
-        .unwrap_or(&call.module);
+        .or_else(|| Some(call.module.as_str()).filter(|module| !module.is_empty()))
+        .or_else(|| base.overrides.get("elixir").and_then(|value| value.module.as_deref()))
+        .unwrap_or_default();
     if raw_module.contains('.') || raw_module.chars().next().is_some_and(char::is_uppercase) {
         raw_module.to_string()
     } else {
@@ -87,7 +89,7 @@ pub(super) fn render_in_session(
     call = crate::e2e::codegen::select_best_matching_call(call, e2e_config, fixture);
     let recipe = crate::e2e::codegen::recipe::ResolvedE2eCallRecipe::resolve(lang, fixture, call, type_defs);
     let override_config = recipe.override_config;
-    let module = snippet_module(override_config, call);
+    let module = snippet_module(override_config, call, &e2e_config.call);
     let is_streaming =
         crate::e2e::codegen::streaming_assertions::resolve_is_streaming(fixture, call.streaming_enabled());
     let request_type = adapter_request_type(config, call);
@@ -259,29 +261,17 @@ fn render_http_snippet(fixture: &Fixture) -> Result<String> {
     let http = fixture.http.as_ref().expect("HTTP fixture checked by caller");
     let plan = crate::e2e::codegen::client::http_call::plan_request(http);
     let mut headers = plan.headers;
-    if let Some(content_type) = &plan.content_type
+    // A string body already is the payload, so it goes out raw and names its own Content-Type.
+    let raw_body = plan.body.as_ref().is_some_and(serde_json::Value::is_string);
+    let content_type = plan
+        .content_type
+        .or_else(|| raw_body.then(|| "application/json".to_string()));
+    if let Some(content_type) = &content_type
         && !headers.keys().any(|name| name.eq_ignore_ascii_case("content-type"))
     {
         headers.insert("content-type".into(), content_type.clone());
     }
-    if !http.request.cookies.is_empty() {
-        headers.insert(
-            "cookie".into(),
-            http.request
-                .cookies
-                .iter()
-                .map(|(key, value)| format!("{key}={value}"))
-                .collect::<Vec<_>>()
-                .join("; "),
-        );
-    }
-    let raw_body = plan.body.as_ref().is_some_and(|body| {
-        matches!(body, serde_json::Value::String(_))
-            && plan
-                .content_type
-                .as_deref()
-                .is_some_and(crate::e2e::codegen::client::is_raw_text_content_type)
-    });
+    headers = crate::e2e::codegen::client::headers_with_cookies(&headers, &http.request.cookies);
     Ok(crate::e2e::template_env::render(
         "elixir/http_snippet.jinja",
         crate::alef_context! {
@@ -608,7 +598,7 @@ mod tests {
 
         let expected = concat!(
             "{:ok, client} = Sample.create_client(\"test-key\", base_url: ",
-            "(System.get_env(\"MOCK_SERVER_URL\") || \"\") <> \"/fixtures/rate_limit_429\")"
+            "System.fetch_env!(\"MOCK_SERVER_URL\") <> \"/fixtures/rate_limit_429\")"
         );
         assert!(rendered.contains(expected), "{rendered}");
         assert!(rendered.contains("Sample.chat(client)"), "{rendered}");

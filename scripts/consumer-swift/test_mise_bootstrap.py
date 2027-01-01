@@ -44,7 +44,7 @@ class MiseBootstrap(unittest.TestCase):
             gate = MiseGate(Path(directory))
             bootstrap.bootstrap(gate)
             calls = {row["name"]: row for row in gate.calls}
-            assert calls["install-poly"]["argv"] == ["mise", "install", "--locked", "github:Goldziher/poly@0.31.2"]
+            assert calls["install-poly"]["argv"] == ["mise", "install", "--locked", "github:polylint/polylint@0.31.2"]
             assert calls["install-poly"]["cwd"] == gate.xberg
             assert calls["install-cargo-sort"]["argv"] == [
                 "mise",
@@ -59,7 +59,10 @@ class MiseBootstrap(unittest.TestCase):
             assert gate.env["MISE_TRUSTED_CONFIG_PATHS"].split(os.pathsep) == [str(gate.alef), str(gate.xberg)]
             receipt = json.loads((gate.evidence / "mise-tools.json").read_text())
             assert receipt["mise"] == str((gate.ambient / "mise").resolve())
-            assert [row["tool"] for row in receipt["tools"]] == ["github:Goldziher/poly", "github:DevinR528/cargo-sort"]
+            assert [row["tool"] for row in receipt["tools"]] == [
+                "github:polylint/polylint",
+                "github:DevinR528/cargo-sort",
+            ]
             for row, program in zip(receipt["tools"], ["poly", "cargo-sort"], strict=True):
                 assert row["selected"] == gate.which(program)
                 assert Path(row["selected"]).is_relative_to(data)
@@ -72,12 +75,12 @@ class MiseBootstrap(unittest.TestCase):
             with self.subTest(scenario=scenario), tempfile.TemporaryDirectory() as directory:
                 gate = MiseGate(Path(directory))
                 if scenario == "floating":
-                    (gate.xberg / "mise.toml").write_text('[tools]\n"github:Goldziher/poly" = "latest"\n')
+                    (gate.xberg / "mise.toml").write_text('[tools]\n"github:polylint/polylint" = "latest"\n')
                 elif scenario == "absent":
                     (gate.xberg / "mise.toml").write_text("[tools]\n")
                 else:
                     (gate.xberg / "mise.lock").unlink()
-                assert failure(gate) == "mise config must pin and lock generation tool: github:Goldziher/poly"
+                assert failure(gate) == "mise config must pin and lock generation tool: github:polylint/polylint"
                 assert not [row for row in gate.calls if row["name"].startswith("install-")]
 
     def test_selection_outside_the_private_data_dir_is_refused_before_path_change(self):

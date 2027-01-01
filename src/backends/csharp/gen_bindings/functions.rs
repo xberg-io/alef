@@ -148,8 +148,7 @@ pub(super) fn gen_native_methods_with_dto_constructors(
     use crate::backends::csharp::template_env::render;
 
     // Parameter widths come from the FFI's own parameter-position rule, not from the `Copy`
-    // set: a fieldless non-`Copy` enum crosses as `int32_t`, and reading the narrower set here
-    // declared `ulong` against a header that says `int32_t` while the wrapper cast `(int)`. ~keep
+    // set: only a fieldless enum crosses as `int32_t`, `Copy` or not. ~keep
     let scalar_named_types = crate::backends::ffi::type_map::scalar_c_abi_param_named_types(api);
 
     let mut out = render(
@@ -306,7 +305,7 @@ pub(super) fn gen_native_methods_with_dto_constructors(
     sorted_param_types.sort();
     for type_name in sorted_param_types {
         let snake = type_name.to_snake_case();
-        // A scalar-crossing named type (a `Copy` enum or struct) is passed as `int32_t`, never as
+        // A scalar-crossing named type (a fieldless enum) is passed as `int32_t`, never as
         // an `AlefHandle`, so it has no handle lifecycle in a parameter position: the C FFI
         // backend emits `from_i32`/`from_str` for it and neither `from_json` nor a param-driven
         // `free`. Declaring either here would bind a symbol the native library does not export.

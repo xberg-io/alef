@@ -230,6 +230,16 @@ pub(super) fn serde_try_from_impl(binding: &str, core: &str, expression: &str) -
     )
 }
 
+/// [`serde_try_from_impl`] for a JSON wrapper, which also carries why its core value could not be
+/// serialized.
+pub(super) fn wrapper_try_from_impl(binding: &str, core: &str, expression: &str) -> String {
+    let expression = format!(
+        "match val.1 {{\n            Some(reason) => Err(serde::de::Error::custom(reason)),\n            \
+         None => {expression},\n        }}"
+    );
+    serde_try_from_impl(binding, core, &expression)
+}
+
 pub(in crate::backends::napi) fn fallible_callback_return(expression: &str, failure: &str) -> String {
     format!("let __result = match {expression} {{ Ok(value) => value, Err(e) => {{ {failure} }} }};")
 }

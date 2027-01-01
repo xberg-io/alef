@@ -542,7 +542,7 @@ fn types_needing_self_delegation_reverse_impl_flags_return_only_delegating_type(
 ///
 /// Note the `&mut self` method has to be non-delegatable for this to hold. `gen_method` routes an
 /// opaque type's *non*-mut methods through the mutex-lock path
-/// (`self.inner.lock().unwrap().{method}(..)`, methods.rs:156), but its `&mut self` methods fall
+/// (`self.inner.lock().unwrap_or_else(std::sync::PoisonError::into_inner).{method}(..)`, methods.rs:156), but its `&mut self` methods fall
 /// through to the `self.clone()` self-delegation form — so an opaque type with any delegatable
 /// `&mut self` method genuinely does need the reverse impl. `sanitized` is what makes `resize`
 /// non-delegatable here.

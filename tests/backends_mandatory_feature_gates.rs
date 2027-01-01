@@ -91,9 +91,15 @@ fn a_binding_without_a_forwarded_feature_still_covers_its_mirrored_variant() {
     for (backend, language) in backends() {
         let code = generate(backend, language, "");
 
-        let fallback = "#[cfg(not(all(feature = \"extra\", feature = \"gpu\", feature = \"svg\")))]";
-        assert!(code.contains(fallback), "{language}: {code}");
-        assert!(code.contains("_ => panic!("), "{language}: {code}");
+        // The variant is compiled out of the binding's own enum, so the host cannot name it.
+        assert!(
+            !code.contains("panic!(\"this binding was built without"),
+            "{language}: {code}"
+        );
+        for feature in ["extra", "gpu", "svg"] {
+            let gate = format!("#[cfg(feature = \"{feature}\")]");
+            assert!(code.matches(&gate).count() >= 3, "{language} {feature}: {code}");
+        }
     }
 }
 

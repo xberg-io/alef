@@ -8,9 +8,12 @@
 //! Every backend that lowers such a parameter must consult this module so the eight host
 //! languages agree on one answer instead of each inventing its own.
 //!
-//! The supported shape is **exactly one required `&mut T` DTO parameter on a unit-returning function**.
-//! The binding then returns the updated `T`. Any other `&mut` DTO shape is rejected at
-//! generation time by [`reject_unsupported_writeback`] rather than emitted lossily.
+//! The supported shape is **exactly one required `&mut T` DTO parameter on a unit-returning free
+//! function** in the Python, Node, PHP, Dart, Swift, Go, Java and Kotlin bindings. The binding then
+//! returns the updated `T`. The C ABI takes a handle, so its caller sees writes to a single value
+//! directly. Every other `&mut` DTO shape, including every method, fails generation
+//! ([`reject::Binding::reject_dropped_writes`]) rather than being emitted lossily, as does every
+//! `&mut` list, map, string, path or JSON value ([`is_mut_copied_param`]).
 
 use crate::adapters::AdapterBodies;
 use crate::core::ir::{ParamDef, TypeDef, TypeRef};
@@ -141,6 +144,31 @@ pub fn is_unwritable_mut_dto_param(param: &ParamDef, opaque_types: &AHashSet<Str
     is_mut_dto_param(param, opaque_types) && !is_writeback_param(param, opaque_types)
 }
 
+/// Whether `param` borrows mutably a value every binding copies in from the host (a list, map, string,
+/// path or JSON value), so the core's writes stay in the copy.
+pub fn is_mut_copied_param(param: &ParamDef) -> bool {
+    let value = match &param.ty {
+        TypeRef::Optional(inner) => inner.as_ref(),
+        other => other,
+    };
+    param.is_ref
+        && param.is_mut
+        && matches!(
+            value,
+            TypeRef::Vec(_) | TypeRef::Map(_, _) | TypeRef::String | TypeRef::Path | TypeRef::Json
+        )
+}
+
+/// Whether a method loses the core's writes to `param`: no method writes anything back.
+pub fn loses_method_writes(param: &ParamDef, opaque_types: &AHashSet<String>) -> bool {
+    is_mut_dto_param(param, opaque_types) || is_mut_copied_param(param)
+}
+
+/// Whether a function loses the core's writes to `param` in a binding that returns one `&mut` DTO.
+pub fn loses_function_writes(param: &ParamDef, opaque_types: &AHashSet<String>) -> bool {
+    is_unwritable_mut_dto_param(param, opaque_types) || is_mut_copied_param(param)
+}
+
 /// Fail for the first of `params` that `rejects` matches, naming it and `item`.
 pub fn reject_mut_dto_params(
     item: &str,
@@ -180,6 +208,8 @@ pub fn reject_mut_dto_methods(
     }
     Ok(())
 }
+
+pub mod reject;
 
 #[cfg(test)]
 mod backend_tests;

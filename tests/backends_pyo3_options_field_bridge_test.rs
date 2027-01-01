@@ -215,7 +215,7 @@ fn generic_optional_options_are_not_wrapped_twice() {
 }
 
 #[test]
-fn optional_default_rewrite_is_scoped_to_the_non_bridge_function() {
+fn an_excluded_non_bridge_wrapper_passes_its_option_through() {
     let dir = tempfile::tempdir().expect("tempdir");
     let api = extract(dir.path());
     let lib = lib_rs(&api, &config_with("exclude_functions = [\"convert\"]\n"));
@@ -223,17 +223,19 @@ fn optional_default_rewrite_is_scoped_to_the_non_bridge_function() {
     let excluded_body = wrapper_body(&lib, "convert").expect("convert wrapper");
     let prefixed_bridge_body = wrapper_body(&lib, "convert_many").expect("convert_many wrapper");
 
+    for (name, body) in [
+        ("execute", &bridge_body),
+        ("convert", &excluded_body),
+        ("convert_many", &prefixed_bridge_body),
+    ] {
+        assert!(
+            !body.contains("Some(settings_core)"),
+            "`{name}` must not nest its optional argument:\n{body}"
+        );
+    }
     assert!(
-        !bridge_body.contains("Some(settings_core)"),
-        "a rewrite required by another function must not create a nested optional in the bridge wrapper:\n{bridge_body}"
-    );
-    assert!(
-        excluded_body.contains("sample_lib::convert(input, Some(settings_core))"),
-        "the excluded non-bridge wrapper still needs its optional default adapted:\n{excluded_body}"
-    );
-    assert!(
-        !prefixed_bridge_body.contains("Some(settings_core)"),
-        "an exact-name rewrite for `convert` must not modify the `convert_many` bridge wrapper:\n{prefixed_bridge_body}"
+        excluded_body.contains("sample_lib::convert(input, settings_core)"),
+        "the excluded wrapper passes its `Option<RunOptions>` as it is:\n{excluded_body}"
     );
 }
 

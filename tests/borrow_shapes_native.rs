@@ -468,6 +468,24 @@ pub fn bare() -> Bare { Bare::First }
 }
 
 #[test]
+fn php_returns_a_serialize_only_data_enum_as_json() {
+    const REPORT: &str = "
+#[derive(serde::Serialize)]
+pub enum Report { Empty, Sized(u32) }
+
+pub fn report() -> Report { Report::Empty }
+";
+    let root = tempfile::tempdir().expect("tempdir");
+    let manifest = generate(root.path(), Language::Php, &PhpBackend, REPORT);
+    let binding = std::fs::read_to_string(manifest.with_file_name("src").join("lib.rs")).expect("binding source");
+    assert!(
+        binding.contains("serde_json::to_string(&sample_core::report())"),
+        "{binding}"
+    );
+    assert!(!binding.contains("{:?}"), "{binding}");
+}
+
+#[test]
 #[ignore = "requires PHP with development headers"]
 fn php_serde_data_enum_returns_need_no_debug() {
     const DATA: &str = "
@@ -475,6 +493,13 @@ fn php_serde_data_enum_returns_need_no_debug() {
 pub enum Data { Empty, Sized(u32) }
 
 pub fn data() -> Data { Data::Empty }
+
+#[derive(serde::Serialize)]
+pub enum Report { Empty, Sized(u32) }
+
+pub fn report() -> Report { Report::Empty }
+
+pub fn optional_report() -> Option<Report> { None }
 
 pub fn optional_data() -> Option<Data> { None }
 
@@ -615,7 +640,7 @@ fn every_rust_binding_calls_each_free_function_taking_a_map() {
         .filter_map(|line| line.strip_prefix("pub fn "))
         .filter_map(|line| line.split('(').next())
         .collect();
-    assert_eq!(names.len(), 33, "{names:?}");
+    assert_eq!(names.len(), 32, "{names:?}");
     let mut all = backends().to_vec();
     all.push((Language::Dart, &DartBackend));
     for (language, backend) in all {

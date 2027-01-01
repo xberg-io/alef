@@ -45,20 +45,19 @@ pub(crate) fn parse_native_static_libs_line(line: &str) -> Option<String> {
 
 /// Where `alef publish build` records the native libraries: beside the release artifacts, in the
 /// directory `find_built_artifact` looks in first for this target.
-pub(crate) fn record_path(workspace_root: &Path, target: Option<&RustTarget>) -> PathBuf {
-    let target_dir = workspace_root.join("target");
+pub(crate) fn record_path(target_dir: &Path, target: Option<&RustTarget>) -> PathBuf {
     let target_dir = match target {
         Some(target) => target_dir.join(&target.triple),
-        None => target_dir,
+        None => target_dir.to_path_buf(),
     };
     target_dir.join("release").join(NATIVE_STATIC_LIBS_FILE)
 }
 
 /// The recorded native libraries for `target`, searched where the built artifacts are.
-pub(crate) fn find_recorded(workspace_root: &Path, target: &RustTarget) -> Option<PathBuf> {
+pub(crate) fn find_recorded(target_dir: &Path, target: &RustTarget) -> Option<PathBuf> {
     [Some(target), None]
         .into_iter()
-        .map(|candidate| record_path(workspace_root, candidate))
+        .map(|candidate| record_path(target_dir, candidate))
         .find(|path| path.is_file())
 }
 
@@ -375,14 +374,14 @@ mod tests {
 
     #[test]
     fn record_path_follows_the_artifact_layout() {
-        let root = Path::new("/ws");
+        let target_dir = Path::new("/ws/target");
         let linux = target("x86_64-unknown-linux-gnu");
         assert_eq!(
-            record_path(root, Some(&linux)),
+            record_path(target_dir, Some(&linux)),
             Path::new("/ws/target/x86_64-unknown-linux-gnu/release/native-static-libs.txt")
         );
         assert_eq!(
-            record_path(root, None),
+            record_path(target_dir, None),
             Path::new("/ws/target/release/native-static-libs.txt")
         );
     }

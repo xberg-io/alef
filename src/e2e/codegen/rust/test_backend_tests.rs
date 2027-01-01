@@ -269,3 +269,21 @@ fn emit_test_backend_rust_collection_return_stays_empty() {
         emission.setup_block
     );
 }
+
+#[test]
+fn emit_test_backend_rust_returns_authored_text_as_bytes() {
+    let bridge = crate::core::config::TraitBridgeConfig {
+        trait_name: "Renderer".to_string(),
+        ..Default::default()
+    };
+    let method = test_method("render", crate::core::ir::TypeRef::Bytes, false, None);
+    let fixture = make_fixture("renders", serde_json::json!({ "backend": { "render": "pixels" } }));
+
+    let emission = emit_test_backend(&bridge, &[&method], &fixture);
+
+    assert!(
+        emission.setup_block.contains("{ \"pixels\".as_bytes().to_vec() }"),
+        "{}",
+        emission.setup_block
+    );
+}

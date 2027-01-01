@@ -430,8 +430,8 @@ fn test_excluded_type_in_method_becomes_string() {
     );
 
     assert!(
-        content.contains("marshal_encode_excluded"),
-        "marshal_encode_excluded helper must be present, got:\n{content}"
+        content.contains("return marshal_ok_json(result)"),
+        "the excluded result's JSON must be spliced in as it is, got:\n{content}"
     );
 }
 

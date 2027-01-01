@@ -180,6 +180,7 @@ fn test_emit_test_backend_is_generic_no_domain_names() {
         trait_name: "TestTrait".to_string(),
         super_trait: Some("Plugin".to_string()),
         register_fn: Some("register_test_trait".to_string()),
+        unregister_fn: Some("unregister_test_trait".to_string()),
         ..Default::default()
     };
 
@@ -217,6 +218,7 @@ fn test_emit_test_backend_is_generic_no_domain_names() {
         &methods,
         &fixture,
         "FixtureFacade",
+        &std::collections::HashSet::new(),
         &std::collections::HashSet::new(),
         &std::collections::HashSet::new(),
     );

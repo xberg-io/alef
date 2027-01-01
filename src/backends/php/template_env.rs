@@ -32,6 +32,10 @@ static TEMPLATES: &[(&str, &str)] = &[
         include_str!("templates/php_runtime_host_stack.jinja"),
     ),
     (
+        "php_runtime_outcome.rs.jinja",
+        include_str!("templates/php_runtime_outcome.rs.jinja"),
+    ),
+    (
         "php_busy_handle_check.jinja",
         include_str!("templates/php_busy_handle_check.jinja"),
     ),

@@ -69,11 +69,17 @@ pub(crate) fn gen_instance_method(
         let is_owned_receiver = matches!(method.receiver.as_ref(), Some(crate::core::ir::ReceiverKind::Owned));
         let needs_lock = mutex_types.contains(type_name);
         let core_call = if is_owned_receiver && needs_lock {
-            format!("self.inner.lock().unwrap().clone().{}({})", method.name, call_args)
+            format!(
+                "self.inner.lock().unwrap_or_else(std::sync::PoisonError::into_inner).clone().{}({})",
+                method.name, call_args
+            )
         } else if is_owned_receiver {
             format!("(*self.inner).clone().{}({})", method.name, call_args)
         } else if needs_lock {
-            format!("self.inner.lock().unwrap().{}({})", method.name, call_args)
+            format!(
+                "self.inner.lock().unwrap_or_else(std::sync::PoisonError::into_inner).{}({})",
+                method.name, call_args
+            )
         } else {
             format!("self.inner.{}({})", method.name, call_args)
         };
@@ -153,7 +159,10 @@ pub(crate) fn gen_instance_method(
         let call_args = gen_php_call_args_with_let_bindings(&method.params, opaque_types, enum_names, mutex_types);
         let needs_lock = mutex_types.contains(type_name);
         let core_call = if needs_lock {
-            format!("self.inner.lock().unwrap().{}({})", method.name, call_args)
+            format!(
+                "self.inner.lock().unwrap_or_else(std::sync::PoisonError::into_inner).{}({})",
+                method.name, call_args
+            )
         } else {
             format!("self.inner.{}({})", method.name, call_args)
         };
@@ -338,7 +347,7 @@ pub(crate) fn gen_instance_method_non_opaque(
         && method
             .params
             .iter()
-            .all(|p| !p.sanitized && generators::is_simple_non_opaque_param(&p.ty))
+            .all(|p| !p.sanitized && generators::is_simple_non_opaque_binding_param(p))
         && shared::is_delegatable_return(&method.return_type);
 
     let params_str = if params.is_empty() { String::new() } else { params };
@@ -358,7 +367,7 @@ pub(crate) fn gen_instance_method_non_opaque(
         );
 
         let wrapped_call = php_wrap_return(
-            &core_call,
+            &apply_return_newtype_unwrap(&core_call, &method.return_newtype_wrapper),
             &method.return_type,
             &typ.name,
             opaque_types,
@@ -384,7 +393,7 @@ pub(crate) fn gen_instance_method_non_opaque(
                 )
             } else {
                 let wrap = php_wrap_return(
-                    "result",
+                    &apply_return_newtype_unwrap("result", &method.return_newtype_wrapper),
                     &method.return_type,
                     &typ.name,
                     opaque_types,
@@ -532,7 +541,7 @@ pub(crate) fn gen_static_method(
                 format!("{core_call}.map(|val| AlefVariantName::alef_variant_name(&val)).map_err(alef_php_err)")
             } else {
                 let wrap = php_wrap_return(
-                    "val",
+                    &apply_return_newtype_unwrap("val", &method.return_newtype_wrapper),
                     &method.return_type,
                     &typ.name,
                     opaque_types,
@@ -553,7 +562,7 @@ pub(crate) fn gen_static_method(
             format!("AlefVariantName::alef_variant_name(&{core_call})")
         } else {
             php_wrap_return(
-                &core_call,
+                &apply_return_newtype_unwrap(&core_call, &method.return_newtype_wrapper),
                 &method.return_type,
                 &typ.name,
                 opaque_types,

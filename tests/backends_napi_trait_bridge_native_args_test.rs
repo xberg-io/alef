@@ -188,3 +188,83 @@ fn dts_plugin_bridge_emits_typed_interface_and_typed_register() {
         "register fn must type its callback param against the Greeter interface:\n{dts}"
     );
 }
+
+#[test]
+fn a_plugin_bridge_and_a_visitor_bridge_import_each_name_once() {
+    let visitor_trait = TypeDef {
+        name: "Visitor".to_string(),
+        rust_path: "test_lib::Visitor".to_string(),
+        is_trait: true,
+        methods: vec![MethodDef {
+            name: "visit_text".to_string(),
+            params: vec![make_param("ctx", TypeRef::Named("NodeContext".to_string()), true)],
+            return_type: TypeRef::Named("VisitResult".to_string()),
+            receiver: Some(ReceiverKind::RefMut),
+            has_default_impl: true,
+            ..Default::default()
+        }],
+        ..Default::default()
+    };
+    let mut api = greeter_api();
+    api.types.push(visitor_trait.clone());
+    api.types
+        .push(serde_struct("NodeContext", vec![make_field("tag", TypeRef::String)]));
+    api.enums.push(EnumDef {
+        name: "VisitResult".to_string(),
+        rust_path: "test_lib::VisitResult".to_string(),
+        variants: vec![EnumVariant {
+            name: "Continue".to_string(),
+            ..Default::default()
+        }],
+        ..Default::default()
+    });
+    let visitor_cfg = TraitBridgeConfig {
+        trait_name: "Visitor".to_string(),
+        type_alias: Some("VisitorHandle".to_string()),
+        bind_via: BridgeBinding::OptionsField,
+        context_type: Some("NodeContext".to_string()),
+        result_type: Some("VisitResult".to_string()),
+        ..Default::default()
+    };
+    let generate = |trait_def: &TypeDef, config: &TraitBridgeConfig| {
+        alef::backends::napi::trait_bridge::gen_trait_bridge(
+            trait_def,
+            config,
+            "test_lib",
+            "TestLibError",
+            "TestLibError::from({msg})",
+            &api,
+        )
+        .expect("bridge generation must succeed")
+    };
+    let bridges = [
+        generate(&greeter_trait(), &greeter_bridge_cfg()),
+        generate(&visitor_trait, &visitor_cfg),
+    ];
+
+    let imports: std::collections::BTreeSet<&String> = bridges.iter().flat_map(|bridge| &bridge.imports).collect();
+    let mut source: String = imports.iter().map(|import| format!("use {import};\n")).collect();
+    for bridge in &bridges {
+        source.push_str(&bridge.code);
+    }
+    let file = syn::parse_file(&source).expect("bridges must parse as one module");
+    let mut names = Vec::new();
+    for item in &file.items {
+        if let syn::Item::Use(import) = item {
+            imported_names(&import.tree, &mut names);
+        }
+    }
+    let unique: std::collections::BTreeSet<&String> = names.iter().collect();
+    assert_eq!(unique.len(), names.len(), "a name is imported twice: {names:?}");
+    assert!(names.iter().any(|name| name == "JsObjectValue"), "{names:?}");
+}
+
+fn imported_names(tree: &syn::UseTree, names: &mut Vec<String>) {
+    match tree {
+        syn::UseTree::Path(path) => imported_names(&path.tree, names),
+        syn::UseTree::Name(name) => names.push(name.ident.to_string()),
+        syn::UseTree::Rename(rename) => names.push(rename.rename.to_string()),
+        syn::UseTree::Group(group) => group.items.iter().for_each(|item| imported_names(item, names)),
+        syn::UseTree::Glob(_) => {}
+    }
+}

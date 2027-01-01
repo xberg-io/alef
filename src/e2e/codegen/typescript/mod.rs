@@ -224,7 +224,7 @@ impl E2eCodegen for TypeScriptCodegen {
         // mock_response/mock_responses (function-call tests that build their
         // own URLs against MOCK_SERVER_URL), or because a client_factory is
         // wired to point at the mock server's `/fixtures/<id>` prefix.
-        let any_needs_mock_server = calls.iter().any(Fixture::needs_mock_server);
+        let any_needs_mock_server = calls.iter().any(|f| super::fixture_uses_mock_server(f, e2e_config));
         let needs_global_setup = client_factory.is_some() || has_http_fixtures || any_needs_mock_server;
 
         files.push(GeneratedFile {

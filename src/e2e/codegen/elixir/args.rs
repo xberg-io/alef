@@ -5,7 +5,7 @@ use crate::e2e::escape::escape_elixir;
 use heck::ToSnakeCase;
 use std::collections::HashMap;
 
-use super::stubs::emit_test_backend;
+use super::stubs::{emit_typed_test_backend, extract_backend_name_from_input};
 use super::values::json_to_elixir;
 
 mod typed_struct;
@@ -224,12 +224,12 @@ fn push_mock_url_arg(
     } else if ctx.fixture.has_host_root_route() {
         let env_key = format!("MOCK_SERVER_{}", fixture_id.to_uppercase());
         setup_lines.push(format!(
-            "{} = System.get_env(\"{env_key}\") || (System.get_env(\"MOCK_SERVER_URL\") || \"\") <> \"/fixtures/{fixture_id}\"",
+            "{} = System.get_env(\"{env_key}\") || System.fetch_env!(\"MOCK_SERVER_URL\") <> \"/fixtures/{fixture_id}\"",
             arg.name,
         ));
     } else {
         setup_lines.push(format!(
-            "{} = (System.get_env(\"MOCK_SERVER_URL\") || \"\") <> \"/fixtures/{fixture_id}\"",
+            "{} = System.fetch_env!(\"MOCK_SERVER_URL\") <> \"/fixtures/{fixture_id}\"",
             arg.name,
         ));
     }
@@ -276,7 +276,7 @@ fn push_mock_url_list_arg(
     };
     let paths_literal = paths.join(", ");
     setup_lines.push(format!(
-        "{name}_base = System.get_env(\"{env_key}\") || ((System.get_env(\"MOCK_SERVER_URL\") || \"\") <> \"/fixtures/{fixture_id}\")"
+        "{name}_base = System.get_env(\"{env_key}\") || (System.fetch_env!(\"MOCK_SERVER_URL\") <> \"/fixtures/{fixture_id}\")"
     ));
     setup_lines.push(format!(
         "{name} = Enum.map([{paths_literal}], fn p -> if String.starts_with?(p, \"http\"), do: p, else: {name}_base <> p end)"
@@ -349,7 +349,14 @@ fn push_test_backend_arg(
         // Derive the NIF module from the test module path: the NIF module
         // follows the "{AppModule}.Native" convention used by the Elixir scaffold.
         let elixir_nif_module = format!("{}.Native", ctx.module_path);
-        let emission = emit_test_backend(trait_bridge, &methods, ctx.fixture, &elixir_nif_module, ctx.module_path);
+        let emission = emit_typed_test_backend(
+            trait_bridge,
+            &methods,
+            ctx.fixture,
+            (&elixir_nif_module, ctx.module_path),
+            ctx.type_defs,
+            ctx.enums,
+        );
         teardown_block.push_str(&emission.teardown_block);
 
         // Extract only the test-level setup part (after the marker).
@@ -375,6 +382,17 @@ fn push_test_backend_arg(
         if trait_bridge.register_fn.is_some() {
             let backend_name = extract_backend_name_from_input(&ctx.fixture.input, &ctx.fixture.id);
             parts.push(format!("\"{}\"", escape_elixir(&backend_name)));
+            // The bridge keeps a Rust default unless the registration names the method, so a
+            // defaulted method the fixture authors has to be named here to be called. ~keep
+            let authored: Vec<String> = methods
+                .iter()
+                .filter(|method| method.has_default_impl)
+                .filter(|method| crate::e2e::codegen::stub_returns::authored(ctx.fixture, &method.name).is_some())
+                .map(|method| format!("\"{}\"", method.name))
+                .collect();
+            if !authored.is_empty() {
+                parts.push(format!("[{}]", authored.join(", ")));
+            }
         }
         return;
     }
@@ -653,7 +671,7 @@ fn push_options_struct_literal(
         let env_key = crate::e2e::codegen::mock_url_env_key(fixture_id);
         let base_var = format!("{}_mock_base_url", arg.name);
         setup_lines.push(format!(
-            "{base_var} = System.get_env(\"{env_key}\") || \"#{{System.get_env(\"MOCK_SERVER_URL\")}}/fixtures/{fixture_id}\""
+            "{base_var} = System.get_env(\"{env_key}\") || \"#{{System.fetch_env!(\"MOCK_SERVER_URL\")}}/fixtures/{fixture_id}\""
         ));
         let docs_files = ctx.fixture.docs_files_for_arg(&arg.field);
         let render_ctx = TypedRenderContext {
@@ -714,7 +732,7 @@ fn try_push_element_type_array(
             let value_var = format!("{}_value", arg.name);
             let formatted = json_to_elixir(v);
             setup_lines.push(format!(
-                "{base_var} = System.get_env(\"{env_key}\") || \"#{{System.get_env(\"MOCK_SERVER_URL\")}}/fixtures/{fixture_id}\""
+                "{base_var} = System.get_env(\"{env_key}\") || \"#{{System.fetch_env!(\"MOCK_SERVER_URL\")}}/fixtures/{fixture_id}\""
             ));
             setup_lines.push(format!(
                 "{json_var} = Jason.encode!({formatted}) |> String.replace(\"{}\", {base_var})",
@@ -882,29 +900,4 @@ fn emit_tagged_enum_array(
         elements.push(format!("{{{variant_atom}, %{{{map_body}}}}}"));
     }
     format!("[{}]", elements.join(", "))
-}
-
-/// Extract the backend name from fixture input for register_fn traits.
-///
-/// Looks for a "name" field at the root or nested one level deep,
-/// then falls back to the first string value encountered, then to the fallback.
-fn extract_backend_name_from_input(input: &serde_json::Value, fallback: &str) -> String {
-    if let Some(obj) = input.as_object() {
-        if let Some(s) = obj.get("name").and_then(|v| v.as_str()) {
-            return s.to_string();
-        }
-        for v in obj.values() {
-            if let Some(inner) = v.as_object()
-                && let Some(s) = inner.get("name").and_then(|v| v.as_str())
-            {
-                return s.to_string();
-            }
-        }
-        for v in obj.values() {
-            if let Some(s) = v.as_str() {
-                return s.to_string();
-            }
-        }
-    }
-    fallback.to_string()
 }

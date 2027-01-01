@@ -2,6 +2,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 mod maintenance;
+pub(crate) mod outputs_record;
 mod ownership;
 mod toml_merge;
 

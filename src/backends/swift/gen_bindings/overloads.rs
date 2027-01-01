@@ -234,6 +234,7 @@ pub(super) fn emit_from_json_forwarders(
     mapper: &SwiftMapper,
     exclude_fields: &std::collections::HashSet<String>,
     return_types: super::client::ClientReturnTypes<'_>,
+    rust_validated: &std::collections::HashSet<String>,
     out: &mut String,
 ) {
     use heck::AsSnakeCase;
@@ -292,6 +293,7 @@ pub(super) fn emit_from_json_forwarders(
                 crate::alef_context! {
                     function_name => &swift_name,
                     type_name => type_name,
+                    validated => rust_validated.contains(type_name),
                 },
             ));
         } else {
@@ -321,6 +323,7 @@ pub(super) fn emit_from_json_forwarders(
                 crate::alef_context! {
                     function_name => &swift_name,
                     type_name => enum_name,
+                    validated => rust_validated.contains(enum_name),
                 },
             ));
         } else {
@@ -601,6 +604,7 @@ mod tests {
             &mapper,
             &exclude_fields,
             super::super::client::ClientReturnTypes::new(&known_dto_names, &std::collections::HashSet::new()),
+            &Default::default(),
             &mut out,
         );
 
@@ -651,6 +655,7 @@ mod tests {
                 &std::collections::HashSet::new(),
                 &std::collections::HashSet::new(),
             ),
+            &Default::default(),
             &mut out,
         );
 

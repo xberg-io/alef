@@ -220,7 +220,7 @@ pub(super) fn render_test_case(
         errors,
         functions,
     );
-    for step in fixture.follow_up_fixtures() {
+    for (index, step) in fixture.follow_up_fixtures().enumerate() {
         let mut body = String::new();
         render_call(
             &mut body,
@@ -254,7 +254,7 @@ pub(super) fn render_test_case(
         );
         // ~keep An anonymous function gives the step its own variables, inside the same test.
         let _ = writeln!(out, "      (fn ->");
-        for line in body.lines() {
+        for line in super::stubs::name_step_stubs(&body, fixture, index + 1).lines() {
             let indent = if line.is_empty() { "" } else { "  " };
             let _ = writeln!(out, "{indent}{line}");
         }
@@ -642,10 +642,10 @@ fn render_call(
             let base_url_expr = if fixture.has_host_root_route() {
                 let env_key = format!("MOCK_SERVER_{}", fixture_id.to_uppercase());
                 format!(
-                    "(System.get_env(\"{env_key}\") || (System.get_env(\"MOCK_SERVER_URL\") || \"\") <> \"/fixtures/{fixture_id}\")"
+                    "(System.get_env(\"{env_key}\") || System.fetch_env!(\"MOCK_SERVER_URL\") <> \"/fixtures/{fixture_id}\")"
                 )
             } else {
-                format!("(System.get_env(\"MOCK_SERVER_URL\") || \"\") <> \"/fixtures/{fixture_id}\"")
+                format!("System.fetch_env!(\"MOCK_SERVER_URL\") <> \"/fixtures/{fixture_id}\"")
             };
             if let Some(setup) = super::client_options::render(
                 fixture,
@@ -700,10 +700,10 @@ fn render_call(
             let mock_url_expr = if fixture.has_host_root_route() {
                 let env_key = format!("MOCK_SERVER_{}", fixture_id.to_uppercase());
                 format!(
-                    "System.get_env(\"{env_key}\") || (System.get_env(\"MOCK_SERVER_URL\") || \"\") <> \"/fixtures/{fixture_id}\""
+                    "System.get_env(\"{env_key}\") || System.fetch_env!(\"MOCK_SERVER_URL\") <> \"/fixtures/{fixture_id}\""
                 )
             } else {
-                format!("(System.get_env(\"MOCK_SERVER_URL\") || \"\") <> \"/fixtures/{fixture_id}\"")
+                format!("System.fetch_env!(\"MOCK_SERVER_URL\") <> \"/fixtures/{fixture_id}\"")
             };
             let _ = writeln!(out, "      api_key_val = System.get_env(\"{api_key_var}\")");
             let _ = writeln!(
@@ -741,10 +741,10 @@ fn render_call(
             let base_url_expr = if fixture.has_host_root_route() {
                 let env_key = format!("MOCK_SERVER_{}", fixture_id.to_uppercase());
                 format!(
-                    "(System.get_env(\"{env_key}\") || (System.get_env(\"MOCK_SERVER_URL\") || \"\") <> \"/fixtures/{fixture_id}\")"
+                    "(System.get_env(\"{env_key}\") || System.fetch_env!(\"MOCK_SERVER_URL\") <> \"/fixtures/{fixture_id}\")"
                 )
             } else {
-                format!("(System.get_env(\"MOCK_SERVER_URL\") || \"\") <> \"/fixtures/{fixture_id}\"")
+                format!("System.fetch_env!(\"MOCK_SERVER_URL\") <> \"/fixtures/{fixture_id}\"")
             };
             if let Some(setup) = super::client_options::render(
                 fixture,

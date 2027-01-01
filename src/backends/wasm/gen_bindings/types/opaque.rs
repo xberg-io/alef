@@ -201,7 +201,7 @@ fn gen_opaque_method(
     let locked_inner = if throws_when_busy {
         "alef_wasm_lock(&self.inner)?"
     } else {
-        "self.inner.lock().unwrap()"
+        "self.inner.lock().unwrap_or_else(std::sync::PoisonError::into_inner)"
     };
 
     let mut refuses_arguments = false;

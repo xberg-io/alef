@@ -49,6 +49,7 @@ pub(super) fn render_in_session(
                 .and_then(|value| value.alias.as_deref())
         })
         .unwrap_or("pkg");
+    let default_module = config.go_module();
     let module = override_config
         .and_then(|value| value.module.as_deref())
         .or_else(|| {
@@ -59,7 +60,8 @@ pub(super) fn render_in_session(
                 .and_then(|value| value.module.as_deref())
         })
         .or_else(|| config.go.as_ref().and_then(|value| value.module.as_deref()))
-        .unwrap_or(&call.module);
+        .or_else(|| Some(call.module.as_str()).filter(|module| !module.is_empty()))
+        .unwrap_or(&default_module);
     let reserved_type_names: std::collections::HashSet<String> = type_defs
         .iter()
         .filter(|value| !value.is_trait)
@@ -69,6 +71,8 @@ pub(super) fn render_in_session(
     let base_function = override_config
         .and_then(|value| value.function.as_deref())
         .unwrap_or(&call.function);
+    let bridge_function_name = super::test_function::go_bridge_function_name(config, base_function);
+    let base_function = bridge_function_name.as_deref().unwrap_or(base_function);
     let function_name = go_free_function_name(base_function, &reserved_type_names);
     let data_enum_names: std::collections::HashSet<&str> = enums
         .iter()

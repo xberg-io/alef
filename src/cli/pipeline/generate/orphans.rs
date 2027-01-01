@@ -577,6 +577,22 @@ pub fn collect_alef_headered_paths(root: &std::path::Path) -> std::collections::
     paths
 }
 
+/// The alef files under `roots` whose `alef:hash:` their content does not match. Taken before a
+/// run writes anything and handed to [`finalize_hashes_sweeping`]: unless the run emits such a
+/// file, it keeps the mismatch, because re-stamping it would certify a hand edit as alef's output.
+/// Taking it later would also catch the files the run's own formatters rewrote.
+pub fn edited_since_stamped(roots: &[PathBuf]) -> std::collections::HashSet<PathBuf> {
+    let found = roots.iter().flat_map(|root| collect_alef_headered_paths(root));
+    found
+        .filter(|path| {
+            std::fs::read_to_string(path).is_ok_and(|content| {
+                crate::core::hash::extract_hash(&content)
+                    .is_some_and(|stamped| stamped != crate::core::hash::compute_file_hash(&content))
+            })
+        })
+        .collect()
+}
+
 fn path_is_alef_owned(path: &Path) -> bool {
     std::fs::read_to_string(path).is_ok_and(|content| content_is_alef_owned(&content))
 }
@@ -598,7 +614,9 @@ fn path_is_alef_owned(path: &Path) -> bool {
 /// a false orphan silently removes a public API from a generated tree nobody reads by hand. Only a
 /// positive assertion from the producer -- the generator recording that it no longer emits a path
 /// -- can separate "dropped" from "failed to emit", and that record does not exist yet. Until it
-/// does, this surface reports and a human decides. ~keep
+/// does, this surface reports and a human decides. `alef all` separately removes the files the
+/// committed output record lists and nothing produces any more (ADR 0042); this sweep never
+/// deletes on a disk scan alone. ~keep
 fn report_disk_scan_candidates(root: &Path, candidates: &[PathBuf]) {
     // ~keep The claim is "absent from this run's recorded output", not "was not emitted". Those
     // differ: `keep` is the backends' own bookkeeping, and the check two screens up warns that
@@ -607,8 +625,8 @@ fn report_disk_scan_candidates(root: &Path, candidates: &[PathBuf]) {
     // named files the very same run had written. The body already lists non-emission as only one
     // of three explanations; the headline should not assert the one it cannot distinguish.
     tracing::warn!(
-        "{} alef-marked, git-tracked file(s) under {} are not in this run's recorded output. NOT \
-         deleted -- absence from that record does not prove an orphan (the emitter may have \
+        "{} alef-marked, git-tracked file(s) under {} are not in this run's recorded output. Not \
+         deleted by this sweep -- absence from that record does not prove an orphan (the emitter may have \
          stopped emitting it, failed to emit it, emit it only when absent, or not recorded it). \
          Review each and remove by hand if genuinely stale:",
         candidates.len(),

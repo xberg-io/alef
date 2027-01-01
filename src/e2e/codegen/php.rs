@@ -160,7 +160,12 @@ impl E2eCodegen for PhpCodegen {
                     .as_deref()
                     .and_then(crate::core::config::derive_repo_org)
                     .unwrap_or_else(|| config.name.clone());
-                let mut pkg_module = call.module.replace('_', "-");
+                let module = if call.module.is_empty() {
+                    &config.name
+                } else {
+                    &call.module
+                };
+                let mut pkg_module = module.replace('_', "-");
                 // Strip Rust FFI crate suffix for Packagist package naming convention.
                 if pkg_module.ends_with("-rs") {
                     pkg_module = pkg_module[..pkg_module.len() - 3].to_string();
@@ -239,7 +244,9 @@ impl E2eCodegen for PhpCodegen {
         // Check if any fixture needs a mock HTTP server (either http-shape or
         // demo-client mock_response-shape) so bootstrap.php spawns it.
         let every_call = super::follow_up::every_call(groups.iter().flat_map(|g| g.fixtures.iter()));
-        let has_mock_server_fixtures = every_call.iter().any(|f| f.needs_mock_server());
+        let has_mock_server_fixtures = every_call
+            .iter()
+            .any(|f| super::fixture_uses_mock_server(f, e2e_config));
 
         // Check if any fixture uses HTTP server-pattern (has http field and harness config).
         let has_http_server_fixtures = groups.iter().flat_map(|g| g.fixtures.iter()).any(|f| f.http.is_some());
@@ -278,13 +285,7 @@ impl E2eCodegen for PhpCodegen {
         });
 
         // Generate run_tests.php that loads the extension and invokes phpunit.
-        // The Cargo package name shown in the build hint mirrors the same default the
-        // scaffold uses for the crate itself (`{core_crate_dir}-php`) when no explicit
-        // `cargo_crate_name` override is configured. ~keep
-        let cargo_package_name = config
-            .php_cargo_crate_name()
-            .map(str::to_string)
-            .unwrap_or_else(|| format!("{}-php", config.core_crate_dir()));
+        let cargo_package_name = config.php_native_crate_name();
         // The binding crate's root, so the harness can also look in a crate-local `target/`.
         // A php extension crate is routinely excluded from the workspace (ext-php-rs links
         // against libphp, which a `cargo build` at the root must not be forced into), and an

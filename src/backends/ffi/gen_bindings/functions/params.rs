@@ -189,6 +189,51 @@ fn render_newtype_core_type(
     }
 }
 
+/// The turbofish for decoding a map's JSON text. An `AHashMap` is decoded as a `HashMap`, which the
+/// call collects, so the binding crate needs neither `ahash` nor its `serde` feature.
+fn decoded_map_hint(param: &ParamDef, key: &TypeRef, value: &TypeRef, core_import: &str) -> String {
+    let collection = if param.map_is_btree && !param.map_is_ahash {
+        "BTreeMap"
+    } else {
+        "HashMap"
+    };
+    let key = if param.map_key_is_cow {
+        "std::borrow::Cow<'static, str>".to_string()
+    } else {
+        type_ref_to_rust_type(key, core_import)
+    };
+    let value = type_ref_to_rust_type(value, core_import);
+    format!("::<std::collections::{collection}<{key}, {value}>>")
+}
+
+/// The argument a map decoded into `rs` passes to the core. Writes through `&mut` stay in `rs`.
+pub(in crate::backends::ffi::gen_bindings) fn map_call_arg(param: &ParamDef, rs: &str, has_newtype: bool) -> String {
+    let collects = param.map_is_ahash && !has_newtype;
+    if param.optional {
+        let map = if collects {
+            format!("{rs}.map(|m| m.into_iter().collect())")
+        } else {
+            format!("{{ {rs} }}")
+        };
+        return match (param.is_ref, param.is_mut) {
+            (_, true) => format!("{map}.as_mut()"),
+            (true, false) => format!("{map}.as_ref()"),
+            _ if collects => map,
+            _ => rs.to_string(),
+        };
+    }
+    let map = if collects {
+        format!("{rs}.into_iter().collect()")
+    } else {
+        rs.to_string()
+    };
+    match (param.is_ref, param.is_mut) {
+        (_, true) => format!("&mut {map}"),
+        (true, false) => format!("&{map}"),
+        _ => map,
+    }
+}
+
 pub(in crate::backends::ffi::gen_bindings) fn gen_param_conversion_with_enums(
     param: &ParamDef,
     conversion: &ParamConversionContext<'_>,
@@ -354,18 +399,7 @@ pub(in crate::backends::ffi::gen_bindings) fn gen_param_conversion_with_enums(
                     TypeRef::Vec(_) => {
                         format!("::<{}>", type_ref_to_rust_type(&param.ty, core_import))
                     }
-                    TypeRef::Map(_, val_ty) if param.map_is_ahash => {
-                        let val_rust = type_ref_to_rust_type(val_ty, core_import);
-                        let key_rust = if param.map_key_is_cow {
-                            "std::borrow::Cow<'static, str>".to_string()
-                        } else {
-                            "String".to_string()
-                        };
-                        format!("::<ahash::AHashMap<{key_rust}, {val_rust}>>")
-                    }
-                    TypeRef::Map(_, _) => {
-                        format!("::<{}>", type_ref_to_rust_type(&param.ty, core_import))
-                    }
+                    TypeRef::Map(key, value) => decoded_map_hint(param, key, value, core_import),
                     _ => String::new(),
                 };
                 out.push(' ');
@@ -503,18 +537,7 @@ pub(in crate::backends::ffi::gen_bindings) fn gen_param_conversion_with_enums(
                     TypeRef::Vec(_) => {
                         format!("::<{}>", type_ref_to_rust_type(&param.ty, core_import))
                     }
-                    TypeRef::Map(_, val_ty) if param.map_is_ahash => {
-                        let val_rust = type_ref_to_rust_type(val_ty, core_import);
-                        let key_rust = if param.map_key_is_cow {
-                            "std::borrow::Cow<'static, str>".to_string()
-                        } else {
-                            "String".to_string()
-                        };
-                        format!("::<ahash::AHashMap<{key_rust}, {val_rust}>>")
-                    }
-                    TypeRef::Map(_, _) => {
-                        format!("::<{}>", type_ref_to_rust_type(&param.ty, core_import))
-                    }
+                    TypeRef::Map(key, value) => decoded_map_hint(param, key, value, core_import),
                     _ => String::new(),
                 };
                 out.push_str(&crate::backends::ffi::template_env::render(

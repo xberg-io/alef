@@ -163,7 +163,7 @@ impl E2eCodegen for JavaCodegen {
         let needs_mock_server = groups
             .iter()
             .flat_map(|g| g.fixtures.iter())
-            .any(|f| f.needs_mock_server());
+            .any(|f| crate::e2e::codegen::fixture_uses_mock_server(f, e2e_config));
 
         // Generate test files per category. Path mirrors the configured Java
         // package — `dev.myorg` becomes `dev/myorg`, etc. — so the package
@@ -367,6 +367,7 @@ impl E2eCodegen for JavaCodegen {
 }
 
 mod args;
+pub(in crate::e2e::codegen) use args::bridge_stub;
 mod assertion_mock_capture;
 mod assertion_wildcard;
 mod assertions;
@@ -376,6 +377,7 @@ mod http;
 mod payload_union_gate;
 mod project;
 mod snippet;
+mod stub_literals;
 mod stubs;
 mod test_file;
 mod test_method;

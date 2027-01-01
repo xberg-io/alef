@@ -115,9 +115,8 @@ pub fn package_php(
 ) -> Result<PackageArtifact> {
     let ext_name = config.php_extension_name();
 
-    let cargo_lib_stem = crate::publish::crate_name_from_output(config, crate::core::config::extras::Language::Php)
-        .map(|n| n.replace('-', "_"))
-        .unwrap_or_else(|| ext_name.clone());
+    // Cargo names the library after the crate, not after the extension. ~keep
+    let cargo_lib_stem = config.php_native_crate_name().replace('-', "_");
 
     let archive_name = pie_archive_name(&ext_name, version, target, options)?;
     let archive_path = output_dir.join(&archive_name);
@@ -130,16 +129,28 @@ pub fn package_php(
 
     if target.os == Os::Windows {
         let cargo_dll_name = format!("{cargo_lib_stem}.dll");
-        let dll_src =
-            super::find_built_artifact(workspace_root, target, &cargo_dll_name, super::BuildProfile::Release)?;
+        let dll_src = crate::publish::package::find_binding_artifact(
+            config,
+            crate::core::config::extras::Language::Php,
+            workspace_root,
+            target,
+            &cargo_dll_name,
+            crate::publish::package::BuildProfile::Release,
+        )?;
         let staged_name = format!("{ext_name}.dll");
         fs::copy(&dll_src, staging.join(&staged_name))?;
         crate::scaffold::license::stage(config, workspace_root, &staging)?;
         create_zip(&staging, &archive_path)?;
     } else {
         let cargo_lib_file = target.shared_lib_name(&cargo_lib_stem);
-        let lib_src =
-            super::find_built_artifact(workspace_root, target, &cargo_lib_file, super::BuildProfile::Release)?;
+        let lib_src = crate::publish::package::find_binding_artifact(
+            config,
+            crate::core::config::extras::Language::Php,
+            workspace_root,
+            target,
+            &cargo_lib_file,
+            crate::publish::package::BuildProfile::Release,
+        )?;
         let staged_name = format!("{ext_name}.so");
         fs::copy(&lib_src, staging.join(&staged_name))?;
         crate::scaffold::license::stage(config, workspace_root, &staging)?;
@@ -465,7 +476,7 @@ sources = ["src/lib.rs"]
         let target = RustTarget::parse("x86_64-unknown-linux-gnu").unwrap();
         let release_dir = workspace.join("target/x86_64-unknown-linux-gnu/release");
         fs::create_dir_all(&release_dir).unwrap();
-        fs::write(release_dir.join("libdemo_render.so"), b"ELF fake so content").unwrap();
+        fs::write(release_dir.join("libdemo_render_php.so"), b"ELF fake so content").unwrap();
 
         let config = make_config("demo-render");
         let opts = nts_options("8.4");
@@ -507,7 +518,11 @@ sources = ["src/lib.rs"]
         let target = RustTarget::parse("aarch64-apple-darwin").unwrap();
         let release_dir = workspace.join("target/aarch64-apple-darwin/release");
         fs::create_dir_all(&release_dir).unwrap();
-        fs::write(release_dir.join("libdemo_render.dylib"), b"Mach-O fake dylib content").unwrap();
+        fs::write(
+            release_dir.join("libdemo_render_php.dylib"),
+            b"Mach-O fake dylib content",
+        )
+        .unwrap();
 
         let config = make_config("demo-render");
         let opts = nts_options("8.4");

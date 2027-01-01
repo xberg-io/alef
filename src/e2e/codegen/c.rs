@@ -268,7 +268,7 @@ impl E2eCodegen for CCodegen {
         let needs_mock_server = active_groups
             .iter()
             .flat_map(|(_, fixtures)| fixtures.iter())
-            .any(|f| f.needs_mock_server() || f.follow_up_fixtures().any(|step| step.needs_mock_server()));
+            .any(|f| super::fixture_uses_mock_server(f, e2e_config));
         files.push(GeneratedFile {
             path: output_base.join("Makefile"),
             content: render_makefile(
@@ -1182,6 +1182,7 @@ mod snippet_regressions;
 #[cfg(test)]
 mod std_arg_tests;
 mod streaming;
+mod test_backend;
 mod test_function;
 mod trait_bridge_registry_identity;
 #[cfg(test)]
@@ -1420,13 +1421,12 @@ fn render_test_file(
 
     let render_call = call_renderer(result_var, e2e_config, lang, config, type_defs, enums, errors, ir);
 
-    for (i, fixture) in fixtures.iter().enumerate() {
-        render_call(&mut out, fixture)?;
-        follow_up::append(&mut out, fixture, &render_call)?;
-        if i + 1 < fixtures.len() {
-            let _ = writeln!(out);
-        }
-    }
+    test_backend::Stubs::new(e2e_config, config, type_defs, enums).render_tests(
+        &mut out,
+        includes_offset,
+        fixtures,
+        &render_call,
+    )?;
 
     append_file_helpers(&mut out, includes_offset);
 

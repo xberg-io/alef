@@ -58,9 +58,17 @@ private func marshal_ok_result<T: Encodable>(_ value: T) -> String {
     return "{\"ok\": null}"
 }
 
-private func marshal_encode_excluded<T: Encodable>(_ value: T) throws -> Data {
-    let encoder = JSONEncoder()
-    return try encoder.encode(value)
+private func marshal_ok_json(_ json: String) -> String {
+    return "{\"ok\": \(json)}"
+}
+
+private func marshal_json<T: Encodable>(_ value: T) throws -> String {
+    return String(decoding: try JSONEncoder().encode(value), as: UTF8.self)
+}
+
+private func marshal_duration(_ value: TimeInterval) -> String {
+    let seconds = value.rounded(.down)
+    return "{\"secs\": \(UInt64(seconds)), \"nanos\": \(UInt32((value - seconds) * 1_000_000_000))}"
 }
 
 private func marshal_error_result(_ error: any Error) -> String {

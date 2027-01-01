@@ -27,7 +27,7 @@ RSpec.describe '{{ category }}' do
 {% endif %}
 {% if has_http %}
 
-  let(:mock_server_url) { ENV.fetch('MOCK_SERVER_URL', 'http://localhost:8080') }
+  let(:mock_server_url) { ENV.fetch('MOCK_SERVER_URL') }
 {% endif %}
 {% if mock_capture_helper %}
 

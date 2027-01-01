@@ -4,9 +4,6 @@ impl From<{{ binding_name }}> for {{ core_path }} {
 {% for arm in arms -%}
 {{ arm }}{% endfor -%}
 {% if catch_all %}{{ catch_all }}{% endif -%}
-{% if gated_off %}            #[cfg({{ gated_off }})]
-            _ => panic!("this binding was built without the feature that provides the requested `{{ core_path }}` variant"),
-{% endif -%}
         }
     }
 }

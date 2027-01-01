@@ -18,7 +18,7 @@ fn renders_the_exact_text_for_a_total_equals_assertion() {
     assert!(try_render_mock_capture_assertion(&mut out, &assertion));
     assert_eq!(
         out,
-        "      assert alef_mock_request_count((System.get_env(\"MOCK_SERVER_URL\") || \"http://localhost:8080\"), \"/__alef/requests/total?prefix=\") == 3\n"
+        "      assert alef_mock_request_count(System.fetch_env!(\"MOCK_SERVER_URL\"), \"/__alef/requests/total?prefix=\") == 3\n"
     );
 }
 
@@ -34,7 +34,7 @@ fn renders_the_exact_text_for_a_method_and_path_key_greater_than_or_equal_assert
     assert!(try_render_mock_capture_assertion(&mut out, &assertion));
     assert_eq!(
         out,
-        "      assert alef_mock_request_count((System.get_env(\"MOCK_SERVER_URL\") || \"http://localhost:8080\"), \"/__alef/requests/one?key=POST%20%2Fv1%2Fchat\") >= 2\n"
+        "      assert alef_mock_request_count(System.fetch_env!(\"MOCK_SERVER_URL\"), \"/__alef/requests/one?key=POST%20%2Fv1%2Fchat\") >= 2\n"
     );
 }
 

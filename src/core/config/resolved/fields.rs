@@ -160,7 +160,12 @@ impl ResolvedCrateConfig {
     /// Returns `None` if the file cannot be read or the version cannot be found.
     /// Checks `[workspace.package] version` first, then `[package] version`.
     pub fn resolved_version(&self) -> Option<String> {
-        let content = std::fs::read_to_string(&self.version_from).ok()?;
+        let path = match &self.workspace_root {
+            // `join` keeps an absolute `version_from` as it is.
+            Some(root) => root.join(&self.version_from),
+            None => std::path::PathBuf::from(&self.version_from),
+        };
+        let content = std::fs::read_to_string(path).ok()?;
         let value: toml::Value = toml::from_str(&content).ok()?;
         if let Some(v) = value
             .get("workspace")
@@ -335,5 +340,15 @@ path_mappings = { "foo::bar" = "baz::qux", "foo" = "zzz" }
         assert_eq!(r.rewrite_path("foo::bar::Struct"), "baz::qux::Struct");
         assert_eq!(r.rewrite_path("foo::Other"), "zzz::Other");
         assert_eq!(r.rewrite_path("unrelated"), "unrelated");
+    }
+
+    #[test]
+    fn resolved_version_reads_a_relative_version_from_under_the_workspace_root() {
+        let root = tempfile::tempdir().expect("tempdir");
+        std::fs::write(root.path().join("Version.toml"), "[package]\nversion = \"7.8.9\"\n").expect("writes");
+        let mut config = minimal();
+        config.version_from = "Version.toml".to_string();
+        config.workspace_root = Some(root.path().to_path_buf());
+        assert_eq!(config.resolved_version().as_deref(), Some("7.8.9"));
     }
 }

@@ -2,7 +2,7 @@ mod dispatch;
 mod helpers;
 mod orchestration;
 mod registration;
-mod registration_surface;
+pub(crate) mod registration_surface;
 mod wrapper;
 
 #[cfg(test)]

@@ -65,7 +65,7 @@ fn a_flattened_map_is_an_any_property_in_kotlin() {
         source.contains(
             "    @get:com.fasterxml.jackson.annotation.JsonAnyGetter\n\
              \x20\x20\x20\x20@param:com.fasterxml.jackson.annotation.JsonAnySetter\n\
-             \x20\x20\x20\x20val extensions: Map<String, Any>? = null"
+             \x20\x20\x20\x20val extensions: Map<String, Any> = emptyMap()"
         ),
         "{source}"
     );
@@ -121,5 +121,8 @@ val problem = mapper.readValue(wire, Problem::class.java)
 check(problem.extensions == mapOf("trace" to "abc")) { problem.toString() }
 check(mapper.readTree(mapper.writeValueAsString(problem)) == mapper.readTree(wire))
 check(mapper.writeValueAsString(Problem(title = "t")) == """{"title":"t"}""")
+val bare = mapper.readValue("""{"title":"t"}""", Problem::class.java)
+check(bare.extensions == emptyMap<String, Any>()) { bare.toString() }
+check(bare == Problem(title = "t")) { bare.toString() }
 println("flattened map round trip passed")
 "#;

@@ -8,7 +8,10 @@ mod returns;
 mod unimplemented;
 
 pub(crate) use analysis::api_has_maps;
-pub use analysis::{can_auto_delegate_function_with_named_let_bindings, has_named_params, is_simple_non_opaque_param};
+pub use analysis::{
+    can_auto_delegate_function_with_named_let_bindings, has_named_params, is_simple_non_opaque_binding_param,
+    is_simple_non_opaque_param,
+};
 pub use async_body::{gen_async_body, gen_async_body_with_error_type};
 pub(crate) use call_args::{
     apply_param_newtype_argument, decoded_map_argument, map_argument, map_values_argument, named_map_argument,
@@ -17,9 +20,10 @@ pub(crate) use call_args::{
 pub use call_args::{
     core_bytes_from_owned, gen_call_args, gen_call_args_cfg, gen_call_args_no_promote, gen_call_args_vec,
     gen_call_args_with_let_bindings, gen_call_args_with_let_bindings_json_str,
-    gen_call_args_with_let_bindings_json_str_cast_vec, gen_call_args_with_let_bindings_json_str_vec,
-    gen_call_args_with_let_bindings_mutex, gen_call_args_with_let_bindings_mutex_json_str,
-    gen_call_args_with_let_bindings_mutex_no_promote, gen_call_args_with_let_bindings_no_promote,
+    gen_call_args_with_let_bindings_json_str_cast_vec, gen_call_args_with_let_bindings_json_str_no_promote,
+    gen_call_args_with_let_bindings_json_str_vec, gen_call_args_with_let_bindings_mutex,
+    gen_call_args_with_let_bindings_mutex_json_str, gen_call_args_with_let_bindings_mutex_no_promote,
+    gen_call_args_with_let_bindings_no_promote,
 };
 pub(crate) use error_conversion::resolve_err_conv;
 pub(in crate::codegen::generators) use let_bindings::{gen_named_let_bindings, gen_named_let_bindings_by_ref};

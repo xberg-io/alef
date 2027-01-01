@@ -50,6 +50,12 @@ pub(in crate::backends::magnus::gen_bindings) fn gen_function(
     // Refusing a busy argument is a `?`, so the wrapper returns a `Result`.
     let force_result_for_deser =
         force_result_for_deser || (refuses_busy && func.error_type.is_none() && !func.is_async && !variadic);
+    let require = crate::backends::magnus::gen_bindings::required_params::require_promoted(
+        &func.params,
+        |p| matches!(&p.ty, TypeRef::Named(name) if !opaque_types.contains(name.as_str())),
+    );
+    let force_result_for_deser =
+        force_result_for_deser || (!require.is_empty() && func.error_type.is_none() && !func.is_async);
     let has_error = func.error_type.is_some() || func.is_async || variadic || force_result_for_deser;
     let return_annotation = mapper.wrap_return(&return_type, has_error);
 
@@ -147,6 +153,10 @@ pub(in crate::backends::magnus::gen_bindings) fn gen_function(
         String::new()
     };
 
+    if (can_delegate || serde_recoverable || needs_vec_named_let_binding) && !require.is_empty() {
+        deser_lines.insert(0, require.trim_end().to_string());
+    }
+
     let deser_preamble = if deser_lines.is_empty() {
         String::new()
     } else {
@@ -155,9 +165,9 @@ pub(in crate::backends::magnus::gen_bindings) fn gen_function(
 
     let body = if can_delegate || serde_recoverable || needs_vec_named_let_binding {
         let call_args = if serde_recoverable || needs_vec_named_let_binding {
-            generators::gen_call_args_with_let_bindings_json_str(&func.params, opaque_types)
+            generators::gen_call_args_with_let_bindings_json_str_no_promote(&func.params, opaque_types)
         } else {
-            generators::gen_call_args(&func.params, opaque_types)
+            generators::gen_call_args_no_promote(&func.params, opaque_types)
         };
         let core_fn_path = {
             let path = func.rust_path.replace('-', "_");
@@ -197,7 +207,7 @@ pub(in crate::backends::magnus::gen_bindings) fn gen_function(
         if func.is_async {
             let wrap = super::super::method_result_wrap::function_bytes_result(func, "result").unwrap_or_else(|| {
                 generators::wrap_return_with_mutex_mapped(
-                    "result",
+                    &generators::binding_helpers::apply_return_newtype_unwrap("result", &func.return_newtype_wrapper),
                     &func.return_type,
                     "",
                     opaque_types,
@@ -230,7 +240,7 @@ pub(in crate::backends::magnus::gen_bindings) fn gen_function(
         } else if func.error_type.is_some() {
             let wrap = super::super::method_result_wrap::function_bytes_result(func, "result").unwrap_or_else(|| {
                 generators::wrap_return_with_mutex_mapped(
-                    "result",
+                    &generators::binding_helpers::apply_return_newtype_unwrap("result", &func.return_newtype_wrapper),
                     &func.return_type,
                     "",
                     opaque_types,
@@ -252,7 +262,10 @@ pub(in crate::backends::magnus::gen_bindings) fn gen_function(
             let inner = super::super::method_result_wrap::function_bytes_result(func, &format!("({core_call})"))
                 .unwrap_or_else(|| {
                     generators::wrap_return_with_mutex_mapped(
-                        &core_call,
+                        &generators::binding_helpers::apply_return_newtype_unwrap(
+                            &core_call,
+                            &func.return_newtype_wrapper,
+                        ),
                         &func.return_type,
                         "",
                         opaque_types,
@@ -273,7 +286,10 @@ pub(in crate::backends::magnus::gen_bindings) fn gen_function(
             super::super::method_result_wrap::function_bytes_result(func, &format!("({core_call})")).unwrap_or_else(
                 || {
                     generators::wrap_return_with_mutex_mapped(
-                        &core_call,
+                        &generators::binding_helpers::apply_return_newtype_unwrap(
+                            &core_call,
+                            &func.return_newtype_wrapper,
+                        ),
                         &func.return_type,
                         "",
                         opaque_types,

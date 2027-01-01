@@ -59,9 +59,7 @@ const DART_RESTRICTED_HEADERS: &[&str] = &["content-length", "host", "transfer-e
 
 fn emit_request_headers(out: &mut String, ctx: &client::CallCtx<'_>) {
     // Request headers: skip dart:io restricted headers and content-type, already handled.
-    let mut header_pairs: Vec<(&String, &String)> = ctx.headers.iter().collect();
-    header_pairs.sort_by_key(|(k, _)| k.as_str());
-    for (name, value) in &header_pairs {
+    for (name, value) in &client::headers_with_cookies(ctx.headers, ctx.cookies) {
         if DART_RESTRICTED_HEADERS.contains(&name.to_lowercase().as_str()) {
             continue;
         }
@@ -71,15 +69,6 @@ fn emit_request_headers(out: &mut String, ctx: &client::CallCtx<'_>) {
         let escaped_name = escape_dart(&name.to_lowercase());
         let escaped_value = escape_dart(value);
         let _ = writeln!(out, "    ioReq.headers.set('{escaped_name}', '{escaped_value}');");
-    }
-
-    // Add cookies.
-    if !ctx.cookies.is_empty() {
-        let mut cookie_pairs: Vec<(&String, &String)> = ctx.cookies.iter().collect();
-        cookie_pairs.sort_by_key(|(k, _)| k.as_str());
-        let cookie_str: Vec<String> = cookie_pairs.iter().map(|(k, v)| format!("{k}={v}")).collect();
-        let cookie_header = escape_dart(&cookie_str.join("; "));
-        let _ = writeln!(out, "    ioReq.headers.set('cookie', '{cookie_header}');");
     }
 }
 
@@ -186,8 +175,7 @@ impl client::TestClientRenderer for DartTestClientRenderer {
         // which both set Content-Length automatically. Chunked encoding is valid
         // HTTP/1.1 but some server configurations respond with a connection reset.
         if let Some(body) = ctx.body {
-            let json_str = serde_json::to_string(body).unwrap_or_default();
-            let escaped = escape_dart(&json_str);
+            let escaped = escape_dart(&client::wire_body(body));
             let _ = writeln!(out, "    final bodyBytes = utf8.encode('{escaped}');");
             let _ = writeln!(out, "    ioReq.contentLength = bodyBytes.length;");
             let _ = writeln!(out, "    ioReq.add(bodyBytes);");

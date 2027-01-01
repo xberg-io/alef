@@ -18,7 +18,7 @@ fn renders_the_exact_text_for_a_total_equals_assertion() {
     assert!(try_render_mock_capture_assertion(&mut out, &assertion));
     assert_eq!(
         out,
-        "  let mock_base_url__ = case envoy.get(\"MOCK_SERVER_URL\") {\n    Ok(u) -> u\n    Error(_) -> \"http://localhost:8080\"\n  }\n  alef_mock_request_count(mock_base_url__, \"/__alef/requests/total?prefix=\") |> should.equal(3)\n"
+        "  let mock_base_url__ = case envoy.get(\"MOCK_SERVER_URL\") {\n    Ok(u) -> u\n    Error(_) -> panic as \"MOCK_SERVER_URL is not set: start the mock server or export its address\"\n  }\n  alef_mock_request_count(mock_base_url__, \"/__alef/requests/total?prefix=\") |> should.equal(3)\n"
     );
 }
 

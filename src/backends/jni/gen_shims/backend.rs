@@ -33,6 +33,14 @@ impl Backend for JniBackend {
         // `kotlin_android` backend itself defaults to when unconfigured. Bailing here would
         // make `jni` the only language that hard-fails generation for a config gap every
         // sibling accessor already treats as a soft default. ~keep
+        let excluded_functions = jni_excluded_functions(config);
+        let excluded_types = jni_excluded_types(config);
+        crate::codegen::mut_writeback::reject::JNI.reject_dropped_writes(
+            api,
+            config,
+            |name| excluded_functions.contains(name),
+            |name| excluded_types.contains(name),
+        )?;
         let output_path = jni_output_path(config);
         let content = emit_lib_rs(&crate::backends::ir_order::with_sorted_items(api), config);
         Ok(vec![GeneratedFile {

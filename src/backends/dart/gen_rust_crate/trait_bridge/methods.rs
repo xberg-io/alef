@@ -1,7 +1,9 @@
 use crate::core::ir::{MethodDef, ReceiverKind, TypeRef};
 
 use super::defaults::default_delegate_name;
-use super::excluded::{excluded_carrier_name, excluded_type_core_path};
+use super::excluded::{
+    carrier_param_conversion, carrier_return_conversion, excluded_carrier_name, excluded_type_core_path,
+};
 use crate::backends::dart::gen_rust_crate::trait_types::{
     trait_impl_param_conversion, trait_impl_param_type, trait_impl_return_conversion, trait_impl_return_type,
 };
@@ -127,7 +129,8 @@ pub(super) fn emit_trait_bridge_method(
     }
 
     for p in &method.params {
-        let conv = trait_impl_param_conversion(p, excluded_type_paths);
+        let conv = carrier_param_conversion(p, excluded_type_paths, method.error_type.is_some())
+            .unwrap_or_else(|| trait_impl_param_conversion(p, excluded_type_paths));
         if !conv.is_empty() {
             out.push_str(&crate::backends::dart::template_env::render(
                 "rust_trait_method_param_conversion.jinja",
@@ -195,7 +198,13 @@ pub(super) fn emit_trait_bridge_method(
         format!("(self.{method_name})({})", call_args.join(", "))
     };
 
-    let ret_conv = trait_impl_return_conversion(method, error_constructor);
+    let ret_conv = carrier_return_conversion(
+        &method.return_type,
+        source_crate_name,
+        excluded_type_paths,
+        method.error_type.is_some(),
+    )
+    .unwrap_or_else(|| trait_impl_return_conversion(method, error_constructor));
 
     let named_return_default = ret_conv == "__NAMED_RETURN_DEFAULT__";
 
@@ -325,16 +334,10 @@ pub(super) fn emit_trait_bridge_method(
                     return_expr => "Default::default()",
                 },
             ));
-        } else if ret_conv.is_empty() {
+        } else {
+            // No `Ok` here: the method returns its value directly. ~keep
             out.push_str(&crate::backends::dart::template_env::render(
                 "rust_trait_method_await_plain.jinja",
-                crate::alef_context! {
-                    call_expr => call_expr.as_str(),
-                },
-            ));
-        } else {
-            out.push_str(&crate::backends::dart::template_env::render(
-                "rust_trait_method_await_result.jinja",
                 crate::alef_context! {
                     call_expr => call_expr.as_str(),
                     ret_conv => ret_conv.as_str(),

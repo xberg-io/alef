@@ -121,7 +121,7 @@ pub(super) fn render_chat_stream_example(
         out.push_str(&setup);
     } else if let Some(cf) = client_factory {
         if has_mock && let Some(key_var) = api_key_var {
-            let mock_url_expr = format!("\"#{{ENV['MOCK_SERVER_URL']}}/fixtures/{fixture_id}\"");
+            let mock_url_expr = format!("\"#{{ENV.fetch('MOCK_SERVER_URL')}}/fixtures/{fixture_id}\"");
             out.push_str(&format!("    api_key = ENV['{key_var}']\n"));
             out.push_str("    if api_key && !api_key.empty?\n");
             out.push_str(&format!(
@@ -279,12 +279,7 @@ pub(super) fn render_chat_stream_example(
 
     // Trait-bridge teardown (e.g. unregister test backend) so RSpec's
     // shared-process registry state is restored between tests.
-    crate::e2e::codegen::follow_up::settle_teardown(&mut teardown_lines, fixture, |position| {
-        super::spec_file::follow_up_name(fixture, position)
-    });
-    for line in &teardown_lines {
-        out.push_str(&format!("    {line}\n"));
-    }
+    super::spec_file::push_teardown(&mut out, teardown_lines, fixture);
 
     out.push_str("  end\n");
     out
@@ -552,9 +547,7 @@ pub(super) fn render_example(
         String::new()
     };
 
-    crate::e2e::codegen::follow_up::settle_teardown(&mut teardown_lines, fixture, |position| {
-        super::spec_file::follow_up_name(fixture, position)
-    });
+    let follow_up_calls = super::spec_file::settle_follow_ups(&mut teardown_lines, fixture);
 
     crate::e2e::template_env::render(
         "ruby/test_function.jinja",
@@ -580,6 +573,7 @@ pub(super) fn render_example(
             has_mock_and_key => has_mock_and_key,
             is_clear_op => is_clear_op,
             post_clear_list_call => post_clear_list_call,
+            follow_up_calls => follow_up_calls,
             teardown_lines => teardown_lines,
         },
     )

@@ -54,6 +54,21 @@ pub(super) fn emit_from_mirror_to_core_enum(
         emit_to_core_arm(out, name, variant, &core_ty);
     }
 
+    // The mirror keeps every host-owned variant, because `frb_generated.rs` names them all, so a
+    // build without a variant's feature still has to match it here.
+    for variant in &en.variants {
+        if let Some(condition) = variant.cfg.as_deref().filter(|_| is_host_enum) {
+            out.push_str(&crate::backends::dart::template_env::render(
+                "rust_enum_gated_off_variant_arm.jinja",
+                crate::alef_context! {
+                    condition => condition,
+                    name => name.as_str(),
+                    vname => variant.name.as_str(),
+                },
+            ));
+        }
+    }
+
     emit_to_core_catch_all(out, en, name, is_host_enum, configured_features);
 
     out.push_str(&crate::backends::dart::template_env::render(

@@ -460,7 +460,7 @@ end
 
     Ok(vec![
         GeneratedFile {
-            path: PathBuf::from(format!("{pkg_dir}/{}.gemspec", gem_name_snake)),
+            path: PathBuf::from(format!("{pkg_dir}/{}", config.ruby_gemspec_file_name())),
             content,
             generated_header: true,
         },

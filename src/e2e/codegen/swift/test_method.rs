@@ -391,6 +391,15 @@ pub(super) fn render_test_method(
         let _ = writeln!(out, "    func test{method_name}() throws {{");
     }
     let _ = writeln!(out, "        // {description}");
+    if !crate::e2e::codegen::follow_up::in_step() {
+        // Last declared runs first, so this keeps registration order.
+        for line in teardown::deferred(fixture, e2e_config, config, module_name)
+            .iter()
+            .rev()
+        {
+            let _ = writeln!(out, "        {line}");
+        }
+    }
 
     if expects_error {
         // For error fixtures, setup may itself throw (e.g. config validation
@@ -745,27 +754,9 @@ pub(super) fn render_test_method(
         out.push_str(&inert_example::coverage_warning(&body_buffer, "swift", &fixture.id));
     }
 
-    // Emit teardown for test backends: unregister to prevent leaking into subsequent tests.
+    // Stubs are unregistered by the `defer` at the top of the method; this adds the
+    // `follow_up` calls.
     let mut teardown: Vec<String> = Vec::new();
-    for arg in args {
-        if arg.arg_type == "test_backend"
-            && let Some(trait_name) = &arg.trait_name
-            && let Some(trait_bridge) = config
-                .trait_bridges_for(crate::core::config::Language::Swift)
-                .find(|tb| tb.trait_name == *trait_name)
-        {
-            let unregister_fn = format!("unregister{}", trait_bridge.trait_name.to_upper_camel_case());
-            // Use the actual plugin name from fixture.input["name"] or default to fixture.id,
-            // matching what the stub's `name` property declares. This ensures unregister()
-            // matches the registered backend name.
-            let plugin_name = fixture
-                .input
-                .get("name")
-                .and_then(|v| v.as_str())
-                .unwrap_or(&fixture.id);
-            teardown.push(format!("        try? {module_name}.{unregister_fn}(\"{plugin_name}\")"));
-        }
-    }
     crate::e2e::codegen::follow_up::settle_teardown(&mut teardown, fixture, |position| {
         let step = fixture.follow_up_fixtures().nth(position - 1);
         let awaited = if step.is_some_and(|step| follow_up_is_async(e2e_config, &step)) {
@@ -790,6 +781,8 @@ mod inert_refusal;
 use inert_refusal::render_swift_refusal;
 
 mod field_exclusion;
+
+mod teardown;
 use field_exclusion::is_assertion_field_swift_excluded;
 
 #[cfg(test)]

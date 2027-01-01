@@ -16,12 +16,12 @@ use crate::e2e::codegen::mock_assertions::{build_path_and_query, mock_capture, p
 use crate::e2e::fixture::Assertion;
 use std::fmt::Write as FmtWrite;
 
-/// Elixir expression for the mock server's base URL -- a raw `System.get_env/1` expression
+/// Elixir expression for the mock server's base URL -- a raw `System.fetch_env!/1` expression
 /// (not a call to this file's own `mock_server_url/0` private function), since that helper is
 /// only emitted when the fixture group has an HTTP fixture (`test_file.rs`'s `has_http` gate) and
 /// a `mock.*` assertion can appear on a fixture that trips no such flag (`mock_response` /
-/// `client_factory` alone). The fallback matches `mock_server_url/0`'s own default verbatim. ~keep
-const MOCK_SERVER_URL_EXPR: &str = "(System.get_env(\"MOCK_SERVER_URL\") || \"http://localhost:8080\")";
+/// `client_factory` alone). Like `mock_server_url/0`, it raises when the variable is unset. ~keep
+const MOCK_SERVER_URL_EXPR: &str = "System.fetch_env!(\"MOCK_SERVER_URL\")";
 
 /// Renders an assertion against a `mock.*` virtual field into `out` and returns `true` when
 /// `assertion.field` names one (and the assertion was handled), signaling the caller to return

@@ -6,8 +6,13 @@ mod components;
 mod enum_declaration_parity_tests;
 mod error_helpers;
 mod functions;
+mod marshal;
 #[cfg(test)]
 mod native_call_tests;
+#[cfg(test)]
+mod native_marshal_tests;
+#[cfg(test)]
+mod native_return_tests;
 mod result_presence;
 mod type_map;
 mod types;
@@ -20,7 +25,7 @@ use crate::core::ir::ApiSurface;
 use std::path::PathBuf;
 
 use error_helpers::emit_error_helpers;
-use functions::emit_function;
+use functions::{Crossing, emit_function};
 use type_map::dart_module_name;
 use types::{emit_enum, emit_type};
 
@@ -48,7 +53,7 @@ pub(crate) fn emit(api: &ApiSurface, config: &ResolvedCrateConfig) -> anyhow::Re
         &free_symbol,
         &error_code_symbol,
         &mut declarations,
-    );
+    )?;
 
     let mut content = ffi_file_header(config, &module_name, declarations.contains("@freezed"));
     let lib_dir_variable = format!("{}_LIB_DIR", prefix.to_uppercase());
@@ -68,6 +73,7 @@ pub(crate) fn emit(api: &ApiSurface, config: &ResolvedCrateConfig) -> anyhow::Re
     content.push_str(&declarations);
     support_bytes(&mut content);
     support_arguments(&mut content);
+    marshal::support(&mut content);
 
     let dir = resolve_output_dir(None, &config.name, "packages/dart/lib/src");
     let ffi_path = PathBuf::from(format!("{dir}/{module_name}_ffi.dart"));
@@ -154,7 +160,7 @@ fn emit_declarations(
     free_symbol: &str,
     error_code_symbol: &str,
     content: &mut String,
-) {
+) -> anyhow::Result<()> {
     // `Language::Ffi`, not `Language::Dart`: `DartStyle::Ffi` declares `BuildDependency::Ffi` and
     // emits no Rust crate of its own, so the ONLY Rust side this package has is the FFI crate --
     // built from the FFI feature set, and exporting `{prefix}_{enum}_from_i32` / `_from_str`
@@ -199,14 +205,41 @@ fn emit_declarations(
         content.push('\n');
     }
 
+    let mut marshaller = marshal::Marshaller::new(api, config, prefix, &enum_features);
     for f in api
         .functions
         .iter()
         .filter(|f| !exclude_functions.contains(f.name.as_str()))
     {
-        emit_function(f, prefix, free_symbol, error_code_symbol, &dart_capsule_types, content);
+        let plans = f
+            .params
+            .iter()
+            .map(|param| marshaller.plan(&f.name, param))
+            .collect::<anyhow::Result<Vec<_>>>()?;
+        // A capsule return is the host's own pointer, which its wrapper reads. ~keep
+        let is_capsule =
+            matches!(&f.return_type, crate::core::ir::TypeRef::Named(name) if dart_capsule_types.contains_key(name));
+        let returns = if is_capsule {
+            marshal::ReturnPlan::Plain
+        } else {
+            marshaller.plan_return(&f.name, &f.return_type)?
+        };
+        emit_function(
+            f,
+            &Crossing {
+                params: &plans,
+                returns: &returns,
+            },
+            prefix,
+            free_symbol,
+            error_code_symbol,
+            &dart_capsule_types,
+            content,
+        )?;
         content.push('\n');
     }
+    content.push_str(&marshaller.declarations());
+    Ok(())
 }
 
 /// Emit the private `_lib` singleton and the helpers that locate the native library.

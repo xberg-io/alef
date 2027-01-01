@@ -66,8 +66,8 @@ pub fn {{ fn_name }}(registrations: &Zval{% if configurators %}, configurations:
                 let value = meta.get_index({{ param.index }}).ok_or_else(invalid)?;
                 let {{ param.name }} = {{ param.value }};
 {% endfor %}
-                let handler_index = register_php_handler(callable)?;
-                let handler: Arc<dyn {{ reg.trait_path }}> = Arc::new({{ reg.bridge_name }} { handler_index });
+                let key = register_php_handler(callable)?;
+                let handler: Arc<dyn {{ reg.trait_path }}> = Arc::new({{ reg.bridge_name }} { handler: key });
 {% if reg.fallible %}
                 owner
                     .{{ reg.method }}({{ reg.args }}handler)

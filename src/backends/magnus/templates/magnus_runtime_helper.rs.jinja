@@ -9,7 +9,7 @@ const MAGNUS_RUNTIME_STACK_SIZE_BYTES: usize = 16 * 1024 * 1024;
 /// the first call in the child builds a new one and leaks the old. No lock, because one held by
 /// another thread while the process forks stays held in the child. ~keep
 #[allow(dead_code)]
-fn alef_magnus_runtime() -> &'static tokio::runtime::Runtime {
+fn alef_magnus_runtime() -> Result<&'static tokio::runtime::Runtime, magnus::Error> {
     use std::sync::atomic::{AtomicPtr, AtomicU32, Ordering};
 
     static RUNTIME: AtomicPtr<(u32, tokio::runtime::Runtime)> = AtomicPtr::new(std::ptr::null_mut());
@@ -27,7 +27,7 @@ fn alef_magnus_runtime() -> &'static tokio::runtime::Runtime {
         // SAFETY: a published runtime is leaked, never freed.
         if let Some((owner, runtime)) = unsafe { RUNTIME.load(Ordering::Acquire).as_ref() } {
             if *owner == process {
-                return runtime;
+                return Ok(runtime);
             }
         }
         let builder = BUILDER.load(Ordering::Acquire);
@@ -37,17 +37,23 @@ fn alef_magnus_runtime() -> &'static tokio::runtime::Runtime {
                 .is_ok()
         {
             let abandon = Abandon(&BUILDER);
-            let built = Box::leak(Box::new((
-                process,
-                tokio::runtime::Builder::new_multi_thread()
-                    .enable_all()
-                    .thread_stack_size(MAGNUS_RUNTIME_STACK_SIZE_BYTES)
-                    .build()
-                    .expect("failed to build the shared Ruby runtime"),
-            )));
+            // A failed build drops `abandon`, so a later call tries again. ~keep
+            let runtime = tokio::runtime::Builder::new_multi_thread()
+                .enable_all()
+                .thread_stack_size(MAGNUS_RUNTIME_STACK_SIZE_BYTES)
+                .build()
+                .map_err(|error| {
+                    // SAFETY: only Ruby methods call this, before releasing the GVL.
+                    let ruby = unsafe { magnus::Ruby::get_unchecked() };
+                    magnus::Error::new(
+                        ruby.exception_runtime_error(),
+                        format!("failed to build the shared Ruby runtime: {error}"),
+                    )
+                })?;
+            let built = Box::leak(Box::new((process, runtime)));
             std::mem::forget(abandon);
             RUNTIME.store(built, Ordering::Release);
-            return &built.1;
+            return Ok(&built.1);
         }
         std::thread::yield_now();
     }

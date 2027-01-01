@@ -172,7 +172,7 @@ fn variant_level_untagged_data_variant_is_not_tagged_object() {
 
     let output = gen_enum(&e, "Js", true, "", None, &[]);
     assert!(
-        output.contains("pub struct JsOutputFormat(pub serde_json::Value)"),
+        output.contains("pub struct JsOutputFormat(pub serde_json::Value, #[serde(skip)] pub Option<String>)"),
         "must route through the JSON passthrough wrapper, not #[napi(string_enum)] or a tagged object; got:\n{output}"
     );
     assert!(
@@ -670,7 +670,7 @@ fn gen_enum_routes_fully_flattened_enum_through_json_passthrough() {
     let output = gen_enum(&enum_def, "Js", true, "test_core", None, &types);
 
     assert!(
-        output.contains("pub struct JsFormatMetadata(pub serde_json::Value)"),
+        output.contains("pub struct JsFormatMetadata(pub serde_json::Value, #[serde(skip)] pub Option<String>)"),
         "must route through the JSON passthrough wrapper, not a flat #[napi(object)] struct; got:\n{output}"
     );
     assert!(
@@ -716,7 +716,7 @@ fn adjacently_tagged_enum_with_several_data_variants_routes_through_json_passthr
 
     let output = gen_enum(&enum_def, "Js", true, "test_core", None, &[]);
     assert!(
-        output.contains("pub struct JsOperationPolicy(pub serde_json::Value)"),
+        output.contains("pub struct JsOperationPolicy(pub serde_json::Value, #[serde(skip)] pub Option<String>)"),
         "must use the JSON passthrough wrapper, not one struct field per variant; got:\n{output}"
     );
     assert!(

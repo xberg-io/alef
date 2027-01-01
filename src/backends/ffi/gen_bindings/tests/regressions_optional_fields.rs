@@ -81,7 +81,7 @@ fn ahashmap_cow_api() -> ApiSurface {
 }
 
 /// The FFI wrapper for a function with `Option<&AHashMap<Cow<'static, str>, Value>>` must:
-/// 1. Deserialize using `ahash::AHashMap<std::borrow::Cow<'static, str>, ...>` turbofish
+/// 1. Deserialize into a `HashMap` with `Cow` keys and collect it, so the binding names no `ahash` type
 /// 2. Pass `.as_ref()` to the core function (not `.as_deref()`, which fails for HashMap)
 #[test]
 fn test_optional_ahashmap_cow_key_uses_as_ref_not_as_deref() {
@@ -93,8 +93,9 @@ fn test_optional_ahashmap_cow_key_uses_as_ref_not_as_deref() {
     let lib = files.iter().find(|f| f.path.ends_with("lib.rs")).unwrap();
 
     assert!(
-        lib.content.contains("ahash::AHashMap<std::borrow::Cow<'static, str>,"),
-        "should deserialize into AHashMap<Cow<'static, str>, ...>, got:\n{}",
+        lib.content
+            .contains("std::collections::HashMap<std::borrow::Cow<'static, str>,"),
+        "should deserialize into HashMap<Cow<'static, str>, ...>, got:\n{}",
         if lib.content.len() > 3000 {
             &lib.content[lib.content.len() - 3000..]
         } else {
@@ -103,8 +104,9 @@ fn test_optional_ahashmap_cow_key_uses_as_ref_not_as_deref() {
     );
 
     assert!(
-        lib.content.contains("metadata_rs.as_ref()"),
-        "should pass metadata_rs.as_ref() (not .as_deref()), got:\n{}",
+        lib.content
+            .contains("metadata_rs.map(|m| m.into_iter().collect()).as_ref()"),
+        "should pass the collected map with .as_ref() (not .as_deref()), got:\n{}",
         if lib.content.len() > 3000 {
             &lib.content[lib.content.len() - 3000..]
         } else {

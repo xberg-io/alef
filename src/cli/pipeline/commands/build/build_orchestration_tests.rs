@@ -254,3 +254,53 @@ sources = ["src/lib.rs"]
     let _skip_nothing = crate::test_support::SkipCommandsGuard::set("");
     build(&config, &[Language::Swift], false, false).expect("the bridge crate builds before the package");
 }
+
+/// flutter_rust_bridge writes the Rust glue the Dart binding crate compiles, so its post-build
+/// steps must run before that build. Here the crate build waits for the content-hash salt the last
+/// of those steps writes into the committed glue.
+#[test]
+fn dart_bridge_sources_are_written_before_the_binding_crate_compiles() {
+    let project = tempfile::tempdir().expect("project directory");
+    // Skip list before directory: the order every test that holds both takes them. ~keep
+    let _skip_nothing = crate::test_support::SkipCommandsGuard::set("");
+    let _cwd = crate::test_support::CwdGuard::enter(project.path());
+    let glue = project.path().join("packages/dart/rust/src/frb_generated.rs");
+    let dart_glue = project
+        .path()
+        .join("packages/dart/lib/src/dart_order_lib_bridge_generated");
+    std::fs::create_dir_all(glue.parent().expect("glue directory")).expect("binding crate");
+    std::fs::create_dir_all(&dart_glue).expect("dart glue directory");
+    std::fs::write(
+        project.path().join("packages/dart/rust/src/lib.rs"),
+        "pub const ALEF_DART_SCHEMA_SALT: i32 = 5;\n",
+    )
+    .expect("facade");
+    std::fs::write(&glue, "pub const FLUTTER_RUST_BRIDGE_CODEGEN_CONTENT_HASH: i32 = 1;\n").expect("rust glue");
+    std::fs::write(dart_glue.join("lib.dart"), "").expect("dart library");
+    std::fs::write(
+        dart_glue.join("frb_generated.dart"),
+        "  @override\n  int get rustContentHash => 1;\n",
+    )
+    .expect("dart glue");
+
+    let mut config = hermetic_config(
+        r#"
+[workspace]
+languages = ["dart"]
+
+[[crates]]
+name = "dart-order-lib"
+sources = ["src/lib.rs"]
+
+[crates.dart]
+skip_frb = true
+"#,
+    );
+    let salted = crate::core::config::shell::quote_word(&glue.to_string_lossy());
+    config.build_commands.insert(
+        Language::Dart.to_string(),
+        fake_build(&format!("! grep -q 'CONTENT_HASH: i32 = 1;' {salted}")),
+    );
+
+    build(&config, &[Language::Dart], false, false).expect("the bridge sources are written before the build");
+}

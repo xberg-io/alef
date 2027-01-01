@@ -1,10 +1,11 @@
 //! The hand-written term decoder of a unit enum.
 
 use super::variant_wire_name;
+use crate::codegen::cfg_variants::{cfg_prefix, host_variant_cfg};
 use crate::core::ir::{EnumDef, EnumVariant};
 
 /// Emit `{Enum}::from_term`, which accepts the atom or the serde wire-name string.
-pub(super) fn gen_from_term(enum_def: &EnumDef, declared_variants: &[&EnumVariant]) -> String {
+pub(super) fn gen_from_term(enum_def: &EnumDef, declared_variants: &[&EnumVariant], is_host_enum: bool) -> String {
     let name = &enum_def.name;
     let wire_names: Vec<(&str, String)> = declared_variants
         .iter()
@@ -19,7 +20,11 @@ pub(super) fn gen_from_term(enum_def: &EnumDef, declared_variants: &[&EnumVarian
     // the accepted list is passed as an argument rather than spliced into the format string. ~keep
     let arms = wire_names
         .iter()
-        .map(|(variant, wire)| format!("            {wire:?} => Ok(Self::{variant}),"))
+        .zip(declared_variants)
+        .map(|((variant, wire), declared)| {
+            let cfg = cfg_prefix(host_variant_cfg(declared, is_host_enum));
+            format!("            {cfg}{wire:?} => Ok(Self::{variant}),")
+        })
         .collect::<Vec<_>>()
         .join("\n");
     format!(

@@ -15,11 +15,16 @@
    - returns_void: bool — whether the call returns void (Rust `()` / `Result<(),E>`)
    - field_bindings: string with field binding statements (e.g., $chunks = $result->getChunks();)
    - assertions_body: string containing all rendered assertions
+   - follow_up_calls: the calls made after the main call's assertions
+   - teardown_block: trait-bridge unregistrations, run from `finally`
 #}
 
     /** {{ description }} */
     public function test_{{ method_name }}(): void
     {
+{% if teardown_block %}
+        try {
+{% endif %}
 {% if client_factory %}
         {{ client_factory }}
 {% endif %}
@@ -51,5 +56,10 @@
 {% if coverage_warning %}
 {{ coverage_warning }}
 {% endif %}
+{{ follow_up_calls }}
+{% if teardown_block %}
+        } finally {
 {{ teardown_block }}
+        }
+{% endif %}
     }

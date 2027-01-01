@@ -316,6 +316,8 @@ pub fn create_client(api_key: anytype, base_url: anytype, a: anytype, b: anytype
             "-Mroot=stream_test.zig",
             "-Msample=sample.zig",
         ])
+        // The generated test refuses to run without an address; the stub library never uses it.
+        .env("MOCK_SERVER_URL", "http://127.0.0.1:1")
         .current_dir(directory.path())
         .output()
         .expect("run Zig compiler");

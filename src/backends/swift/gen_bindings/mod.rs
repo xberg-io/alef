@@ -25,6 +25,7 @@ pub(crate) mod dto;
 mod enums;
 pub(crate) mod errors;
 mod forwarders;
+pub(crate) use forwarders::swift_trait_forwarder_name;
 mod initializer_defaults;
 mod lenient_serde;
 mod module_imports;
@@ -235,6 +236,12 @@ impl Backend for SwiftBackend {
         // same exclusion set and bridgeability predicate `gen_rust_crate` applies. Every
         // emitter below that calls a `RustBridge` symbol or a typed forwarder filters with it.
         let exclude_functions = gen_rust_crate::excluded_function_names(api, config);
+        crate::codegen::mut_writeback::reject::SWIFT.reject_dropped_writes(
+            api,
+            config,
+            |name| exclude_functions.contains(name),
+            |name| exclude_types.contains(name),
+        )?;
         let bridgeability = gen_rust_crate::shims::BridgeabilityFilter::new(
             api,
             &exclude_types,
@@ -565,6 +572,7 @@ impl Backend for SwiftBackend {
             &mapper,
             &exclude_fields,
             client::ClientReturnTypes::new(&known_dto_names, &client_class_names),
+            &lenient_serde::rust_validated(api, config),
             &mut body,
         );
 

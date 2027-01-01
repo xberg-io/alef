@@ -175,6 +175,14 @@ fn stage_dart_native_libraries_for_profiles(
 ) -> Result<NativeLibraryStageStatus> {
     let native_base = package_root.join("lib/src/native");
     let mut staged_any = false;
+    // A bridge crate excluded from the workspace builds into its own `target/`; asking cargo
+    // through its manifest answers for a workspace member too. ~keep
+    let bridge_crate = workspace_root.join("packages/dart/rust");
+    let cargo_root = if bridge_crate.join("Cargo.toml").is_file() {
+        bridge_crate.as_path()
+    } else {
+        workspace_root
+    };
 
     for pattern in NATIVE_LIB_PATTERNS {
         let filenames = pattern
@@ -182,7 +190,7 @@ fn stage_dart_native_libraries_for_profiles(
             .iter()
             .map(|format| format.filename(stem))
             .collect::<Vec<_>>();
-        let libs = find_native_libraries(workspace_root, pattern.rust_target, &filenames, profiles)?;
+        let libs = find_native_libraries(cargo_root, pattern.rust_target, &filenames, profiles)?;
         if libs.is_empty() {
             continue;
         }
@@ -413,5 +421,28 @@ mod tests {
 
         assert_eq!(status, NativeLibraryStageStatus::Missing);
         assert!(!package_root.join("lib/src/native").exists());
+    }
+
+    /// A bridge crate outside the workspace builds into its own `target/` (alef #1480). ~keep
+    #[test]
+    fn stage_native_libraries_from_a_standalone_bridge_crate() {
+        let _target_dir = crate::test_support::ClearedCargoTargetDirGuard::clear();
+        let tmp = tempfile::tempdir().expect("tempdir");
+        let crate_dir = tmp.path().join("packages/dart/rust");
+        fs::create_dir_all(crate_dir.join("src")).unwrap();
+        fs::write(
+            crate_dir.join("Cargo.toml"),
+            "[package]\nname = \"my-lib-dart\"\nversion = \"0.1.0\"\nedition = \"2024\"\n\n[workspace]\n",
+        )
+        .unwrap();
+        fs::write(crate_dir.join("src/lib.rs"), "").unwrap();
+        fs::create_dir_all(crate_dir.join("target/release")).unwrap();
+        fs::write(crate_dir.join("target/release/libmy_lib_dart.dylib"), "native").unwrap();
+        let package_root = tmp.path().join("packages/dart");
+
+        let status =
+            stage_dart_native_libraries(tmp.path(), &package_root, "my_lib_dart", BuildProfile::Release).unwrap();
+
+        assert_eq!(status, NativeLibraryStageStatus::Staged);
     }
 }

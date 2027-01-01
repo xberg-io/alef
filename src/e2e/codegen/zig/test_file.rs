@@ -3,7 +3,7 @@ use super::assertion_runtime::{append_assertions, has_unavailable_fields};
 use super::assertions::{assertion_emits_code, render_assertion, render_json_assertion};
 use super::http::render_http_test_case;
 use super::repeat_follow_up::{append_follow_ups, append_release_helper, released_call};
-use super::stubs::test_backend_out_err_var_name;
+use super::stubs::{insert_unregister_defers, test_backend_out_err_var_name};
 use super::visitor::{emit_visitor_test_body, resolve_zig_visitor_call_symbols};
 use super::*;
 use crate::core::hash::{self, CommentStyle};
@@ -195,8 +195,10 @@ pub(super) fn render_test_file(
         if fixture.http.is_some() {
             render_http_test_case(&mut out, fixture);
         } else {
+            let start = out.len();
             render_call(&mut out, fixture, true);
             append_follow_ups(&mut out, fixture, |out, step| render_call(out, step, false));
+            insert_unregister_defers(&mut out, start, fixture, e2e_config, config, module_name);
         }
         let _ = writeln!(out);
     }
@@ -611,7 +613,7 @@ fn render_test_fn(
             let fixture_id = &fixture.id;
             let _ = writeln!(
                 out,
-                "    const _mock_url = try std.fmt.allocPrintSentinel(std.heap.c_allocator, \"{{s}}/fixtures/{fixture_id}\", .{{if (std.c.getenv(\"MOCK_SERVER_URL\")) |v| std.mem.span(v) else \"http://localhost:8080\"}}, 0);"
+                "    const _mock_url = try std.fmt.allocPrintSentinel(std.heap.c_allocator, \"{{s}}/fixtures/{fixture_id}\", .{{if (std.c.getenv(\"MOCK_SERVER_URL\")) |v| std.mem.span(v) else return error.MissingMockServer}}, 0);"
             );
             let _ = writeln!(out, "    defer std.heap.c_allocator.free(_mock_url);");
             let _ = writeln!(
@@ -949,3 +951,7 @@ mod register_call_check_tests;
 #[cfg(test)]
 #[path = "stream_lifecycle_tests.rs"]
 mod stream_lifecycle_tests;
+
+#[cfg(test)]
+#[path = "mock_server_url_tests.rs"]
+mod mock_server_url_tests;

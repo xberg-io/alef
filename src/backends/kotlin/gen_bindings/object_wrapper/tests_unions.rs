@@ -773,7 +773,7 @@ fn sealed_struct_variant_reads_a_flattened_map_as_the_any_property_bag() {
     for annotation in [
         "@get:com.fasterxml.jackson.annotation.JsonAnyGetter",
         "@param:com.fasterxml.jackson.annotation.JsonAnySetter",
-        "? = null",
+        "val extra: Map<String, Any> = emptyMap()",
     ] {
         assert!(out.contains(annotation), "{annotation} missing:\n{out}");
     }

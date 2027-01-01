@@ -33,11 +33,10 @@ pub(super) fn extract_backend_name_from_input(input: &serde_json::Value, fallbac
 
 /// Emit a Ruby test backend stub.
 ///
-/// Ruby is duck-typed: define an anonymous class that responds to each required method
-/// and return a sensible default value. The Plugin super-trait `name` method returns the
-/// backend name extracted from `fixture.input`. All other methods return their
-/// language-native defaults. Named return types return `'{}'` so the Magnus bridge can
-/// deserialise the return value via JSON.
+/// Ruby is duck-typed: define an anonymous class that responds to each required method, and
+/// any the fixture authors in `input.backend`. The Plugin super-trait `name` method returns
+/// the backend name extracted from `fixture.input`. A method returns the authored value, else
+/// a trivial default, else raises and names the value the fixture has to author.
 ///
 /// The returned `setup_block` defines a local variable `stub_<id>` holding the
 /// anonymous class instance. The `arg_expr` is the variable name; callers emit
@@ -46,6 +45,16 @@ pub fn emit_test_backend(
     trait_bridge: &crate::core::config::TraitBridgeConfig,
     methods: &[&crate::core::ir::MethodDef],
     fixture: &crate::e2e::fixture::Fixture,
+) -> TestBackendEmission {
+    emit_typed_test_backend(trait_bridge, methods, fixture, &[])
+}
+
+/// [`emit_test_backend`] with the IR types a named return is shaped by.
+pub(super) fn emit_typed_test_backend(
+    trait_bridge: &crate::core::config::TraitBridgeConfig,
+    methods: &[&crate::core::ir::MethodDef],
+    fixture: &crate::e2e::fixture::Fixture,
+    types: &[crate::core::ir::TypeDef],
 ) -> TestBackendEmission {
     use crate::codegen::defaults::language_defaults;
     use crate::core::ir::{PrimitiveType, TypeRef};
@@ -82,24 +91,19 @@ pub fn emit_test_backend(
         // Build a parameter list: positional param names only (Ruby is duck-typed).
         let params: Vec<String> = method.params.iter().map(|p| sanitize_ident(&p.name)).collect();
         let param_str = params.join(", ");
-        // Named types are not defined in the Ruby binding scope.  The Magnus bridge
-        // tries String#to_s then falls back to .to_json, so return a JSON-safe empty
-        // object string '{}'  that round-trips through serde_json.
-        //
         // For numeric types in test backends, use a nonzero integer default.
-        let default_val = match &method.return_type {
-            TypeRef::Named(_) => "'{}'".to_string(),
-            TypeRef::Primitive(PrimitiveType::Bool) => "false".to_string(),
-            TypeRef::Primitive(_) => "1".to_string(),
-            other => defaults.emit_default(other),
-        };
-        // A Named value crosses the bridge as JSON text, as the `'{}'` default does. ~keep
         let default_val = match (authored, &method.return_type) {
-            (Some(value), TypeRef::Named(_)) if !value.is_string() => {
-                crate::e2e::escape::ruby_string_literal(&value.to_string())
+            (Some(value), ty) => authored_expression(value, ty, types),
+            // Named types are not defined in the Ruby binding scope; the bridge reads JSON.
+            (None, TypeRef::Named(_)) => {
+                match crate::e2e::codegen::stub_returns::wire::value(fixture, method, types, &[]) {
+                    Ok(value) => crate::e2e::escape::ruby_string_literal(&value.to_string()),
+                    Err(reason) => format!("raise({})", crate::e2e::escape::ruby_string_literal(&reason)),
+                }
             }
-            (Some(value), _) => super::values::json_to_ruby(value),
-            (None, _) => default_val,
+            (None, TypeRef::Primitive(PrimitiveType::Bool)) => "false".to_string(),
+            (None, TypeRef::Primitive(_)) => "1".to_string(),
+            (None, other) => defaults.emit_default(other),
         };
         if param_str.is_empty() {
             let _ = writeln!(setup, "  def {ruby_name} = {default_val}");
@@ -115,5 +119,31 @@ pub fn emit_test_backend(
         arg_expr: var_name,
         type_imports: Vec::new(),
         teardown_block: String::new(),
+    }
+}
+
+/// The authored `value` as the Magnus bridge reads it: a value holding a named type or raw JSON
+/// is parsed from a returned string, so it is written as JSON text. ~keep
+fn authored_expression(
+    value: &serde_json::Value,
+    ty: &crate::core::ir::TypeRef,
+    types: &[crate::core::ir::TypeDef],
+) -> String {
+    use crate::core::ir::TypeRef;
+
+    fn parsed(ty: &TypeRef) -> bool {
+        match ty {
+            TypeRef::Named(_) | TypeRef::Json => true,
+            TypeRef::Vec(inner) | TypeRef::Optional(inner) => parsed(inner),
+            TypeRef::Map(key, value) => parsed(key) || parsed(value),
+            _ => false,
+        }
+    }
+    // A string authored for a struct is its JSON text already.
+    let json_text = matches!(ty, TypeRef::Named(name) if types.iter().any(|t| &t.name == name));
+    match value {
+        serde_json::Value::String(text) if json_text => crate::e2e::escape::ruby_string_literal(text),
+        _ if parsed(ty) => crate::e2e::escape::ruby_string_literal(&value.to_string()),
+        _ => super::values::json_to_ruby(value),
     }
 }
