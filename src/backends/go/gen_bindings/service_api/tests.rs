@@ -441,7 +441,7 @@ fn test_registration_variant_method_exists() {
     assert!(go.contains("path string"));
     assert!(go.contains("C.test_crate_test_service_get"));
     assert!(!go.contains("C.test_crate_test_service_add_handler_get"));
-    assert!(go.contains("C.CString(path)"));
+    assert!(go.contains("cPath := C.CString(path)\n\tdefer C.free(unsafe.Pointer(cPath))"));
 }
 
 #[test]
@@ -554,7 +554,10 @@ fn test_registration_variant_wrapper_call_emits_free_args() {
     };
     let go = gen_service_go(&api, &config, "binding", "test_crate");
 
-    assert!(go.contains("C.CString(path)"), "missing CString(path) in:\n{go}");
+    assert!(
+        go.contains("cPath := C.CString(path)\n\tdefer C.free(unsafe.Pointer(cPath))"),
+        "missing freed CString(path) in:\n{go}"
+    );
     assert!(!go.contains("\"GET\""), "fixed arg must not be re-emitted:\n{go}");
 }
 
@@ -568,10 +571,16 @@ fn marshalled_dto_handle_uses_scalar_zero_sentinel() {
         }],
         ..ApiSurface::default()
     };
-    let (setup, argument) = service_c_arg_expr_with_marshal("config", &TypeRef::Named("Config".into()), &api, "sample");
-    assert_eq!(argument, "c_config");
-    assert!(setup.contains("if c_config == 0"), "{setup}");
-    assert!(!setup.contains("if c_config == nil"), "{setup}");
+    let param = ParamDef {
+        name: "config".into(),
+        ty: TypeRef::Named("Config".into()),
+        ..ParamDef::default()
+    };
+    let setup = param_setup(std::iter::once(&param), &api, "sample", Some(""));
+    let argument = c_arg_expr(&param);
+    assert_eq!(argument, "cConfig");
+    assert!(setup.contains("if cConfig == 0"), "{setup}");
+    assert!(!setup.contains("if cConfig == nil"), "{setup}");
 
     let Some(go) = required_go() else {
         return;
@@ -590,7 +599,10 @@ import "C"
 import (
     "encoding/json"
     "errors"
+    "fmt"
+    "unsafe"
 )
+func wrapLastError(context string) error {{ return errors.New(context) }}
 type Config struct{{}}
 func use(config Config) error {{
 {setup}

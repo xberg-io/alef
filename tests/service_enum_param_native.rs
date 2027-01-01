@@ -29,10 +29,23 @@ pub enum Policy {
     Limit { max: u32 },
 }
 
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
+pub struct Limits {
+    pub max: u32,
+}
+
+fn expect(matches: bool) -> Result<(), RouteError> {
+    if matches {
+        Ok(())
+    } else {
+        Err(RouteError("unexpected value".to_owned()))
+    }
+}
+
 impl App {
     pub fn policy(&mut self, policy: Policy) -> Result<(), RouteError> {
         match policy {
-            Policy::Limit { max: 3 } => Ok(()),
+            Policy::Allow | Policy::Limit { max: 3 } => Ok(()),
             other => Err(RouteError(format!("{other:?} is not allowed"))),
         }
     }
@@ -43,7 +56,69 @@ impl App {
             Mode::Fast => Err(RouteError("fast is not allowed".to_owned())),
         }
     }
+
+    pub fn label(&mut self, label: String) -> Result<(), RouteError> {
+        expect(label == "name")
+    }
+
+    pub fn limits(&mut self, limits: Limits) -> Result<(), RouteError> {
+        expect(limits.max == 3)
+    }
+
+    pub fn maybe_label(&mut self, label: Option<String>, present: bool) -> Result<(), RouteError> {
+        expect(label.as_deref() == present.then_some("name"))
+    }
+
+    pub fn maybe_mode(&mut self, mode: Option<Mode>, present: bool) -> Result<(), RouteError> {
+        expect(matches!(mode, Some(Mode::Safe)) == present && mode.is_some() == present)
+    }
+
+    pub fn maybe_policy(&mut self, policy: Option<Policy>, present: bool) -> Result<(), RouteError> {
+        expect(matches!(policy, Some(Policy::Allow)) == present && policy.is_some() == present)
+    }
+
+    pub fn maybe_limits(&mut self, limits: Option<Limits>, present: bool) -> Result<(), RouteError> {
+        expect(limits.map(|limits| limits.max) == present.then_some(3))
+    }
+
+    pub fn guard(
+        &mut self,
+        path: String,
+        limits: Limits,
+        mode: Option<Mode>,
+        handler: Arc<dyn Handler>,
+    ) -> Result<(), RouteError> {
+        expect(limits.max == 3 && matches!(mode, None | Some(Mode::Safe)))?;
+        self.route(path, handler)
+    }
+
+    pub async fn serve(self, label: String, limits: Limits, mode: Option<Mode>) -> Result<(), RouteError> {
+        expect(label == "name" && limits.max == 3 && mode.is_none())?;
+        self.run().await
+    }
 }
+"#;
+
+const CONFIGURATORS: &[&str] = &[
+    "mode",
+    "policy",
+    "label",
+    "limits",
+    "maybe_label",
+    "maybe_mode",
+    "maybe_policy",
+    "maybe_limits",
+];
+
+const SURFACE: &str = r#"
+[[crates.services.registrations]]
+method = "guard"
+callback_param = "handler"
+callback_bound = "Handler"
+callback_contract = "Handler"
+[[crates.services.entrypoints]]
+method = "serve"
+kind = "run"
 "#;
 
 const RUST_DRIVER: &str = r#"
@@ -87,6 +162,45 @@ func TestServicePassesEnums(t *testing.T) {
 	if err := app.Policy(PolicyLimit{Max: 4}); err == nil || err.Error() != "configurator failed" {
 		t.Fatal("Limit 4", err)
 	}
+	if err := app.Policy(PolicyAllow{}); err != nil {
+		t.Fatal("Allow", err)
+	}
+	if policy, err := UnmarshalPolicy([]byte(`"Allow"`)); err != nil || policy != (PolicyAllow{}) {
+		t.Fatal("decode Allow", policy, err)
+	}
+}
+
+func TestServicePassesStringsStructsAndOptions(t *testing.T) {
+	app, err := NewApp()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer app.Close()
+	name, mode, limits := "name", ModeSafe, &Limits{Max: 3}
+	var policy Policy = PolicyAllow{}
+	for call, err := range map[string]error{
+		"label":              app.Label(name),
+		"limits":             app.Limits(limits),
+		"label present":      app.MaybeLabel(&name, true),
+		"label absent":       app.MaybeLabel(nil, false),
+		"mode present":       app.MaybeMode(&mode, true),
+		"mode absent":        app.MaybeMode(nil, false),
+		"policy present":     app.MaybePolicy(&policy, true),
+		"policy absent":      app.MaybePolicy(nil, false),
+		"limits present":     app.MaybeLimits(limits, true),
+		"limits absent":      app.MaybeLimits(nil, false),
+	} {
+		if err != nil {
+			t.Error(call, err)
+		}
+	}
+	handler := func([]byte) ([]byte, error) { return []byte(`{"body":"/a"}`), nil }
+	if err := app.RegisterGuard(handler, "/a", limits, &mode); err != nil {
+		t.Fatal("guard", err)
+	}
+	if err := app.Serve(name, *limits, nil); err != nil {
+		t.Fatal("serve", err)
+	}
 }
 "#;
 
@@ -107,7 +221,7 @@ fn generate(root: &Path, api: &ApiSurface, config: &mut ResolvedCrateConfig) -> 
 fn ffi_service_takes_enum_parameters() {
     let workspace = Workspace::new("enum-param-ffi");
     let root = workspace.path();
-    let (api, mut config) = fixture_with_configurators(root, MODE, &["mode", "policy"], "");
+    let (api, mut config) = fixture_with_configurators(root, MODE, CONFIGURATORS, SURFACE);
     let manifest = generate(root, &api, &mut config);
     write(root, Path::new("crates/sample-core-ffi/tests/service.rs"), RUST_DRIVER);
     cargo(root, &manifest, &["test", "--quiet", "--test", "service"]);
@@ -117,7 +231,7 @@ fn ffi_service_takes_enum_parameters() {
 fn go_service_passes_enum_parameters() {
     let workspace = Workspace::new("enum-param-go");
     let root = workspace.path();
-    let (api, mut config) = fixture_with_configurators(root, MODE, &["mode", "policy"], "");
+    let (api, mut config) = fixture_with_configurators(root, MODE, CONFIGURATORS, SURFACE);
     let manifest = generate(root, &api, &mut config);
     cargo(root, &manifest, &["build", "--quiet"]);
 
@@ -146,6 +260,20 @@ fn go_service_passes_enum_parameters() {
         .map_or_else(|| root.join("target"), PathBuf::from)
         .join("debug");
     let package = std::fs::read_to_string(root.join(&service.path)).expect("service.go");
+    let lines: Vec<&str> = package.lines().collect();
+    // Every C string is named and that name is freed within the next few lines.
+    let leaked: Vec<&str> = lines
+        .iter()
+        .enumerate()
+        .filter(|(_, line)| line.contains("C.CString(") && !line.contains("cResp"))
+        .filter(|(index, line)| {
+            let name = line.split('=').next().unwrap_or_default().trim_end_matches(':').trim();
+            let free = format!("C.free(unsafe.Pointer({name}))");
+            !lines.iter().skip(index + 1).take(4).any(|next| next.contains(&free))
+        })
+        .map(|(_, line)| *line)
+        .collect();
+    assert!(leaked.is_empty(), "C strings never freed: {leaked:?}");
     let clause = package
         .lines()
         .find(|line| line.starts_with("package "))
