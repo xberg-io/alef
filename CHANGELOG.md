@@ -36,14 +36,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `.pyi` stub (#1584).
 - Java `NativeLib.lastErrorException` wraps the variants that share an error code, and long constructor argument lists,
   one per line, so they pass the generated `checkstyle.xml` line length (#1585).
-
-### Changed
-
-- **Breaking** (Zig): a stream's `next()` returns `?std.json.Parsed(T)` instead of `?T`. Read the item from `value` and
-  call `deinit()` on the result; the items were leaked before (#1590).
-
-### Fixed
-
 - Kotlin Android value methods shaped like bean getters (`isX(): Boolean`, `getX()`) carry `@JsonIgnore`, so
   serializing the receiver no longer calls them again until the stack overflows (#1559).
 - Zig e2e tests no longer use `try` on a trait bridge's `register_*` call, which returns `i32`, and no longer need a
@@ -61,6 +53,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **Breaking** (Zig): a stream's `next()` returns `?std.json.Parsed(T)` instead of `?T`. Read the item from `value` and
+  call `deinit()` on the result; the items were leaked before (#1590).
 - **Breaking** (Zig): service registration, variant and entrypoint methods take optional string, number, duration,
   path, byte slice and collection parameters as Zig optionals (`?[*:0]const u8`, `?u32`, `?[]const u8`), byte slices
   as `[]const u8`, and paths, lists, maps and JSON values as `[*:0]const u8` text (#1527, #1524).
