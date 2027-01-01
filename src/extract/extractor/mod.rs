@@ -453,7 +453,7 @@ fn extract_items(
                                     }
                                 }
 
-                            if !method.sig.generics.params.is_empty() {
+                            if has_non_lifetime_generics(&method.sig.generics) {
                                 if method_binding_exclusion_reason.is_none() {
                                     surface.unsupported_public_items.push(UnsupportedPublicItem {
                                         item_kind: "method".to_string(),

@@ -1,4 +1,5 @@
 use crate::codegen::conversions::bytes_vec::{bytes_list_to_core, is_bytes_list};
+use crate::codegen::conversions::duration_containers;
 use crate::core::ir::{CoreWrapper, EnumDef, FieldDef, TypeDef, TypeRef};
 use ahash::AHashSet;
 
@@ -261,6 +262,9 @@ fn gen_php_field_expr_by_type(ty: &TypeRef, context: PhpFieldExprByTypeContext) 
         has_default,
         core_path,
     } = context;
+    if let Some(durations) = duration_containers::from_self(name, ty, optional, &checked_millis_expr("v", name)) {
+        return durations;
+    }
     match ty {
         TypeRef::Primitive(p) if needs_i64_cast(p) => gen_php_primitive_cast_expr(name, optional, core_prim_str(p)),
         TypeRef::Primitive(_) => format!("self.{name}"),
@@ -542,5 +546,31 @@ mod tests {
         let typ = typ("Container", false, vec![child]);
         let output = gen_php_lossy_binding_to_core_fields(&typ, "crate", &AHashSet::new(), &AHashSet::new(), &[]);
         assert!(output.contains("child: self.child.clone().map(|v| Box::new(v.into()))"));
+    }
+
+    #[test]
+    fn a_method_receiver_converts_every_container_of_durations() {
+        let list = TypeRef::Vec(Box::new(TypeRef::Duration));
+        let mut delays = field("delays", false);
+        delays.ty = list.clone();
+        let mut maybe = field("maybe", false);
+        (maybe.ty, maybe.optional) = (list.clone(), true);
+        let mut wrapped = field("wrapped", false);
+        wrapped.ty = TypeRef::Optional(Box::new(list));
+        let mut named = field("named", false);
+        named.ty = TypeRef::Map(Box::new(TypeRef::String), Box::new(TypeRef::Duration));
+        let typ = typ("Schedule", false, vec![delays, maybe, wrapped, named]);
+
+        let out = gen_php_lossy_binding_to_core_fields(&typ, "crate", &AHashSet::new(), &AHashSet::new(), &[]);
+
+        for (name, shape) in [
+            ("delays", "self.delays.clone().into_iter()"),
+            ("maybe", "self.maybe.clone().map(|v| v.into_iter()"),
+            ("wrapped", "self.wrapped.clone().map(|v| v.into_iter()"),
+            ("named", "self.named.clone().into_iter().map(|(k, v)| (k.into(), "),
+        ] {
+            assert!(out.contains(&format!("{name}: {shape}")), "{name}\n{out}");
+        }
+        assert_eq!(out.matches("std::time::Duration::from_millis").count(), 4, "{out}");
     }
 }

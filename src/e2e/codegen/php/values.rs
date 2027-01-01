@@ -124,10 +124,11 @@ pub(super) fn default_construction(
     type_name: &str,
     rename_all: &str,
     type_defs: &[crate::core::ir::TypeDef],
+    enums: &[crate::core::ir::EnumDef],
     fixture: &crate::e2e::fixture::Fixture,
 ) -> String {
     let empty = serde_json::Value::Object(Default::default());
-    let document = super::payload::complete_or_panic(type_name, &empty, type_defs, fixture);
+    let document = super::payload::complete_or_panic(type_name, &empty, type_defs, enums, fixture);
     if document == empty {
         return format!("{class}::from_json('{{}}')");
     }

@@ -1,6 +1,8 @@
 use crate::codegen::conversions::ConversionConfig;
 use crate::codegen::naming::{pascal_to_snake, wire_variant_value};
-use crate::core::ir::{ApiSurface, DefaultValue, FieldDef, NewtypeWrapper, PrimitiveType, TypeDef, TypeRef};
+use crate::core::ir::{
+    ApiSurface, DefaultValue, FieldDef, FunctionDef, NewtypeWrapper, PrimitiveType, TypeDef, TypeRef,
+};
 use ahash::AHashSet;
 
 use super::types::{is_tagged_data_enum, is_untagged_data_enum};
@@ -316,7 +318,7 @@ fn serde_default_source<'a>(
         // The function may live beside the field rather than on its type, and an enum is not
         // always declared as its own class. ~keep
         if is_mirrored && (is_enum || qualifier != type_name) {
-            let callee = default_callee(typ, field, type_name, (qualifier, function_name), api)?;
+            let callee = default_callee(typ, field, type_name, path, api)?;
             return converted_default(typ, field, enum_names, api, false, &format!("{callee}()"));
         }
         return Some(SerdeDefaultSource::NamedFunctionPath {
@@ -348,15 +350,18 @@ fn serde_default_source<'a>(
     core_default_source(typ, field, enum_names, api)
 }
 
-/// The path the binding crate calls a `#[serde(default = "…")]` function by: on the field's type,
-/// or a public function of the owner or the crate. `None` for any other, which it cannot reach.
+/// The path the binding crate calls the `#[serde(default = "…")]` function `serde_path` by: on the
+/// field's type, or a public function of the owner or the crate. `None` for any other, which it
+/// cannot reach.
 fn default_callee(
     typ: &TypeDef,
     field: &FieldDef,
     type_name: &str,
-    (qualifier, function_name): (&str, &str),
+    serde_path: &str,
     api: &ApiSurface,
 ) -> Option<String> {
+    let (modules, function_name) = serde_path.rsplit_once("::")?;
+    let qualifier = modules.rsplit("::").next().unwrap_or(modules);
     let path = if qualifier == type_name {
         let declared = || {
             let enum_path = api.enums.iter().find(|e| e.name == type_name).map(|e| &e.rust_path);
@@ -369,10 +374,29 @@ fn default_callee(
         let function = api
             .functions
             .iter()
-            .find(|f| f.name == function_name && f.params.is_empty())?;
+            .find(|f| f.name == function_name && f.params.is_empty() && declared_at(f, modules))?;
         function.rust_path.clone()
     };
     Some(path.replace('-', "_"))
+}
+
+/// Whether `function` is the one a serde path names with the qualifier `modules`: from the crate
+/// root for a `crate::` path, and otherwise ending in the same modules.
+fn declared_at(function: &FunctionDef, modules: &str) -> bool {
+    let rooted = modules == "crate" || modules.starts_with("crate::") || modules.starts_with("::");
+    let wanted: Vec<&str> = modules
+        .split("::")
+        .filter(|segment| !matches!(*segment, "" | "crate" | "self" | "super"))
+        .collect();
+    [&function.rust_path, &function.original_rust_path].iter().any(|path| {
+        let mut segments: Vec<&str> = path.split("::").collect();
+        segments.pop();
+        if rooted {
+            segments.get(1..).is_some_and(|below| below == wanted)
+        } else {
+            segments.ends_with(&wanted)
+        }
+    })
 }
 
 fn default_fn_signature(source: &SerdeDefaultSource<'_>, field: &FieldDef, api: &ApiSurface) -> (String, String) {

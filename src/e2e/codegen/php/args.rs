@@ -30,6 +30,7 @@ pub(super) fn build_args_and_setup(
     namespace: &str,
     owner_handle_is_receiver: bool,
     type_defs: &[crate::core::ir::TypeDef],
+    enums: &[crate::core::ir::EnumDef],
     php_lang_rename_all: &str,
     config: &ResolvedCrateConfig,
     _trait_bridge_imports: &mut Vec<String>,
@@ -185,7 +186,8 @@ pub(super) fn build_args_and_setup(
                 // variant. On a `String`/`Option<String>` field `""` is the value the fixture is
                 // testing, and dropping it makes PHP the one backend that never sends it. ~keep
                 let config_value = mark_docs_files(config_value, &fixture.docs_files_for_arg(&arg.field), "");
-                let config_value = super::payload::complete_or_panic(config_type, &config_value, type_defs, fixture);
+                let config_value =
+                    super::payload::complete_or_panic(config_type, &config_value, type_defs, enums, fixture);
                 let filtered_config =
                     super::values::filter_empty_enum_strings_with_types(&config_value, Some(config_type), type_defs);
                 setup_lines.push(format!(
@@ -239,13 +241,14 @@ pub(super) fn build_args_and_setup(
                     }
                 }
 
-                let emission = super::stubs::emit_test_backend_with_ns(
+                let emission = super::stubs::emit_test_backend_with_enums(
                     trait_bridge,
                     &methods,
                     fixture,
                     namespace,
                     class_name,
                     type_defs,
+                    enums,
                 );
                 // Split multi-line setup_block into individual lines so the
                 // Jinja template can indent each line uniformly with `        {{ line }}`.
@@ -309,7 +312,7 @@ pub(super) fn build_args_and_setup(
             None | Some(serde_json::Value::Null) if arg.arg_type == "json_object" && arg.name == "config" => {
                 let empty = serde_json::Value::Object(Default::default());
                 let document = options_type.and_then(|type_name| {
-                    match super::payload::complete(type_name, &empty, type_defs) {
+                    match super::payload::complete(type_name, &empty, type_defs, enums) {
                         // An optional argument has no need of a document nobody can write. ~keep
                         Err(_) if arg.optional => None,
                         _ => Some(super::values::default_construction(
@@ -317,6 +320,7 @@ pub(super) fn build_args_and_setup(
                             type_name,
                             php_lang_rename_all,
                             type_defs,
+                            enums,
                             fixture,
                         )),
                     }
@@ -372,7 +376,9 @@ pub(super) fn build_args_and_setup(
                         if let Some(items) = marked.as_array() {
                             let items = items
                                 .iter()
-                                .map(|item| super::payload::complete_or_panic(elem_type, item, type_defs, fixture))
+                                .map(|item| {
+                                    super::payload::complete_or_panic(elem_type, item, type_defs, enums, fixture)
+                                })
                                 .collect();
                             parts.push(super::values::emit_php_object_array(
                                 &serde_json::Value::Array(items),
@@ -450,8 +456,13 @@ pub(super) fn build_args_and_setup(
                                     type_defs,
                                 );
 
-                                let filtered_v =
-                                    super::payload::complete_or_panic(type_name, &filtered_v, type_defs, fixture);
+                                let filtered_v = super::payload::complete_or_panic(
+                                    type_name,
+                                    &filtered_v,
+                                    type_defs,
+                                    enums,
+                                    fixture,
+                                );
 
                                 // For empty objects, construct with from_json('{}') to get the
                                 // type's defaults rather than passing null (which fails for non-optional params).
@@ -544,6 +555,7 @@ mod tests {
             "Sample",
             false,
             &[],
+            &[],
             "camelCase",
             &ResolvedCrateConfig::default(),
             &mut Vec::new(),
@@ -599,6 +611,7 @@ mod tests {
                 "Sample",
                 false,
                 &types,
+                &[],
                 "camelCase",
                 &ResolvedCrateConfig::default(),
                 &mut Vec::new(),
