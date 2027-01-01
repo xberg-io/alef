@@ -5,10 +5,10 @@
 //! The keys the mirror also accepted (camelCase, and the Rust name of a renamed field) are renamed
 //! to the wire names first, following the types into nested structs, lists, maps and enum payloads. ~keep
 
-use super::types::{php_binding_keeps_field, ty_is_or_wraps_json};
+use super::types::{is_labeled_string_enum, php_binding_keeps_field, ty_is_or_wraps_json};
 use crate::codegen::naming::{to_php_name, wire_field_name, wire_variant_value};
 use crate::codegen::serde_enum_repr::{SerdeEnumRepr, serde_enum_repr};
-use crate::core::ir::{ApiSurface, CoreWrapper, EnumDef, EnumVariant, FieldDef, TypeDef, TypeRef};
+use crate::core::ir::{ApiSurface, CoreWrapper, EnumDef, FieldDef, TypeDef, TypeRef};
 use ahash::{AHashMap, AHashSet};
 use std::collections::BTreeMap;
 
@@ -34,7 +34,7 @@ pub(super) fn delegated_types(input: &Eligibility<'_>) -> AHashSet<String> {
         .filter(|typ| !input.exclude_types.contains(&typ.name) && input.core_to_binding.contains(&typ.name))
         .filter(|typ| crate::codegen::generators::struct_mirror_deserialize_disagrees_with_core(typ))
         .filter(|typ| !loses_a_parsed_value(typ, input))
-        .filter(|typ| !reaches_plain_duration(&TypeRef::Named(typ.name.clone()), input.api, &mut AHashSet::new()))
+        .filter(|typ| !differs_on_the_wire(&TypeRef::Named(typ.name.clone()), input.api, &mut AHashSet::new()))
         .map(|typ| typ.name.clone())
         .collect()
 }
@@ -50,26 +50,52 @@ fn loses_a_parsed_value(typ: &TypeDef, input: &Eligibility<'_>) -> bool {
         })
 }
 
-/// Whether reading `ty` reaches a `Duration` with serde's own `{"secs", "nanos"}` shape. The mirror
-/// takes integer milliseconds there, which core would reject. ~keep
-fn reaches_plain_duration(ty: &TypeRef, api: &ApiSurface, seen: &mut AHashSet<String>) -> bool {
+/// Whether some type reachable from `ty` is not written by the mirror the way core reads it, so
+/// that reading it through core would reject or silently drop a value the binding wrote:
+///
+/// - A `Duration` without a custom codec (the mirror holds integer milliseconds),
+/// - A `#[serde(flatten)]` field (the mirror nests it under the field name),
+/// - A data enum the mirror restates in another shape ([`enum_differs_on_the_wire`]). ~keep
+fn differs_on_the_wire(ty: &TypeRef, api: &ApiSurface, seen: &mut AHashSet<String>) -> bool {
     match ty {
         TypeRef::Duration => true,
-        TypeRef::Optional(inner) | TypeRef::Vec(inner) => reaches_plain_duration(inner, api, seen),
-        TypeRef::Map(key, value) => reaches_plain_duration(key, api, seen) || reaches_plain_duration(value, api, seen),
+        TypeRef::Optional(inner) | TypeRef::Vec(inner) => differs_on_the_wire(inner, api, seen),
+        TypeRef::Map(key, value) => differs_on_the_wire(key, api, seen) || differs_on_the_wire(value, api, seen),
         TypeRef::Named(name) if seen.insert(name.clone()) => {
+            let enums = || api.enums.iter().filter(|e| &e.name == name);
+            if enums().any(enum_differs_on_the_wire) {
+                return true;
+            }
             let struct_fields = api.types.iter().filter(|t| &t.name == name).flat_map(|t| &t.fields);
-            let variant_fields = api
-                .enums
-                .iter()
-                .filter(|e| &e.name == name)
-                .flat_map(|e| &e.variants)
-                .flat_map(|v| &v.fields);
-            struct_fields
-                .chain(variant_fields)
-                .any(|field| field.serde_with.is_none() && reaches_plain_duration(&field.ty, api, seen))
+            let variant_fields = enums().flat_map(|e| &e.variants).flat_map(|v| &v.fields);
+            struct_fields.chain(variant_fields).any(|field| {
+                field.serde_flatten || (field.serde_with.is_none() && differs_on_the_wire(&field.ty, api, seen))
+            })
         }
         _ => false,
+    }
+}
+
+/// A data enum's mirror is a flat class or a JSON string. It writes what core reads only when the
+/// enum is untagged, a labeled string enum, or internally tagged with struct variants whose field
+/// names are their wire names. ~keep
+fn enum_differs_on_the_wire(enum_def: &EnumDef) -> bool {
+    let has_data = enum_def.variants.iter().any(|variant| !variant.fields.is_empty());
+    match serde_enum_repr(enum_def) {
+        SerdeEnumRepr::Untagged => false,
+        SerdeEnumRepr::Adjacent { .. } => has_data,
+        SerdeEnumRepr::External => has_data && !is_labeled_string_enum(enum_def),
+        SerdeEnumRepr::Internal { .. } => enum_def.variants.iter().any(|variant| {
+            crate::codegen::conversions::is_tuple_variant(&variant.fields)
+                || variant.fields.iter().any(|field| {
+                    let wire = wire_field_name(
+                        &field.name,
+                        field.serde_rename.as_deref(),
+                        enum_def.rename_all_fields.as_deref(),
+                    );
+                    wire != field.name
+                })
+        }),
     }
 }
 
@@ -125,13 +151,6 @@ struct KeyWalk {
     children: Vec<String>,
 }
 
-/// Where the next type sits below a JSON value.
-enum Step<'a> {
-    /// The value itself.
-    Here,
-    Key(&'a str),
-}
-
 /// A statement that walks the value of type `ty` at `value`, when some type in it has keys to
 /// rename. `walkable` names those types; the ones used are added to `children`. ~keep
 fn walk_value(ty: &TypeRef, value: &str, walkable: &AHashSet<String>, children: &mut Vec<String>) -> Option<String> {
@@ -154,14 +173,10 @@ fn walk_value(ty: &TypeRef, value: &str, walkable: &AHashSet<String>, children: 
     }
 }
 
-fn walk_at(step: &Step<'_>, ty: &TypeRef, walkable: &AHashSet<String>, children: &mut Vec<String>) -> Option<String> {
-    match step {
-        Step::Here => walk_value(ty, "value", walkable, children),
-        Step::Key(key) => {
-            let body = walk_value(ty, "inner", walkable, children)?;
-            Some(format!("at(value, {key:?}, |inner| {{ {body} }});"))
-        }
-    }
+/// The statement that walks the value under `key`, as [`walk_value`].
+fn walk_at(key: &str, ty: &TypeRef, walkable: &AHashSet<String>, children: &mut Vec<String>) -> Option<String> {
+    let body = walk_value(ty, "inner", walkable, children)?;
+    Some(format!("at(value, {key:?}, |inner| {{ {body} }});"))
 }
 
 fn function_name(type_name: &str) -> String {
@@ -182,7 +197,7 @@ fn struct_renames(typ: &TypeDef, never_skip_cfg_field_names: &[String]) -> Vec<(
     for field in typ
         .fields
         .iter()
-        .filter(|field| php_binding_keeps_field(field, never_skip_cfg_field_names) && !field.serde_flatten)
+        .filter(|field| php_binding_keeps_field(field, never_skip_cfg_field_names))
     {
         let wire = wire_name(field);
         let mut accepted = vec![field.name.clone(), to_php_name(&field.name)];
@@ -224,88 +239,45 @@ fn struct_walk(
             field.serde_rename.as_deref(),
             typ.serde_rename_all.as_deref(),
         );
-        let step = if field.serde_flatten {
-            Step::Here
-        } else {
-            Step::Key(&wire)
-        };
-        lines.extend(walk_at(&step, &field.ty, walkable, &mut children));
+        lines.extend(walk_at(&wire, &field.ty, walkable, &mut children));
     }
     (lines, children)
 }
 
-/// The statements for one variant's payload, which sits at `step`.
-fn variant_walk(
-    enum_def: &EnumDef,
-    variant: &EnumVariant,
-    step: &Step<'_>,
-    walkable: &AHashSet<String>,
-    children: &mut Vec<String>,
-) -> Vec<String> {
-    if crate::codegen::conversions::is_tuple_variant(&variant.fields) {
-        return match variant.fields.as_slice() {
-            [payload] => walk_at(step, &payload.ty, walkable, children).into_iter().collect(),
-            _ => Vec::new(),
-        };
-    }
-    let fields: Vec<String> = variant
-        .fields
-        .iter()
-        .filter_map(|field| {
-            let wire = wire_field_name(
-                &field.name,
-                field.serde_rename.as_deref(),
-                enum_def.rename_all_fields.as_deref(),
-            );
-            walk_at(&Step::Key(&wire), &field.ty, walkable, children)
-        })
-        .collect();
-    match step {
-        Step::Here => fields,
-        Step::Key(_) if fields.is_empty() => fields,
-        Step::Key(key) => vec![format!("at(value, {key:?}, |value| {{ {} }});", fields.join(" "))],
-    }
-}
-
+/// The walk of an internally tagged enum's struct variants, whose fields sit beside the tag. No
+/// other payload has keys to rename in a delegated type: an untagged one is handed to core as it is,
+/// and [`enum_differs_on_the_wire`] keeps the rest out. ~keep
 fn enum_walk(enum_def: &EnumDef, walkable: &AHashSet<String>) -> (Vec<String>, Vec<String>) {
     let mut children = Vec::new();
-    let repr = serde_enum_repr(enum_def);
-    // Core is handed an untagged payload as it is, so the mirror never accepted other keys there. ~keep
-    if matches!(repr, SerdeEnumRepr::Untagged) {
+    let SerdeEnumRepr::Internal { tag } = serde_enum_repr(enum_def) else {
         return (Vec::new(), children);
-    }
+    };
     let mut arms = Vec::new();
     for variant in &enum_def.variants {
-        let wire = wire_variant_value(
-            &variant.name,
-            variant.serde_rename.as_deref(),
-            enum_def.serde_rename_all.as_deref(),
-        );
-        let step = match &repr {
-            SerdeEnumRepr::Internal { .. } => Step::Here,
-            SerdeEnumRepr::Adjacent { content, .. } => Step::Key(content),
-            SerdeEnumRepr::External | SerdeEnumRepr::Untagged => Step::Key(&wire),
-        };
-        let statements = variant_walk(enum_def, variant, &step, walkable, &mut children);
+        if crate::codegen::conversions::is_tuple_variant(&variant.fields) {
+            continue;
+        }
+        let statements: Vec<String> = variant
+            .fields
+            .iter()
+            .filter_map(|field| walk_at(&field.name, &field.ty, walkable, &mut children))
+            .collect();
         if !statements.is_empty() {
-            arms.push((wire.clone(), statements.join(" ")));
+            let wire = wire_variant_value(
+                &variant.name,
+                variant.serde_rename.as_deref(),
+                enum_def.serde_rename_all.as_deref(),
+            );
+            arms.push(format!("Some({wire:?}) => {{ {} }}", statements.join(" ")));
         }
     }
-    let lines = match repr.tag() {
-        _ if arms.is_empty() => Vec::new(),
-        Some(tag) => {
-            let arms: Vec<String> = arms
-                .iter()
-                .map(|(wire, body)| format!("Some({wire:?}) => {{ {body} }}"))
-                .collect();
-            vec![format!(
-                "match value.get({tag:?}).and_then(Value::as_str).map(str::to_owned).as_deref() \
-                 {{ {} _ => {{}} }}",
-                arms.join(" ")
-            )]
-        }
-        None => arms.into_iter().map(|(_, body)| body).collect(),
-    };
+    if arms.is_empty() {
+        return (Vec::new(), children);
+    }
+    let lines = vec![format!(
+        "match value.get({tag:?}).and_then(Value::as_str).map(str::to_owned).as_deref() {{ {} _ => {{}} }}",
+        arms.join(" ")
+    )];
     (lines, children)
 }
 
@@ -343,6 +315,7 @@ fn key_walks(api: &ApiSurface, never_skip_cfg_field_names: &[String]) -> AHashMa
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::core::ir::EnumVariant;
 
     fn field(name: &str, ty: TypeRef) -> FieldDef {
         FieldDef {
@@ -408,6 +381,54 @@ mod tests {
             )],
         );
         assert_eq!(delegated(vec![no_serde, opaque, sanitized, timed, holder]), [""; 0]);
+    }
+
+    #[test]
+    fn a_struct_reaching_a_shape_the_mirror_writes_differently_does_not_delegate() {
+        let named = |name: &str| TypeRef::Named(name.to_string());
+        let variant = |fields| EnumVariant {
+            name: "Data".to_string(),
+            is_tuple: true,
+            fields,
+            ..Default::default()
+        };
+        let tagged = |name: &str, tag: Option<&str>, content: Option<&str>| EnumDef {
+            name: name.to_string(),
+            serde_tag: tag.map(str::to_string),
+            serde_content: content.map(str::to_string),
+            variants: vec![variant(vec![
+                field("_0", TypeRef::String),
+                field("_1", TypeRef::String),
+            ])],
+            ..Default::default()
+        };
+        let mut flattened = field("rest", named("Leaf"));
+        flattened.serde_flatten = true;
+        let api = ApiSurface {
+            types: vec![
+                config("Flat", vec![flattened]),
+                config("Internal", vec![field("e", named("InternalEnum"))]),
+                config("Adjacent", vec![field("e", named("AdjacentEnum"))]),
+                config("External", vec![field("e", named("ExternalEnum"))]),
+                config("Holder", vec![field("inner", TypeRef::Vec(Box::new(named("Flat"))))]),
+                config("Leaf", vec![field("a", TypeRef::String)]),
+            ],
+            enums: vec![
+                tagged("InternalEnum", Some("type"), None),
+                tagged("AdjacentEnum", Some("type"), Some("value")),
+                tagged("ExternalEnum", None, None),
+            ],
+            ..Default::default()
+        };
+        let names: AHashSet<String> = api.types.iter().map(|typ| typ.name.clone()).collect();
+        let delegated = delegated_types(&Eligibility {
+            api: &api,
+            exclude_types: &[],
+            core_to_binding: &names,
+            opaque_names: &[],
+            never_skip_cfg_field_names: &[],
+        });
+        assert_eq!(delegated.into_iter().collect::<Vec<_>>(), ["Leaf"]);
     }
 
     #[test]

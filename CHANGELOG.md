@@ -80,8 +80,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   Rust type itself, so omitted keys are filled exactly as in Rust (#1532). It rejects a missing required field, and any
   other value the Rust type rejects, where it used to fill in a default. camelCase keys are still accepted. Structs
   that cannot be read this way keep the old behaviour, with #1532 unfixed for them: the Rust type does not derive both
-  serde traits, a field holds an opaque or unrepresentable value, there is no conversion from the Rust type, or a
-  `Duration` without a custom codec is reachable from it.
+  serde traits, a field holds an opaque or unrepresentable value, there is no conversion from the Rust type, or the
+  binding class would write a reachable value differently from the Rust type (a `Duration` without a custom codec, a
+  `#[serde(flatten)]` field, an adjacently tagged or non-string externally tagged enum with data, or an internally tagged
+  enum with a newtype variant or a renamed variant field).
 - A service configurator, registration, variant or entrypoint with an `Option<String>`, `Option<&str>` or
   `Option<primitive>` parameter generates an FFI crate that compiles. An absent value crosses the C ABI as a null string,
   `-1` for `bool`, `NaN` for a float and the type's maximum for an integer; the Go service takes a pointer, and `nil` is

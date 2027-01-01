@@ -172,18 +172,62 @@ fn should_decode_omitted_keys_through_private_and_owner_default_functions() {
     probe_omitted_keys(DEFAULT_FN_CORE, DEFAULT_FN_PROBE);
 }
 
+#[test]
+#[ignore = "requires PHP development headers and PHP"]
+fn should_read_back_what_it_wrote_for_shapes_the_core_type_writes_differently() {
+    probe_round_trips(
+        ROUND_TRIP_CORE,
+        ROUND_TRIP_PROBE,
+        &["Tagged", "Flat", "Keyed", "Adjacent", "Renamed"],
+    );
+}
+
 fn probe_omitted_keys(extra: &str, probe: &str) {
     probe_extension(extra, probe, "");
 }
 
+/// Like [`probe_omitted_keys`], with a `write_<type>(json)` PHP function per name in `types` that
+/// reads the type and writes it back with the binding class's own `Serialize`.
+fn probe_round_trips(extra: &str, probe: &str, types: &[&str]) {
+    let functions: String = types
+        .iter()
+        .map(|name| {
+            format!(
+                "#[php_function]\npub fn write_{}(json: String) -> PhpResult<String> {{\n    \
+                 let value = {name}::from_json(json)?;\n    \
+                 serde_json::to_string(&value).map_err(|e| PhpException::from_message(e.to_string()))\n}}\n",
+                name.to_lowercase()
+            )
+        })
+        .collect();
+    let registrations: String = types
+        .iter()
+        .map(|name| format!(".function(ext_php_rs::wrap_function!(write_{}))", name.to_lowercase()))
+        .collect();
+    probe_generated(extra, probe, "", |generated| {
+        let registered = generated.replacen(
+            "let builder = builder",
+            &format!("let builder = builder{registrations}"),
+            1,
+        );
+        assert_ne!(registered, generated, "the module registration moved");
+        format!("{registered}\n{functions}")
+    });
+}
+
 /// Builds the extension for `core_source()` plus `extra` and runs `probe` against it.
 fn probe_extension(extra: &str, probe: &str, crate_config: &str) {
+    probe_generated(extra, probe, crate_config, |generated| generated);
+}
+
+fn probe_generated(extra: &str, probe: &str, crate_config: &str, adapt: impl FnOnce(String) -> String) {
     let fixture = tempfile::tempdir().unwrap();
     let core = format!("{}\n{}", core_source(), extra);
     let config = format!("{crate_config}[crates.php]\nconstructor_defaults = true\n");
     let generated = generate(fixture.path(), &core, true, &config)
         // Here the core is a module of the extension rather than a crate of its own. ~keep
         .replace("mod serde_defaults {", "mod serde_defaults {\n    use super::fixture;");
+    let generated = adapt(generated);
     let library = build_extension(
         fixture.path(),
         &format!(
@@ -217,11 +261,6 @@ pub struct SecurityLimits { pub max_archive_size: usize, pub max_depth: usize }
 impl Default for SecurityLimits { fn default() -> Self { Self { max_archive_size: 100, max_depth: 5 } } }
 #[derive(Clone, Default, serde::Serialize, serde::Deserialize)]
 pub struct Chunk { #[serde(default)] pub max_chars: u32 }
-#[derive(Clone, Default, serde::Serialize, serde::Deserialize)]
-pub struct Endpoint { #[serde(default)] pub base_url: String }
-#[derive(Clone, Default, serde::Serialize, serde::Deserialize)]
-#[serde(tag = "type", rename_all = "snake_case")]
-pub enum Backend { #[default] Local, Remote(Endpoint) }
 #[derive(Clone, serde::Serialize, serde::Deserialize)]
 #[serde(try_from = "Wire")]
 pub struct Extraction {
@@ -229,7 +268,6 @@ pub struct Extraction {
     #[serde(default)] pub security_limits: Option<SecurityLimits>,
     #[serde(default)] pub chunks: Vec<Chunk>,
     #[serde(default)] pub named: std::collections::HashMap<String, Chunk>,
-    #[serde(default)] pub backend: Backend,
     #[cfg(feature = "html")]
     #[serde(default)] pub html_options: Option<Chunk>,
     #[serde(default)] pub timeout_secs: u64,
@@ -241,7 +279,6 @@ struct Wire {
     #[serde(default)] security_limits: Option<SecurityLimits>,
     #[serde(default)] chunks: Vec<Chunk>,
     #[serde(default)] named: std::collections::HashMap<String, Chunk>,
-    #[serde(default)] backend: Backend,
     #[cfg(feature = "html")]
     #[serde(default)] html_options: Option<Chunk>,
     timeout_secs: Option<u64>,
@@ -254,7 +291,6 @@ impl TryFrom<Wire> for Extraction {
             security_limits: w.security_limits,
             chunks: w.chunks,
             named: w.named,
-            backend: w.backend,
             #[cfg(feature = "html")]
             html_options: w.html_options,
             timeout_secs: w.timeout_secs.unwrap_or(60),
@@ -268,7 +304,6 @@ impl Default for Extraction {
             security_limits: None,
             chunks: Vec::new(),
             named: Default::default(),
-            backend: Backend::Local,
             #[cfg(feature = "html")]
             html_options: None,
             timeout_secs: 60,
@@ -284,10 +319,9 @@ pub fn describe(e: Extraction) -> String {
     let chunks: Vec<u32> = e.chunks.iter().map(|c| c.max_chars).collect();
     let mut named: Vec<String> = e.named.iter().map(|(k, c)| format!("{k}={}", c.max_chars)).collect();
     named.sort();
-    let backend = match e.backend { Backend::Local => "local".to_string(), Backend::Remote(r) => r.base_url };
     #[cfg(feature = "html")]
     let html = e.html_options.map_or(0, |c| c.max_chars);
-    format!("{mode} {limits} {chunks:?} {named:?} {backend} {html} {}", e.timeout_secs)
+    format!("{mode} {limits} {chunks:?} {named:?} {html} {}", e.timeout_secs)
 }
 "#;
 
@@ -305,16 +339,15 @@ function refused(string $json): void {
 $default = Fixture\Extraction::from_json('{}');
 check($default->getOcrMode()->mode_tag === 'auto', "tag '{$default->getOcrMode()->mode_tag}'");
 check((new Fixture\Extraction())->getOcrMode()->mode_tag === 'auto', 'constructed tag');
-same('{}', 'auto none [] [] local 0 60');
+same('{}', 'auto none [] [] 0 60');
 same(
     '{"ocrMode":{"mode":"scanned_pages","min_confidence":0.5},"securityLimits":{"maxArchiveSize":7},'
-    . '"chunks":[{"maxChars":3}],"named":{"maxChars":{"maxChars":4}},"backend":{"type":"remote","baseUrl":"u"},'
-    . '"htmlOptions":{"maxChars":9},"timeoutSecs":2}',
-    'scanned 0.5 7/5 [3] ["maxChars=4"] u 9 2',
+    . '"chunks":[{"maxChars":3}],"named":{"maxChars":{"maxChars":4}},"htmlOptions":{"maxChars":9},"timeoutSecs":2}',
+    'scanned 0.5 7/5 [3] ["maxChars=4"] 9 2',
 );
 same(
     '{"ocr_mode":{"mode":"auto"},"security_limits":{"max_depth":1},"html_options":{"max_chars":8},"timeout_secs":3}',
-    'auto 100/1 [] [] local 8 3',
+    'auto 100/1 [] [] 8 3',
 );
 refused('{"unknown":1}');
 refused('{"securityLimits":{"maxArchiveSize":-1}}');
@@ -503,6 +536,81 @@ $set = Fixture\FixtureApi::describe(Fixture\Extraction::from_json(
     '{"mode":{"mode":"pages","first":2},"source":{"kind":"remote"},"level":"Low","retries":1,"label":"mine"}'
 ));
 check($set === 'pages 2, remote, low, 1, mine', "supplied: $set");
+echo "omitted keys passed\n";
+"#;
+
+const ROUND_TRIP_CORE: &str = r#"
+#[derive(Clone, Default, serde::Serialize, serde::Deserialize)]
+pub struct Chunk { #[serde(default)] pub max_chars: u32 }
+#[derive(Clone, Default, serde::Serialize, serde::Deserialize)]
+pub struct Endpoint { #[serde(default)] pub base_url: String }
+#[derive(Clone, Default, serde::Serialize, serde::Deserialize)]
+#[serde(tag = "type", rename_all = "snake_case")]
+pub enum Backend { #[default] Local, Remote(Endpoint) }
+#[derive(Clone, Default, serde::Serialize, serde::Deserialize)]
+pub struct Tagged { #[serde(default)] pub backend: Backend, #[serde(default)] pub retries: u32 }
+#[derive(Clone, Default, serde::Serialize, serde::Deserialize)]
+pub struct Extra { #[serde(default)] pub depth: u32 }
+#[derive(Clone, Default, serde::Serialize, serde::Deserialize)]
+pub struct Flat { #[serde(flatten)] pub extra: Extra, #[serde(default)] pub retries: u32 }
+#[derive(Clone, Default, serde::Serialize, serde::Deserialize)]
+pub struct Keyed {
+    #[serde(default)] pub labels: std::collections::HashMap<String, String>,
+    #[serde(flatten)] pub profiles: std::collections::HashMap<String, Chunk>,
+}
+#[derive(Clone, Default, serde::Serialize, serde::Deserialize)]
+#[serde(tag = "kind", content = "value", rename_all = "snake_case")]
+pub enum Size { #[default] Auto, Fixed(Chunk) }
+#[derive(Clone, Default, serde::Serialize, serde::Deserialize)]
+pub struct Adjacent { #[serde(default)] pub size: Size }
+#[derive(Clone, Default, serde::Serialize, serde::Deserialize)]
+#[serde(tag = "mode", rename_all = "snake_case", rename_all_fields = "camelCase")]
+pub enum Scan { #[default] Auto, Pages { first_page: u32 } }
+#[derive(Clone, Default, serde::Serialize, serde::Deserialize)]
+pub struct Renamed { #[serde(default)] pub scan: Scan }
+pub fn describe_tagged(v: Tagged) -> String {
+    match v.backend { Backend::Local => format!("local {}", v.retries), Backend::Remote(e) => format!("remote {} {}", e.base_url, v.retries) }
+}
+pub fn describe_flat(v: Flat) -> String { format!("{} {}", v.extra.depth, v.retries) }
+pub fn describe_keyed(v: Keyed) -> String {
+    let mut parts: Vec<String> = v.labels.iter().map(|(k, x)| format!("label {k}={x}")).collect();
+    parts.extend(v.profiles.iter().map(|(k, x)| format!("profile {k}={}", x.max_chars)));
+    parts.sort();
+    parts.join(", ")
+}
+pub fn describe_adjacent(v: Adjacent) -> String {
+    match v.size { Size::Auto => "auto".into(), Size::Fixed(c) => format!("fixed {}", c.max_chars) }
+}
+pub fn describe_renamed(v: Renamed) -> String {
+    match v.scan { Scan::Auto => "auto".into(), Scan::Pages { first_page } => format!("pages {first_page}") }
+}
+"#;
+
+const ROUND_TRIP_PROBE: &str = r#"
+$failures = [];
+function trip(string $class, string $json, string $expected): void {
+    global $failures;
+    $lower = strtolower($class);
+    $from = "Fixture\\$class::from_json";
+    $describe = "Fixture\\FixtureApi::describe$class";
+    try {
+        $first = $describe($from($json));
+        $written = ("write_$lower")($json);
+        $second = $describe($from($written));
+    } catch (Exception $e) {
+        $failures[] = "$class: " . $e->getMessage();
+        return;
+    }
+    if ($first !== $expected || $second !== $expected) {
+        $failures[] = "$class: read '$first', wrote $written, read back '$second', expected '$expected'";
+    }
+}
+trip('Tagged', '{"backend":{"type":"remote","base_url":"u"},"retries":2}', 'remote u 2');
+trip('Flat', '{"extra":{"depth":3},"retries":2}', '3 2');
+trip('Keyed', '{"labels":{"maxChars":"x"},"profiles":{"a":{"max_chars":4}}}', 'label maxChars=x, profile a=4');
+trip('Adjacent', '{"size":{"kind":"fixed","fixed":{"max_chars":5}}}', 'fixed 5');
+trip('Renamed', '{"scan":{"mode":"pages","first_page":7}}', 'pages 7');
+if ($failures) { echo implode("\n", $failures), "\n"; exit(1); }
 echo "omitted keys passed\n";
 "#;
 
