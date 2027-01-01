@@ -19,7 +19,7 @@ pub(super) fn conversion(name: &str, ty: &TypeRef, optional: bool, leaf: &str) -
     })
 }
 
-fn holds_duration(ty: &TypeRef) -> bool {
+pub(crate) fn holds_duration(ty: &TypeRef) -> bool {
     match ty {
         TypeRef::Duration => true,
         TypeRef::Optional(inner) | TypeRef::Vec(inner) | TypeRef::Map(_, inner) => holds_duration(inner),
@@ -27,7 +27,8 @@ fn holds_duration(ty: &TypeRef) -> bool {
     }
 }
 
-fn mapped(value: &str, ty: &TypeRef, leaf: &str) -> String {
+/// `value` with every `Duration` below `ty` converted by `leaf`, an expression over `v`.
+pub(crate) fn mapped(value: &str, ty: &TypeRef, leaf: &str) -> String {
     match ty {
         TypeRef::Vec(inner) => format!("{value}.into_iter().map(|v| {}).collect()", mapped("v", inner, leaf)),
         TypeRef::Map(_, inner) => format!(

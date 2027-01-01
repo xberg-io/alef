@@ -545,7 +545,11 @@ impl Default for Timed {
 }
 #[derive(Clone, Default, serde::Serialize, serde::Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
-pub enum Job { #[default] Idle, Run { max_wait: u32, page_size: u32 } }
+pub enum Job {
+    #[default] Idle,
+    Run { max_wait: std::time::Duration, page_size: u32 },
+    Batch { delays: Vec<std::time::Duration>, grace: Option<std::time::Duration> },
+}
 #[derive(Clone, Default, serde::Serialize, serde::Deserialize)]
 pub struct Queued { #[serde(default)] pub job: Job }
 #[derive(Clone, Default, serde::Serialize, serde::Deserialize)]
@@ -559,7 +563,8 @@ impl Graced {
     }
 }
 pub fn describe_queued(v: Queued) -> String {
-    match v.job { Job::Idle => "idle".into(), Job::Run { max_wait, page_size } => format!("{max_wait} {page_size}") }
+    match v.job { Job::Idle => "idle".into(), Job::Run { max_wait, page_size } => format!("{} {page_size}", max_wait.as_millis()),
+        Job::Batch { delays, grace } => format!("{delays:?} {grace:?}") }
 }
 pub fn describe_graced(v: Graced) -> String { format!("{} {}", v.grace.as_millis(), v.wait.as_millis()) }
 pub fn describe_tagged(v: Tagged) -> String {
@@ -602,6 +607,7 @@ same('Flat', '{"maxDepth":3,"retries":2}', '3 2');
 same('Keyed', '{"labels":{"maxChars":"x"},"a":{"max_chars":4}}', 'label maxChars=x, profile a=4');
 same('Adjacent', '{"size":{"kind":"fixed","value":{"maxChars":5}}}', 'fixed 5');
 same('Queued', '{"job":{"type":"run","maxWait":5,"pageSize":3}}', '5 3');
+same('Queued', '{"job":{"type":"batch","delays":[2],"grace":4}}', '[2ms] Some(4ms)');
 same('Graced', '{"grace":7,"wait":5}', '7000 5');
 same('Timed', '{}', '0 1500 None');
 same('Timed', '{"wait":2500,"limit":{"secs":1,"nanos":0},"step":5}', '2500 1000 Some(5)');

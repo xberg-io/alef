@@ -841,6 +841,7 @@ pub(crate) fn gen_flat_data_enum_variant_constructors(
         gen_php_call_args_with_let_bindings_vec, gen_php_function_params, gen_php_named_let_bindings, guard_panics,
         param_conversion_is_fallible,
     };
+    use crate::codegen::conversions::duration_containers;
     use crate::codegen::generators::{collect_all_variant_constructors, variant_constructor_is_reachable};
     use crate::codegen::naming::to_php_name;
 
@@ -875,6 +876,16 @@ pub(crate) fn gen_flat_data_enum_variant_constructors(
                             format!("{php_name}.map(|v| v.clone().into())")
                         } else {
                             format!("{php_name}.clone().into()")
+                        })
+                    }
+                    ty @ (TypeRef::Vec(_) | TypeRef::Map(_, _)) if duration_containers::holds_duration(ty) => {
+                        let cast = crate::codegen::checked_int::checked_int_expr("v", "u64", &p.name);
+                        let element = format!("std::time::Duration::from_millis({cast})");
+                        let php_name = to_php_name(&p.name);
+                        Some(if p.optional {
+                            format!("{php_name}.map(|v| {})", duration_containers::mapped("v", ty, &element))
+                        } else {
+                            duration_containers::mapped(&php_name, ty, &element)
                         })
                     }
                     _ => None,
