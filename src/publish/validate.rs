@@ -1,4 +1,5 @@
 use super::resolve_workspace_root;
+use super::validate_intel_macos::validate_intel_macos_leftovers;
 use crate::backends::php::layout::{php_package_psr4_target, php_psr4_target};
 use crate::core::config::ResolvedCrateConfig;
 use crate::core::config::extras::Language;
@@ -72,6 +73,7 @@ pub fn validate(config: &ResolvedCrateConfig, languages: &[Language]) -> Result<
             validate_ruby_gemspecs(&pkg_path, &pkg_dir, &mut issues);
         }
         validate_language_manifest(config, lang, workspace_path, &pkg_dir, &pkg_path, &mut issues);
+        validate_intel_macos_leftovers(lang, &pkg_dir, &pkg_path, &mut issues);
     }
 
     Ok(issues)

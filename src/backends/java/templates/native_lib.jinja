@@ -124,7 +124,8 @@ final class {{ class_name }} {
                     + libExt + " (RID: " + nativesRid + "). "
                     + "Ensure the library is bundled in the JAR under natives/{os-arch}/, "
                     + "place it on java.library.path, set -D" + LIBRARY_PATH_PROPERTY
-                    + "=/absolute/path, or set " + LIBRARY_PATH_ENV + ".";
+                    + "=/absolute/path, or set " + LIBRARY_PATH_ENV + "."
+                    + NativePlatform.unsupportedHint(nativesRid);
             UnsatisfiedLinkError out = new UnsatisfiedLinkError(msg + " Original error: " + e.getMessage());
             out.initCause(e);
             throw out;
@@ -307,6 +308,12 @@ final class {{ class_name }} {
                 return muslRid;
             }
             return glibcRid;
+        }
+
+        static String unsupportedHint(String nativesRid) {
+            return "macos-x86_64".equals(nativesRid)
+                    ? " Intel macOS (x86_64) is not supported; only Apple Silicon (arm64) builds are published."
+                    : "";
         }
 
         // Classifier names match java_platform(): `linux-aarch64`, `linux-musl-aarch64`, `macos-arm64`,

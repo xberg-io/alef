@@ -62,6 +62,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **Breaking:** Intel macOS (`x86_64-apple-darwin`) support is removed (ADR 0044, supersedes 0033). Loading a
+  configuration fails on `[targets] mac_intel = true` and on Intel macOS in `[crates.elixir] nif_targets`, component
+  `targets` or `bundled_on`, `[crates.publish.languages.*]` `npm_subpackage_platforms`, `csharp_rid` or
+  `jni_classifier`, and e2e `platform_hashes`: delete the entry. `mac_intel = false`, a `darwin-x64` entry in
+  `[crates.node] exclude_platforms` and an Intel-only `target_dep_overrides` entry now warn; delete them. `alef publish
+  --target x86_64-apple-darwin` fails, `alef-component-runtime`'s `host_target()` returns `None` on an Intel Mac, and
+  the generated Node and Java loaders say why nothing loads there. Manifests that alef seeds once or only backfills
+  keep their old entries: delete `npm/darwin-x64`, `x86_64-apple-darwin` in `package.json` `napi.targets` and the
+  `*-darwin-x64` optional dependency, `x86_64-darwin` in the `Rakefile` or gemspec, and `osx-x64` in the `.csproj`.
+  `alef publish validate` lists them.
 - Dependency and tool versions in generated bindings, e2e suites, test apps and scaffolds move to the current releases:
   Rust `magnus` 0.10, `ext-php-rs` 0.17.4 and `brotli-decompressor` 6.4.2; npm `@napi-rs/cli` 3.13, TypeScript 7.1,
   Vitest 5.1; Python floors `maturin` 1.17, `pyrefly` 1.5.3, `pytest` 9.2, `pytest-asyncio` 1.5, `setuptools` 84.2;

@@ -24,14 +24,14 @@ A workspace-level `languages` list is still inherited. To opt a crate out of it,
 
 ## Targets
 
-By default a component is built for five targets: `x86_64`/`aarch64` Linux GNU, `x86_64`/`aarch64`
+By default a component is built for four targets: `x86_64`/`aarch64` Linux GNU, `aarch64`
 macOS and `x86_64` Windows MSVC, filtered by the crate's `[targets]` table and `bundled_on`. An
 explicit `targets` list may name any well-formed Rust triple, for example
 `aarch64-pc-windows-msvc`. Alef checks the syntax only; the triple must be buildable with your
-toolchain, and the runtime only selects a lock entry whose target equals the host's.
+toolchain (`x86_64-apple-darwin` is rejected), and the runtime only selects a lock entry whose target equals the host's.
 
 `alef_component_runtime::target::host_target()` returns the host triple (`None` on hosts that
-cannot download components). It recognises the five defaults plus `aarch64-pc-windows-msvc`.
+cannot download components, Intel macOS included). It recognises the four defaults plus `aarch64-pc-windows-msvc`.
 
 ## URL and artifact names
 

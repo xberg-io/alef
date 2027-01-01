@@ -290,7 +290,7 @@ mod tests {
 
     #[test]
     fn nif_extension_macos() {
-        let t = RustTarget::parse("x86_64-apple-darwin").unwrap();
+        let t = RustTarget::parse("aarch64-apple-darwin").unwrap();
         assert_eq!(nif_extension(&t), "so");
     }
 
