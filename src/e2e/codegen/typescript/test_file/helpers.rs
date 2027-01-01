@@ -76,9 +76,49 @@ pub(super) fn ts_method_helper_import(method_name: &str) -> Option<String> {
     }
 }
 
-/// The `(unregister function, backend name)` of each backend `fixture`'s calls register. A
-/// WASM build that excludes the function cannot emit the cleanup, so generation panics.
+/// The `(unregister function, backend name)` of each backend `fixture`'s calls register and the
+/// target can unregister. [`unexported_cleanups`] names the ones it cannot.
 pub(in crate::e2e::codegen::typescript::test_file) fn registered_backends(
+    fixture: &crate::e2e::fixture::Fixture,
+    e2e_config: &crate::e2e::config::E2eConfig,
+    config: &crate::core::config::ResolvedCrateConfig,
+    lang: &str,
+) -> Vec<(String, String)> {
+    let mut backends = Vec::new();
+    for (unregister_fn, name) in declared_backends(fixture, e2e_config, config, lang) {
+        let backend = (underscore_camel_case(&unregister_fn), name);
+        if !is_excluded_from_wasm(config, lang, &unregister_fn) && !backends.contains(&backend) {
+            backends.push(backend);
+        }
+    }
+    backends
+}
+
+/// The `unregister_fn` of each backend `fixture` registers whose cleanup cannot be emitted,
+/// because the WASM build excludes the function.
+pub(in crate::e2e::codegen::typescript::test_file) fn unexported_cleanups(
+    fixture: &crate::e2e::fixture::Fixture,
+    e2e_config: &crate::e2e::config::E2eConfig,
+    config: &crate::core::config::ResolvedCrateConfig,
+    lang: &str,
+) -> std::collections::BTreeSet<String> {
+    declared_backends(fixture, e2e_config, config, lang)
+        .into_iter()
+        .map(|(unregister_fn, _)| unregister_fn)
+        .filter(|unregister_fn| is_excluded_from_wasm(config, lang, unregister_fn))
+        .collect()
+}
+
+fn is_excluded_from_wasm(config: &crate::core::config::ResolvedCrateConfig, lang: &str, function: &str) -> bool {
+    lang == "wasm"
+        && config
+            .wasm
+            .as_ref()
+            .is_some_and(|wasm| wasm.exclude_functions.iter().any(|name| name == function))
+}
+
+/// The `(unregister_fn, backend name)` of each backend `fixture`'s calls register.
+fn declared_backends(
     fixture: &crate::e2e::fixture::Fixture,
     e2e_config: &crate::e2e::config::E2eConfig,
     config: &crate::core::config::ResolvedCrateConfig,
@@ -88,13 +128,6 @@ pub(in crate::e2e::codegen::typescript::test_file) fn registered_backends(
         crate::core::config::Language::Wasm
     } else {
         crate::core::config::Language::Node
-    };
-    let excluded = |function: &str| {
-        lang == "wasm"
-            && config
-                .wasm
-                .as_ref()
-                .is_some_and(|wasm| wasm.exclude_functions.iter().any(|name| name == function))
     };
     let mut backends = Vec::new();
     for call_fixture in crate::e2e::codegen::follow_up::with_follow_up_steps(fixture) {
@@ -111,18 +144,8 @@ pub(in crate::e2e::codegen::typescript::test_file) fn registered_backends(
                 .find(|bridge| arg.arg_type == "test_backend" && Some(&bridge.trait_name) == arg.trait_name.as_ref())
                 .and_then(|bridge| bridge.unregister_fn.as_deref());
             if let Some(unregister_fn) = unregister_fn {
-                assert!(
-                    !excluded(unregister_fn),
-                    "fixture `{}` registers a backend, but `{unregister_fn}` is listed in \
-                     `[crates.wasm] exclude_functions`, so its cleanup cannot be emitted; export the \
-                     function or skip the fixture for wasm",
-                    call_fixture.id
-                );
                 let name = super::super::extract_backend_name_from_input(&call_fixture.input, &call_fixture.id);
-                let backend = (underscore_camel_case(unregister_fn), name);
-                if !backends.contains(&backend) {
-                    backends.push(backend);
-                }
+                backends.push((unregister_fn.to_string(), name));
             }
         }
     }

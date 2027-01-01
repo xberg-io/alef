@@ -663,6 +663,12 @@ fn render_call(
 
     let timeout_ms = fixture_timeout_ms(fixture);
 
+    if !is_step && skip_reason.is_none() {
+        for unregister_fn in unexported_cleanups(fixture, e2e_config, config, lang) {
+            crate::e2e::codegen::fixture_refusal::record_unexported_cleanup(lang, &fixture.id, &unregister_fn);
+        }
+    }
+
     // The test runs what its steps register, so it unregisters all of it. ~keep
     let backends = if is_step {
         Vec::new()

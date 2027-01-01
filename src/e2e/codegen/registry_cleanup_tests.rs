@@ -6,11 +6,10 @@ use crate::e2e::codegen::E2eCodegen;
 use crate::e2e::codegen::test_support::generate_files_from_toml;
 
 /// `Renderer` is a trait name alef once had a hard-coded cleanup for, `WidgetSource` one it had not.
-fn config(extra: &str) -> String {
-    format!(
-        r#"
+fn config() -> String {
+    r#"
 [workspace]
-languages = ["go", "dart", "swift", "kotlin_android", "wasm"]
+languages = ["go", "dart", "swift", "kotlin_android"]
 
 [[crates]]
 name = "sample"
@@ -27,7 +26,6 @@ trait_name = "WidgetSource"
 register_fn = "register_widget_source"
 unregister_fn = "unregister_widget_source"
 
-{extra}
 [crates.e2e]
 fixtures = "fixtures"
 output = "e2e"
@@ -46,7 +44,7 @@ function = "register_widget_source"
 module = "sample"
 returns_void = true
 "#
-    )
+    .to_string()
 }
 
 /// A fixture that declares the stub argument itself, not through its call.
@@ -79,7 +77,7 @@ fn assert_contains_all(output: &str, expected: &[&str]) {
 
 #[test]
 fn go_unregisters_each_stub_by_name_and_clears_no_registry() {
-    let output = all(&generate(&crate::e2e::codegen::go::GoCodegen, &config("")));
+    let output = all(&generate(&crate::e2e::codegen::go::GoCodegen, &config()));
     assert_contains_all(
         &output,
         &[
@@ -94,7 +92,7 @@ fn go_unregisters_each_stub_by_name_and_clears_no_registry() {
 
 #[test]
 fn dart_unregisters_each_stub_by_name_and_clears_no_registry() {
-    let output = all(&generate(&crate::e2e::codegen::dart::DartE2eCodegen, &config("")));
+    let output = all(&generate(&crate::e2e::codegen::dart::DartE2eCodegen, &config()));
     assert_contains_all(
         &output,
         &[
@@ -107,7 +105,7 @@ fn dart_unregisters_each_stub_by_name_and_clears_no_registry() {
 
 #[test]
 fn dart_clears_through_the_configured_clear_fn_when_a_bridge_cannot_unregister() {
-    let config = config("").replace("unregister_fn = \"unregister_renderer\"\n", "");
+    let config = config().replace("unregister_fn = \"unregister_renderer\"\n", "");
     let files = generate(&crate::e2e::codegen::dart::DartE2eCodegen, &config);
     let isolated = files
         .iter()
@@ -118,7 +116,7 @@ fn dart_clears_through_the_configured_clear_fn_when_a_bridge_cannot_unregister()
 
 #[test]
 fn swift_unregisters_stubs_declared_by_the_fixture_arguments() {
-    let output = all(&generate(&crate::e2e::codegen::swift::SwiftE2eCodegen, &config("")));
+    let output = all(&generate(&crate::e2e::codegen::swift::SwiftE2eCodegen, &config()));
     assert_contains_all(&output, &["(\"stub-renderer\") }", "(\"stub-widgets\") }"]);
 }
 
@@ -126,7 +124,7 @@ fn swift_unregisters_stubs_declared_by_the_fixture_arguments() {
 fn kotlin_android_unregisters_stubs_declared_by_the_fixture_arguments() {
     let output = all(&generate(
         &crate::e2e::codegen::kotlin_android::KotlinAndroidE2eCodegen,
-        &config(""),
+        &config(),
     ));
     assert_contains_all(
         &output,
@@ -136,11 +134,4 @@ fn kotlin_android_unregisters_stubs_declared_by_the_fixture_arguments() {
         ],
     );
     assert_eq!(output.matches("} finally {").count(), 2, "{output}");
-}
-
-#[test]
-#[should_panic(expected = "`unregister_renderer` is listed in `[crates.wasm] exclude_functions`")]
-fn wasm_refuses_a_registration_whose_unregister_function_is_excluded() {
-    let config = config("[crates.wasm]\nexclude_functions = [\"unregister_renderer\"]\n");
-    generate(&crate::e2e::codegen::wasm::WasmCodegen, &config);
 }
