@@ -12,11 +12,20 @@ pub struct Limits {
     pub max_uses: u32,
 }
 
+/// No `Default`, so reading it back without the skipped field relies on the field's own default. ~keep
+#[derive(Clone, serde::Serialize, serde::Deserialize)]
+pub struct Session {
+    pub id: u32,
+    #[serde(skip)]
+    pub token: String,
+}
+
 #[derive(Clone, serde::Serialize, serde::Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case", rename_all_fields = "camelCase")]
 pub enum Key {
     Missing,
     Limited(Limits),
+    Resumed(Session),
     Window {
         outer: Limits,
         inner: Vec<Limits>,
@@ -52,6 +61,13 @@ pub struct Ring {
 
 pub fn describe_key(key: Key) -> String {
     serde_json::to_string(&key).unwrap_or_default()
+}
+
+pub fn token_of(key: Key) -> String {
+    match key {
+        Key::Resumed(session) => session.token,
+        _ => "not a session".to_string(),
+    }
 }
 
 pub fn describe_body(body: Body) -> String {

@@ -64,4 +64,14 @@ window = { 'type' => 'window', 'outer' => { 'max_uses' => 3 }, 'inner' => [{ 'ma
 check('struct variant holding native structs', window) do
   Sample.describe_key(Sample::KeyWindow.new(outer: limits, inner: [limits]))
 end
+session = Sample::Session.new(id: 7, token: 'secret')
+abort("FAIL to_json leaks a skipped field: #{session.to_json}") unless JSON.parse(session.to_json) == { 'id' => 7 }
+abort('FAIL the getter lost the skipped field') unless session.token == 'secret'
+resumed = { 'type' => 'resumed', 'id' => 7 }
+check('skipped field, direct', resumed) { Sample.describe_key(Sample::KeyResumed.new(value: session)) }
+check('skipped field, nested in a hash', { 'keys' => [resumed] }) do
+  Sample.describe_ring({ keys: [Sample::KeyResumed.new(value: session)] })
+end
+token = Sample.token_of(Sample::KeyResumed.new(value: session))
+abort("FAIL a direct variant dropped the skipped field: #{token.inspect}") unless token == 'secret'
 puts 'PASS'

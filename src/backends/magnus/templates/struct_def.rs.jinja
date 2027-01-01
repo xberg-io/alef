@@ -7,6 +7,7 @@
 {% endif %}pub struct {{ struct_name }} {
 {% for field in fields %}
 {% if field.serde_rename %}    #[serde(rename = {{ field.serde_rename }})]
+{% endif %}{% if field.serde_skip %}    #[serde({{ field.serde_skip }})]
 {% endif %}{% if field.wants_default_timeout %}    #[serde(default = "default_timeout")]
 {% endif %}{% if field.cfg %}    #[cfg({{ field.cfg }})]
 {% endif %}    {{ field.name }}: {{ field.field_type }},

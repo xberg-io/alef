@@ -649,3 +649,31 @@ fn instance_method_restores_carried_skipped_field_before_core_call() {
     syn::parse_file(&format!("impl CarriedConfig {{ {code} }}"))
         .expect("method with carried restore must be valid Rust");
 }
+
+#[test]
+fn should_not_serialize_a_field_core_skips() {
+    let mut token = make_field("token", TypeRef::String, false);
+    token.serde_skip = true;
+    let mut typ = make_typedef("Session", vec![token]);
+
+    for (has_default, expected) in [
+        (false, "#[serde(skip_serializing, default)]\n    token: String"),
+        (true, "#[serde(skip_serializing)]\n    token: String"),
+    ] {
+        typ.has_default = has_default;
+
+        let code = super::gen_struct(
+            &typ,
+            &crate::backends::magnus::type_map::MagnusMapper,
+            &Default::default(),
+            "TestLib",
+            "test_lib",
+            has_default,
+            &[],
+            false,
+            &Default::default(),
+        );
+
+        assert!(code.contains(expected), "{code}");
+    }
+}

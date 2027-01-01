@@ -282,6 +282,13 @@ pub(super) fn gen_struct(
             );
             crate::alef_context! {
                 serde_rename => (wire_name != field.name).then(|| format!("{wire_name:?}")),
+                // Core never writes a `#[serde(skip)]` field, so neither does `to_json`. A struct
+                // without a container default then needs one here to read its own output. ~keep
+                serde_skip => field.serde_skip.then_some(if typ.has_default {
+                    "skip_serializing"
+                } else {
+                    "skip_serializing, default"
+                }),
                 name => &field.name,
                 field_type => &field_type,
                 wants_default_timeout => wants_default_timeout,
