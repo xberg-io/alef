@@ -15,6 +15,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - A class with a member named `object`, `bool`, `int`, `str` or `tuple` spells the builtin as `builtins.<name>` in the
   annotations of its comparison methods, delegated methods, `from_json` and visitor parameter, in `options.py` and the
   `.pyi` stub (#1584).
+- Java `NativeLib.lastErrorException` wraps the variants that share an error code, and long constructor argument lists,
+  one per line, so they pass the generated `checkstyle.xml` line length (#1585).
 - Kotlin Android value methods shaped like bean getters (`isX(): Boolean`, `getX()`) carry `@JsonIgnore`, so
   serializing the receiver no longer calls them again until the stack overflows (#1559).
 - Zig e2e tests no longer use `try` on a trait bridge's `register_*` call, which returns `i32`, and no longer need a

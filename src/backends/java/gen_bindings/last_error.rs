@@ -194,6 +194,15 @@ fn shared_class_args(api: &ApiSurface, error: &ErrorDef, class: &str, captured: 
     args
 }
 
+/// `args` of a `class_name` construction, one per line when they would not fit on the `case` line.
+fn wrap_args(class_name: &str, args: String) -> String {
+    // The indentation, `case N -> ` and `.withIntrospection` around the two.
+    if class_name.len() + args.len() + 40 <= 140 {
+        return args;
+    }
+    args.replace(", ", ",\n                    ")
+}
+
 pub(crate) fn gen_last_error_exception(api: &ApiSurface, prefix: &str, main_class: &str) -> String {
     let mut captured: Vec<(String, String)> = Vec::new();
     let mut fields_ctx: Vec<FieldContext> = Vec::new();
@@ -228,7 +237,7 @@ pub(crate) fn gen_last_error_exception(api: &ApiSurface, prefix: &str, main_clas
             return (String::new(), false);
         }
         let args = error
-            .map(|error| shared_class_args(api, error, class_name, &captured))
+            .map(|error| wrap_args(class_name, shared_class_args(api, error, class_name, &captured)))
             .unwrap_or_default();
         let factory = !crate::codegen::error_gen::shared_extra_methods(&api.errors, class_name).is_empty();
         (args, factory)
@@ -399,12 +408,49 @@ mod tests {
 
         assert!(
             method.contains(
-                "case 2 -> msg.startsWith(\"invalid: header \\\"\") ? new InvalidHeaderException(msg) : \
-                 msg.startsWith(\"invalid:\") ? new InvalidException(msg) : new CoreErrorException(msg);"
+                "case 2 -> msg.startsWith(\"invalid: header \\\"\")\n                ? new InvalidHeaderException(msg)\n                \
+                 : msg.startsWith(\"invalid:\")\n                ? new InvalidException(msg)\n                \
+                 : new CoreErrorException(msg);"
             ),
             "{method}"
         );
         assert!(!method.contains("new OpaqueException"), "{method}");
+    }
+
+    /// Regression: variants sharing a code were chained on one line, past the generated
+    /// `checkstyle.xml` limit (#1585). ~keep
+    #[test]
+    fn variants_sharing_a_code_are_wrapped_within_the_line_length() {
+        let mut surface = api();
+        for name in [
+            "UnsupportedContentFormat",
+            "ProviderResponseMismatch",
+            "TokenizerUnavailable",
+        ] {
+            surface.errors[0].variants.push(ErrorVariant {
+                name: name.to_string(),
+                message_template: Some(format!("the request failed because of {name}: {{0}}")),
+                ..Default::default()
+            });
+        }
+
+        let method = gen_last_error_exception(&surface, "sample", "Sample");
+
+        let switch = method.split("switch (errCode)").nth(1).expect("the switch is emitted");
+        assert!(
+            switch.lines().all(|line| line.len() <= 140),
+            "a line exceeds the limit:\n{switch}"
+        );
+        assert!(
+            method.contains(
+                "            case 2 -> msg.startsWith(\"the request failed because of UnsupportedContentFormat:\")\n"
+            ),
+            "{method}"
+        );
+        assert!(
+            method.contains("\n                : new CoreErrorException(msg);\n"),
+            "{method}"
+        );
     }
 
     #[test]
