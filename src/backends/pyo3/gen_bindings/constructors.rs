@@ -11,7 +11,9 @@ use std::collections::HashMap;
 ///
 /// Prefers the serde rename (the wire name, deliberately used for constructor params so the public
 /// surface matches the other language bindings — see [`replace_constructor_with_serde_rename`]),
-/// then a per-language `rename_fields` entry, then the bare field name. Only applies a resolved name
+/// then a per-language `rename_fields` entry, then the bare field name. A serde rename with a capital
+/// letter (`Point`, `maxTokens`) is skipped, because it is no Python argument name (Ruff N803); the
+/// wire key is unaffected. Only applies a resolved name
 /// when it is a syntactically valid Rust identifier (e.g. `"self-harm"` falls back to the field
 /// name); a valid name that is also a Rust keyword (e.g. `"type"`) is escaped as `r#type`.
 ///
@@ -31,6 +33,7 @@ pub(in crate::backends::pyo3) fn resolve_param_ident<'a>(
     use crate::core::keywords::{is_valid_rust_ident_chars, python_ident, rust_raw_ident};
     let wire_name = serde_rename
         .map(|s| s.as_str())
+        .filter(|name| !name.chars().any(char::is_uppercase))
         .or_else(|| config_renames.and_then(|r| r.get(field_name)).map(|s| s.as_str()))
         .unwrap_or(field_name);
     if is_valid_rust_ident_chars(wire_name) {
@@ -55,6 +58,15 @@ pub(in crate::backends::pyo3) fn resolve_param_ident<'a>(
     } else {
         python_ident(field_name)
     }
+}
+
+/// The name of the field on the mirror struct, which a `rename_fields` entry or a keyword escape
+/// changes (see `generators::gen_struct_with_rename`).
+fn binding_field_name(field_name: &str, config_renames: Option<&HashMap<String, String>>) -> String {
+    config_renames
+        .and_then(|renames| renames.get(field_name))
+        .cloned()
+        .unwrap_or_else(|| crate::core::keywords::python_ident(field_name))
 }
 
 /// Whether a nested default is exposed as a None-able constructor argument.
@@ -232,7 +244,8 @@ pub(super) fn replace_constructor_with_serde_rename(
             if f.optional || force_optional || nested_default_optional {
                 format!("{}=None", param_ident)
             } else if typ.has_default {
-                format!("{}=Self::default().{}", param_ident, f.name)
+                let binding_field = binding_field_name(&f.name, config_renames);
+                format!("{param_ident}=Self::default().{binding_field}")
             } else if bare_defaulted[idx] {
                 format!("{}=Default::default()", param_ident)
             } else {
@@ -248,23 +261,23 @@ pub(super) fn replace_constructor_with_serde_rename(
         .iter()
         .filter(|f| !f.binding_excluded && (bridge_field_name.is_none() || f.name != bridge_field_name.unwrap()))
         .map(|f| {
+            let binding_field = binding_field_name(&f.name, config_renames);
             // The core type fills a private-field accessor's value itself; a binding-built
             // value starts empty, as the core constructor's would.
             if crate::codegen::private_accessors::is_private_accessor_field(typ, f) {
-                return format!("{}: Default::default()", f.name);
+                return format!("{binding_field}: Default::default()");
             }
             if f.cfg.is_some() && !never_skip_cfg_field_names.contains(&f.name) {
                 if f.optional {
-                    format!("{}: None", f.name)
+                    format!("{binding_field}: None")
                 } else {
-                    format!("{}: Default::default()", f.name)
+                    format!("{binding_field}: Default::default()")
                 }
             } else {
                 let param_ident = resolve_param_ident(&f.name, f.serde_rename.as_ref(), config_renames);
 
                 let nested_default_optional = should_option_for_nested_default(typ, f, api);
 
-                let binding_field = crate::core::keywords::python_ident(&f.name);
                 if nested_default_optional {
                     format!(
                         "{}: {}.unwrap_or_else(|| Self::default().{})",
