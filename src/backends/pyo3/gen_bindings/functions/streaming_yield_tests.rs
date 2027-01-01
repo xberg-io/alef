@@ -266,6 +266,7 @@ fn streaming_request_native_only_preserves_vector_convenience_input() {
         &api.types,
         &std::collections::HashSet::new(),
         &std::collections::HashSet::new(),
+        &crate::core::config::ResolvedCrateConfig::default(),
     );
     assert!(output.contains("topic: list[str] | _rust.StreamRequest"), "{output}");
     assert!(output.contains("if isinstance(topic, list):"), "{output}");

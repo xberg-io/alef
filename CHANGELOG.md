@@ -9,6 +9,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- The Python `api.py` converters pass a native constructor the keyword it declares for a field with a serde rename,
+  a configured alias or a Python keyword name, such as `type`. Enum, nested struct, list and visitor arguments, and
+  the streaming request built from its first field, passed the Rust field name and raised `TypeError` (#1583).
 - Kotlin Android value methods shaped like bean getters (`isX(): Boolean`, `getX()`) carry `@JsonIgnore`, so
   serializing the receiver no longer calls them again until the stack overflows (#1559).
 - Zig e2e tests no longer use `try` on a trait bridge's `register_*` call, which returns `i32`, and no longer need a
