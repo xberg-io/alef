@@ -169,6 +169,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - C#: a `Copy` struct parameter is declared as an `AlefHandle` with its `FromJson` and `Free` imports, as the C header
   declares it, instead of an `int`. Service API parameters follow the same rule, so a fieldless enum that is not `Copy`
   is an `int` there too (#1490).
+- Ruby: data enum variant fields marked `#[serde(skip)]` or `#[serde(skip_serializing)]` are no longer
+  serialized, and a skipped `timeout` on a struct without `Default` no longer emits a second serde `default`.
+- Ruby: the `Data` variant objects of a tagged enum can be passed back to native code. Each class now defines `to_json`
+  with the serde tag and wire field names; before, a parameter given one raised `TypeError` (#1482). DTO classes define
+  `to_json` too, so a variant holding one converts as well.
+- Elixir: a `Jason.Encoder` for a map of tagged enums no longer warns about the used variable `__alef_key` (#1460).
 - `alef setup` no longer reports a failed install command or before hook as a timeout; a real timeout is still reported
   by the underlying error, and the per-language log lines now include that cause (#1481).
 - `dart:ffi` style: list, map, struct, fieldless enum and byte parameters are marshalled as the C FFI reads them.
@@ -665,6 +671,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   optional field. The getter takes `&self`, or `self` on a `Copy` type. Getters of byte fields fail too. The FFI crate
   exported only the field accessor, so Go and C# called it with the method's signature (#1486). Migration: rename the method, or add
   `"Type.method"` to `[crates.exclude] methods`, which removes it from every binding, Python's `from_<name>` included.
+- **Breaking** (Python): enum defaults in `options.py` and the values of its `str` enums are now the names serde reads,
+  honouring `rename` and `rename_all`. A variant with neither is `"Atx"` where it was `"atx"`, so `HeadingStyle("atx")`
+  raises and `options.heading_style == "atx"` is false: compare against the wire name. Converters still accept either
+  spelling as input, and now accept any wire name, such as `"text/plain"` (#1489).
 - **Breaking** (every binding): a method with a `&mut` list-of-newtype parameter, such as `&mut Vec<Label>` or
   `Option<&mut Vec<Label>>`, or one that returns a borrowed list of newtypes, such as `&[Label]`, is now a generation
   error. A per-language exclude does not lift it: exclude the method for the whole crate with

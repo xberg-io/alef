@@ -213,7 +213,7 @@ fn native_class_conversion_falls_back_to_the_serde_reader() {
          untagged reader sees it:\n{body}"
     );
     assert!(
-        body.contains("val.funcall::<_, _, String>(\"to_json\", ())"),
+        body.contains("alef_input_json(val)"),
         "a Ruby Hash must reach the reader through `to_json`:\n{body}"
     );
 }

@@ -140,6 +140,7 @@ fn enum_variant_contexts(
             );
 
             crate::alef_context! {
+                write_only_newtype => is_write_only_newtype(enum_def, variant),
                 name => &variant.name,
                 cfg => crate::codegen::cfg_variants::host_variant_cfg(variant, is_host_enum),
                 serde_rename => &variant.serde_rename,
@@ -258,6 +259,43 @@ fn emits_tuple_variant(enum_def: &EnumDef, variant: &crate::core::ir::EnumVarian
     crate::codegen::conversions::helpers::variant_emits_tuple_form(enum_def, variant)
 }
 
+/// The wire name serde attributes give a struct-form field, `None` when they give it none.
+fn explicit_field_wire_name(field: &FieldDef, variant: &EnumVariant, definition: &EnumDef) -> Option<String> {
+    let inherited = (!variant.is_tuple)
+        .then_some(definition.rename_all_fields.as_deref())
+        .flatten();
+    (field.serde_rename.is_some() || inherited.is_some())
+        .then(|| crate::codegen::naming::wire_field_name(&field.name, field.serde_rename.as_deref(), inherited))
+}
+
+/// The key the generated enum's serde reader expects for a struct-form variant field. The Ruby
+/// variant classes serialize with it, so both sides spell it from one place.
+pub(crate) fn variant_field_wire_name(
+    field: &FieldDef,
+    index: usize,
+    variant: &EnumVariant,
+    definition: &EnumDef,
+) -> String {
+    explicit_field_wire_name(field, variant, definition)
+        .or_else(|| positional_field_serde_rename(field, index, &variant.name, variant.fields.len()))
+        .unwrap_or_else(|| field.name.clone())
+}
+
+/// Whether core reads `field` of `variant` and never writes it.
+pub(crate) fn is_write_only_variant_field(definition: &EnumDef, variant: &EnumVariant, field: &FieldDef) -> bool {
+    definition
+        .serde_variant_write_only_fields
+        .get(&variant.name)
+        .is_some_and(|fields| fields.contains(&field.name))
+}
+
+/// Whether `variant` is a newtype whose value core never writes. serde honours a conditional skip
+/// on every other field, but not on a newtype variant's. ~keep
+fn is_write_only_newtype(definition: &EnumDef, variant: &EnumVariant) -> bool {
+    matches!(variant.fields.as_slice(), [field] if !field.serde_skip && is_write_only_variant_field(definition, variant, field))
+        && emits_tuple_variant(definition, variant)
+}
+
 fn enum_field_context(
     field: &FieldDef,
     index: usize,
@@ -266,18 +304,36 @@ fn enum_field_context(
     flatten: bool,
 ) -> minijinja::Value {
     let old_rename = positional_field_serde_rename(field, index, &variant.name, variant.fields.len());
-    let inherited = (!variant.is_tuple)
-        .then_some(definition.rename_all_fields.as_deref())
-        .flatten();
-    let explicit = (field.serde_rename.is_some() || inherited.is_some())
-        .then(|| crate::codegen::naming::wire_field_name(&field.name, field.serde_rename.as_deref(), inherited));
+    let explicit = explicit_field_wire_name(field, variant, definition);
     let old_wire = old_rename.as_deref().unwrap_or(&field.name);
     let alias = explicit
         .as_deref()
         .filter(|wire| *wire != old_wire)
         .map(|_| format!("{old_wire:?}"));
     let rename = explicit.or(old_rename).map(|wire| format!("{wire:?}"));
+    // As for a struct field: `to_json` omits what core never writes, and only a field core may
+    // read without gets a `default`. ~keep
+    let write_only = is_write_only_variant_field(definition, variant, field);
+    let omittable = field.serde_skip || field.default.as_deref() == Some("/* serde(default) */");
+    let serde_skip = if is_write_only_newtype(definition, variant) {
+        // `enum_magnus.rs.jinja` writes this variant's unit form itself.
+        omittable.then(|| "default".to_string())
+    } else {
+        (field.serde_skip || write_only).then(|| {
+            let skip = if write_only {
+                "skip_serializing_if = \"alef_unwritten\""
+            } else {
+                "skip_serializing"
+            };
+            if omittable {
+                format!("{skip}, default")
+            } else {
+                skip.to_string()
+            }
+        })
+    };
     crate::alef_context! {
+        serde_skip => serde_skip,
         name => &field.name, field_type => field_type_for_serde(field), flatten_newtype => flatten,
         serde_rename_literal => if flatten { None } else { rename },
         serde_alias_literal => if flatten { None } else { alias },

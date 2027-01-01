@@ -217,6 +217,37 @@ fn build_method_preamble(
     out
 }
 
+/// The serde attribute keeping a field core never serializes out of `to_json`.
+///
+/// The binding adds `default` only where core's own input may omit the field, or core ignores it:
+/// a required write-only field stays required. A field with a timeout default already has its one
+/// `default`, and serde refuses a second. ~keep
+fn unwritten_field_attribute(typ: &TypeDef, field: &FieldDef) -> Option<String> {
+    let write_only = typ.serde_deserialization.write_only_fields.contains(&field.name);
+    if !field.serde_skip && !write_only {
+        return None;
+    }
+    let skip = if write_only {
+        "skip_serializing_if = \"alef_unwritten\""
+    } else {
+        "skip_serializing"
+    };
+    let omittable = field.serde_skip || field.default.as_deref() == Some("/* serde(default) */");
+    if omittable && !typ.has_default && !super::field_wants_default_timeout(field) {
+        Some(format!("{skip}, default"))
+    } else {
+        Some(skip.to_string())
+    }
+}
+
+/// Whether a DTO class gets a `to_json` of its own. Without one, a DTO held by a `Data` variant
+/// serializes as its inspect string. A field or method of that name wins.
+pub(super) fn defines_to_json(typ: &TypeDef) -> bool {
+    !typ.is_opaque
+        && typ.fields.iter().all(|field| field.name != "to_json")
+        && typ.methods.iter().all(|method| method.name != "to_json")
+}
+
 /// Generate a Magnus-wrapped struct definition using the shared TypeMapper.
 ///
 /// `delegate_deserialize` must only be true when the caller has already confirmed (via the same
@@ -275,6 +306,7 @@ pub(super) fn gen_struct(
             );
             crate::alef_context! {
                 serde_rename => (wire_name != field.name).then(|| format!("{wire_name:?}")),
+                serde_skip => unwritten_field_attribute(typ, field),
                 name => &field.name,
                 field_type => &field_type,
                 wants_default_timeout => wants_default_timeout,
@@ -314,6 +346,7 @@ pub(super) fn gen_struct(
             has_default => typ.has_default,
             generates_default => generates_default,
             delegate_deserialize => delegate_deserialize,
+            defines_to_json => defines_to_json(typ),
             has_sensitive => filtered_fields.iter().any(|field| field.sensitive),
             cfg => typ_cfg,
         },
@@ -665,10 +698,10 @@ mod opaque_methods;
 
 #[cfg(test)]
 pub(super) use gen_enum::gen_enum;
-pub(crate) use gen_enum::is_native_payload_enum;
 pub(super) use gen_enum::{
     data_enum_variant_constructor_registrations, gen_data_enum_variant_constructors, gen_enum_with_module,
 };
+pub(crate) use gen_enum::{is_native_payload_enum, is_write_only_variant_field, variant_field_wire_name};
 
 /// Generate a From impl for binding → core conversion that excludes thread-unsafe fields.
 ///

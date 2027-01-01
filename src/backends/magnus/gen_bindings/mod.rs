@@ -347,6 +347,16 @@ impl Backend for MagnusBackend {
             ));
         }
 
+        let has_write_only = api
+            .types
+            .iter()
+            .any(|t| !t.serde_deserialization.write_only_fields.is_empty())
+            || api.enums.iter().any(|e| !e.serde_variant_write_only_fields.is_empty());
+        builder.add_item(&crate::backends::magnus::template_env::render(
+            "input_json.rs.jinja",
+            crate::alef_context! { has_write_only => has_write_only },
+        ));
+
         let has_data_enum = api
             .enums
             .iter()

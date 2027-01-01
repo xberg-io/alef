@@ -123,6 +123,7 @@ pub(super) fn simple_enum() -> EnumDef {
     EnumDef {
         serde_deny_unknown_fields: false,
         serde_variant_field_aliases: Default::default(),
+        serde_variant_write_only_fields: Default::default(),
         is_non_exhaustive: false,
         name: "Backend".to_string(),
         rust_path: "my_crate::Backend".to_string(),
@@ -462,6 +463,7 @@ fn untagged_tuple_enum() -> EnumDef {
     EnumDef {
         serde_deny_unknown_fields: false,
         serde_variant_field_aliases: Default::default(),
+        serde_variant_write_only_fields: Default::default(),
         is_non_exhaustive: false,
         name: "UserContent".to_string(),
         rust_path: "my_crate::UserContent".to_string(),
@@ -1150,6 +1152,7 @@ fn cache_backend_like_enum() -> EnumDef {
     EnumDef {
         serde_deny_unknown_fields: false,
         serde_variant_field_aliases: Default::default(),
+        serde_variant_write_only_fields: Default::default(),
         is_non_exhaustive: false,
         name: "CacheBackend".to_string(),
         rust_path: "my_crate::CacheBackend".to_string(),

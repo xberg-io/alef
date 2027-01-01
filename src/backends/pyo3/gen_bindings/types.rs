@@ -5,7 +5,7 @@ use crate::codegen::generators;
 use crate::codegen::shared::binding_fields;
 use crate::core::config::{DtoConfig, PythonDtoStyle, ResolvedCrateConfig, detect_serde_available, resolve_output_dir};
 use crate::core::hash::{self, CommentStyle};
-use crate::core::ir::{ApiSurface, TypeDef};
+use crate::core::ir::{ApiSurface, DefaultValue, EnumDef, EnumVariant, TypeDef, TypeRef};
 use ahash::{AHashMap, AHashSet};
 
 use super::enums::{EmitContext, class_name_to_docstring, sanitize_python_doc};
@@ -389,12 +389,13 @@ pub(super) fn python_field_type(
 pub(in crate::backends::pyo3) struct OptionsFieldDefaults<'a> {
     enum_names: AHashSet<&'a str>,
     data_enum_names: AHashSet<&'a str>,
+    enums: AHashMap<&'a str, &'a EnumDef>,
+    /// Each enum's default variant as serde spells it.
     enum_defaults: AHashMap<String, String>,
 }
 
 impl<'a> OptionsFieldDefaults<'a> {
     pub(in crate::backends::pyo3) fn new(api: &'a ApiSurface) -> Self {
-        use heck::ToSnakeCase;
         Self {
             enum_names: api.enums.iter().map(|e| e.name.as_str()).collect(),
             data_enum_names: api
@@ -403,13 +404,14 @@ impl<'a> OptionsFieldDefaults<'a> {
                 .filter(|e| generators::enum_has_data_variants(e))
                 .map(|e| e.name.as_str())
                 .collect(),
+            enums: api.enums.iter().map(|e| (e.name.as_str(), e)).collect(),
             // Uses the variant with is_default=true (#[default] attr), falls back to first variant.
             enum_defaults: api
                 .enums
                 .iter()
                 .filter_map(|e| {
                     let default_v = e.variants.iter().find(|v| v.is_default).or(e.variants.first());
-                    default_v.map(|v| (e.name.clone(), v.name.to_snake_case()))
+                    default_v.map(|v| (e.name.clone(), variant_wire_value(e, v)))
                 })
                 .collect(),
         }
@@ -421,7 +423,8 @@ impl<'a> OptionsFieldDefaults<'a> {
             if field.optional && matches!(td, crate::core::ir::DefaultValue::Empty) {
                 return "None".to_string();
             }
-            return typed_default_to_python(td, &field.ty, &self.enum_defaults, &self.data_enum_names);
+            let td = self.on_the_wire(td, &field.ty);
+            return typed_default_to_python(&td, &field.ty, &self.enum_defaults, &self.data_enum_names);
         }
         if field.optional {
             return "None".to_string();
@@ -429,11 +432,41 @@ impl<'a> OptionsFieldDefaults<'a> {
         python_zero_value(&field.ty, &self.enum_names, &self.data_enum_names)
     }
 
+    /// `default` with every variant name of `ty`'s enum replaced by the string serde reads for it.
+    /// A name the enum does not declare is left for [`typed_default_to_python`].
+    fn on_the_wire(&self, default: &DefaultValue, ty: &TypeRef) -> DefaultValue {
+        match (default, ty) {
+            (_, TypeRef::Optional(inner)) => self.on_the_wire(default, inner),
+            (DefaultValue::ListLiteral(items), TypeRef::Vec(inner)) => {
+                DefaultValue::ListLiteral(items.iter().map(|item| self.on_the_wire(item, inner)).collect())
+            }
+            (DefaultValue::EnumVariant(path), TypeRef::Named(name)) => {
+                let variant_name = path.rsplit("::").next().unwrap_or(path);
+                self.enums
+                    .get(name.as_str())
+                    .and_then(|e| {
+                        let variant = e.variants.iter().find(|v| v.name == variant_name)?;
+                        Some(DefaultValue::StringLiteral(variant_wire_value(e, variant)))
+                    })
+                    .unwrap_or_else(|| default.clone())
+            }
+            _ => default.clone(),
+        }
+    }
+
     /// True when the emitted public field can hold `None` — the only case in which omitting a
     /// keyword argument (rather than passing it) is meaningful at the native constructor call.
     pub(in crate::backends::pyo3) fn admits_none(&self, field: &crate::core::ir::FieldDef) -> bool {
         self.literal(field) == "None"
     }
+}
+
+fn variant_wire_value(enum_def: &EnumDef, variant: &EnumVariant) -> String {
+    crate::codegen::naming::wire_variant_value(
+        &variant.name,
+        variant.serde_rename.as_deref(),
+        enum_def.serde_rename_all.as_deref(),
+    )
 }
 
 /// Convert a typed default value to Python literal.
@@ -445,7 +478,6 @@ fn typed_default_to_python(
     enum_defaults: &AHashMap<String, String>,
     data_enum_names: &AHashSet<&str>,
 ) -> String {
-    use crate::core::ir::{DefaultValue, TypeRef};
     match td {
         DefaultValue::BoolLiteral(true) => "True".to_string(),
         DefaultValue::BoolLiteral(false) => "False".to_string(),

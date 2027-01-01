@@ -335,6 +335,7 @@ fn plain_enum_variants_carry_summary_javadoc() {
         enums: vec![EnumDef {
             serde_deny_unknown_fields: false,
             serde_variant_field_aliases: Default::default(),
+            serde_variant_write_only_fields: Default::default(),
             is_non_exhaustive: false,
             is_clone: false,
             name: "Mode".into(),
@@ -425,7 +426,8 @@ fn plain_enum_variant_multiline_summary_preserves_every_line() {
         functions: vec![],
         enums: vec![EnumDef {
 serde_deny_unknown_fields: false,
-serde_variant_field_aliases: Default::default(),
+            serde_variant_field_aliases: Default::default(),
+            serde_variant_write_only_fields: Default::default(),
             is_non_exhaustive: false,
             is_clone: false,
             name: "Region".into(),
@@ -493,7 +495,8 @@ fn sealed_interface_variant_multiline_summary_preserves_every_line() {
         functions: vec![],
         enums: vec![EnumDef {
 serde_deny_unknown_fields: false,
-serde_variant_field_aliases: Default::default(),
+            serde_variant_field_aliases: Default::default(),
+            serde_variant_write_only_fields: Default::default(),
             is_non_exhaustive: false,
             is_clone: false,
             name: "FallbackPolicy".into(),

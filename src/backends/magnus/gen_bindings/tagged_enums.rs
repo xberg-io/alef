@@ -1,5 +1,7 @@
 use crate::backends::magnus::type_map::MagnusMapper;
 
+mod to_json;
+
 /// Map a field TypeRef to a Sorbet type string for use in `sig` blocks emitted in `.rb` files.
 fn sorbet_type_for_field(ty: &crate::core::ir::TypeRef, optional: bool) -> String {
     use crate::core::ir::{PrimitiveType, TypeRef};
@@ -195,6 +197,8 @@ fn render_variant_class(
 
     let from_hash_body = variant_from_hash_body(enum_def, variant, tag_field, types);
 
+    let to_json_method = to_json::variant_to_json_method(enum_def, variant, tag_field, types);
+
     let doc_comment = doc_comment.replace("  # ", "  ## ");
 
     crate::backends::magnus::template_env::render(
@@ -207,6 +211,7 @@ fn render_variant_class(
             field_accessors => field_accessors,
             predicate_methods => predicate_methods,
             from_hash_body => from_hash_body,
+            to_json_method => to_json_method,
         },
     )
 }
@@ -399,6 +404,39 @@ mod tests {
         assert!(
             !code.contains("when \"key_value\" then"),
             "must not fabricate a snake_case rename_all that the Rust enum never declared, got:\n{code}"
+        );
+    }
+}
+
+#[cfg(test)]
+mod to_json_tests {
+    use super::gen_tagged_enum_ruby_classes;
+    use crate::core::ir::{EnumDef, EnumVariant, FieldDef, PrimitiveType, TypeRef};
+
+    #[test]
+    fn should_serialize_an_adjacent_struct_variant_under_its_content_key_with_wire_names() {
+        let enum_def = EnumDef {
+            name: "Body".to_string(),
+            serde_tag: Some("kind".to_string()),
+            serde_content: Some("data".to_string()),
+            rename_all_fields: Some("camelCase".to_string()),
+            variants: vec![EnumVariant {
+                name: "Sized".to_string(),
+                fields: vec![FieldDef {
+                    name: "byte_size".to_string(),
+                    ty: TypeRef::Primitive(PrimitiveType::U32),
+                    ..FieldDef::default()
+                }],
+                ..EnumVariant::default()
+            }],
+            ..EnumDef::default()
+        };
+
+        let ruby = gen_tagged_enum_ruby_classes(&enum_def, "TestLib", &[]);
+
+        assert!(
+            ruby.contains("{ 'kind' => 'Sized', 'data' => { 'byteSize' => fields.fetch(:byte_size) } }.to_json(*args)"),
+            "{ruby}"
         );
     }
 }

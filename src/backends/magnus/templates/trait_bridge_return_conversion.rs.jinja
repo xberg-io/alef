@@ -34,7 +34,7 @@
 {{ indent }}let json_str: String = if let Ok(s) = <String as magnus::TryConvert>::try_convert(val) {
 {{ indent }}    s
 {{ indent }}} else {
-{{ indent }}    match val.funcall::<_, _, String>("to_json", ()) {
+{{ indent }}    match alef_input_json(val) {
 {{ indent }}        Ok(s) => s,
 {{ indent }}        Err(e) => {
 {%- if has_error %}

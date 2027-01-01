@@ -514,7 +514,7 @@ fn optional_enum_field_with_no_explicit_default_renders_none_not_the_variant() {
     assert_eq!(
         rendered, "None",
         "an Option<Enum> field with no explicit default must render `None`, not a materialized \
-         variant like `\"prefer_content\"`; got `{rendered}`"
+         variant like `\"PreferContent\"`; got `{rendered}`"
     );
     assert!(
         defaults.admits_none(&field),
@@ -544,7 +544,7 @@ fn required_enum_field_with_empty_default_still_renders_the_default_variant() {
     let rendered = OptionsFieldDefaults::new(&api).literal(&field);
 
     assert_eq!(
-        rendered, "\"prefer_content\"",
+        rendered, "\"PreferContent\"",
         "a required enum field must still render its own `#[default]` variant"
     );
 }
@@ -572,7 +572,7 @@ fn optional_enum_field_with_explicit_variant_default_still_renders_it() {
     let rendered = OptionsFieldDefaults::new(&api).literal(&field);
 
     assert_eq!(
-        rendered, "\"content_only\"",
+        rendered, "\"ContentOnly\"",
         "an explicit variant default on an optional field must still be rendered"
     );
 }
@@ -638,10 +638,10 @@ fn unit_enum_in_options_module_renders_as_str_enum() {
     let probe = r#"
 from options import ScrollDirection
 
-assert ScrollDirection("up") is ScrollDirection.up
-assert ScrollDirection.up == "up"
-assert str(ScrollDirection.down) == "down"
-assert f"{ScrollDirection.down}" == "down"
+assert ScrollDirection("Up") is ScrollDirection.up
+assert ScrollDirection.up == "Up"
+assert str(ScrollDirection.down) == "Down"
+assert f"{ScrollDirection.down}" == "Down"
 "#;
     let output = std::process::Command::new(&python)
         .arg("-c")
@@ -837,4 +837,49 @@ else:
         .output()
         .expect("run Python probe");
     assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+}
+
+#[test]
+fn should_spell_an_enum_default_as_serde_reads_it() {
+    let api = ApiSurface {
+        enums: vec![crate::core::ir::EnumDef {
+            name: "Algorithm".to_string(),
+            serde_rename_all: Some("kebab-case".to_string()),
+            variants: vec![
+                crate::core::ir::EnumVariant {
+                    name: "Hs256".to_string(),
+                    serde_rename: Some("HS256".to_string()),
+                    ..Default::default()
+                },
+                crate::core::ir::EnumVariant {
+                    name: "EdwardsCurve".to_string(),
+                    ..Default::default()
+                },
+            ],
+            ..Default::default()
+        }],
+        ..Default::default()
+    };
+    let defaults = OptionsFieldDefaults::new(&api);
+    let named = TypeRef::Named("Algorithm".to_string());
+    let variant = |name: &str| DefaultValue::EnumVariant(name.to_string());
+
+    for (ty, default, expected) in [
+        (named.clone(), variant("Hs256"), "\"HS256\""),
+        (named.clone(), variant("Algorithm::EdwardsCurve"), "\"edwards-curve\""),
+        (named.clone(), DefaultValue::Empty, "\"HS256\""),
+        (
+            TypeRef::Vec(Box::new(named)),
+            DefaultValue::ListLiteral(vec![variant("EdwardsCurve")]),
+            "field(default_factory=lambda: [\"edwards-curve\"])",
+        ),
+    ] {
+        let field = crate::core::ir::FieldDef {
+            ty,
+            typed_default: Some(default),
+            ..Default::default()
+        };
+
+        assert_eq!(defaults.literal(&field), expected);
+    }
 }

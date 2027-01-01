@@ -251,6 +251,7 @@ fn r_public_api_omits_from_json_for_unregistered_dto_roots() {
         enums: vec![EnumDef {
             serde_deny_unknown_fields: false,
             serde_variant_field_aliases: Default::default(),
+            serde_variant_write_only_fields: Default::default(),
             is_non_exhaustive: false,
             name: "SearchMode".to_string(),
             rust_path: "test_lib::SearchMode".to_string(),
