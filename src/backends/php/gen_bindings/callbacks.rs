@@ -99,8 +99,13 @@ pub(crate) fn borrowed<'a>(receiver: bool, params: &'a [ParamDef], opaque_types:
 }
 
 /// `body`, a whole method body, run through `callbacks::pinned`: for one whose call is not routed.
+/// Each error it converts is noted first, so that the exception a callback threw is rethrown.
 pub(crate) fn pin(body: String, return_annotation: &str) -> String {
     if routed() {
+        let body = body.replace(
+            ".map_err(",
+            ".inspect_err(|error| crate::callbacks::alef_note!(error)).map_err(",
+        );
         format!("crate::callbacks::pinned(|| -> {return_annotation} {{\n        {body}\n    }})")
     } else {
         body

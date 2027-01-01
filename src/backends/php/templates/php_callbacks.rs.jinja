@@ -135,6 +135,8 @@ struct Host {
     /// The exception of a callback that cannot return an error, rethrown when its call returns.
     deferred: Option<u64>,
     finished: Option<u64>,
+    /// The exception behind an error a call on this thread is about to convert.
+    noted: Option<u64>,
     callbacks: u32,
     registering: u32,
     bailed: bool,
@@ -620,7 +622,7 @@ pub(crate) fn pinned<R>(work: impl FnOnce() -> R) -> R {
         return work();
     }
     let result = catch_unwind(AssertUnwindSafe(|| run_in_place(work)));
-    conclude(None);
+    conclude(host(|host| host.noted.take()).flatten());
     result.unwrap_or_else(|panic| std::panic::resume_unwind(panic))
 }
 
@@ -730,18 +732,20 @@ pub(crate) trait FromError {
 
 impl<T, E: std::error::Error + 'static> FromError for Outcome<'_, Result<T, E>> {
     fn original(&self) -> Option<u64> {
-        let mut next: Option<&(dyn std::error::Error + 'static)> = match self.0 {
-            Ok(_) => None,
-            Err(error) => Some(error),
-        };
-        while let Some(error) = next {
-            if let Some(callback) = error.downcast_ref::<CallbackError>() {
-                return callback.exception;
-            }
-            next = error.source();
-        }
-        None
+        self.0.as_ref().err().and_then(|error| thrown_in(error))
     }
+}
+
+/// The exception of the callback whose failure is in the source chain of `error`.
+fn thrown_in(error: &(dyn std::error::Error + 'static)) -> Option<u64> {
+    let mut next = Some(error);
+    while let Some(error) = next {
+        if let Some(callback) = error.downcast_ref::<CallbackError>() {
+            return callback.exception;
+        }
+        next = error.source();
+    }
+    None
 }
 
 pub(crate) trait FromValue {
@@ -751,6 +755,39 @@ pub(crate) trait FromValue {
 }
 
 impl<T> FromValue for &Outcome<'_, T> {}
+
+/// An error a call that stays on this thread is about to convert, which loses its source chain.
+pub(crate) struct Failure<'a, E>(pub(crate) &'a E);
+
+pub(crate) trait NoteError {
+    fn note(&self);
+}
+
+impl<E: std::error::Error + 'static> NoteError for Failure<'_, E> {
+    fn note(&self) {
+        if let Some(exception) = thrown_in(self.0) {
+            host(|host| host.noted = Some(exception));
+        }
+    }
+}
+
+pub(crate) trait NoteOther {
+    fn note(&self) {}
+}
+
+impl<E> NoteOther for &Failure<'_, E> {}
+
+/// Keep the exception behind `$error` for the end of the [`pinned`] call, which rethrows it.
+{% raw %}
+macro_rules! alef_note {
+    ($error:expr) => {{
+        #[allow(unused_imports)]
+        use $crate::callbacks::{NoteError as _, NoteOther as _};
+        (&$crate::callbacks::Failure($error)).note()
+    }};
+}
+{% endraw %}
+pub(crate) use alef_note;
 
 /// Finish a library call: rethrow what its callbacks raised and continue a fatal error.
 pub(crate) fn conclude(original: Option<u64>) {

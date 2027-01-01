@@ -186,6 +186,21 @@ foreach ($source->events() as $chunk) {
 check($chunks === ['sample:0', 'sample:1'], 'adapters: ' . json_encode($chunks));
 passed('adapter bodies');
 
+$failure = new CallbackFailure('boom in an adapter', 7);
+$backend->failure = $failure;
+$calls = ['sync adapter' => fn() => $source->describe('sample'), 'stream open' => fn() => $source->events()];
+foreach ($calls as $path => $call) {
+    $error = thrown($call);
+    check($error === $failure, "$path keeps the exception object, got " . $error::class . ' ' . $error->getMessage());
+}
+$backend->failure = null;
+$open = $source->events();
+$backend->failure = $failure;
+$error = thrown(fn() => iterator_to_array($open));
+check($error === $failure, 'stream next keeps the exception object, got ' . $error::class);
+$backend->failure = null;
+passed('exception identity on the request thread');
+
 $refused = '';
 $backend->onLabel = function (string $input) use ($source, &$refused) {
     if ($input === 'open') {

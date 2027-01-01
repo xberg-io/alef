@@ -68,6 +68,9 @@ impl {{ handle }} {
                     .map_err(|e| ext_php_rs::exception::PhpException::from_message(e.to_string()))
             }
             Some(Err(e)) => {
+{% if callbacks %}
+                crate::callbacks::alef_note!(&e);
+{% endif %}
                 *guard = None;
                 self.closed.store(true, std::sync::atomic::Ordering::Release);
                 Err(alef_php_err(e))

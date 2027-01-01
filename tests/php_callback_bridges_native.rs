@@ -116,7 +116,7 @@ fn should_run_php_callbacks_only_on_their_request_thread() {
     assert!(probe.status.success(), "{}", describe(&probe));
     assert_eq!(
         stdout.lines().filter(|line| line.starts_with("ok ")).count(),
-        25,
+        26,
         "{}",
         describe(&probe)
     );
