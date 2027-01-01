@@ -1,6 +1,7 @@
 let {{ options_name }}_core = match {{ bridge_param_name }} {
     Some(v) if !v.is_nil() => {
         if magnus::RHash::from_value(v).is_some() {
+{% if core_has_serde %}
             let json = v.funcall::<_, _, String>("to_json", ()).map_err(|e| {
                 magnus::Error::new(
                     unsafe { magnus::Ruby::get_unchecked() }.exception_runtime_error(),
@@ -13,6 +14,9 @@ let {{ options_name }}_core = match {{ bridge_param_name }} {
                     format!("failed to deserialize options JSON: {}", e),
                 )
             })?
+{% else %}
+            <{{ options_type }} as magnus::TryConvert>::try_convert(v)?.into()
+{% endif %}
         } else if let Ok(opts_binding) = <&{{ options_type }} as magnus::TryConvert>::try_convert(v) {
             opts_binding.clone().into()
         } else {

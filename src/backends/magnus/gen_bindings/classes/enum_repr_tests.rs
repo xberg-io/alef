@@ -649,6 +649,7 @@ fn opaque_async_method_without_error_type_still_returns_result() {
         &AHashSet::default(),
         "test_lib",
         false,
+        &Default::default(),
     );
     assert!(
         code.contains("fn process_async(&self, ) -> Result<String, Error> {"),

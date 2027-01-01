@@ -1,7 +1,8 @@
 //! Instance methods of opaque Magnus classes, split out of the class generators.
 
-use super::{build_method_preamble, magnus_param_signature_type};
+use super::build_method_preamble;
 use crate::backends::magnus::gen_bindings::functions::{ASYNC_RETURN_IS_FALLIBLE, gen_magnus_unimplemented_body};
+use crate::backends::magnus::trait_bridge::method_params::{self, BridgedTraits};
 use crate::backends::magnus::type_map::MagnusMapper;
 use crate::codegen::generators;
 use crate::codegen::shared::function_params;
@@ -21,14 +22,23 @@ pub(super) fn gen_opaque_instance_method(
     core_import: &str,
     needs_mutex: bool,
     busy_types: &AHashSet<String>,
+    traits: &BridgedTraits,
 ) -> String {
     use crate::codegen::shared;
-    let params = function_params(&method.params, &|ty| magnus_param_signature_type(ty, mapper));
+    let params = function_params(&method.params, &|ty| method_params::param_type(ty, traits));
+    let wrapped = method_params::wrap_params(method, traits);
+    let bridgeable = wrapped.is_some();
+    let (call_params, bridges) = wrapped.unwrap_or_else(|| (method.params.clone(), String::new()));
+    let method = &MethodDef {
+        params: call_params,
+        ..method.clone()
+    };
     let return_type = crate::backends::magnus::type_map::exposed_type(&method.return_type);
     let mut return_annotation = mapper.wrap_return(&return_type, method.error_type.is_some());
 
     let is_ref_mut_receiver = matches!(method.receiver, Some(crate::core::ir::ReceiverKind::RefMut));
-    let can_delegate = !method.sanitized
+    let can_delegate = bridgeable
+        && !method.sanitized
         && (!is_ref_mut_receiver || needs_mutex)
         && method
             .params
@@ -114,7 +124,7 @@ pub(super) fn gen_opaque_instance_method(
         } else {
             format!("alef_magnus_run_without_gvl(move || {core_call})")
         };
-        let preamble = format!("{refs_preamble}{receiver_setup}");
+        let preamble = format!("{bridges}{refs_preamble}{receiver_setup}");
         if method.error_type.is_some() {
             if matches!(method.return_type, TypeRef::Unit) {
                 format!("{preamble}{core_call}.map_err(alef_magnus_err)?;\n        Ok(())")
@@ -159,9 +169,9 @@ pub(super) fn gen_opaque_instance_method(
     } else {
         gen_magnus_unimplemented_body(&method.return_type, &method.name, method.error_type.is_some())
     };
-    // A body that borrows through `?` or refuses its arguments must return a `Result` even when the
-    // core call cannot fail.
-    let refuses = body.contains("alef_magnus_busy") || !same_object.is_empty();
+    // A body that borrows through `?`, refuses its arguments or builds a bridge must return a `Result`
+    // even when the core call cannot fail.
+    let refuses = body.contains("alef_magnus_busy") || !same_object.is_empty() || !bridges.is_empty();
     let body = if refuses && method.error_type.is_none() {
         return_annotation = mapper.wrap_return(&return_type, true);
         format!("{same_object}Ok({{\n        {body}\n        }})")
@@ -197,14 +207,23 @@ pub(super) fn gen_opaque_async_instance_method(
     mutex_types: &AHashSet<String>,
     core_import: &str,
     needs_mutex: bool,
+    traits: &BridgedTraits,
 ) -> String {
     use crate::codegen::shared;
-    let params = function_params(&method.params, &|ty| magnus_param_signature_type(ty, mapper));
+    let params = function_params(&method.params, &|ty| method_params::param_type(ty, traits));
+    let wrapped = method_params::wrap_params(method, traits);
+    let bridgeable = wrapped.is_some();
+    let (call_params, bridges) = wrapped.unwrap_or_else(|| (method.params.clone(), String::new()));
+    let method = &MethodDef {
+        params: call_params,
+        ..method.clone()
+    };
     let return_type = crate::backends::magnus::type_map::exposed_type(&method.return_type);
     let return_annotation = mapper.wrap_return(&return_type, ASYNC_RETURN_IS_FALLIBLE);
 
     let is_ref_mut_receiver = matches!(method.receiver, Some(crate::core::ir::ReceiverKind::RefMut));
-    let can_delegate = !method.sanitized
+    let can_delegate = bridgeable
+        && !method.sanitized
         && (!is_ref_mut_receiver || needs_mutex)
         && method
             .params
@@ -296,7 +315,7 @@ pub(super) fn gen_opaque_async_instance_method(
         } else {
             ""
         };
-        format!("{same_object}{refs_preamble}{inner_setup}{result}{unwrap_error}Ok({result_wrap})")
+        format!("{same_object}{bridges}{refs_preamble}{inner_setup}{result}{unwrap_error}Ok({result_wrap})")
     } else {
         gen_magnus_unimplemented_body(
             &method.return_type,

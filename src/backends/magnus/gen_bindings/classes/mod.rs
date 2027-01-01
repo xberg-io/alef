@@ -8,6 +8,7 @@ use crate::core::config::TraitBridgeConfig;
 use crate::core::ir::{FieldDef, MethodDef, ReceiverKind, TypeDef, TypeRef};
 use ahash::AHashSet;
 
+use crate::backends::magnus::trait_bridge::method_params::BridgedTraits;
 use crate::backends::magnus::type_map::MagnusMapper;
 
 use super::functions::{ASYNC_RETURN_IS_FALLIBLE, gen_magnus_unimplemented_body};
@@ -78,6 +79,7 @@ pub(in crate::backends::magnus::gen_bindings) fn busy_types(
 /// should be skipped — the streaming module emits a dedicated, hand-rolled
 /// implementation for those methods (yielding to a Ruby block / returning an
 /// Enumerator) and registers it separately.
+#[allow(clippy::too_many_arguments)]
 pub(super) fn gen_opaque_struct_methods(
     typ: &TypeDef,
     mapper: &MagnusMapper,
@@ -86,6 +88,7 @@ pub(super) fn gen_opaque_struct_methods(
     core_import: &str,
     streaming_method_names: &AHashSet<String>,
     busy_types: &AHashSet<String>,
+    traits: &BridgedTraits,
 ) -> String {
     let mut impl_builder = ImplBuilder::new(&typ.name);
 
@@ -106,6 +109,7 @@ pub(super) fn gen_opaque_struct_methods(
                     mutex_types,
                     core_import,
                     needs_mutex,
+                    traits,
                 ));
             } else {
                 impl_builder.add_method(&gen_opaque_instance_method(
@@ -118,6 +122,7 @@ pub(super) fn gen_opaque_struct_methods(
                     core_import,
                     needs_mutex,
                     busy_types,
+                    traits,
                 ));
             }
         }

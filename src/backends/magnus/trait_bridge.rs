@@ -5,6 +5,7 @@
 
 mod bridge_functions;
 mod bridge_generator;
+pub(crate) mod method_params;
 mod options_field;
 mod owned_params;
 mod visitor_bridge;

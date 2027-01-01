@@ -437,6 +437,11 @@ impl Backend for MagnusBackend {
                         &core_import,
                         &streaming_method_names,
                         &classes::busy_types(api, &mutex_types),
+                        &crate::backends::magnus::trait_bridge::method_params::bridged_traits(
+                            api,
+                            &active_trait_bridges,
+                            &core_import,
+                        ),
                     ),
                 ));
                 let owner_streaming: Vec<&streaming::StreamingAdapter<'_>> =
