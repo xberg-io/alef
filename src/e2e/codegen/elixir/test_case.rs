@@ -417,8 +417,7 @@ fn render_call(
         .find(|a| a.name == call_config.function.as_str())
         .and_then(|a| a.request_type.as_deref())
         .map(|rt| rt.rsplit("::").next().unwrap_or(rt).to_string());
-    let force_keyword_args = call_overrides.is_some_and(|o| o.keyword_args)
-        || e2e_config.call.overrides.get(lang).is_some_and(|o| o.keyword_args);
+    let force_keyword_args = super::call_shape::keyword_args(e2e_config, call_config, lang);
     let (mut setup_lines, args_str, teardown_block) = build_args_and_setup(
         &fixture.input,
         resolved_args,
@@ -764,10 +763,17 @@ fn render_call(
         }
     }
 
-    // Use returns_result from the Elixir override if present, otherwise from base config
-    let returns_result = call_overrides
-        .and_then(|o| o.returns_result)
-        .unwrap_or(call_config.returns_result || client_factory.is_some());
+    let super::call_shape::ResultShape {
+        returns_result,
+        returns_void,
+    } = super::call_shape::result_shape(
+        call_config,
+        call_overrides,
+        &function_name,
+        client_factory.is_some(),
+        config,
+        functions,
+    );
 
     // Some calls (e.g. speech, file_content) return raw bytes rather than a struct.
     // When the call is marked `result_is_simple`, treat the bound `result` variable as
@@ -798,9 +804,9 @@ fn render_call(
         .assertions
         .iter()
         .all(|assertion| assertion.assertion_type == "not_error");
-    let void_tuple_case = call_config.returns_void && returns_result;
+    let void_tuple_case = returns_void && returns_result;
     let not_error_renders_nothing =
-        all_not_error && (void_tuple_case || (!call_config.returns_void && !not_error_may_assert_presence));
+        all_not_error && (void_tuple_case || (!returns_void && !not_error_may_assert_presence));
     let actual_result_var = if !is_streaming && (fixture.assertions.is_empty() || not_error_renders_nothing) {
         format!("_{result_var}")
     } else {
@@ -872,7 +878,7 @@ fn render_call(
             resolved_enum_fields_ref,
             result_is_simple,
             is_streaming,
-            call_config.returns_void,
+            returns_void,
             returns_result,
             not_error_may_assert_presence,
         );
@@ -899,7 +905,7 @@ fn render_call(
             is_streaming,
             chunks_binding: chunks_var,
             result_binding: &result_var,
-            returns_void: call_config.returns_void,
+            returns_void,
             returns_result,
             not_error_result_is_option,
         },
