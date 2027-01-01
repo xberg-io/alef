@@ -1,6 +1,6 @@
 use crate::core::config::ResolvedCrateConfig;
 use crate::core::hash::{self, CommentStyle};
-use crate::e2e::codegen::code_reference::code_references;
+use crate::e2e::codegen::code_reference::dart_code_references;
 use crate::e2e::codegen::scalar_element::scalar_element;
 use crate::e2e::config::E2eConfig;
 use crate::e2e::fixture::Fixture;
@@ -14,7 +14,7 @@ fn import_what_the_bodies_use(out: &mut String, imports_at: usize, bodies: &str)
         ("dart:convert", ["jsonDecode(", "jsonEncode("]),
     ] {
         let import = format!("import '{library}';\n");
-        if !out.contains(&import) && uses.iter().any(|needle| code_references(bodies, needle)) {
+        if !out.contains(&import) && uses.iter().any(|needle| dart_code_references(bodies, needle)) {
             out.insert_str(imports_at, &import);
         }
     }
