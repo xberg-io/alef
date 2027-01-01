@@ -47,8 +47,17 @@ mod error_shim_tests {
             "the retry delay travels as whole milliseconds: {content}"
         );
         assert!(
-            content.contains("\"(Ljava/lang/String;Ljava/lang/String;IJ)V\""),
-            "the exception is built through its (message, kind, status, retryAfterMs) constructor: {content}"
+            content.contains("\"(Ljava/lang/String;Ljava/lang/String;IJILjava/lang/String;)V\""),
+            "the exception is built through its (message, kind, status, retryAfterMs, isTransient, errorType) \
+             constructor: {content}"
+        );
+        assert!(
+            content.contains("is_transient: i32::from(e.is_transient()),"),
+            "is_transient travels as 0 or 1: {content}"
+        );
+        assert!(
+            content.contains("error_type: Some(e.error_type().to_string()),"),
+            "error_type travels as text: {content}"
         );
         assert!(
             content.contains("throw_jni_error_from(env, &e);"),
@@ -120,6 +129,8 @@ namespace = "dev.sample_crate"
             methods: vec![
                 method("status_code", TypeRef::Primitive(PrimitiveType::U16)),
                 method("retry_after", TypeRef::Optional(Box::new(TypeRef::Duration))),
+                method("is_transient", TypeRef::Primitive(PrimitiveType::Bool)),
+                method("error_type", TypeRef::String),
             ],
             binding_excluded: false,
             binding_exclusion_reason: None,

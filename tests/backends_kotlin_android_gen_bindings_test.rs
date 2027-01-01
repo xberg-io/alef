@@ -310,7 +310,9 @@ fn exception_class_has_the_constructor_the_native_layer_calls() {
         "val kind: String?",
         "val status: Int?",
         "val retryAfterMs: Long?",
-        "constructor(message: String?, kind: String?, status: Int, retryAfterMs: Long)",
+        "val isTransient: Boolean?",
+        "val errorType: String?",
+        "isTransient: Int,\n        errorType: String?,",
         "constructor(message: String?)",
     ] {
         assert!(

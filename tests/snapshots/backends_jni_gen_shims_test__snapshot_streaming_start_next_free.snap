@@ -77,16 +77,24 @@ fn jni_call_string_method(env: &mut Env<'_>, obj: JObject, method_name: &str, me
     jstring_to_string(env, jstring)
 }
 
-/// Kind, HTTP status and retry delay read from a core error. `status` and `retry_after_ms`
-/// are -1 when the error carries none.
+/// Kind, HTTP status, retry delay, transience and error type read from a core error. `status`,
+/// `retry_after_ms` and `is_transient` are -1 when the error carries none.
 struct JniErrorParts {
     kind: Option<&'static str>,
     status: i32,
     retry_after_ms: i64,
+    is_transient: i32,
+    error_type: Option<String>,
 }
 
 impl JniErrorParts {
-    const NONE: JniErrorParts = JniErrorParts { kind: None, status: -1, retry_after_ms: -1 };
+    const NONE: JniErrorParts = JniErrorParts {
+        kind: None,
+        status: -1,
+        retry_after_ms: -1,
+        is_transient: -1,
+        error_type: None,
+    };
 }
 
 fn jni_error_parts_demo_error(e: &demo::DemoError) -> JniErrorParts {
@@ -99,6 +107,8 @@ fn jni_error_parts_demo_error(e: &demo::DemoError) -> JniErrorParts {
         kind,
         status: -1,
         retry_after_ms: -1,
+        is_transient: -1,
+        error_type: None,
     }
 }
 
@@ -115,28 +125,36 @@ fn jni_error_parts(error: &dyn std::any::Any) -> JniErrorParts {
     JniErrorParts::NONE
 }
 
-/// Build the declared exception through its `(message, kind, status, retryAfterMs)`
-/// constructor and make it the pending exception.
+/// Build the declared exception through its
+/// `(message, kind, status, retryAfterMs, isTransient, errorType)` constructor and make it the
+/// pending exception.
 fn throw_typed_jni_exception(
     env: &mut Env<'_>,
     msg: &str,
     kind: &str,
-    status: i32,
-    retry_after_ms: i64,
+    parts: &JniErrorParts,
 ) -> std::result::Result<(), jni::errors::Error> {
     use std::str::FromStr;
     let message_j = env.new_string(msg)?;
     let kind_j = env.new_string(kind)?;
+    let error_type_j = match &parts.error_type {
+        Some(error_type) => jni::objects::JObject::from(env.new_string(error_type)?),
+        None => jni::objects::JObject::null(),
+    };
     let class_jni = jni::strings::JNIString::from(ERROR_CLASS);
-    let sig_runtime = jni::signature::RuntimeMethodSignature::from_str("(Ljava/lang/String;Ljava/lang/String;IJ)V")?;
+    let sig_runtime = jni::signature::RuntimeMethodSignature::from_str(
+        "(Ljava/lang/String;Ljava/lang/String;IJILjava/lang/String;)V",
+    )?;
     let exception = env.new_object(
         &class_jni,
         sig_runtime.method_signature(),
         &[
             jni::objects::JValue::Object(&message_j),
             jni::objects::JValue::Object(&kind_j),
-            jni::objects::JValue::Int(status),
-            jni::objects::JValue::Long(retry_after_ms),
+            jni::objects::JValue::Int(parts.status),
+            jni::objects::JValue::Long(parts.retry_after_ms),
+            jni::objects::JValue::Int(parts.is_transient),
+            jni::objects::JValue::Object(&error_type_j),
         ],
     )?;
     let throwable = env.cast_local::<jni::objects::JThrowable>(exception)?;
@@ -151,7 +169,7 @@ fn jni_throw_succeeded(result: std::result::Result<(), jni::errors::Error>) -> b
 
 fn throw_jni_error_with_parts(env: &mut Env<'_>, msg: &str, parts: &JniErrorParts) {
     if let Some(kind) = parts.kind {
-        if jni_throw_succeeded(throw_typed_jni_exception(env, msg, kind, parts.status, parts.retry_after_ms)) {
+        if jni_throw_succeeded(throw_typed_jni_exception(env, msg, kind, parts)) {
             return;
         }
         // A failed lookup or constructor call leaves its own exception pending.

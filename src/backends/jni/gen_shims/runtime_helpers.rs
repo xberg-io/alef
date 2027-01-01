@@ -6,6 +6,8 @@ struct JniErrorContext {
     variants: Vec<JniErrorVariantContext>,
     status_expr: String,
     retry_after_expr: String,
+    is_transient_expr: String,
+    error_type_expr: String,
 }
 
 #[derive(serde::Serialize)]
@@ -48,6 +50,36 @@ fn jni_error_retry_after_expr(error: &crate::core::ir::ErrorDef) -> String {
             "i64::try_from(e.retry_after().as_millis()).unwrap_or(i64::MAX)".to_string()
         }
         None => "-1".to_string(),
+    }
+}
+
+/// The introspection method `name` of `error` with the return type `ty`.
+fn has_error_method(error: &crate::core::ir::ErrorDef, name: &str, ty: &TypeRef) -> bool {
+    error.methods.iter().any(|method| {
+        method.name == name
+            && !method.is_static
+            && !method.is_async
+            && method.params.is_empty()
+            && method.return_type == *ty
+    })
+}
+
+/// The expression that reads `is_transient` of `e` as 0 or 1, or `-1` when the error has no such
+/// method.
+fn jni_error_is_transient_expr(error: &crate::core::ir::ErrorDef) -> String {
+    if has_error_method(error, "is_transient", &TypeRef::Primitive(PrimitiveType::Bool)) {
+        "i32::from(e.is_transient())".to_string()
+    } else {
+        "-1".to_string()
+    }
+}
+
+/// The expression that reads `error_type` of `e`.
+fn jni_error_type_expr(error: &crate::core::ir::ErrorDef) -> String {
+    if has_error_method(error, "error_type", &TypeRef::String) {
+        "Some(e.error_type().to_string())".to_string()
+    } else {
+        "None".to_string()
     }
 }
 
@@ -95,6 +127,8 @@ fn jni_error_contexts(api: &ApiSurface, core_import: &str) -> Vec<JniErrorContex
                     .collect(),
                 status_expr: jni_error_status_expr(error),
                 retry_after_expr: jni_error_retry_after_expr(error),
+                is_transient_expr: jni_error_is_transient_expr(error),
+                error_type_expr: jni_error_type_expr(error),
                 rust_path,
             }
         })
