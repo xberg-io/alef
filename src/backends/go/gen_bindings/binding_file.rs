@@ -594,6 +594,10 @@ pub(super) fn gen_go_file(
     if needs_json {
         imports.push("encoding/json");
     }
+    // An absent optional float crosses as `math.NaN()`. ~keep
+    if body_uses_qualified_name(&body, "math.") {
+        imports.push("math");
+    }
     if body_uses_qualified_name(&body, "bytes.") {
         imports.push("bytes");
     }

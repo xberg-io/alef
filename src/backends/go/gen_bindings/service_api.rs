@@ -17,10 +17,10 @@ use crate::backends::go::c_symbols;
 use crate::codegen::naming::{go_param_name, go_type_name};
 use crate::core::backend::GeneratedFile;
 use crate::core::config::ResolvedCrateConfig;
-use crate::core::ir::{ApiSurface, HandlerContractDef, RegistrationDef, ServiceDef, TypeRef};
+use crate::core::ir::{ApiSurface, HandlerContractDef, ParamDef, RegistrationDef, ServiceDef, TypeRef};
 use heck::ToUpperCamelCase;
 pub(super) use params::needs_last_error_wrapper;
-use params::{cgo_cast, is_surface_type, named_param_setup, service_go_param_type};
+use params::{cgo_cast, is_optional_value, is_surface_type, named_param_setup, service_go_param_type};
 use start_background::{gen_start_background_method, start_background_config};
 use std::path::PathBuf;
 
@@ -50,7 +50,7 @@ fn typeref_to_go_type(ty: &TypeRef) -> String {
                 PrimitiveType::F32 => "float32".to_owned(),
                 PrimitiveType::F64 => "float64".to_owned(),
                 PrimitiveType::Usize => "uintptr".to_owned(),
-                PrimitiveType::Isize => "intptr".to_owned(),
+                PrimitiveType::Isize => "int".to_owned(),
             }
         }
         TypeRef::Bytes => "[]byte".to_owned(),
@@ -104,15 +104,24 @@ fn gen_service_go(api: &ApiSurface, config: &ResolvedCrateConfig, pkg_name: &str
     }
 
     // Go rejects an unused import, and which of these the body needs depends on the surface. ~keep
-    let imports: Vec<&str> = ["encoding/json", "errors", "fmt", "net", "sync", "time", "unsafe"]
-        .into_iter()
-        .filter(|import| {
-            let package = import.rsplit('/').next().unwrap_or(import);
-            let qualified = format!("{package}.");
-            out.lines()
-                .any(|line| line.split("//").next().is_some_and(|code| code.contains(&qualified)))
-        })
-        .collect();
+    let imports: Vec<&str> = [
+        "encoding/json",
+        "errors",
+        "fmt",
+        "math",
+        "net",
+        "sync",
+        "time",
+        "unsafe",
+    ]
+    .into_iter()
+    .filter(|import| {
+        let package = import.rsplit('/').next().unwrap_or(import);
+        let qualified = format!("{package}.");
+        out.lines()
+            .any(|line| line.split("//").next().is_some_and(|code| code.contains(&qualified)))
+    })
+    .collect();
     let preamble = crate::backends::go::template_env::render(
         "service_file_preamble.jinja",
         crate::alef_context! {
@@ -213,12 +222,14 @@ fn typeref_to_c_type(ty: &TypeRef) -> String {
     }
 }
 
-/// The C argument for one parameter; `named_param_setup` declares the variable of a named one.
-fn service_c_arg_expr(param_name: &str, ty: &TypeRef, api: &ApiSurface) -> String {
-    if is_surface_type(ty, api) {
-        return go_param_name(&format!("c_{param_name}"));
+/// The C argument for one parameter; `named_param_setup` declares the variable of a named or an
+/// optional one.
+fn service_c_arg_expr(param: &ParamDef, api: &ApiSurface) -> String {
+    let ty = &param.ty;
+    if is_surface_type(ty, api) || is_optional_value(param) {
+        return go_param_name(&format!("c_{}", param.name));
     }
-    let param_name = &go_param_name(param_name);
+    let param_name = &go_param_name(&param.name);
     match ty {
         TypeRef::String => format!("C.CString({param_name})"),
         TypeRef::Named(_) => format!("{param_name}.ptr"),
@@ -399,7 +410,7 @@ fn gen_registration_method(
     ));
 
     for meta_param in &reg.metadata_params {
-        let expr = service_c_arg_expr(&meta_param.name, &meta_param.ty, api);
+        let expr = service_c_arg_expr(meta_param, api);
         emit_service_call_arg(out, &expr);
     }
     out.push_str("\t)\n\n");
@@ -498,7 +509,7 @@ fn gen_registration_variant(
 
     // The C function declares every signature parameter, in this order.
     for sig_param in &variant.signature_params {
-        let expr = service_c_arg_expr(&sig_param.name, &sig_param.ty, api);
+        let expr = service_c_arg_expr(sig_param, api);
         emit_service_call_arg(out, &expr);
     }
     out.push_str("\t)\n\n");
@@ -560,7 +571,7 @@ fn gen_configurator_method(
     }];
     cfg_args.extend(cfg.params.iter().map(|cfg_param| {
         crate::alef_context! {
-            expr => service_c_arg_expr(&cfg_param.name, &cfg_param.ty, api),
+            expr => service_c_arg_expr(cfg_param, api),
         }
     }));
 
@@ -660,7 +671,7 @@ fn gen_entrypoint_method(
         },
     ));
     for ep_param in &ep.params {
-        let expr = service_c_arg_expr(&ep_param.name, &ep_param.ty, api);
+        let expr = service_c_arg_expr(ep_param, api);
         emit_service_call_arg(out, &expr);
     }
     out.push_str("\t)\n");

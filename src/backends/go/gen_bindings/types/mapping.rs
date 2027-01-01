@@ -25,7 +25,8 @@ pub(in crate::backends::go::gen_bindings) fn cgo_type_for_primitive(
 }
 
 /// Return the Go expression for the maximum value of a primitive type, used as a sentinel
-/// to signal "None" to FFI functions that use max-value sentinels for optional primitives.
+/// to signal "None" to FFI functions that use max-value (floats: `NaN`) sentinels for optional
+/// primitives.
 pub(in crate::backends::go::gen_bindings) fn primitive_max_sentinel(
     prim: &crate::core::ir::PrimitiveType,
 ) -> &'static str {
@@ -41,8 +42,8 @@ pub(in crate::backends::go::gen_bindings) fn primitive_max_sentinel(
         PrimitiveType::I32 => "int32(2147483647)",
         PrimitiveType::I64 => "int64(9223372036854775807)",
         PrimitiveType::Isize => "int(^uint(0) >> 1)",
-        PrimitiveType::F32 => "float32(0)",
-        PrimitiveType::F64 => "float64(0)",
+        PrimitiveType::F32 => "float32(math.NaN())",
+        PrimitiveType::F64 => "math.NaN()",
         PrimitiveType::Bool => "false",
     }
 }

@@ -12,10 +12,12 @@
 //! The C side maintains lifetime semantics; Zig calls free() on cleanup.
 //! Error handling: JSON serialization/deserialization errors are propagated.
 
+use super::functions::bool_c_arg;
 use crate::core::backend::GeneratedFile;
 use crate::core::config::ResolvedCrateConfig;
 use crate::core::ir::{
-    ApiSurface, EntrypointKind, HandlerContractDef, ParamDef, RegistrationDef, RegistrationVariant, ServiceDef, TypeRef,
+    ApiSurface, EntrypointKind, HandlerContractDef, ParamDef, PrimitiveType, RegistrationDef, RegistrationVariant,
+    ServiceDef, TypeRef,
 };
 use heck::ToSnakeCase;
 use std::path::PathBuf;
@@ -40,24 +42,21 @@ fn entrypoint_return_representable(ep: &crate::core::ir::EntrypointDef, api: &Ap
 fn typeref_to_zig_type(ty: &TypeRef) -> String {
     match ty {
         TypeRef::String | TypeRef::Char => "[*:0]const u8".to_owned(),
-        TypeRef::Primitive(p) => {
-            use crate::core::ir::PrimitiveType;
-            match p {
-                PrimitiveType::Bool => "bool".to_owned(),
-                PrimitiveType::U8 => "u8".to_owned(),
-                PrimitiveType::U16 => "u16".to_owned(),
-                PrimitiveType::U32 => "u32".to_owned(),
-                PrimitiveType::U64 => "u64".to_owned(),
-                PrimitiveType::I8 => "i8".to_owned(),
-                PrimitiveType::I16 => "i16".to_owned(),
-                PrimitiveType::I32 => "i32".to_owned(),
-                PrimitiveType::I64 => "i64".to_owned(),
-                PrimitiveType::F32 => "f32".to_owned(),
-                PrimitiveType::F64 => "f64".to_owned(),
-                PrimitiveType::Usize => "usize".to_owned(),
-                PrimitiveType::Isize => "isize".to_owned(),
-            }
-        }
+        TypeRef::Primitive(p) => match p {
+            PrimitiveType::Bool => "bool".to_owned(),
+            PrimitiveType::U8 => "u8".to_owned(),
+            PrimitiveType::U16 => "u16".to_owned(),
+            PrimitiveType::U32 => "u32".to_owned(),
+            PrimitiveType::U64 => "u64".to_owned(),
+            PrimitiveType::I8 => "i8".to_owned(),
+            PrimitiveType::I16 => "i16".to_owned(),
+            PrimitiveType::I32 => "i32".to_owned(),
+            PrimitiveType::I64 => "i64".to_owned(),
+            PrimitiveType::F32 => "f32".to_owned(),
+            PrimitiveType::F64 => "f64".to_owned(),
+            PrimitiveType::Usize => "usize".to_owned(),
+            PrimitiveType::Isize => "isize".to_owned(),
+        },
         TypeRef::Bytes => "[*:0]const u8".to_owned(),
         TypeRef::Unit => "void".to_owned(),
         TypeRef::Named(n) => n.clone(),
@@ -80,7 +79,7 @@ struct ServiceParams {
 }
 
 /// Lower `params` as the main module does: an opaque type by its handle, a serializable struct from
-/// its JSON text, and an enum by its discriminant.
+/// its JSON text, an enum by its discriminant, and an optional bool as `?bool`.
 fn service_params<'a>(
     params: impl Iterator<Item = &'a ParamDef>,
     api: &ApiSurface,
@@ -116,6 +115,10 @@ fn service_params<'a>(
                 }
                 None => (n.clone(), name.clone()),
             },
+            // An optional bool crosses as `i32`, with `-1` for `None`.
+            TypeRef::Primitive(PrimitiveType::Bool) if param.optional => {
+                ("?bool".to_owned(), bool_c_arg(param).expect("a bool parameter"))
+            }
             ty => (typeref_to_zig_type(ty), name.clone()),
         };
         let separator = if multiline { ",\n        " } else { ", " };
