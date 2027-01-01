@@ -1,5 +1,5 @@
 let alef_runtime = alef_magnus_runtime()?;
-let result = alef_magnus_block_on(move || alef_runtime.block_on(async { {{ core_call }}.await }))?;
+let result = alef_magnus_block_on(move || alef_runtime.block_on(async { {{ core_call }}.await }))?{% if refusable %}.ok_or_else(alef_magnus_busy)?{% endif %};
 {% if has_error -%}
 let result = result.map_err(alef_magnus_err)?;
 {% endif -%}

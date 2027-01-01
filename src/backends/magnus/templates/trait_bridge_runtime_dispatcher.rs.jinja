@@ -74,6 +74,7 @@ impl {{ dispatcher_name }} {
         let (result_sender, result_receiver) = std::sync::mpsc::sync_channel(1);
         self.sender
             .send(Box::new(move |ruby, value| {
+                let _dispatched = alef_magnus_enter_dispatched_callback();
                 let result = callback(ruby, value);
                 let _ = result_sender.send(result);
             }))

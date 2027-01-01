@@ -148,12 +148,6 @@ pub(in crate::backends::magnus::gen_bindings) fn gen_async_function(
         deser_lines.insert(0, require.trim_end().to_string());
     }
 
-    deser_lines.extend(crate::codegen::handle_locks::magnus_refuse_reentry(
-        false,
-        &func.params,
-        mutex_types,
-    ));
-
     let deser_preamble = if deser_lines.is_empty() {
         String::new()
     } else {
@@ -175,8 +169,9 @@ pub(in crate::backends::magnus::gen_bindings) fn gen_async_function(
             }
         };
         let core_call = format!("{core_fn_path}({call_args})");
-        let core_call = crate::codegen::handle_locks::held_await(&core_call, &func.params, mutex_types, None)
-            .map_or(core_call, |locked| format!("async move {{ {locked} }}"));
+        let locked = crate::codegen::handle_locks::held_await(&core_call, &func.params, mutex_types, None);
+        let refusable = locked.is_some();
+        let core_call = locked.map_or(core_call, |locked| format!("async move {{ {locked} }}"));
         let result_wrap =
             super::super::method_result_wrap::function_bytes_result(func, "result").unwrap_or_else(|| {
                 generators::wrap_return_with_mutex_mapped(
@@ -198,6 +193,7 @@ pub(in crate::backends::magnus::gen_bindings) fn gen_async_function(
                     core_call => &core_call,
                     wrap => &result_wrap,
                     has_error => true,
+                    refusable => refusable,
                 },
             )
         } else {
@@ -207,6 +203,7 @@ pub(in crate::backends::magnus::gen_bindings) fn gen_async_function(
                     core_call => &core_call,
                     wrap => &result_wrap,
                     has_error => false,
+                    refusable => refusable,
                 },
             )
         }

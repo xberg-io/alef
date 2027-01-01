@@ -46,14 +46,14 @@ fn extract_items_by_name(source: &str, wanted_fns: &[&str], wanted_type_substrin
             syn::Item::Struct(item_struct) => {
                 let name = item_struct.ident.to_string();
                 name == "AlefMagnusAsyncRuntimeGuard"
-                    || name == "AlefMagnusCallbackGuard"
+                    || name == "AlefMagnusDispatchedGuard"
                     || name == "AlefMagnusRelief"
                     || wanted_type_substrings.iter().any(|needle| name.contains(needle))
             }
             syn::Item::Impl(item_impl) => {
                 let tokens = quote::quote!(#item_impl).to_string();
                 tokens.contains("AlefMagnusAsyncRuntimeGuard")
-                    || tokens.contains("Drop for AlefMagnusCallbackGuard")
+                    || tokens.contains("Drop for AlefMagnusDispatchedGuard")
                     || tokens.contains("Drop for AlefMagnusRelief")
                     || wanted_type_substrings.iter().any(|needle| tokens.contains(needle))
             }
@@ -64,7 +64,7 @@ fn extract_items_by_name(source: &str, wanted_fns: &[&str], wanted_type_substrin
                     "alef_magnus_enter_async_runtime"
                         | "alef_magnus_is_detached_ruby_thread"
                         | "alef_magnus_run_without_gvl"
-                        | "alef_magnus_enter_callback"
+                        | "alef_magnus_enter_dispatched_callback"
                         | "alef_magnus_run_with_gvl"
                         | "alef_magnus_runtime"
                 ) || wanted_fns.contains(&name.as_str())

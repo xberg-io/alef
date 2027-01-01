@@ -364,7 +364,6 @@ impl TraitBridgeGenerator for MagnusBridgeGenerator {
 
         let body = format!(
             "{conversion_bindings}let callback = move |ruby: &magnus::Ruby, value: magnus::Value| -> {result_type} {{\n\
-             let _in_callback = alef_magnus_enter_callback();\n\
              {indented_callback}\n\
              }};\n\
              match magnus::Ruby::get() {{\n\
@@ -463,7 +462,6 @@ impl TraitBridgeGenerator for MagnusBridgeGenerator {
         let body = format!(
             "{conversion_bindings}let dispatcher = self.runtime_dispatcher.clone();\n\
              let callback = move |ruby: &magnus::Ruby, value: magnus::Value| -> {result_ty} {{\n\
-             let _in_callback = alef_magnus_enter_callback();\n\
              {indented_callback}\n\
              }};\n\
              match tokio::task::spawn_blocking(move || dispatcher.dispatch(callback)).await {{\n\

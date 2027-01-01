@@ -111,6 +111,10 @@ fn gen_iterator_impl(iter_name: &str, item_binding: &str) -> String {
     fn next_chunk(&self) -> Result<magnus::Value, Error> {{
         use magnus::IntoValue;
         use magnus::value::ReprValue;
+        // A dispatched callback may serve the thread polling this stream, so it does not wait. ~keep
+        if alef_magnus_in_dispatched_callback() && self.inner.try_lock().is_err() {{
+            return Err(alef_magnus_busy());
+        }}
         let inner = self.inner.clone();
         let runtime = self.runtime;
         let chunk_opt = alef_magnus_block_on(move || {{
@@ -183,10 +187,7 @@ pub(super) fn gen_streaming_method_body(
     let request_core = adapter.request_core_path;
 
     let (receiver, borrowed) = if owner_is_locked {
-        (
-            "inner.lock().unwrap_or_else(std::sync::PoisonError::into_inner)",
-            "&mut *inner.lock().unwrap_or_else(std::sync::PoisonError::into_inner)",
-        )
+        ("alef_magnus_lock(&inner)?", "&mut *alef_magnus_lock(&inner)?")
     } else {
         ("inner", "&inner")
     };
@@ -194,7 +195,7 @@ pub(super) fn gen_streaming_method_body(
     Ok(crate::backends::magnus::template_env::render(
         "streaming_method_body.rs.jinja",
         crate::alef_context! {
-            core_call => core_call, iter_name => iter_name,
+            core_call => core_call, iter_name => iter_name, refusable => owner_is_locked,
             method_name => method_name, request_binding => request_binding,
             request_core => request_core,
         },

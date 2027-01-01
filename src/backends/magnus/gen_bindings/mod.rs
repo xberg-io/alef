@@ -580,14 +580,7 @@ impl Backend for MagnusBackend {
                         &default_types,
                         &core_import,
                     );
-                    let item = crate::codegen::handle_locks::lock_bridge_function(
-                        item,
-                        &crate::codegen::handle_locks::core_function_path(func, &core_import),
-                        func,
-                        param_idx,
-                        &mutex_types,
-                        &Default::default(),
-                    )?;
+                    let item = lock_helpers::lock_bridge(item, api, func, param_idx, &mutex_types, &core_import)?;
                     let item = prepend_cfg(func.cfg.as_deref(), item);
                     builder.add_item(&item);
                 } else if let Some((options_param_idx, bridge_cfg)) =
@@ -603,14 +596,7 @@ impl Backend for MagnusBackend {
                         &opaque_types,
                         &core_import,
                     );
-                    let item = crate::codegen::handle_locks::lock_bridge_function(
-                        item,
-                        &crate::codegen::handle_locks::core_function_path(func, &core_import),
-                        func,
-                        param_idx,
-                        &mutex_types,
-                        &Default::default(),
-                    )?;
+                    let item = lock_helpers::lock_bridge(item, api, func, param_idx, &mutex_types, &core_import)?;
                     let item = prepend_cfg(func.cfg.as_deref(), item);
                     builder.add_item(&item);
                 } else {

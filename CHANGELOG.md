@@ -98,7 +98,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   returning `serde_json::Value` or an untagged enum returns its JSON text, as does the getter of such a data-enum
   variant field. A method taking a trait object is left out with a warning (#1504).
 - Ruby: a trait-bridge callback that calls back into the object running it raises `RuntimeError` instead of
-  deadlocking (#1505).
+  deadlocking, and so does a callback served on the bridge's dispatcher thread that needs a locked object. A call of
+  another thread waits with the GVL released, including while an async call holds the object, which used to raise
+  (#1505).
 - PHP and Ruby bindings compile for an `Arc<Mutex<T>>` field holding a number, path, list or map, and PHP bindings for
   a unit-enum-keyed map whose values need converting, such as lists, numbers or paths (#1504, #1505).
 - **Breaking** (Elixir): the error introspection functions, such as `error_status_code` and `error_is_transient`,

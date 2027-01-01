@@ -1,14 +1,11 @@
-/// The handles an async call has locked, by address.
-#[allow(dead_code)]
-static ALEF_MAGNUS_ASYNC_HELD: std::sync::Mutex<std::collections::BTreeSet<usize>> =
-    std::sync::Mutex::new(std::collections::BTreeSet::new());
-
-#[allow(dead_code)]
-fn alef_magnus_async_held() -> std::sync::MutexGuard<'static, std::collections::BTreeSet<usize>> {
-    ALEF_MAGNUS_ASYNC_HELD.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+std::thread_local! {
+    /// The handles this thread has locked, by address. A host callback runs on top of them.
+    #[allow(dead_code)]
+    static ALEF_MAGNUS_HELD: std::cell::RefCell<std::collections::BTreeSet<usize>> =
+        const { std::cell::RefCell::new(std::collections::BTreeSet::new()) };
 }
 
-/// The lock of a handle, taken for the length of an async call.
+/// The lock of a handle, recorded for the thread that took it.
 struct AlefMagnusHeld<'a, T> {
     guard: std::sync::MutexGuard<'a, T>,
     key: usize,
@@ -29,35 +26,35 @@ impl<T> std::ops::DerefMut for AlefMagnusHeld<'_, T> {
 
 impl<T> Drop for AlefMagnusHeld<'_, T> {
     fn drop(&mut self) {
-        alef_magnus_async_held().remove(&self.key);
+        ALEF_MAGNUS_HELD.with(|held| held.borrow_mut().remove(&self.key));
     }
 }
 
+/// Lock a handle, waiting for other threads with the GVL released. `None` means waiting could never
+/// end: this thread already holds it, or it is serving a callback for a thread that may. ~keep
 #[allow(dead_code)]
-fn alef_magnus_hold<T>(handle: &std::sync::Arc<std::sync::Mutex<T>>) -> AlefMagnusHeld<'_, T> {
-    let guard = handle.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+fn alef_magnus_lock<T>(handle: &std::sync::Arc<std::sync::Mutex<T>>) -> Option<AlefMagnusHeld<'_, T>> {
     let key = std::sync::Arc::as_ptr(handle).addr();
-    alef_magnus_async_held().insert(key);
-    AlefMagnusHeld { guard, key }
-}
-
-/// Lock a handle for a synchronous method, waiting for other synchronous calls only. `None` means an
-/// async call holds it, or the caller is a host callback and the handle is held. ~keep
-#[allow(dead_code)]
-fn alef_magnus_lock_now<T>(handle: &std::sync::Arc<std::sync::Mutex<T>>) -> Option<std::sync::MutexGuard<'_, T>> {
-    loop {
+    if ALEF_MAGNUS_HELD.with(|held| held.borrow().contains(&key)) {
+        return None;
+    }
+    let guard = loop {
         match handle.try_lock() {
-            Ok(guard) => return Some(guard),
-            Err(std::sync::TryLockError::Poisoned(poisoned)) => return Some(poisoned.into_inner()),
+            Ok(guard) => break guard,
+            Err(std::sync::TryLockError::Poisoned(poisoned)) => break poisoned.into_inner(),
+            Err(std::sync::TryLockError::WouldBlock) if alef_magnus_in_dispatched_callback() => return None,
+            // `Ruby::get` succeeds only on a thread holding the GVL, which the holder may need. No
+            // guard crosses back: a pending interrupt can unwind past it and leave the handle locked. ~keep
+            Err(std::sync::TryLockError::WouldBlock) if magnus::Ruby::get().is_ok() => {
+                alef_magnus_run_without_gvl(|| drop(handle.lock()));
+            }
             Err(std::sync::TryLockError::WouldBlock) => {
-                if alef_magnus_in_callback() || alef_magnus_async_held().contains(&std::sync::Arc::as_ptr(handle).addr())
-                {
-                    return None;
-                }
-                std::thread::yield_now();
+                break handle.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
             }
         }
-    }
+    };
+    ALEF_MAGNUS_HELD.with(|held| held.borrow_mut().insert(key));
+    Some(AlefMagnusHeld { guard, key })
 }
 
 #[allow(dead_code)]
@@ -65,13 +62,4 @@ fn alef_magnus_busy() -> magnus::Error {
     // SAFETY: only called by a Ruby method outside `alef_magnus_run_without_gvl`, holding the GVL.
     let ruby = unsafe { magnus::Ruby::get_unchecked() };
     magnus::Error::new(ruby.exception_runtime_error(), "the object is busy with another call".to_string())
-}
-
-/// An async export waits for its locks, which a host callback must not: refuse a held handle first. ~keep
-#[allow(dead_code)]
-fn alef_magnus_refuse_reentry<T>(handle: &std::sync::Arc<std::sync::Mutex<T>>) -> Result<(), magnus::Error> {
-    if alef_magnus_in_callback() && matches!(handle.try_lock(), Err(std::sync::TryLockError::WouldBlock)) {
-        return Err(alef_magnus_busy());
-    }
-    Ok(())
 }

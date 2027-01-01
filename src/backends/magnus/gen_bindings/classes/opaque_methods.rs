@@ -88,9 +88,9 @@ pub(super) fn gen_opaque_instance_method(
         // raises instead of waiting: waiting there never ends. ~keep
         let raises_when_busy = has_mut_methods && busy_types.contains(&typ.name);
         let inner_access = if raises_when_busy && is_owned_receiver {
-            "alef_magnus_lock_now(&inner)?.clone()"
+            "alef_magnus_lock(&inner)?.clone()"
         } else if raises_when_busy {
-            "alef_magnus_lock_now(&inner)?"
+            "alef_magnus_lock(&inner)?"
         } else {
             inner_access
         };
@@ -260,11 +260,7 @@ pub(super) fn gen_opaque_async_instance_method(
         let (inner_setup, lock) = if has_mut_methods {
             (
                 "let inner = std::sync::Arc::clone(&self.inner);\n        ",
-                if typ.methods.iter().any(|m| m.is_async) {
-                    "#[allow(unused_mut)]\n            let mut inner = alef_magnus_hold(&inner);\n            "
-                } else {
-                    "#[allow(unused_mut)]\n            let mut inner = inner.lock().unwrap_or_else(std::sync::PoisonError::into_inner);\n            "
-                },
+                "#[allow(unused_mut)]\n            let mut inner = alef_magnus_lock(&inner)?;\n            ",
             )
         } else {
             ("let inner = self.inner.clone();\n        ", "")
@@ -297,6 +293,7 @@ pub(super) fn gen_opaque_async_instance_method(
             needs_mutex.then_some((type_name, is_ref_mut_receiver)),
         );
         // The receiver is then locked with the arguments, in the one order both are taken in. ~keep
+        let refusable = locked.is_some() || !lock.is_empty();
         let (lock, awaited) = match locked {
             Some(locked) => ("", locked),
             None => (lock, format!("{core_call}.await")),
@@ -317,10 +314,21 @@ pub(super) fn gen_opaque_async_instance_method(
         } else {
             String::new()
         };
-        let drive = format!("{lock}alef_runtime.block_on(async {{ {awaited} }})");
+        let drive = format!("alef_runtime.block_on(async {{ {awaited} }})");
+        // A refused lock ends the closure with `None`, so it raises with the GVL held again.
+        let drive = if lock.is_empty() {
+            drive
+        } else {
+            format!("{lock}Some({drive})")
+        };
+        let refusal = if refusable {
+            ".ok_or_else(alef_magnus_busy)?"
+        } else {
+            ""
+        };
         let result = format!(
             "let alef_runtime = alef_magnus_runtime()?;\n        \
-             let result = alef_magnus_block_on(move || {{\n            {drive}\n        }})?;\n        "
+             let result = alef_magnus_block_on(move || {{\n            {drive}\n        }})?{refusal};\n        "
         );
         let unwrap_error = if method.error_type.is_some() {
             "let result = result.map_err(alef_magnus_err)?;\n        "
@@ -328,14 +336,7 @@ pub(super) fn gen_opaque_async_instance_method(
             ""
         };
         let require = require_promoted(&method.params, |_| false);
-        let refusals: String =
-            crate::codegen::handle_locks::magnus_refuse_reentry(has_mut_methods, &method.params, mutex_types)
-                .into_iter()
-                .map(|refusal| refusal + "\n        ")
-                .collect();
-        format!(
-            "{require}{refusals}{same_object}{bridges}{refs_preamble}{inner_setup}{result}{unwrap_error}Ok({result_wrap})"
-        )
+        format!("{require}{same_object}{bridges}{refs_preamble}{inner_setup}{result}{unwrap_error}Ok({result_wrap})")
     } else {
         gen_magnus_unimplemented_body(
             &method.return_type,

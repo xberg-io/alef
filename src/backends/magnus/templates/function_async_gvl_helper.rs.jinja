@@ -1,29 +1,29 @@
 std::thread_local! {
     static ALEF_MAGNUS_GVL_DETACH_DEPTH: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
     static ALEF_MAGNUS_ASYNC_RUNTIME_DEPTH: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
-    static ALEF_MAGNUS_CALLBACK_DEPTH: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+    static ALEF_MAGNUS_DISPATCHED_DEPTH: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
 }
 
-/// Marks that the current thread is running a host callback for the core. The call that asked for it
-/// may hold any handle, so a lock taken inside the callback must not wait. ~keep
+/// Marks that the current thread is serving a callback another thread dispatched. That thread is
+/// blocked until the callback returns and may hold any handle, so nothing here waits for one. ~keep
 #[allow(dead_code)]
-struct AlefMagnusCallbackGuard;
+struct AlefMagnusDispatchedGuard;
 
-impl Drop for AlefMagnusCallbackGuard {
+impl Drop for AlefMagnusDispatchedGuard {
     fn drop(&mut self) {
-        ALEF_MAGNUS_CALLBACK_DEPTH.with(|depth| depth.set(depth.get().saturating_sub(1)));
+        ALEF_MAGNUS_DISPATCHED_DEPTH.with(|depth| depth.set(depth.get().saturating_sub(1)));
     }
 }
 
 #[allow(dead_code)]
-fn alef_magnus_enter_callback() -> AlefMagnusCallbackGuard {
-    ALEF_MAGNUS_CALLBACK_DEPTH.with(|depth| depth.set(depth.get() + 1));
-    AlefMagnusCallbackGuard
+fn alef_magnus_enter_dispatched_callback() -> AlefMagnusDispatchedGuard {
+    ALEF_MAGNUS_DISPATCHED_DEPTH.with(|depth| depth.set(depth.get() + 1));
+    AlefMagnusDispatchedGuard
 }
 
 #[allow(dead_code)]
-fn alef_magnus_in_callback() -> bool {
-    ALEF_MAGNUS_CALLBACK_DEPTH.with(|depth| depth.get() > 0)
+fn alef_magnus_in_dispatched_callback() -> bool {
+    ALEF_MAGNUS_DISPATCHED_DEPTH.with(|depth| depth.get() > 0)
 }
 
 /// RAII guard marking that the current thread is inside an Alef-created `Runtime::block_on`.

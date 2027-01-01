@@ -33,7 +33,7 @@ const RECEIVERS: [(&str, &str); 6] = [
     ),
     ("alef_lock_now(&self.inner)?", "&self.inner"),
     ("alef_wasm_lock(&self.inner)?", "&self.inner"),
-    ("alef_magnus_lock_now(&inner)?", "&inner"),
+    ("alef_magnus_lock(&inner)?", "&inner"),
     (
         "inner.lock().unwrap_or_else(std::sync::PoisonError::into_inner)",
         "&inner",
@@ -59,7 +59,7 @@ impl Busy {
             Self::Node => format!("alef_lock_each_with({handles}, alef_lock_now)?"),
             Self::Wasm => format!("alef_lock_each_with({handles}, alef_wasm_lock)?"),
             Self::Ruby => {
-                format!("alef_lock_each_with({handles}, |handle| alef_magnus_lock_now(handle).ok_or(())){RUBY_REFUSED}")
+                format!("alef_lock_each_with({handles}, |handle| alef_magnus_lock(handle).ok_or(())){RUBY_REFUSED}")
             }
         }
     }
@@ -82,8 +82,8 @@ pub(crate) fn hold_across_await_helper() -> String {
 pub(crate) fn raise_busy_ruby(call: &str) -> String {
     call.replace(RUBY_REFUSED, ".ok().ok_or_else(alef_magnus_busy)?")
         .replace(
-            "alef_magnus_lock_now(&inner)?",
-            "alef_magnus_lock_now(&inner).ok_or_else(alef_magnus_busy)?",
+            "alef_magnus_lock(&inner)?",
+            "alef_magnus_lock(&inner).ok_or_else(alef_magnus_busy)?",
         )
 }
 
@@ -180,7 +180,7 @@ enum Locking<'a> {
     Sync(BusyHandles<'a>),
     /// Inside a future: a `tokio::sync::Mutex` is awaited.
     Async,
-    /// Inside a Ruby future: each lock is recorded, so synchronous methods raise instead of waiting.
+    /// Inside a Ruby future returning an `Option`: a lock that would never be released ends it.
     MagnusHold,
 }
 
@@ -203,7 +203,7 @@ impl Locking<'_> {
             _ if argument.optional => None,
             Self::Sync(_) => Some(format!("{borrow}{name}.inner.alef_lock()")),
             Self::Async => Some(format!("{reborrow}{name}.inner.alef_lock_async().await")),
-            Self::MagnusHold => Some(format!("{borrow}alef_magnus_hold(&{name}.inner)")),
+            Self::MagnusHold => Some(format!("{reborrow}alef_magnus_lock(&{name}.inner)?")),
         }
     }
 
@@ -212,10 +212,7 @@ impl Locking<'_> {
             Self::Sync(Some((busy, held))) if held.contains(type_name) => busy.lock_each(handles),
             Self::Sync(_) => format!("alef_lock_each({handles})"),
             Self::Async => format!("alef_lock_each_async({handles}).await"),
-            Self::MagnusHold => format!(
-                "alef_lock_each_with({handles}, |handle| Ok::<_, std::convert::Infallible>(alef_magnus_hold(handle)))\
-                 .unwrap_or_else(|never| match never {{}})"
-            ),
+            Self::MagnusHold => Busy::Ruby.lock_each(handles),
         }
     }
 }
@@ -232,44 +229,14 @@ pub(crate) fn locked_await(
     locked_await_with(core_call, params, mutex_types, receiver, Locking::Async)
 }
 
-/// The statements with which an async Ruby export refuses, before it locks, each handle held by the
-/// call running the host callback it was made from: the receiver, and every borrowed argument.
-pub(crate) fn magnus_refuse_reentry(
-    receiver: bool,
-    params: &[ParamDef],
-    mutex_types: &AHashSet<String>,
-) -> Vec<String> {
-    let refuse = |handle: String| format!("alef_magnus_refuse_reentry(&{handle}.inner)?;");
-    let arguments = params.iter().filter(|p| p.is_ref).filter_map(|p| {
-        let (ty, optional) = match &p.ty {
-            TypeRef::Optional(inner) => (inner.as_ref(), true),
-            ty => (ty, p.optional),
-        };
-        let TypeRef::Named(type_name) = ty else { return None };
-        if !mutex_types.contains(type_name) {
-            return None;
-        }
-        Some(if optional {
-            format!("if let Some(v) = &{} {{ {} }}", p.name, refuse("v".to_string()))
-        } else {
-            refuse(p.name.clone())
-        })
-    });
-    receiver
-        .then(|| refuse("self".to_string()))
-        .into_iter()
-        .chain(arguments)
-        .collect()
-}
-
-/// [`locked_await`] for Ruby.
+/// [`locked_await`] for Ruby. The result is an `Option`, `None` when a lock was refused.
 pub(crate) fn held_await(
     core_call: &str,
     params: &[ParamDef],
     mutex_types: &AHashSet<String>,
     receiver: Option<(&str, bool)>,
 ) -> Option<String> {
-    locked_await_with(core_call, params, mutex_types, receiver, Locking::MagnusHold)
+    locked_await_with(core_call, params, mutex_types, receiver, Locking::MagnusHold).map(|call| format!("Some({call})"))
 }
 
 fn locked_await_with(
@@ -377,6 +344,7 @@ pub(crate) fn lock_bridge_function(
     bridge_index: usize,
     mutex_types: &AHashSet<String>,
     tokio_types: &AHashSet<String>,
+    busy: BusyHandles<'_>,
 ) -> anyhow::Result<String> {
     let mut code = code;
     if let TypeRef::Named(name) = &func.return_type
@@ -427,14 +395,21 @@ pub(crate) fn lock_bridge_function(
             );
         }
     }
-    let locked = locked_call(call.clone(), &params, mutex_types, None);
+    let locked = locked_call_refusing(call.clone(), &params, mutex_types, None, busy);
     anyhow::ensure!(
         !func.is_async || locked == call,
         "`{}` is an async trait bridge function borrowing a handle with `&mut self` methods, which is not \
          supported. Exclude it from the binding.",
         func.name
     );
-    code.replace_range(start..end, &locked);
+    // A refused Ruby lock raises with the GVL held, so a detached call ends with `None` first. ~keep
+    const DETACHED: &str = "alef_magnus_run_without_gvl(move || ";
+    if locked.contains(RUBY_REFUSED) && code[..start].ends_with(DETACHED) {
+        let detached = format!("{DETACHED}Some({locked})).ok_or_else(alef_magnus_busy)?");
+        code.replace_range(start - DETACHED.len()..=end, &detached);
+    } else {
+        code.replace_range(start..end, &raise_busy_ruby(&locked));
+    }
     Ok(code)
 }
 
