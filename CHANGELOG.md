@@ -91,6 +91,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Windows: `alef all` on a fresh clone removes orphaned generated files again (CRLF checkouts and mixed path
+  separators kept every file), a nested `.cargo/config.toml` is no longer reported as orphaned, and build and publish
+  commands, `.alef-ownership.toml` keys and gitignore checks use `/` separators.
 - **Breaking** (Elixir): the error introspection functions, such as `error_status_code` and `error_is_transient`,
   return the values of the Rust error. They ignored their argument and returned `0`, `false` or `""` (#1533). They now
   take the exception struct instead of a message string, their NIFs are removed, and the exception struct gains a field

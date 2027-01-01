@@ -158,7 +158,6 @@ fn a_fresh_clone_removes_only_unmodified_generated_orphans() {
     git(root, &["add", "--all"]);
     git(root, &["commit", "--quiet", "--message", "generated"]);
 
-    let edited = fs::read_to_string(root.join(hand_edited)).expect("edited Baz.cs");
     let kept = [
         hand_written,
         hand_edited,
@@ -173,7 +172,7 @@ fn a_fresh_clone_removes_only_unmodified_generated_orphans() {
     );
 
     // A binary lacking an extension that wrote the recorded files cannot tell what is orphaned.
-    let (_unknown, checkout) = clone_of(root);
+    let (_unknown, checkout) = clone_of(root, "false");
     write(&checkout, "alef.toml", &excluded);
     let record = fs::read_to_string(checkout.join(".alef-outputs.toml")).expect("output record");
     let record = record.replacen("extensions = [", "extensions = [\"absent-extension\", ", 1);
@@ -181,37 +180,50 @@ fn a_fresh_clone_removes_only_unmodified_generated_orphans() {
     let log = run(env!("CARGO_BIN_EXE_alef"), &checkout, &["all"]);
     assert_eq!(deleted_files(&checkout), Vec::<String>::new(), "{log}");
 
-    let (_clone, checkout) = clone_of(root);
-    write(&checkout, "alef.toml", &excluded);
-    let log = run(env!("CARGO_BIN_EXE_alef"), &checkout, &["all", "--clean"]);
-    let mut expected: Vec<&str> = ORPHANS.iter().copied().filter(|path| !kept.contains(path)).collect();
-    expected.push("packages/csharp/FreshOrphans/Qux.cs");
-    expected.sort_unstable();
-    assert_eq!(deleted_files(&checkout), expected, "{log}");
+    // `core.autocrlf`, on by default with Git for Windows, checks the files out with CRLF.
+    for autocrlf in ["false", "true"] {
+        let (_clone, checkout) = clone_of(root, autocrlf);
+        let edited = fs::read_to_string(checkout.join(hand_edited)).expect("edited Baz.cs");
+        write(&checkout, "alef.toml", &excluded);
+        let log = run(env!("CARGO_BIN_EXE_alef"), &checkout, &["all", "--clean"]);
+        let mut expected: Vec<&str> = ORPHANS.iter().copied().filter(|path| !kept.contains(path)).collect();
+        expected.push("packages/csharp/FreshOrphans/Qux.cs");
+        expected.sort_unstable();
+        assert_eq!(deleted_files(&checkout), expected, "{log}");
 
-    // Committing what the first run left must not turn a kept file into a removable one.
-    git(&checkout, &["add", "--all"]);
-    git(&checkout, &["commit", "--quiet", "--message", "regenerated"]);
-    let log = run(env!("CARGO_BIN_EXE_alef"), &checkout, &["all", "--clean"]);
-    assert_eq!(deleted_files(&checkout), Vec::<String>::new(), "{log}");
-    for kept in kept {
-        assert!(checkout.join(kept).is_file(), "{kept} must survive:\n{log}");
+        // Committing what the first run left must not turn a kept file into a removable one.
+        git(&checkout, &["add", "--all"]);
+        git(&checkout, &["commit", "--quiet", "--message", "regenerated"]);
+        let log = run(env!("CARGO_BIN_EXE_alef"), &checkout, &["all", "--clean"]);
+        assert_eq!(deleted_files(&checkout), Vec::<String>::new(), "{log}");
+        for kept in kept {
+            assert!(checkout.join(kept).is_file(), "{kept} must survive:\n{log}");
+        }
+        // Formatting may normalize a CRLF checkout's line endings; the text is what must survive.
+        let text = |content: &str| content.replace("\r\n", "\n");
+        assert_eq!(
+            text(&fs::read_to_string(checkout.join(hand_edited)).expect("Baz.cs")),
+            text(&edited),
+            "a run must not re-stamp an edited file it did not emit"
+        );
+        assert!(checkout.join("packages/csharp/FreshOrphans/Bar.cs").is_file(), "{log}");
     }
-    assert_eq!(
-        fs::read_to_string(checkout.join(hand_edited)).expect("Baz.cs"),
-        edited,
-        "a run must not re-stamp an edited file it did not emit"
-    );
-    assert!(checkout.join("packages/csharp/FreshOrphans/Bar.cs").is_file(), "{log}");
 }
 
-fn clone_of(origin: &Path) -> (tempfile::TempDir, PathBuf) {
+fn clone_of(origin: &Path, autocrlf: &str) -> (tempfile::TempDir, PathBuf) {
     let clone = tempfile::tempdir().expect("clone");
     let checkout = clone.path().join("checkout");
     run(
         "git",
         clone.path(),
-        &["clone", "--quiet", origin.to_str().expect("utf-8"), "checkout"],
+        &[
+            "clone",
+            "--quiet",
+            "--config",
+            &format!("core.autocrlf={autocrlf}"),
+            origin.to_str().expect("utf-8"),
+            "checkout",
+        ],
     );
     (clone, checkout)
 }

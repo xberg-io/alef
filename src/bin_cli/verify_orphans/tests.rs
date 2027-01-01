@@ -104,6 +104,19 @@ fn does_not_report_the_rust_toolchain_create_once_seed() {
     );
 }
 
+/// The walk joins one component at a time, so on Windows this seed's path separates with `\`.
+#[test]
+fn does_not_report_a_nested_create_once_seed() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let header = crate::core::hash::header(crate::core::hash::CommentStyle::Hash);
+    std::fs::create_dir_all(dir.path().join(".cargo")).expect("create directory");
+    std::fs::write(dir.path().join(".cargo").join("config.toml"), header).expect("write seed");
+
+    let orphans = find_orphaned_generated_files(dir.path(), &HashSet::new(), &Default::default());
+
+    assert!(orphans.is_empty(), "{orphans:?}");
+}
+
 /// A file dropped by crate A but still legitimately owned by crate B in a multi-crate workspace
 /// must not be reported, as long as the caller unions both crates' managed paths before calling
 /// this function -- exactly as the doc comment requires.

@@ -893,3 +893,18 @@ fn toml_merge_provenance_escapes_values_that_need_it() {
         "an awkward key path and value must round-trip through the hand-rolled writer unchanged"
     );
 }
+
+/// An earlier alef on Windows recorded keys with its host separator.
+#[cfg(windows)]
+#[test]
+fn a_record_written_with_backslashes_still_claims_its_paths() {
+    let workspace = tempfile::tempdir().expect("workspace");
+    let base = workspace.path();
+    std::fs::write(
+        base.join(OWNERSHIP_MANIFEST),
+        "owned_paths = ['packages\\php\\composer.json']\n",
+    )
+    .expect("write record");
+
+    assert!(is_scaffold_owned_path(base, &base.join("packages/php/composer.json")));
+}

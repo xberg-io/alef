@@ -239,7 +239,7 @@ fn ffi_static_libs_command(config: &ResolvedCrateConfig, target: Option<&RustTar
 fn manifest_flag(config: &ResolvedCrateConfig, lang: Language) -> String {
     binding_crate::manifest_path(config, lang)
         .map(|manifest| {
-            let manifest = crate::core::config::shell::quote_word(&manifest.display().to_string());
+            let manifest = crate::core::config::shell::quote_word(&crate::core::config::shell::shell_path(&manifest));
             format!(" --manifest-path {manifest}")
         })
         .unwrap_or_default()

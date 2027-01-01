@@ -31,7 +31,7 @@ pub(super) fn read_local_ignored_owned_paths(base_dir: &Path) -> Vec<String> {
             content
                 .lines()
                 .filter(|line| !line.is_empty())
-                .map(str::to_owned)
+                .map(super::portable_key)
                 .collect()
         })
         .unwrap_or_default()
@@ -65,7 +65,7 @@ pub(super) fn gitignored_owned_path_keys(base_dir: &Path, keys: &[String]) -> Op
                     .strip_prefix(base_dir)
                     .unwrap_or(candidate)
                     .to_string_lossy()
-                    .into_owned();
+                    .replace(std::path::MAIN_SEPARATOR, "/");
                 (!tracked.contains(&relative)).then(|| key.clone())
             })
             .collect(),

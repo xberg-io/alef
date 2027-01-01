@@ -51,10 +51,8 @@ fn is_create_once_seed(base_dir: &Path, path: &Path) -> bool {
     let Ok(relative) = path.strip_prefix(base_dir) else {
         return false;
     };
-    let Some(relative) = relative.to_str() else {
-        return false;
-    };
-    CREATE_ONCE_SEED_PATHS.contains(&relative)
+    // Compared by component: a walked path separates with `\` on Windows. ~keep
+    CREATE_ONCE_SEED_PATHS.iter().any(|seed| relative == Path::new(seed))
 }
 
 /// Absolute, display-formatted paths of every alef-marked file under `base_dir` that is not in

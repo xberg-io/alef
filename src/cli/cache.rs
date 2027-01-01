@@ -394,7 +394,13 @@ pub(super) fn scaffold_owned_path_key(base_dir: &Path, path: &Path) -> String {
     path.strip_prefix(base_dir)
         .unwrap_or(path)
         .to_string_lossy()
-        .into_owned()
+        .replace(std::path::MAIN_SEPARATOR, "/")
+}
+
+/// A key as read back from a record: an earlier alef on Windows recorded its host separator.
+/// Elsewhere a backslash is part of a file name.
+fn portable_key(key: &str) -> String {
+    key.replace(std::path::MAIN_SEPARATOR, "/")
 }
 
 #[derive(serde::Deserialize)]
@@ -427,7 +433,9 @@ enum OwnedPathsRecord {
 fn read_owned_paths_record(base_dir: &Path) -> OwnedPathsRecord {
     match fs::read_to_string(ownership_manifest_path(base_dir)) {
         Ok(content) => match toml::from_str::<OwnershipManifest>(&content) {
-            Ok(manifest) => OwnedPathsRecord::Present(manifest.owned_paths),
+            Ok(manifest) => {
+                OwnedPathsRecord::Present(manifest.owned_paths.iter().map(|key| portable_key(key)).collect())
+            }
             Err(error) => OwnedPathsRecord::Unreadable(error.to_string()),
         },
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => OwnedPathsRecord::Absent,
@@ -469,7 +477,7 @@ pub(super) fn read_legacy_owned_paths(base_dir: &Path) -> Vec<String> {
             content
                 .lines()
                 .filter(|line| !line.is_empty())
-                .map(str::to_owned)
+                .map(portable_key)
                 .collect()
         })
         .unwrap_or_default()
