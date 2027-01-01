@@ -841,7 +841,7 @@ pub(crate) fn gen_flat_data_enum_variant_constructors(
         gen_php_call_args_with_let_bindings_vec, gen_php_function_params, gen_php_named_let_bindings, guard_panics,
         param_conversion_is_fallible,
     };
-    use crate::codegen::conversions::duration_containers;
+    use crate::codegen::conversions::containers;
     use crate::codegen::generators::{collect_all_variant_constructors, variant_constructor_is_reachable};
     use crate::codegen::naming::to_php_name;
 
@@ -878,18 +878,17 @@ pub(crate) fn gen_flat_data_enum_variant_constructors(
                             format!("{php_name}.clone().into()")
                         })
                     }
-                    ty @ (TypeRef::Vec(_) | TypeRef::Map(_, _)) if duration_containers::holds_duration(ty) => {
+                    ty @ (TypeRef::Vec(_) | TypeRef::Map(_, _))
+                        if containers::converts_elements(ty, containers::Ints::ToCore(&p.name)) =>
+                    {
                         let cast = crate::codegen::checked_int::checked_int_expr("v", "u64", &p.name);
                         let element = format!("std::time::Duration::from_millis({cast})");
                         let php_name = to_php_name(&p.name);
-                        let keys = duration_containers::Keys::ToCore(&p.name);
+                        let ints = containers::Ints::ToCore(&p.name);
                         Some(if p.optional {
-                            format!(
-                                "{php_name}.map(|v| {})",
-                                duration_containers::mapped("v", ty, &element, keys)
-                            )
+                            format!("{php_name}.map(|v| {})", containers::mapped("v", ty, &element, ints))
                         } else {
-                            duration_containers::mapped(&php_name, ty, &element, keys)
+                            containers::mapped(&php_name, ty, &element, ints)
                         })
                     }
                     _ => None,

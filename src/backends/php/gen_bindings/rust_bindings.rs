@@ -678,6 +678,7 @@ pub(super) fn generate_bindings(api: &ApiSurface, config: &ResolvedCrateConfig) 
         .collect();
     let php_conv_config = ConversionConfig {
         cast_large_ints_to_i64: true,
+        map_integers_as_i64: true,
         checked_unsigned_casts: true,
         enum_string_names: Some(enum_names_ref),
         enum_string_fallback_variant: Some(&enum_string_fallback_variant_map),

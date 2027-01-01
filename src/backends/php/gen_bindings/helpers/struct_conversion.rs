@@ -1,5 +1,5 @@
 use crate::codegen::conversions::bytes_vec::{bytes_list_to_core, is_bytes_list};
-use crate::codegen::conversions::duration_containers::{self, Keys};
+use crate::codegen::conversions::containers::{self, Ints};
 use crate::core::ir::{CoreWrapper, EnumDef, FieldDef, TypeDef, TypeRef};
 use ahash::AHashSet;
 
@@ -263,7 +263,7 @@ fn gen_php_field_expr_by_type(ty: &TypeRef, context: PhpFieldExprByTypeContext) 
         core_path,
     } = context;
     if let Some(durations) =
-        duration_containers::from_self(name, ty, optional, &checked_millis_expr("v", name), Keys::ToCore(name))
+        containers::from_self(name, ty, optional, &checked_millis_expr("v", name), Ints::ToCore(name))
     {
         return durations;
     }

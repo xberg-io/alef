@@ -1,5 +1,5 @@
 use crate::backends::php::type_map::PhpMapper;
-use crate::codegen::conversions::duration_containers::{Keys, holds_duration, mapped as mapped_durations};
+use crate::codegen::conversions::containers::{Ints, converts_elements, mapped as mapped_elements};
 use crate::codegen::conversions::helpers::map_holds_named;
 use crate::codegen::generators::binding_helpers::map_argument;
 use crate::codegen::generators::binding_helpers::opaque_optional_arg;
@@ -7,7 +7,7 @@ use crate::codegen::generators::core_bytes_from_owned;
 use crate::codegen::naming::to_php_name;
 use crate::codegen::shared::binding_fields;
 use crate::codegen::type_mapper::TypeMapper;
-use crate::core::ir::{CoreWrapper, ParamDef, TypeRef};
+use crate::core::ir::{CoreWrapper, ParamDef, PrimitiveType, TypeRef};
 use ahash::AHashSet;
 
 use super::primitives::{core_prim_str, needs_i64_cast};
@@ -74,6 +74,18 @@ fn struct_map_value<'a>(
     }
 }
 
+/// The conversion of the key `k` from the `i64` PHP holds it as. `None` for a key that needs none.
+fn checked_key(primitive: &PrimitiveType, name: &str) -> Option<String> {
+    use PrimitiveType::{Bool, F32, F64, I64};
+    (!matches!(primitive, Bool | I64 | F32 | F64)).then(|| {
+        checked_int_expr(
+            "k",
+            crate::codegen::conversions::helpers::core_prim_str(primitive),
+            name,
+        )
+    })
+}
+
 /// The argument for a map of named values. An array of `#[php_class]` objects is decoded into a map of
 /// borrowed objects, each cloned into the core's type; enum values arrive as strings and are decoded
 /// like an enum parameter.
@@ -83,7 +95,7 @@ fn named_value_map_argument(
     opaque_types: &AHashSet<String>,
     enum_names: &AHashSet<String>,
 ) -> Option<String> {
-    let TypeRef::Map(_, value) = &p.ty else {
+    let TypeRef::Map(key, value) = &p.ty else {
         return None;
     };
     let (element, in_list) = match value.as_ref() {
@@ -103,7 +115,11 @@ fn named_value_map_argument(
     } else {
         let class = format!("ext_php_rs::types::ClassRef<{name}>");
         let class = if in_list { format!("Vec<{class}>") } else { class };
-        let decode = format!("std::collections::HashMap::<String, {class}>::try_from");
+        let keyed_by = match key.as_ref() {
+            TypeRef::Primitive(primitive) if checked_key(primitive, &p.name).is_some() => "i64",
+            _ => "String",
+        };
+        let decode = format!("std::collections::HashMap::<{keyed_by}, {class}>::try_from");
         let refuse = format!(
             "map_err(|e| PhpException::from_message(format!(\"invalid `{}`: {{e}}\")))?",
             p.name
@@ -115,6 +131,17 @@ fn named_value_map_argument(
         };
         format!("{php_name}.clone().into()")
     };
+    // PHP holds every integer key as `i64`, so each is range-checked before the values are read. ~keep
+    if let TypeRef::Primitive(primitive) = key.as_ref()
+        && let Some(checked) = checked_key(primitive, &p.name)
+    {
+        let rekey = format!("into_iter().map(|(k, v)| ({checked}, v)).collect::<std::collections::HashMap<_, _>>()");
+        decoded.name = if p.optional {
+            format!("{}.map(|m| m.{rekey})", decoded.name)
+        } else {
+            format!("{}.{rekey}", decoded.name)
+        };
+    }
     // The element binding takes the parameter's name, so an enum's decode error names it.
     let value_expr = if in_list {
         format!("v.into_iter().map(|{php_name}| {element_expr}).collect()")
@@ -128,9 +155,9 @@ fn named_value_map_argument(
     ))
 }
 
-/// The argument for a list or map of `Duration`, which PHP passes as integer milliseconds. The
-/// collected type is named where the core signature cannot supply it through a borrow.
-fn duration_container_argument(p: &ParamDef, php_name: &str) -> Option<String> {
+/// The argument for a list or map whose elements PHP holds as another type: a `Duration` as integer
+/// milliseconds and the integers of a map as `i64`. The collected type is named where the core signature cannot supply it through a borrow.
+fn container_argument(p: &ParamDef, php_name: &str) -> Option<String> {
     let turbofish = match &p.ty {
         TypeRef::Vec(_) => "::<Vec<_>>",
         TypeRef::Map(_, _) if p.map_is_btree => "::<std::collections::BTreeMap<_, _>>",
@@ -139,11 +166,12 @@ fn duration_container_argument(p: &ParamDef, php_name: &str) -> Option<String> {
         TypeRef::Map(_, _) => "::<std::collections::HashMap<_, _>>",
         _ => return None,
     };
-    if !holds_duration(&p.ty) || p.sanitized || p.newtype_wrapper.is_some() {
+    let ints = Ints::ToCore(&p.name);
+    if !converts_elements(&p.ty, ints) || map_holds_named(&p.ty) || p.sanitized || p.newtype_wrapper.is_some() {
         return None;
     }
     let value = if p.optional { "v" } else { php_name };
-    let converted = mapped_durations(value, &p.ty, &checked_millis_expr("v", &p.name), Keys::ToCore(&p.name));
+    let converted = mapped_elements(value, &p.ty, &checked_millis_expr("v", &p.name), ints);
     let converted = format!("{}.collect{turbofish}()", converted.strip_suffix(".collect()")?);
     let borrow = match (p.is_ref, p.is_mut) {
         (_, true) => "&mut ",
@@ -379,7 +407,7 @@ pub(crate) fn gen_php_call_args_vec(
                 if let Some(converted) = php_newtype_argument(&php_name, p) {
                     return converted;
                 }
-                if let Some(argument) = duration_container_argument(p, &php_name) {
+                if let Some(argument) = container_argument(p, &php_name) {
                     return argument;
                 }
                 if let Some(argument) = named_value_map_argument(p, &php_name, opaque_types, enum_names) {
@@ -654,7 +682,7 @@ pub(crate) fn gen_php_call_args_with_let_bindings_vec(
                 if let Some(converted) = php_newtype_argument(&php_name, p) {
                     return converted;
                 }
-                if let Some(argument) = duration_container_argument(p, &php_name) {
+                if let Some(argument) = container_argument(p, &php_name) {
                     return argument;
                 }
                 if let Some(argument) = named_value_map_argument(p, &php_name, opaque_types, enum_names) {

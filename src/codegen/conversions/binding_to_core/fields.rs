@@ -1,4 +1,4 @@
-use super::super::duration_containers;
+use super::super::containers;
 use crate::codegen::checked_int::checked_r_number_expr;
 use crate::codegen::conversions::ConversionConfig;
 use crate::codegen::conversions::config::WasmCamelRecasedEnum;
@@ -107,12 +107,12 @@ fn tagged_shape<'t>(ty: &'t TypeRef, tagged_names: &AHashSet<String>) -> Option<
 
 /// Determine the field conversion expression for binding -> core.
 pub fn field_conversion_to_core(name: &str, ty: &TypeRef, optional: bool) -> String {
-    if let Some(conversion) = duration_containers::conversion(
+    if let Some(conversion) = containers::conversion(
         name,
         ty,
         optional,
         "std::time::Duration::from_millis(v)",
-        duration_containers::Keys::Kept,
+        containers::Ints::Kept,
     ) {
         return conversion;
     }
@@ -389,10 +389,10 @@ pub fn field_conversion_to_core_cfg(name: &str, ty: &TypeRef, optional: bool, co
         "v".to_string()
     };
     let duration = format!("std::time::Duration::from_millis({millis})");
-    if let Some(conversion) = duration_containers::to_core(name, ty, optional, &duration, config) {
+    if let Some(conversion) = crate::codegen::conversions::enum_string_maps::to_core(name, ty, optional, config) {
         return conversion;
     }
-    if let Some(conversion) = crate::codegen::conversions::enum_string_maps::to_core(name, ty, optional, config) {
+    if let Some(conversion) = containers::to_core(name, ty, optional, &duration, config) {
         return conversion;
     }
     if optional && matches!(ty, TypeRef::Optional(_)) {

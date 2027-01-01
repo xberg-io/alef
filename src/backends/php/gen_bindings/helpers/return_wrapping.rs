@@ -1,4 +1,4 @@
-use crate::codegen::conversions::duration_containers::{Keys, holds_duration, mapped};
+use crate::codegen::conversions::containers::{Ints, converts_elements, mapped};
 use crate::core::ir::TypeRef;
 
 use super::primitives::needs_i64_cast;
@@ -11,13 +11,14 @@ fn php_expr_is_already_arc(expr: &str) -> bool {
         || trimmed.starts_with("self.inner.clone()")
 }
 
-/// A returned list or map of `Duration`, as PHP integer milliseconds.
-fn duration_container_return(expr: &str, ty: &TypeRef, returns_ref: bool, returns_cow: bool) -> Option<String> {
+/// A returned list or map whose elements PHP holds as another type.
+fn container_return(expr: &str, ty: &TypeRef, returns_ref: bool, returns_cow: bool) -> Option<String> {
     let (container, optional) = match ty {
         TypeRef::Optional(inner) => (inner.as_ref(), true),
         other => (other, false),
     };
-    if !matches!(container, TypeRef::Vec(_) | TypeRef::Map(_, _)) || !holds_duration(ty) {
+    if !matches!(container, TypeRef::Vec(_) | TypeRef::Map(_, _)) || !converts_elements(ty, Ints::FromCore("map entry"))
+    {
         return None;
     }
     let owned = match (returns_cow, returns_ref, optional) {
@@ -27,7 +28,7 @@ fn duration_container_return(expr: &str, ty: &TypeRef, returns_ref: bool, return
         (false, true, true) => format!("{expr}.map(ToOwned::to_owned)"),
         _ => expr.to_string(),
     };
-    Some(mapped(&owned, ty, "v.as_millis() as i64", Keys::FromCore("map key")))
+    Some(mapped(&owned, ty, "v.as_millis() as i64", Ints::FromCore("map entry")))
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -49,7 +50,7 @@ pub(crate) fn php_wrap_return(
     json_string_enum_names: &ahash::AHashSet<String>,
     string_enum_names: &ahash::AHashSet<String>,
 ) -> String {
-    if let Some(converted) = duration_container_return(expr, return_type, returns_ref, returns_cow) {
+    if let Some(converted) = container_return(expr, return_type, returns_ref, returns_cow) {
         return converted;
     }
     match return_type {

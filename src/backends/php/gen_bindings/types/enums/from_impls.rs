@@ -1,7 +1,7 @@
 //! Flat data-enum core/binding conversion impl generators, split out of enums.rs.
 
 use super::*;
-use crate::codegen::conversions::duration_containers::{self, Keys};
+use crate::codegen::conversions::containers::{self, Ints};
 
 /// Generate `From<core::DataEnum> for PhpDataEnum` and `From<PhpDataEnum> for core::DataEnum`
 /// for a tagged data enum lowered to a flat PHP class.
@@ -306,16 +306,13 @@ fn flat_enum_core_to_binding_field_expr(f: &crate::core::ir::FieldDef, bound_var
 
     let wrap_some = |inner: String| -> String { format!("Some({inner})") };
 
-    if duration_containers::holds_duration(&f.ty) {
+    if containers::converts_elements(&f.ty, Ints::FromCore(&f.name)) {
         let millis = "v.as_millis() as u64 as i64";
-        let keys = Keys::FromCore(&f.name);
+        let ints = Ints::FromCore(&f.name);
         return match &f.ty {
-            _ if f.optional => format!(
-                "{bound_var}.map(|v| {})",
-                duration_containers::mapped("v", &f.ty, millis, keys)
-            ),
+            _ if f.optional => format!("{bound_var}.map(|v| {})", containers::mapped("v", &f.ty, millis, ints)),
             TypeRef::Duration => wrap_some(format!("{bound_var}.as_millis() as u64 as i64")),
-            ty => wrap_some(duration_containers::mapped(bound_var, ty, millis, keys)),
+            ty => wrap_some(containers::mapped(bound_var, ty, millis, ints)),
         };
     }
 
@@ -401,10 +398,10 @@ fn flat_enum_binding_to_core_field_expr(f: &crate::core::ir::FieldDef, flat_name
     }
 
     let expr = match &f.ty {
-        ty if duration_containers::holds_duration(ty) => {
+        ty if containers::converts_elements(ty, Ints::ToCore(&f.name)) => {
             let cast = crate::codegen::checked_int::checked_int_expr("v", "u64", &f.name);
             let element = format!("std::time::Duration::from_millis({cast})");
-            let converted = duration_containers::mapped("v", ty, &element, Keys::ToCore(&f.name));
+            let converted = containers::mapped("v", ty, &element, Ints::ToCore(&f.name));
             if f.optional {
                 format!("val.{flat_name}.map(|v| {converted})")
             } else {

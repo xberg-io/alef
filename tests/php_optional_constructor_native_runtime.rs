@@ -190,6 +190,12 @@ fn should_convert_the_keys_of_duration_maps() {
     probe_omitted_keys(DURATION_KEYS_CORE, DURATION_KEYS_PROBE);
 }
 
+#[test]
+#[ignore = "requires PHP development headers"]
+fn should_convert_the_keys_and_values_of_integer_maps() {
+    probe_omitted_keys(INTEGER_MAPS_CORE, INTEGER_MAPS_PROBE);
+}
+
 fn probe_omitted_keys(extra: &str, probe: &str) {
     probe_extension(extra, probe, "");
 }
@@ -720,6 +726,65 @@ $plan = Fixture\Plan::timed([2 => 4]);
 if ($api::totalPlan($plan) !== 8) { echo $api::totalPlan($plan), "\n"; exit(1); }
 foreach (['totalCounted', 'totalSized', 'totalOrdered'] as $method) {
     try { $api::$method([-1 => 3]); echo "$method accepted a negative key\n"; exit(1); } catch (Exception $e) {}
+}
+echo "omitted keys passed\n";
+"#;
+
+const INTEGER_MAPS_CORE: &str = r#"
+use std::collections::{BTreeMap, HashMap};
+fn weighed(counts: &HashMap<u64, u32>) -> u64 { counts.iter().map(|(k, v)| k * u64::from(*v)).sum() }
+pub fn plain_keys(counts: HashMap<u64, u32>) -> u64 { weighed(&counts) }
+pub fn plain_borrowed(counts: &HashMap<u64, u32>) -> u64 { weighed(counts) }
+pub fn plain_sized(names: Option<HashMap<usize, String>>) -> u64 {
+    names.map_or(0, |names| names.iter().map(|(k, v)| (*k * v.len()) as u64).sum())
+}
+pub fn plain_ordered(counts: &BTreeMap<u64, u64>) -> u64 { counts.iter().map(|(k, v)| k * v).sum() }
+pub fn plain_values(totals: HashMap<String, u64>) -> u64 { totals.values().sum() }
+pub fn plain_nested(rows: Vec<HashMap<u64, u32>>) -> u64 { rows.iter().map(weighed).sum() }
+pub fn plain_back() -> HashMap<u64, u32> { [(2, 3)].into_iter().collect() }
+pub fn small_keys(counts: HashMap<u32, i32>) -> i64 { counts.iter().map(|(k, v)| i64::from(*k) * i64::from(*v)).sum() }
+pub fn small_back() -> HashMap<u8, String> { [(9, "x".to_string())].into_iter().collect() }
+pub fn tallies(rows: HashMap<u32, Tally>) -> u64 { rows.iter().map(|(k, v)| u64::from(*k) * v.total()).sum() }
+pub fn tallies_back() -> HashMap<u64, Tally> { [(3, Tally::default())].into_iter().collect() }
+#[derive(Clone, Default, serde::Serialize, serde::Deserialize)]
+pub enum Level { #[default] Low, High }
+pub fn levels(rows: HashMap<u64, Level>) -> u64 {
+    rows.iter().map(|(k, v)| if matches!(v, Level::High) { *k } else { 0 }).sum()
+}
+pub fn values_back() -> Option<HashMap<u32, usize>> { Some([(4, 5)].into_iter().collect()) }
+#[derive(Clone, Default, serde::Serialize, serde::Deserialize)]
+pub struct Tally {
+    #[serde(default)] pub counts: HashMap<u64, u32>,
+    #[serde(default)] pub totals: HashMap<u32, u64>,
+}
+impl Tally {
+    pub fn total(&self) -> u64 { weighed(&self.counts) + self.totals.values().sum::<u64>() }
+}
+pub fn total_tally(tally: Tally) -> u64 { tally.total() }
+#[derive(Clone, Default, serde::Serialize, serde::Deserialize)]
+#[serde(tag = "kind")]
+pub enum Count { #[default] Idle, Of { counts: HashMap<u64, u32> } }
+pub fn total_count(count: Count) -> u64 {
+    match count { Count::Idle => 0, Count::Of { counts } => weighed(&counts) }
+}
+"#;
+
+const INTEGER_MAPS_PROBE: &str = r#"
+$api = Fixture\FixtureApi::class;
+$got = [
+    $api::plainKeys([2 => 3]), $api::plainBorrowed([4 => 5]), $api::plainSized([3 => 'ab']), $api::plainSized(),
+    $api::plainOrdered([2 => 7]), $api::plainValues(['a' => 8]), $api::plainNested([[1 => 2], [3 => 4]]),
+    $api::plainBack(), $api::valuesBack(), $api::smallKeys([2 => -3]), $api::smallBack(),
+];
+if ($got !== [6, 20, 6, 0, 14, 8, 14, [2 => 3], [4 => 5], -6, [9 => 'x']]) { var_export($got); exit(1); }
+$tally = Fixture\Tally::from_json('{"counts":{"2":3},"totals":{"4":5}}');
+$count = Fixture\Count::of([6 => 7]);
+$got = [$tally->total(), $api::totalTally($tally), $tally->counts, $tally->totals, $api::totalCount($count)];
+if ($got !== [11, 11, [2 => 3], [4 => 5], 42]) { var_export($got); exit(1); }
+if ($api::tallies([2 => $tally]) !== 22 || array_keys($api::talliesBack()) !== [3]) { echo "struct values\\n"; exit(1); }
+if ($api::levels([5 => 'High', 6 => 'Low']) !== 5) { echo "enum values\\n"; exit(1); }
+foreach ([['plainKeys', [-1 => 3]], ['plainValues', ['a' => -1]], ['levels', [-1 => 'Low']]] as [$method, $argument]) {
+    try { $api::$method($argument); echo "$method accepted a negative number\n"; exit(1); } catch (Exception $e) {}
 }
 echo "omitted keys passed\n";
 "#;

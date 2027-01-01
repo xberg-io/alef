@@ -100,6 +100,15 @@ impl TypeMapper for PhpMapper {
         Cow::Borrowed("i64")
     }
 
+    /// A PHP array key is an integer or a string, and ext-php-rs reads an integer one only as `i64`.
+    fn map(&self, key: &str, value: &str) -> String {
+        let key = match key {
+            "u8" | "u16" | "u32" | "i8" | "i16" | "i32" => "i64",
+            other => other,
+        };
+        format!("HashMap<{key}, {value}>")
+    }
+
     fn error_wrapper(&self) -> &str {
         "PhpResult"
     }

@@ -1,4 +1,4 @@
-use super::super::duration_containers;
+use super::super::containers;
 use crate::codegen::conversions::ConversionConfig;
 use crate::codegen::conversions::config::WasmCamelRecasedEnum;
 use crate::codegen::conversions::enum_string_maps;
@@ -98,15 +98,8 @@ pub fn field_conversion_from_core(
     sanitized: bool,
     opaque_types: &AHashSet<String>,
 ) -> String {
-    let durations = (!sanitized).then(|| {
-        duration_containers::conversion(
-            name,
-            ty,
-            optional,
-            "v.as_millis() as u64",
-            duration_containers::Keys::Kept,
-        )
-    });
+    let durations = (!sanitized)
+        .then(|| containers::conversion(name, ty, optional, "v.as_millis() as u64", containers::Ints::Kept));
     if let Some(conversion) = durations.flatten() {
         return conversion;
     }
@@ -428,7 +421,7 @@ pub fn field_conversion_from_core_cfg(
     } else {
         "v.as_millis() as u64"
     };
-    if !sanitized && let Some(conversion) = duration_containers::from_core(name, ty, optional, duration, config) {
+    if !sanitized && let Some(conversion) = containers::from_core(name, ty, optional, duration, config) {
         return conversion;
     }
     if sanitized {

@@ -220,6 +220,7 @@ fn converted_default(
         .collect();
     let config = ConversionConfig {
         cast_large_ints_to_i64: true,
+        map_integers_as_i64: true,
         enum_string_names: Some(enum_names),
         untagged_data_enum_names: Some(&untagged_data_enum_names),
         json_as_value: true,
