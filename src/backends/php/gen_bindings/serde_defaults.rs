@@ -355,17 +355,20 @@ pub(super) fn serde_default_fn_name(
     serde_default_source(typ, field, enum_names, api).map(|_| default_fn_ident(&typ.name, &field.name))
 }
 
-/// `is_emitted` says whether the binding declares a field. A [`SerdeDefaultSource::CoreDefault`]
+/// `is_called` says whether anything in the binding names a field's function, and `is_emitted`
+/// whether the binding declares the field. A [`SerdeDefaultSource::CoreDefault`]
 /// names the field's core type, which a field left out for its `#[cfg]` may not even compile. ~keep
 pub(super) fn gen_serde_defaults_module(
     api: &ApiSurface,
     enum_names: &AHashSet<String>,
+    is_called: impl Fn(&TypeDef, &FieldDef) -> bool,
     is_emitted: impl Fn(&TypeDef, &FieldDef) -> bool,
 ) -> Option<String> {
     let functions: Vec<minijinja::Value> = api
         .types
         .iter()
         .flat_map(|typ| typ.fields.iter().map(move |field| (typ, field)))
+        .filter(|(typ, field)| is_called(typ, field))
         .filter_map(|(typ, field)| {
             let source = serde_default_source(typ, field, enum_names, api)?;
             if matches!(source, SerdeDefaultSource::CoreDefault { .. }) && !is_emitted(typ, field) {
@@ -436,7 +439,8 @@ mod tests {
             ..Default::default()
         };
 
-        let module = gen_serde_defaults_module(&api, &AHashSet::new(), |_, _| true).expect("module generated");
+        let module =
+            gen_serde_defaults_module(&api, &AHashSet::new(), |_, _| true, |_, _| true).expect("module generated");
         assert!(
             module.contains("pub fn fetch_config_ssrf() -> crate::SsrfPolicy { mylib::SsrfPolicy::from_env().into() }"),
             "expected mirror return type with `.into()` conversion, got:\n{module}"
@@ -471,7 +475,8 @@ mod tests {
             ..Default::default()
         };
 
-        let module = gen_serde_defaults_module(&api, &AHashSet::new(), |_, _| true).expect("module generated");
+        let module =
+            gen_serde_defaults_module(&api, &AHashSet::new(), |_, _| true, |_, _| true).expect("module generated");
         assert!(
             module.contains(
                 "pub fn fetch_config_mode() -> crate::Mode \
@@ -479,7 +484,10 @@ mod tests {
             ),
             "{module}"
         );
-        assert_eq!(gen_serde_defaults_module(&api, &AHashSet::new(), |_, _| false), None);
+        assert_eq!(
+            gen_serde_defaults_module(&api, &AHashSet::new(), |_, _| true, |_, _| false),
+            None
+        );
     }
 
     #[test]
@@ -495,7 +503,8 @@ mod tests {
             ..Default::default()
         };
 
-        let module = gen_serde_defaults_module(&api, &AHashSet::new(), |_, _| true).expect("module generated");
+        let module =
+            gen_serde_defaults_module(&api, &AHashSet::new(), |_, _| true, |_, _| true).expect("module generated");
         assert!(
             module.contains("pub fn fetch_config_ssrf() -> mylib::SsrfPolicy { mylib::SsrfPolicy::from_env() }"),
             "expected core return type without conversion, got:\n{module}"

@@ -1,0 +1,45 @@
+/// Rewrites what `from_json` accepts besides the wire form.
+mod alias_keys {
+    use serde_json::Value;
+
+    fn rename(value: &mut Value, keys: &[(&str, &str)]) {
+        if let Some(object) = value.as_object_mut() {
+            for (alias, wire) in keys {
+                if !object.contains_key(*wire) {
+                    if let Some(found) = object.remove(*alias) {
+                        object.insert((*wire).to_string(), found);
+                    }
+                }
+            }
+        }
+    }
+
+    fn at(value: &mut Value, key: &str, walk: impl FnOnce(&mut Value)) {
+        if let Some(inner) = value.get_mut(key) {
+            walk(inner);
+        }
+    }
+
+    fn each(value: &mut Value, walk: impl FnMut(&mut Value)) {
+        if let Some(items) = value.as_array_mut() {
+            items.iter_mut().for_each(walk);
+        }
+    }
+
+    fn values(value: &mut Value, walk: impl FnMut(&mut Value)) {
+        if let Some(object) = value.as_object_mut() {
+            object.values_mut().for_each(walk);
+        }
+    }
+
+    /// Writes integer milliseconds the way serde writes a `Duration`.
+    fn millis(value: &mut Value) {
+        if let Some(ms) = value.as_u64() {
+            *value = serde_json::json!({ "secs": ms / 1000, "nanos": (ms % 1000) * 1_000_000 });
+        }
+    }
+{% for function in functions %}
+    pub fn {{ function.name }}(value: &mut Value) {
+{% for line in function.lines %}        {{ line }}
+{% endfor %}    }
+{% endfor %}}

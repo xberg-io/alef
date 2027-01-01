@@ -1,0 +1,10 @@
+impl<'de> serde::Deserialize<'de> for {{ name }} {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> ::core::result::Result<Self, D::Error> {
+{% if walk %}        let mut value = <serde_json::Value as serde::Deserialize>::deserialize(deserializer)?;
+        alias_keys::{{ walk }}(&mut value);
+        <{{ core_path }} as serde::Deserialize>::deserialize(value)
+            .map(Into::into)
+            .map_err(<D::Error as serde::de::Error>::custom)
+{% else %}        <{{ core_path }} as serde::Deserialize>::deserialize(deserializer).map(Into::into)
+{% endif %}    }
+}
