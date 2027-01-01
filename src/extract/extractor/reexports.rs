@@ -600,8 +600,9 @@ pub(crate) fn extract_module(
     // ancestor bridges it (see the `is_pub(&item_mod.vis) || is_reexported` gate in
     // `extract_items`), but the bridge does not make the module itself public. Anything left
     // pointing through this segment after extraction finishes is an unreachable path -- see
-    // `paths::validate_no_private_path_leaks`. ~keep
-    if !super::helpers::is_pub(&item_mod.vis) {
+    // `paths::validate_no_private_path_leaks`. A flattened module adds no segment, and recording
+    // its parent's path here would call a public parent private. ~keep
+    if !has_glob_reexport && !super::helpers::is_pub(&item_mod.vis) {
         private_module_paths.insert(new_module_path.clone());
     }
 

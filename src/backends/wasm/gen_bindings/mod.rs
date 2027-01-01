@@ -9,6 +9,7 @@ pub mod errors;
 mod exclusions;
 pub mod functions;
 pub mod methods;
+mod numbered_keys;
 pub mod service_api;
 mod ts_union;
 pub(crate) use exclusions::{EffectiveWasmSurface, effective_wasm_surface};
@@ -900,6 +901,7 @@ impl Backend for WasmBackend {
         let cargo_toml_path = layout.root.join("Cargo.toml");
         content = functions::declare_class_args(content);
         content = types::options_constructor::declare_options_support(content, api, &prefix)?;
+        content = numbered_keys::read_numbered_keys(content, api);
 
         let cargo_manifest = gen_cargo_toml_for_source(api, config, &content);
         let build_script = cargo::gen_stack_size_build_script(&content).map(|content| GeneratedFile {
