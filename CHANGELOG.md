@@ -76,6 +76,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   (#1412).
 - Python: a free function taking an optional DTO that implements `Default` compiles; the generated binding wrapped the
   value in `Some` twice (#1476).
+- Python: a serde rename with a capital letter (`Point`, `maxTokens`) is no longer the constructor keyword, which Ruff
+  N803 rejected in the `.pyi`. The keyword is the `rename_fields` entry or else the field name; the wire key is
+  unchanged. Callers that passed the serialized name must pass the new keyword. The constructor of a struct with a
+  `rename_fields` entry also names the renamed struct field, not the original one (#1509).
 - E2e: a `[crates.e2e.call]` without a `module` imports the name each binding is published under, not an empty one,
   and writes a valid Python `pyproject.toml`. The brew suite runs the binary named after the crate (#1477).
 - Go: the e2e tests type a `json_object` argument without `options_type` from the Rust signature, instead of passing a
