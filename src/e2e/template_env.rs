@@ -496,6 +496,10 @@ static TEMPLATES: &[(&str, &str)] = &[
         include_str!("templates/csharp/app_harness.cs.jinja"),
     ),
     (
+        "php/isolated_test_guard.php.jinja",
+        include_str!("templates/php/isolated_test_guard.php.jinja"),
+    ),
+    (
         "csharp/test_setup_mock_server.cs.jinja",
         include_str!("templates/csharp/test_setup_mock_server.cs.jinja"),
     ),

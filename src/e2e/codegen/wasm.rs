@@ -9,6 +9,7 @@
 //! CJS bundle initializes synchronously and does not require vite-plugin-wasm.
 
 use crate::codegen::naming::underscore_camel_case;
+use crate::e2e::codegen::registry_isolation::clears_a_registry;
 use crate::e2e::config::E2eConfig;
 use crate::e2e::escape::sanitize_filename;
 
@@ -385,51 +386,52 @@ impl E2eCodegen for WasmCodegen {
                 }
                 continue;
             }
-            let filename = format!("{}.test.ts", sanitize_filename(&group.category));
-            // Convert Vec<Fixture> to Vec<&Fixture> for render_test_file
-            let active_refs: Vec<&Fixture> = active.iter().collect();
-            let content = super::typescript::render_test_file(
-                lang,
-                &group.category,
-                &active_refs,
-                &module_path,
-                &pkg_name,
-                &function_name,
-                &e2e_config.call.args,
-                options_type.as_deref(),
-                client_factory,
-                e2e_config,
-                type_defs,
-                enums,
-                functions,
-                &wasm_type_prefix,
-                config,
-                errors,
-            );
-
-            // A category can survive the `active.is_empty()` guard above yet still render
-            // to a bare `describe(...)` with no cases when every fixture in it is dropped by
-            // the typescript renderer (e.g. websocket fixtures, which the wasm binding cannot
-            // exercise). vitest fails such a file with "No test found in suite", so skip
-            // emitting it when no `it`/`test` case was produced.
-            if !content.contains("it(") && !content.contains("it.skip(") && !content.contains("test(") {
-                continue;
-            }
-
-            // The local `pkg/` directory produced by `wasm-pack build --target nodejs`
-            // is already a Node-friendly self-initializing CJS module — `pkg/package.json`
-            // sets `"main"` to the JS entry, so test files can import the package by name
-            // (`from "<pkg_name>"`) with no subpath. The historical `dist-node` rewrite
-            // assumed a multi-distribution layout (`dist/`, `dist-node/`, `dist-web/`)
-            // that the alef-managed `wasm-pack build` does not produce; it is therefore
-            // intentionally absent here.
-            let _ = (&pkg_path, &config.name); // keep variables alive for future use
-
-            files.push(GeneratedFile {
-                path: tests_base.join(filename),
-                content,
-                generated_header: true,
+            // Vitest runs each file in a process of its own, so a file is enough to isolate.
+            let (isolated, shared): (Vec<&Fixture>, Vec<&Fixture>) = active.iter().partition(|fixture| {
+                clears_a_registry(fixture, e2e_config, config, crate::core::config::Language::Wasm, lang)
             });
+            let category = sanitize_filename(&group.category);
+            for (filename, fixtures) in [
+                (format!("{category}.test.ts"), shared),
+                (format!("{category}_isolated.test.ts"), isolated),
+            ] {
+                if fixtures.is_empty() {
+                    continue;
+                }
+                let content = super::typescript::render_test_file(
+                    lang,
+                    &group.category,
+                    &fixtures,
+                    &module_path,
+                    &pkg_name,
+                    &function_name,
+                    &e2e_config.call.args,
+                    options_type.as_deref(),
+                    client_factory,
+                    e2e_config,
+                    type_defs,
+                    enums,
+                    functions,
+                    &wasm_type_prefix,
+                    config,
+                    errors,
+                );
+
+                // A category can survive the `active.is_empty()` guard above yet still render
+                // to a bare `describe(...)` with no cases when every fixture in it is dropped by
+                // the typescript renderer (e.g. websocket fixtures, which the wasm binding cannot
+                // exercise). vitest fails such a file with "No test found in suite", so skip
+                // emitting it when no `it`/`test` case was produced.
+                if !content.contains("it(") && !content.contains("it.skip(") && !content.contains("test(") {
+                    continue;
+                }
+
+                files.push(GeneratedFile {
+                    path: tests_base.join(filename),
+                    content,
+                    generated_header: true,
+                });
+            }
         }
 
         // Registry-mode test_apps/ runners (e.g. a consumer's
