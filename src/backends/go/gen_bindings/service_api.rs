@@ -20,7 +20,7 @@ use crate::core::config::ResolvedCrateConfig;
 use crate::core::ir::{ApiSurface, HandlerContractDef, ParamDef, RegistrationDef, ServiceDef, TypeRef};
 use heck::ToUpperCamelCase;
 pub(super) use params::needs_last_error_wrapper;
-use params::{cgo_cast, is_optional_value, is_surface_type, named_param_setup, service_go_param_type};
+use params::{cgo_cast, named_param_setup, needs_setup, service_go_param_type};
 use start_background::{gen_start_background_method, start_background_config};
 use std::path::PathBuf;
 
@@ -222,16 +222,15 @@ fn typeref_to_c_type(ty: &TypeRef) -> String {
     }
 }
 
-/// The C argument for one parameter; `named_param_setup` declares the variable of a named or an
+/// The C argument for one parameter; `named_param_setup` declares the variable of a string, named or
 /// optional one.
 fn service_c_arg_expr(param: &ParamDef, api: &ApiSurface) -> String {
     let ty = &param.ty;
-    if is_surface_type(ty, api) || is_optional_value(param) {
+    if needs_setup(param, api) {
         return go_param_name(&format!("c_{}", param.name));
     }
     let param_name = &go_param_name(&param.name);
     match ty {
-        TypeRef::String => format!("C.CString({param_name})"),
         TypeRef::Named(_) => format!("{param_name}.ptr"),
         _ => cgo_cast(param_name, ty),
     }

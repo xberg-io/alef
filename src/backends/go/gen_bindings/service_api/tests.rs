@@ -450,7 +450,7 @@ fn test_registration_variant_method_exists() {
     assert!(go.contains("path string"));
     assert!(go.contains("C.test_crate_test_service_get"));
     assert!(!go.contains("C.test_crate_test_service_add_handler_get"));
-    assert!(go.contains("C.CString(path)"));
+    assert!(go.contains("cPath := C.CString(path)\n\tdefer C.free(unsafe.Pointer(cPath))"));
 }
 
 /// The FFI backend exports no symbol for a variant without a wrapper call.
@@ -578,7 +578,14 @@ fn test_registration_variant_wrapper_call_emits_free_args() {
     };
     let go = gen_service_go(&api, &config, "binding", "test_crate");
 
-    assert!(go.contains("C.CString(path)"), "missing CString(path) in:\n{go}");
+    assert!(
+        go.contains("cPath := C.CString(path)\n\tdefer C.free(unsafe.Pointer(cPath))"),
+        "missing freed CString(path) in:\n{go}"
+    );
+    assert!(
+        !go.contains("\t\tC.CString("),
+        "a C string passed inline is never freed:\n{go}"
+    );
     assert!(!go.contains("\"GET\""), "fixed arg must not be re-emitted:\n{go}");
 }
 
