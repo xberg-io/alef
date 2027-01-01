@@ -115,9 +115,13 @@ pub fn package_php(
 ) -> Result<PackageArtifact> {
     let ext_name = config.php_extension_name();
 
-    let cargo_lib_stem = crate::publish::crate_name_from_output(config, crate::core::config::extras::Language::Php)
-        .map(|n| n.replace('-', "_"))
-        .unwrap_or_else(|| ext_name.clone());
+    // Cargo names the library after the crate, not after the extension. ~keep
+    let cargo_lib_stem = config
+        .php_cargo_crate_name()
+        .map(str::to_string)
+        .or_else(|| crate::publish::crate_name_from_output(config, crate::core::config::extras::Language::Php))
+        .unwrap_or_else(|| format!("{}-php", config.core_crate_dir()))
+        .replace('-', "_");
 
     let archive_name = pie_archive_name(&ext_name, version, target, options)?;
     let archive_path = output_dir.join(&archive_name);
@@ -477,7 +481,7 @@ sources = ["src/lib.rs"]
         let target = RustTarget::parse("x86_64-unknown-linux-gnu").unwrap();
         let release_dir = workspace.join("target/x86_64-unknown-linux-gnu/release");
         fs::create_dir_all(&release_dir).unwrap();
-        fs::write(release_dir.join("libdemo_render.so"), b"ELF fake so content").unwrap();
+        fs::write(release_dir.join("libdemo_render_php.so"), b"ELF fake so content").unwrap();
 
         let config = make_config("demo-render");
         let opts = nts_options("8.4");
@@ -519,7 +523,11 @@ sources = ["src/lib.rs"]
         let target = RustTarget::parse("aarch64-apple-darwin").unwrap();
         let release_dir = workspace.join("target/aarch64-apple-darwin/release");
         fs::create_dir_all(&release_dir).unwrap();
-        fs::write(release_dir.join("libdemo_render.dylib"), b"Mach-O fake dylib content").unwrap();
+        fs::write(
+            release_dir.join("libdemo_render_php.dylib"),
+            b"Mach-O fake dylib content",
+        )
+        .unwrap();
 
         let config = make_config("demo-render");
         let opts = nts_options("8.4");

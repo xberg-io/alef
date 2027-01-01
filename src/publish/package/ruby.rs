@@ -38,9 +38,7 @@ pub fn package_ruby(
         anyhow::bail!("Ruby package directory does not exist: {}", pkg_dir.display());
     }
 
-    let rb_crate = crate::publish::crate_name_from_output(config, crate::core::config::extras::Language::Ruby)
-        .unwrap_or_else(|| format!("{}-rb", config.name));
-    let ext_name = rb_crate.replace('-', "_");
+    let ext_name = config.ruby_native_ext_name();
     let cargo_lib_filename = target.shared_lib_name(&ext_name);
     let native_lib = find_ruby_native_lib(config, workspace_root, target, &cargo_lib_filename)?;
     let packaged_lib_filename = ruby_extension_filename(target, &ext_name);

@@ -61,6 +61,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `alef publish build` builds the FFI, PHP, Ruby and R binding crates by their manifest path, and `alef publish` and
   the FFI staging of `alef build` and `alef test` look for their libraries in the crate's own target directory, so a
   crate excluded from the workspace builds and packages (#1498).
+- `alef publish package` looks for the PHP and Ruby libraries under the names the scaffolded crates build,
+  `<core_crate_dir>_php` and `<core_crate_dir>_rb`, and the Ruby gem names its extension the same way.
 - The remaining Elixir and Ruby lookups of `MOCK_SERVER_URL` fail when it is not set instead of building a relative
   URL (#1499).
 - `alef build` builds the PHP, JNI, Ruby and R binding crates by their manifest path when no output path is

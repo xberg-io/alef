@@ -17,6 +17,8 @@ pub mod workspace;
 #[cfg(test)]
 mod excluded_crate_tests;
 #[cfg(test)]
+mod library_name_tests;
+#[cfg(test)]
 mod release_asset_guard_tests;
 #[cfg(test)]
 mod tests;
@@ -713,11 +715,7 @@ fn resolve_binding_manifest(config: &ResolvedCrateConfig, lang: Language) -> Opt
                 crate_name_from_output(config, Language::Python).unwrap_or_else(|| format!("{}-py", config.name));
             Some(Path::new("crates").join(py_crate).join("Cargo.toml"))
         }
-        Language::Php => {
-            let php_crate =
-                crate_name_from_output(config, Language::Php).unwrap_or_else(|| format!("{}-php", config.name));
-            Some(Path::new("crates").join(php_crate).join("Cargo.toml"))
-        }
+        Language::Php => binding_crate::manifest_path(config, lang),
         Language::Swift => Some(Path::new(&pkg_dir).join("rust").join("Cargo.toml")),
         _ => None,
     }
