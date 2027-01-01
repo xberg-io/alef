@@ -572,6 +572,15 @@ fn ownership_record_escapes_paths_that_need_it() {
     let dir = tempfile::tempdir().expect("tempdir");
     let base = dir.path();
     let awkward = "packages/we\"ird\\name.json";
+    // A backslash separates path components on Windows, so it is recorded as `/` there.
+    let recorded = if cfg!(windows) {
+        awkward.replace('\\', "/")
+    } else {
+        awkward.to_owned()
+    };
+    let rendered: OwnershipManifest =
+        toml::from_str(&render_ownership_manifest(&[awkward.to_owned()])).expect("rendered record must parse");
+    assert_eq!(rendered.owned_paths, [awkward]);
 
     record_scaffold_owned_path(base, &base.join(awkward)).expect("record");
     record_scaffold_owned_path(base, &base.join("packages/plain.json")).expect("record plain");
@@ -579,8 +588,8 @@ fn ownership_record_escapes_paths_that_need_it() {
     let content = std::fs::read_to_string(base.join(OWNERSHIP_MANIFEST)).expect("read manifest");
     let parsed: OwnershipManifest = toml::from_str(&content).expect("manifest must stay parseable");
     assert!(
-        parsed.owned_paths.iter().any(|path| path == awkward),
-        "the awkward path must round-trip unchanged, got: {:?}",
+        parsed.owned_paths.contains(&recorded),
+        "the awkward path must round-trip, got: {:?}",
         parsed.owned_paths
     );
     assert!(is_scaffold_owned_path(base, &base.join(awkward)));
