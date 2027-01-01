@@ -11,6 +11,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Go methods on a value type that return only an error report it, instead of always returning `nil`: the error is read
   before the receiver is read back. Free functions that write a `&mut` argument back had the same defect (#1586).
+- C# visitor callbacks that throw no longer continue silently: the first exception is rethrown by the call the visitor
+  was passed to, as in Java (#1587).
 
 ### Fixed
 
