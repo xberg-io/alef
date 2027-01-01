@@ -89,14 +89,17 @@ fn recorded_initializer(
     parameters: &[String],
     untyped: &HashSet<&str>,
 ) -> anyhow::Result<Option<LegacyInitializer>> {
-    // An untyped field was never an argument of a recorded signature's Swift form, and it always
-    // defaults to nil, so the signature keeps omitting it. ~keep
-    let typed = fields.iter().filter(|field| !untyped.contains(field.name.as_str()));
+    // A recorded signature's Swift form never takes an untyped field: it always defaults to nil.
+    // The canonical initializer does take one, so it covers only a signature that names every
+    // field. ~keep
     let recorded: Vec<&String> = legacy
         .iter()
-        .filter(|name| typed.clone().any(|field| &field.name == *name))
+        .filter(|name| !untyped.contains(name.as_str()) && fields.iter().any(|field| &field.name == *name))
         .collect();
-    if recorded.is_empty() || typed.map(|field| &field.name).eq(recorded.iter().copied()) {
+    let named = legacy
+        .iter()
+        .filter(|name| fields.iter().any(|field| &field.name == *name));
+    if recorded.is_empty() || named.eq(fields.iter().map(|field| &field.name)) {
         return Ok(None);
     }
     let params = recorded

@@ -31,6 +31,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Swift capsule functions no longer replace the core error message with "Capsule function returned null" (#1536).
 - The Swift package compiles for map parameters, `Option` and `Vec` enum returns (including inside a `Result`), and
   client-class methods with enum, map or list parameters or enum returns (#1528).
+- Swift `constructor_history` emits the recorded initializer when the only field it leaves out is held as
+  `JSONValue?` (#1566).
 - Swift snippets read the fields of owned DTO elements as properties, and show a fieldless enum with `rawValue`
   (#1519).
 
