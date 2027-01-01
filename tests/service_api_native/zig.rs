@@ -6,6 +6,12 @@ use std::path::Path;
 use std::process::Command;
 
 const DRIVER: &str = r#"
+const std = @import("std");
+const sample_core = @import("sample_core");
+const service_api = sample_core.service_api;
+// The Zig package wraps no static constructor, so the builder comes from the C ABI.
+extern fn sample_route_builder_new(path: [*:0]const u8) u64;
+
 test "the service registers routes, reports a rejection and runs" {
     const Host = struct {
         fn handle(_: *anyopaque, request: [*:0]const u8) callconv(.c) [*:0]u8 {
@@ -25,7 +31,7 @@ test "the service registers routes, reports a rejection and runs" {
     var context: u8 = 0;
     var app = service_api.App.init();
     defer app.deinit();
-    var builder = try RouteBuilder.new("/built");
+    var builder = sample_core.RouteBuilder{ ._handle = sample_route_builder_new("/built") };
     defer builder.free();
     try std.testing.expectEqual(@as(c_int, 0), app.route(Host.handle, Host.free, &context, "/ok"));
     try std.testing.expectEqual(@as(c_int, 1), app.route(Host.handle, Host.free, &context, "no"));
@@ -48,13 +54,8 @@ fn generated_zig_service_compiles_and_runs() {
     for file in files {
         write(root, &file.path, &file.content);
     }
-    let module = root.join("packages/zig/src/sample_core.zig");
-    let content = std::fs::read_to_string(&module).expect("module root");
-    write(
-        root,
-        Path::new("packages/zig/src/sample_core.zig"),
-        &format!("{content}{DRIVER}"),
-    );
+    // `zig build test` runs the tests of this file only, not of the module root.
+    write(root, Path::new("packages/zig/test/sample_core_test.zig"), DRIVER);
     let target =
         std::env::var_os("ALEF_SERVICE_API_TARGET_DIR").map_or_else(|| root.join("target"), std::path::PathBuf::from);
     run(Command::new("zig")

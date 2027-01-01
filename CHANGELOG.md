@@ -7,6 +7,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- **Breaking** (Zig): service registration, variant and entrypoint methods take optional string, number, duration,
+  path, byte slice and collection parameters as Zig optionals (`?[*:0]const u8`, `?u32`, `?[]const u8`), byte slices
+  as `[]const u8`, and paths, lists, maps and JSON values as `[*:0]const u8` text (#1527, #1524).
+
+### Fixed
+
+- A service configurator, registration, variant or entrypoint with a `Duration`, `char`, `Path`, byte, `Vec`, map or
+  JSON parameter, or a borrowed one such as `&str`, generates an FFI crate and a Zig service that compile. The C ABI
+  takes them as the free functions do: milliseconds, a one-character string, a path string, a pointer and a length,
+  and JSON text (#1524).
+
 ## [1.6.0] - 2027-01-01
 
 ### Added
