@@ -146,7 +146,7 @@ test "the end of the stream returns null" {
     defer stream.deinit();
     c.next_result = 0;
     c.code = 0;
-    try std.testing.expectEqual(@as(?Record, null), try stream.next());
+    try std.testing.expect((try stream.next()) == null);
 }
 
 test "a chunk that fails to convert to JSON returns the native error" {
@@ -179,7 +179,8 @@ test "a chunk that parses is returned and unknown fields are ignored" {
     c.next_result = 9;
     c.json = @ptrCast(@constCast("{\"id\":42,\"extra\":true}"));
     const chunk = (try stream.next()).?;
-    try std.testing.expectEqual(@as(u32, 42), chunk.id);
+    defer chunk.deinit();
+    try std.testing.expectEqual(@as(u32, 42), chunk.value.id);
 }
 "#;
 

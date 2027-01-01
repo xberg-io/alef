@@ -25,6 +25,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - A `build.zig.zon` that alef generated before 1.6.0 gains the licence and notice files in `.paths`, so the package
   passes the licence check (#1569).
 
+### Changed
+
+- **Breaking** (Zig): a stream's `next()` returns `?std.json.Parsed(T)` instead of `?T`. Read the item from `value` and
+  call `deinit()` on the result; the items were leaked before (#1590).
+
 ### Fixed
 
 - Kotlin Android value methods shaped like bean getters (`isX(): Boolean`, `getX()`) carry `@JsonIgnore`, so

@@ -139,7 +139,7 @@ fn expected_stream_error_is_observed_during_iteration() {
         "an error from next() during iteration was not captured: {rendered}"
     );
     assert!(
-        rendered.contains("if (_chunk == null) break :stream_result {}"),
+        rendered.contains("if (_chunk) |_item| _item.deinit() else break :stream_result {}"),
         "the end of the stream must end the loop: {rendered}"
     );
     assert!(
@@ -269,13 +269,18 @@ fn run_error_fixture(failure: &str) -> (bool, String) {
 pub fn _last_error() ?[]const u8 {{
     return null;
 }}
+pub const Item = struct {{
+    pub fn deinit(self: Item) void {{
+        _ = self;
+    }}
+}};
 pub const Stream = struct {{
     remaining: u8 = 2,
-    pub fn next(self: *Stream) error{{@"provider failure"}}!?u8 {{
+    pub fn next(self: *Stream) error{{@"provider failure"}}!?Item {{
         if (failure == .next and self.remaining == 1) return error.@"provider failure";
         if (self.remaining == 0) return null;
         self.remaining -= 1;
-        return 1;
+        return .{{}};
     }}
     pub fn deinit(self: *Stream) void {{
         _ = self;
