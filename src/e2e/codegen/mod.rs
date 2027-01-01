@@ -88,6 +88,8 @@ pub use presentation::SnippetRenderSession;
 pub mod python;
 pub mod r;
 pub mod recipe;
+#[cfg(test)]
+mod registry_cleanup_tests;
 pub mod ruby;
 pub mod rust;
 pub(crate) mod scalar_element;

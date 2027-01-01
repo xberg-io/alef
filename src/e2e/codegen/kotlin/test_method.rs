@@ -74,7 +74,7 @@ pub(super) fn render_test_method(
     } else {
         Language::Kotlin
     };
-    teardown::guard(out, start, &teardown::statements(fixture, e2e_config, config, style));
+    teardown::guard(out, start, &teardown::statements(fixture, e2e_config, config, style))?;
     repeat_follow_up::render_step_methods(out, fixture, render)
 }
 

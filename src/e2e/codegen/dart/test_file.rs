@@ -463,27 +463,22 @@ pub(super) fn render_test_file(
     let _ = writeln!(out, "  }});");
     let _ = writeln!(out);
 
-    // A test that registers a Dart-backed plugin leaves the callback in the *process-global*
-    // Rust plugin registry. Because each `dart test` file runs in its own isolate, a callback
-    // left registered here is later invoked by another file's (now-dead) isolate and deadlocks
-    // on the block_on that drives the DartFnFuture. Clear every registry this file populated in
-    // `tearDownAll`. A `register_*` fixture existing guarantees the paired `clear*` fn exists.
-    let clear_pairs: &[(&str, &str)] = &[
-        ("register_embedding_backend", "clearEmbeddingBackends"),
-        ("register_ocr_backend", "clearOcrBackends"),
-        ("register_post_processor", "clearPostProcessors"),
-        ("register_reranker_backend", "clearRerankerBackends"),
-        ("register_renderer", "clearRenderers"),
-        ("register_validator", "clearValidators"),
-    ];
-    let mut needed_clears: std::collections::BTreeSet<&str> = std::collections::BTreeSet::new();
-    for f in fixtures {
-        for (reg, clear) in clear_pairs {
-            if f.id.contains(reg) {
-                needed_clears.insert(*clear);
-            }
-        }
-    }
+    // A Dart-backed plugin left in the process-global Rust registry is later invoked by another
+    // file's (now-dead) isolate and deadlocks on the block_on that drives the DartFnFuture. A
+    // bridge with an `unregister_fn` removes its stub through `addTearDown`; the others can only
+    // clear the registry, which `registry_isolation` runs in a process of its own. ~keep
+    let needed_clears: std::collections::BTreeSet<String> = config
+        .trait_bridges_for(crate::core::config::Language::Dart)
+        .filter(|bridge| bridge.unregister_fn.is_none())
+        .filter_map(|bridge| {
+            let register = bridge.register_fn.as_deref()?;
+            let clear = bridge.clear_fn.as_deref()?;
+            fixtures
+                .iter()
+                .any(|fixture| fixture.id.contains(register))
+                .then(|| heck::ToLowerCamelCase::to_lower_camel_case(clear))
+        })
+        .collect();
 
     // Always emit tearDownAll to dispose of RustLib singleton and close resources.
     // RustLib is initialized in setUpAll and must be cleaned up after all tests, but

@@ -494,14 +494,18 @@ fn an_expected_failure_still_unregisters_the_stub_in_finally() {
     }
 }
 
-/// The WASM package does not export an excluded function, so a call to it cannot type-check.
+const EXCLUDED_UNREGISTER: &str = "[crates.wasm]\nexclude_functions = [\"unregister_ocr_backend\"]";
+
+/// The WASM package does not export an excluded function, so the cleanup cannot be emitted.
 #[test]
-fn wasm_leaves_out_the_teardown_of_an_excluded_unregister_function() {
-    let exclude = "[crates.wasm]\nexclude_functions = [\"unregister_ocr_backend\"]";
-    let files = generate("wasm", STUBBED, exclude);
-    let source = test_source(&files, "wasm");
-    assert!(!source.contains("unregisterOcrBackend"), "{source}");
-    let files = generate("node", STUBBED, exclude);
+#[should_panic(expected = "`unregister_ocr_backend` is listed in `[crates.wasm] exclude_functions`")]
+fn wasm_refuses_to_drop_the_teardown_of_an_excluded_unregister_function() {
+    generate("wasm", STUBBED, EXCLUDED_UNREGISTER);
+}
+
+#[test]
+fn a_wasm_exclusion_leaves_the_node_teardown_in_place() {
+    let files = generate("node", STUBBED, EXCLUDED_UNREGISTER);
     let source = test_source(&files, "node");
     assert!(source.contains("unregisterOcrBackend("), "{source}");
 }
