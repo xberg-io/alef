@@ -13,6 +13,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   before the receiver is read back. Free functions that write a `&mut` argument back had the same defect (#1586).
 - C# visitor callbacks that throw no longer continue silently: the first exception is rethrown by the call the visitor
   was passed to, as in Java (#1587).
+- C# `*Stream` methods throw when a stream fails, instead of ending it as if it were complete (#1591).
 
 ### Fixed
 
