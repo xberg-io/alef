@@ -244,8 +244,8 @@ fn test_constructor_camel_case_param_sync_with_snake_case_field_init() {
     let content = &result.unwrap()[0].content;
 
     assert!(
-        content.contains("total_tokens: totalTokens.unwrap_or_default()"),
-        "multi-word optional field must emit 'total_tokens: totalTokens.unwrap_or_default()'; actual:\n{content}"
+        content.contains("total_tokens: totalTokens.unwrap_or(defaults.total_tokens)"),
+        "multi-word optional field must emit 'total_tokens: totalTokens.unwrap_or(defaults.total_tokens)'; actual:\n{content}"
     );
     assert!(
         !content.contains("total_tokens: total_tokens.unwrap_or_default()"),
