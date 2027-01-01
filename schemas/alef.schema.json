@@ -3285,6 +3285,68 @@
       ],
       "type": "object"
     },
+    "FileSafetyJobConfig": {
+      "additionalProperties": false,
+      "description": "One entry of `[[workspace.poly.file-safety-jobs]]`. The keys are those of a poly\n`file_safety` job; poly validates the check names.",
+      "properties": {
+        "checks": {
+          "default": [],
+          "description": "The checks this job runs, such as `merge_conflict`. Empty runs every enabled check.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "exclude": {
+          "default": null,
+          "description": "File exclude globs. `[]` excludes nothing; leaving it out keeps the builtin's excludes.",
+          "items": {
+            "type": "string"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        },
+        "files": {
+          "default": null,
+          "description": "File include globs, as poly matches hook files.",
+          "items": {
+            "type": "string"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        },
+        "name": {
+          "default": null,
+          "description": "Hook name shown in the report.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "priority": {
+          "default": null,
+          "description": "Lower values run first.",
+          "format": "int64",
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "stages": {
+          "default": [],
+          "description": "Stages this job runs in.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        }
+      },
+      "type": "object"
+    },
     "GenerateConfig": {
       "additionalProperties": false,
       "description": "Controls which generation passes alef runs.\nAll flags default to `true`; set to `false` to skip a pass.\nCan be overridden per-language via `[generate_overrides.<lang>]`.",
@@ -5452,6 +5514,14 @@
           "description": "Extra gitignore-style globs appended ONLY to the `file_safety` builtin\nhook exclude list — NOT to `[discovery]`, `polylint`, or `polyfmt`.\n\nUse this to exempt files from poly's shebang / file-safety check while\nstill linting and formatting them. For example, Rust source with inner\nattributes (`#![...]`) on the first line is misread by the shebang\nheuristic as an executable script.\n\nDefault `file_safety` globs (shared with `exclude`) are emitted first;\nthese extra globs follow in the order given here.",
           "items": {
             "type": "string"
+          },
+          "type": "array"
+        },
+        "file-safety-jobs": {
+          "default": [],
+          "description": "Scoped runs of the `file_safety` checks, emitted as `jobs` of that builtin.\n\nEach entry is one poly hook; a key it leaves out falls back to the builtin's own, so an\nentry with only a `name` keeps every check and the excludes above. Use it to drop one\ncheck for a few files while the others still run on them.\n\n```toml\n[workspace.poly]\nfile-safety-exclude = [\"pkg/index.d.ts\"]\n\n[[workspace.poly.file-safety-jobs]]\nname = \"file-safety\"\n\n[[workspace.poly.file-safety-jobs]]\nname = \"file-safety-generated\"\nchecks = [\"merge_conflict\", \"private_key\"]\nfiles = [\"pkg/index.d.ts\"]\nexclude = []\n```",
+          "items": {
+            "$ref": "#/$defs/FileSafetyJobConfig"
           },
           "type": "array"
         },
@@ -7915,6 +7985,16 @@
           ],
           "description": "Command to run tests with coverage for this language."
         },
+        "coverage_min": {
+          "description": "Lowest line coverage, in percent, that `alef coverage` accepts for this language. It\nfails below it or without data, and takes precedence over `--min`.",
+          "format": "uint8",
+          "maximum": 255,
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
         "e2e": {
           "anyOf": [
             {
@@ -8836,6 +8916,7 @@
           "default": {
             "exclude": [],
             "file-safety-exclude": [],
+            "file-safety-jobs": [],
             "harper": null,
             "hooks-sources": [],
             "lint-workspace": null,
@@ -9165,6 +9246,7 @@
         "poly": {
           "exclude": [],
           "file-safety-exclude": [],
+          "file-safety-jobs": [],
           "harper": null,
           "hooks-sources": [],
           "lint-workspace": null,

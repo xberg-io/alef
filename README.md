@@ -414,8 +414,11 @@ Run `alef --help` or `alef <command> --help` for the full option set.
 ### Binding coverage
 
 `alef test --e2e --coverage` runs the e2e suites instrumented against the binding packages, and `alef coverage`
-prints line coverage per language. `alef coverage --min 80` also fails when a language is below the percentage or has
-no data. Neither changes generated output.
+prints line coverage per language. Neither changes generated output.
+
+Set a target per language with `coverage_min` in its `[crates.test.<lang>]` table, beside `e2e`: `alef coverage` then
+fails when that language is below it or has no data. `alef coverage --min 60` holds the languages without a target of
+their own to one percentage.
 
 Alef runs a suite only when `alef.toml` names its command, together with a precondition:
 
@@ -423,6 +426,7 @@ Alef runs a suite only when `alef.toml` names its command, together with a preco
 [crates.test.python]
 e2e = "cd e2e/python && uv run pytest"
 e2e_precondition = "command -v uv >/dev/null 2>&1"
+coverage_min = 70
 
 [crates.test.ruby]
 before = "cd packages/ruby && bundle install && bundle exec rake compile"

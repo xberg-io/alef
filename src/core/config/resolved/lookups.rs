@@ -315,7 +315,17 @@ impl ResolvedCrateConfig {
     /// Get the effective test configuration for a language.
     pub fn test_config_for_language(&self, lang: Language) -> TestConfig {
         let lang_str = lang.to_string();
-        if let Some(explicit) = self.test.get(&lang_str) {
+        let explicit = self.test.get(&lang_str);
+        // ~keep A table that only sets `coverage_min` names no command, so it adds the target to
+        // the default instead of replacing it.
+        let coverage_min = explicit.and_then(|test| test.coverage_min);
+        let only_coverage_min = TestConfig {
+            coverage_min,
+            ..TestConfig::default()
+        };
+        if let Some(explicit) = explicit
+            && (coverage_min.is_none() || *explicit != only_coverage_min)
+        {
             return explicit.clone();
         }
         let output_dir = self.package_dir(lang);
@@ -327,7 +337,10 @@ impl ResolvedCrateConfig {
             extra_lint_paths: &[],
             project_file,
         };
-        test_defaults::default_test_config(lang, &output_dir, &ctx)
+        TestConfig {
+            coverage_min,
+            ..test_defaults::default_test_config(lang, &output_dir, &ctx)
+        }
     }
 
     /// Get the effective setup configuration for a language.
@@ -516,6 +529,37 @@ sources = ["src/lib.rs"]
     fn assert_package_dir_eq(actual: String, expected: &str, message: &str) {
         let actual = crate::test_support::portable_path_string(std::path::Path::new(&actual));
         assert_eq!(actual, expected, "{message}");
+    }
+
+    #[test]
+    fn a_test_table_with_only_coverage_min_keeps_the_default_commands() {
+        let config = |test: &str| {
+            resolved_one(&format!(
+                r#"
+[workspace]
+languages = ["python"]
+[[crates]]
+name = "sample"
+sources = ["src/lib.rs"]
+{test}
+"#
+            ))
+            .test_config_for_language(Language::Python)
+        };
+        let default = config("");
+        assert!(default.command.is_some() && default.coverage.is_some() && default.precondition.is_some());
+
+        let targeted = config("[crates.test.python]\ncoverage_min = 70");
+        assert_eq!(
+            targeted,
+            crate::core::config::output::TestConfig {
+                coverage_min: Some(70),
+                ..default
+            }
+        );
+
+        let replaced = config("[crates.test.python]\ncommand = \"pytest\"\ncoverage_min = 70");
+        assert_eq!((replaced.coverage, replaced.coverage_min), (None, Some(70)));
     }
 
     #[test]
