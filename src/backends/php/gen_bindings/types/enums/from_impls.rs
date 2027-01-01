@@ -1,7 +1,7 @@
 //! Flat data-enum core/binding conversion impl generators, split out of enums.rs.
 
 use super::*;
-use crate::codegen::conversions::duration_containers;
+use crate::codegen::conversions::duration_containers::{self, Keys};
 
 /// Generate `From<core::DataEnum> for PhpDataEnum` and `From<PhpDataEnum> for core::DataEnum`
 /// for a tagged data enum lowered to a flat PHP class.
@@ -308,13 +308,14 @@ fn flat_enum_core_to_binding_field_expr(f: &crate::core::ir::FieldDef, bound_var
 
     if duration_containers::holds_duration(&f.ty) {
         let millis = "v.as_millis() as u64 as i64";
+        let keys = Keys::FromCore(&f.name);
         return match &f.ty {
             _ if f.optional => format!(
                 "{bound_var}.map(|v| {})",
-                duration_containers::mapped("v", &f.ty, millis)
+                duration_containers::mapped("v", &f.ty, millis, keys)
             ),
             TypeRef::Duration => wrap_some(format!("{bound_var}.as_millis() as u64 as i64")),
-            ty => wrap_some(duration_containers::mapped(bound_var, ty, millis)),
+            ty => wrap_some(duration_containers::mapped(bound_var, ty, millis, keys)),
         };
     }
 
@@ -403,7 +404,7 @@ fn flat_enum_binding_to_core_field_expr(f: &crate::core::ir::FieldDef, flat_name
         ty if duration_containers::holds_duration(ty) => {
             let cast = crate::codegen::checked_int::checked_int_expr("v", "u64", &f.name);
             let element = format!("std::time::Duration::from_millis({cast})");
-            let converted = duration_containers::mapped("v", ty, &element);
+            let converted = duration_containers::mapped("v", ty, &element, Keys::ToCore(&f.name));
             if f.optional {
                 format!("val.{flat_name}.map(|v| {converted})")
             } else {

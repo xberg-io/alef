@@ -1,4 +1,4 @@
-use crate::codegen::conversions::duration_containers::{holds_duration, mapped};
+use crate::codegen::conversions::duration_containers::{Keys, holds_duration, mapped};
 use crate::core::ir::TypeRef;
 
 use super::primitives::needs_i64_cast;
@@ -27,7 +27,7 @@ fn duration_container_return(expr: &str, ty: &TypeRef, returns_ref: bool, return
         (false, true, true) => format!("{expr}.map(ToOwned::to_owned)"),
         _ => expr.to_string(),
     };
-    Some(mapped(&owned, ty, "v.as_millis() as i64"))
+    Some(mapped(&owned, ty, "v.as_millis() as i64", Keys::FromCore("map key")))
 }
 
 #[allow(clippy::too_many_arguments)]

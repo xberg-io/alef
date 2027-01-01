@@ -98,7 +98,15 @@ pub fn field_conversion_from_core(
     sanitized: bool,
     opaque_types: &AHashSet<String>,
 ) -> String {
-    let durations = (!sanitized).then(|| duration_containers::conversion(name, ty, optional, "v.as_millis() as u64"));
+    let durations = (!sanitized).then(|| {
+        duration_containers::conversion(
+            name,
+            ty,
+            optional,
+            "v.as_millis() as u64",
+            duration_containers::Keys::Kept,
+        )
+    });
     if let Some(conversion) = durations.flatten() {
         return conversion;
     }

@@ -107,8 +107,13 @@ fn tagged_shape<'t>(ty: &'t TypeRef, tagged_names: &AHashSet<String>) -> Option<
 
 /// Determine the field conversion expression for binding -> core.
 pub fn field_conversion_to_core(name: &str, ty: &TypeRef, optional: bool) -> String {
-    if let Some(conversion) = duration_containers::conversion(name, ty, optional, "std::time::Duration::from_millis(v)")
-    {
+    if let Some(conversion) = duration_containers::conversion(
+        name,
+        ty,
+        optional,
+        "std::time::Duration::from_millis(v)",
+        duration_containers::Keys::Kept,
+    ) {
         return conversion;
     }
     match ty {

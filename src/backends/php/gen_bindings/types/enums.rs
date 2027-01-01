@@ -882,10 +882,14 @@ pub(crate) fn gen_flat_data_enum_variant_constructors(
                         let cast = crate::codegen::checked_int::checked_int_expr("v", "u64", &p.name);
                         let element = format!("std::time::Duration::from_millis({cast})");
                         let php_name = to_php_name(&p.name);
+                        let keys = duration_containers::Keys::ToCore(&p.name);
                         Some(if p.optional {
-                            format!("{php_name}.map(|v| {})", duration_containers::mapped("v", ty, &element))
+                            format!(
+                                "{php_name}.map(|v| {})",
+                                duration_containers::mapped("v", ty, &element, keys)
+                            )
                         } else {
-                            duration_containers::mapped(&php_name, ty, &element)
+                            duration_containers::mapped(&php_name, ty, &element, keys)
                         })
                     }
                     _ => None,

@@ -1,8 +1,49 @@
 //! Lists and maps of `Duration`, which a binding holds as integer milliseconds.
 
 use super::ConversionConfig;
-use super::helpers::core_prim_str;
+use super::helpers::{core_prim_str, needs_i64_cast};
+use crate::codegen::checked_int::checked_int_expr;
 use crate::core::ir::TypeRef;
+
+/// How the keys of a map cross: as they are, or, for a host that holds `u64` and `usize` as `i64`,
+/// range-checked towards one side. The name is that of the value an error reports.
+#[derive(Clone, Copy)]
+pub(crate) enum Keys<'a> {
+    Kept,
+    ToCore(&'a str),
+    FromCore(&'a str),
+}
+
+impl<'a> Keys<'a> {
+    fn to_core(name: &'a str, config: &ConversionConfig) -> Self {
+        if config.cast_large_ints_to_i64 {
+            Self::ToCore(name)
+        } else {
+            Self::Kept
+        }
+    }
+
+    fn from_core(name: &'a str, config: &ConversionConfig) -> Self {
+        if config.cast_large_ints_to_i64 {
+            Self::FromCore(name)
+        } else {
+            Self::Kept
+        }
+    }
+
+    /// The expression converting the key `k` of a map keyed by `key`.
+    fn convert(self, key: &TypeRef) -> String {
+        match (self, key) {
+            (Self::ToCore(name), TypeRef::Primitive(primitive)) if needs_i64_cast(primitive) => {
+                checked_int_expr("k", core_prim_str(primitive), name)
+            }
+            (Self::FromCore(name), TypeRef::Primitive(primitive)) if needs_i64_cast(primitive) => {
+                checked_int_expr("k", "i64", name)
+            }
+            _ => "k.into()".to_string(),
+        }
+    }
+}
 
 /// [`conversion`] to the core type, decoding first where `config` holds the container as a
 /// `JsValue` or as JSON text. `None` also for a map held as `Debug` text, which has its own arm.
@@ -13,10 +54,10 @@ pub(super) fn to_core(
     leaf: &str,
     config: &ConversionConfig,
 ) -> Option<String> {
-    let converted = conversion(name, ty, optional, leaf)?;
+    let converted = conversion(name, ty, optional, leaf, Keys::to_core(name, config))?;
     let value = format!("val.{name}");
     if config.map_uses_jsvalue && held_as_jsvalue(ty) {
-        let body = |ty: &TypeRef| mapped("v", ty, leaf);
+        let body = |ty: &TypeRef| mapped("v", ty, leaf, Keys::Kept);
         return Some(match ty {
             _ if optional => format!(
                 "{name}: {value}.as_ref().and_then(|v| {}).map(|v| {})",
@@ -43,7 +84,7 @@ pub(super) fn to_core(
             let text = format!("serde_json::from_str::<{}>(&{value}).unwrap_or_default()", repr(map));
             format!(
                 "{text}.into_iter().map(|(k, v)| (k.into(), {})).collect()",
-                mapped("v", inner, leaf)
+                mapped("v", inner, leaf, Keys::Kept)
             )
         };
         return Some(field(name, ty, optional, |value, ty| {
@@ -62,14 +103,14 @@ pub(super) fn from_core(
     leaf: &str,
     config: &ConversionConfig,
 ) -> Option<String> {
-    let converted = conversion(name, ty, optional, leaf)?;
+    let converted = conversion(name, ty, optional, leaf, Keys::from_core(name, config))?;
     if config.map_uses_jsvalue && held_as_jsvalue(ty) {
         let value = format!("val.{name}");
         let encode = |value: &str, ty: &TypeRef| {
             format!(
                 "{{ let v: {} = {}; serde_json::to_string(&v).ok().and_then(|s| js_sys::JSON::parse(&s).ok()) }}",
                 repr(ty),
-                mapped(value, ty, leaf)
+                mapped(value, ty, leaf, Keys::Kept)
             )
         };
         return Some(match ty {
@@ -87,7 +128,7 @@ pub(super) fn from_core(
             format!(
                 "{{ let v: {} = {}; serde_json::to_string(&v).unwrap_or_default() }}",
                 repr(map),
-                mapped(value, map, leaf)
+                mapped(value, map, leaf, Keys::Kept)
             )
         };
         return Some(field(name, ty, optional, |value, ty| {
@@ -115,7 +156,7 @@ fn through_maps(value: &str, ty: &TypeRef, leaf: &str, map: &dyn Fn(&str, &TypeR
             through_maps("v", inner, leaf, map)
         ),
         TypeRef::Optional(inner) => format!("{value}.map(|v| {})", through_maps("v", inner, leaf, map)),
-        _ => mapped(value, ty, leaf),
+        _ => mapped(value, ty, leaf, Keys::Kept),
     }
 }
 
@@ -164,7 +205,7 @@ fn repr(ty: &TypeRef) -> String {
 }
 
 /// The field initializer for a container of durations, `leaf` converting the element `v`.
-pub(super) fn conversion(name: &str, ty: &TypeRef, optional: bool, leaf: &str) -> Option<String> {
+pub(super) fn conversion(name: &str, ty: &TypeRef, optional: bool, leaf: &str, keys: Keys) -> Option<String> {
     let container = match ty {
         TypeRef::Optional(inner) if !optional => inner,
         other => other,
@@ -174,21 +215,21 @@ pub(super) fn conversion(name: &str, ty: &TypeRef, optional: bool, leaf: &str) -
     }
     let value = format!("val.{name}");
     Some(if optional {
-        format!("{name}: {value}.map(|v| {})", mapped("v", ty, leaf))
+        format!("{name}: {value}.map(|v| {})", mapped("v", ty, leaf, keys))
     } else {
-        format!("{name}: {}", mapped(&value, ty, leaf))
+        format!("{name}: {}", mapped(&value, ty, leaf, keys))
     })
 }
 
 /// [`conversion`] for a method receiver, which reads the field off a borrowed `self`.
-pub(crate) fn from_self(name: &str, ty: &TypeRef, optional: bool, leaf: &str) -> Option<String> {
+pub(crate) fn from_self(name: &str, ty: &TypeRef, optional: bool, leaf: &str, keys: Keys) -> Option<String> {
     let value = format!("self.{name}.clone()");
     // The binding holds one `Option` where an optionalized core field has two. ~keep
     if optional && let TypeRef::Optional(inner) = ty {
-        return from_self(name, &TypeRef::Optional(inner.clone()), false, leaf)
+        return from_self(name, &TypeRef::Optional(inner.clone()), false, leaf, keys)
             .map(|expr| format!("({expr}).map(Some)"));
     }
-    let converted = conversion(name, ty, optional, leaf)?;
+    let converted = conversion(name, ty, optional, leaf, keys)?;
     let converted = converted.strip_prefix(&format!("{name}: "))?;
     Some(converted.replacen(&format!("val.{name}"), &value, 1))
 }
@@ -202,14 +243,18 @@ pub(crate) fn holds_duration(ty: &TypeRef) -> bool {
 }
 
 /// `value` with every `Duration` below `ty` converted by `leaf`, an expression over `v`.
-pub(crate) fn mapped(value: &str, ty: &TypeRef, leaf: &str) -> String {
+pub(crate) fn mapped(value: &str, ty: &TypeRef, leaf: &str, keys: Keys) -> String {
     match ty {
-        TypeRef::Vec(inner) => format!("{value}.into_iter().map(|v| {}).collect()", mapped("v", inner, leaf)),
-        TypeRef::Map(_, inner) => format!(
-            "{value}.into_iter().map(|(k, v)| (k.into(), {})).collect()",
-            mapped("v", inner, leaf)
+        TypeRef::Vec(inner) => format!(
+            "{value}.into_iter().map(|v| {}).collect()",
+            mapped("v", inner, leaf, keys)
         ),
-        TypeRef::Optional(inner) => format!("{value}.map(|v| {})", mapped("v", inner, leaf)),
+        TypeRef::Map(key, inner) => format!(
+            "{value}.into_iter().map(|(k, v)| ({}, {})).collect()",
+            keys.convert(key),
+            mapped("v", inner, leaf, keys)
+        ),
+        TypeRef::Optional(inner) => format!("{value}.map(|v| {})", mapped("v", inner, leaf, keys)),
         _ if value == "v" => leaf.to_string(),
         _ => value.to_string(),
     }
@@ -217,7 +262,7 @@ pub(crate) fn mapped(value: &str, ty: &TypeRef, leaf: &str) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::conversion;
+    use super::{Keys, conversion};
     use crate::codegen::conversions::{ConversionConfig, field_conversion_from_core_cfg, field_conversion_to_core_cfg};
     use crate::core::ir::TypeRef;
 
@@ -302,16 +347,16 @@ mod tests {
         let map = TypeRef::Map(Box::new(TypeRef::String), Box::new(list.clone()));
 
         assert_eq!(
-            conversion("delays", &list, true, "f(v)").as_deref(),
+            conversion("delays", &list, true, "f(v)", Keys::Kept).as_deref(),
             Some("delays: val.delays.map(|v| v.into_iter().map(|v| f(v)).collect())")
         );
         assert_eq!(
-            conversion("named", &map, false, "f(v)").as_deref(),
+            conversion("named", &map, false, "f(v)", Keys::Kept).as_deref(),
             Some(
                 "named: val.named.into_iter().map(|(k, v)| (k.into(), v.into_iter().map(|v| f(v)).collect())).collect()"
             )
         );
-        assert_eq!(conversion("wait", &TypeRef::Duration, false, "f(v)"), None);
+        assert_eq!(conversion("wait", &TypeRef::Duration, false, "f(v)", Keys::Kept), None);
     }
 
     /// The text assertions above cannot see a type the compiler cannot infer, so each conversion is
@@ -463,5 +508,19 @@ mod tests {
             std::process::Command::new(binary).status().unwrap().success(),
             "{program}"
         );
+    }
+
+    #[test]
+    fn a_host_with_signed_integers_checks_the_keys_of_a_duration_map() {
+        use crate::core::ir::PrimitiveType;
+
+        let keyed = |primitive| TypeRef::Map(Box::new(TypeRef::Primitive(primitive)), Box::new(TypeRef::Duration));
+        let convert = |ty: &TypeRef, keys| conversion("waits", ty, false, "f(v)", keys).unwrap_or_default();
+
+        let wide = keyed(PrimitiveType::U64);
+        assert!(convert(&wide, Keys::ToCore("waits")).contains("(u64::try_from(k).unwrap_or_else("));
+        assert!(convert(&wide, Keys::FromCore("waits")).contains("(i64::try_from(k).unwrap_or_else("));
+        assert!(convert(&wide, Keys::Kept).contains("(k.into(), f(v))"));
+        assert!(convert(&keyed(PrimitiveType::U32), Keys::ToCore("waits")).contains("(k.into(), f(v))"));
     }
 }

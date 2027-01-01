@@ -184,6 +184,12 @@ fn should_convert_lists_and_maps_of_durations() {
     probe_omitted_keys(DURATIONS_CORE, DURATIONS_PROBE);
 }
 
+#[test]
+#[ignore = "requires PHP development headers"]
+fn should_convert_the_keys_of_duration_maps() {
+    probe_omitted_keys(DURATION_KEYS_CORE, DURATION_KEYS_PROBE);
+}
+
 fn probe_omitted_keys(extra: &str, probe: &str) {
     probe_extension(extra, probe, "");
 }
@@ -664,6 +670,60 @@ try { $api::totalOwned([-1]); echo "negative accepted\n"; exit(1); } catch (Exce
 echo "omitted keys passed\n";
 "#;
 
+const DURATION_KEYS_CORE: &str = r#"
+use ahash::AHashMap;
+use std::borrow::Cow;
+use std::collections::{BTreeMap, HashMap};
+use std::time::Duration;
+fn weighed<'a>(entries: impl Iterator<Item = (u64, &'a Duration)>) -> u64 {
+    entries.map(|(key, wait)| key * wait.as_millis() as u64).sum()
+}
+pub fn total_cow(delays: AHashMap<Cow<'static, str>, Duration>) -> u64 {
+    weighed(delays.iter().map(|(k, d)| (k.len() as u64, d)))
+}
+pub fn total_counted(delays: HashMap<u64, Duration>) -> u64 { weighed(delays.iter().map(|(k, d)| (*k, d))) }
+pub fn total_sized(delays: Option<HashMap<usize, Duration>>) -> u64 {
+    delays.map_or(0, |delays| weighed(delays.iter().map(|(k, d)| (*k as u64, d))))
+}
+pub fn total_ordered(delays: &BTreeMap<u64, Duration>) -> u64 { weighed(delays.iter().map(|(k, d)| (*k, d))) }
+pub fn counted_backoff() -> HashMap<u64, Duration> { [(4, Duration::from_millis(5))].into_iter().collect() }
+pub fn sized_backoff(on: bool) -> Option<HashMap<usize, Duration>> {
+    on.then(|| [(6, Duration::from_secs(1))].into_iter().collect())
+}
+#[derive(Clone, Default, serde::Serialize, serde::Deserialize)]
+pub struct Ledger {
+    #[serde(default)] pub counted: HashMap<u64, Duration>,
+}
+impl Ledger {
+    pub fn total(&self) -> u64 { weighed(self.counted.iter().map(|(k, d)| (*k, d))) }
+}
+pub fn total_ledger(ledger: Ledger) -> u64 { ledger.total() }
+#[derive(Clone, Default, serde::Serialize, serde::Deserialize)]
+#[serde(tag = "kind")]
+pub enum Plan { #[default] Idle, Timed { waits: HashMap<u64, Duration> } }
+pub fn total_plan(plan: Plan) -> u64 {
+    match plan { Plan::Idle => 0, Plan::Timed { waits } => weighed(waits.iter().map(|(k, d)| (*k, d))) }
+}
+"#;
+
+const DURATION_KEYS_PROBE: &str = r#"
+$api = Fixture\FixtureApi::class;
+$got = [
+    $api::totalCow(['ab' => 3]), $api::totalCounted([2 => 3, 4 => 5]), $api::totalSized([7 => 2]),
+    $api::totalSized(), $api::totalOrdered([3 => 3]), $api::countedBackoff(), $api::sizedBackoff(true),
+    $api::sizedBackoff(false),
+];
+if ($got !== [6, 26, 14, 0, 9, [4 => 5], [6 => 1000], null]) { var_export($got); exit(1); }
+$ledger = Fixture\Ledger::from_json('{"counted":{"2":3}}');
+if ([$ledger->total(), $api::totalLedger($ledger)] !== [6, 6]) { echo $ledger->total(), "\n"; exit(1); }
+$plan = Fixture\Plan::timed([2 => 4]);
+if ($api::totalPlan($plan) !== 8) { echo $api::totalPlan($plan), "\n"; exit(1); }
+foreach (['totalCounted', 'totalSized', 'totalOrdered'] as $method) {
+    try { $api::$method([-1 => 3]); echo "$method accepted a negative key\n"; exit(1); } catch (Exception $e) {}
+}
+echo "omitted keys passed\n";
+"#;
+
 const ENUM_CORE: &str = r#"
 #[derive(Clone, Default, serde::Serialize, serde::Deserialize)]
 pub enum Shape { #[default] Empty, Sized { width: u32 } }
@@ -947,6 +1007,9 @@ fn build_extension(directory: &Path, source: &str) -> PathBuf {
         // Only one fixture uses it, and CI denies the warning cargo gives for an unused one. ~keep
         if source.contains("feature = \"html\"") {
             manifest.push_str("[features]\ndefault = [\"html\"]\nhtml = []\n");
+        }
+        if source.contains("use ahash::") {
+            manifest = manifest.replace("[dependencies]\n", "[dependencies]\nahash = \"0.8\"\n");
         }
         if source.contains("serde_with::") {
             manifest = manifest.replace("[dependencies]\n", "[dependencies]\nserde_with = \"3\"\n");

@@ -1,5 +1,5 @@
 use crate::backends::php::type_map::PhpMapper;
-use crate::codegen::conversions::duration_containers::{holds_duration, mapped as mapped_durations};
+use crate::codegen::conversions::duration_containers::{Keys, holds_duration, mapped as mapped_durations};
 use crate::codegen::conversions::helpers::map_holds_named;
 use crate::codegen::generators::binding_helpers::map_argument;
 use crate::codegen::generators::binding_helpers::opaque_optional_arg;
@@ -143,7 +143,7 @@ fn duration_container_argument(p: &ParamDef, php_name: &str) -> Option<String> {
         return None;
     }
     let value = if p.optional { "v" } else { php_name };
-    let converted = mapped_durations(value, &p.ty, &checked_millis_expr("v", &p.name));
+    let converted = mapped_durations(value, &p.ty, &checked_millis_expr("v", &p.name), Keys::ToCore(&p.name));
     let converted = format!("{}.collect{turbofish}()", converted.strip_suffix(".collect()")?);
     let borrow = match (p.is_ref, p.is_mut) {
         (_, true) => "&mut ",
@@ -304,7 +304,9 @@ pub(crate) fn gen_php_function_params(
                 }
                 // ext-php-rs decodes no `serde_json::Value`, so JSON map values arrive as strings. ~keep
                 TypeRef::Map(key, value)
-                    if (p.map_is_ahash && p.map_key_is_cow && !map_holds_named(&p.ty))
+                    if (p.map_is_ahash
+                        && p.map_key_is_cow
+                        && matches!(value.as_ref(), TypeRef::String | TypeRef::Json))
                         || matches!((key.as_ref(), value.as_ref()), (TypeRef::String, TypeRef::Json)) =>
                 {
                     if p.optional {

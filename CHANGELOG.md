@@ -43,6 +43,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- PHP: a `Duration` map with `u64` or `usize` keys, or an `AHashMap` of `Cow<str>` keys, no longer breaks the binding
+  build. Keys outside the Rust range are rejected (#1600).
 - WASM: maps with integer or bool keys keep their entries when read from a plain object, including one the binding
   handed out, instead of arriving empty (#1598).
 - A private module glob re-exported from a non-root file no longer fails extraction as unreachable (#1599).
