@@ -1,6 +1,7 @@
 use crate::core::config::ResolvedCrateConfig;
 use crate::core::ir::{EnumDef, TypeRef};
 use crate::e2e::codegen::call_ir::TargetParams;
+use crate::e2e::codegen::literal_splice::{ArgStart, JAVA, mark_docs_files, splice};
 use crate::e2e::codegen::scalar_element::{ScalarElement, scalar_element};
 use crate::e2e::escape::escape_java;
 use crate::e2e::fixture::Fixture;
@@ -54,7 +55,14 @@ pub(super) fn build_args_and_setup(
     let mut setup_lines: Vec<String> = Vec::new();
     let mut parts: Vec<String> = Vec::new();
 
+    let mut starts: Vec<ArgStart> = Vec::new();
+
     for (index, arg) in args.iter().enumerate() {
+        starts.push(ArgStart {
+            arg: index,
+            setup: setup_lines.len(),
+            part: parts.len(),
+        });
         if arg.arg_type == "mock_url" {
             let value = fixture.resolve_field(&arg.field);
             if let Some(url) = crate::e2e::codegen::preserved_url_literal(fixture.preserve_input_urls, value) {
@@ -152,7 +160,8 @@ pub(super) fn build_args_and_setup(
             {
                 setup_lines.push(format!("var {} = {class_name}.{constructor_name}(null);", arg.name,));
             } else {
-                let json_str = serde_json::to_string(config_value).unwrap_or_default();
+                let marked = mark_docs_files(config_value, &fixture.docs_files_for_arg(&arg.field), "");
+                let json_str = serde_json::to_string(&marked).unwrap_or_default();
                 let name = &arg.name;
                 if let Some(config_type) = resolve_handle_config_type(arg, options_type, type_defs) {
                     setup_lines.push(format!(
@@ -229,6 +238,7 @@ pub(super) fn build_args_and_setup(
                 parts.push(default_val);
             }
             Some(v) => {
+                let v = &mark_docs_files(v, &fixture.docs_files_for_arg(&arg.field), "");
                 if arg.arg_type == "json_object" {
                     // Array json_object args: emit inline Java list expression.
                     if v.is_array() {
@@ -344,6 +354,11 @@ pub(super) fn build_args_and_setup(
             }
         }
     }
+
+    let mut texts: Vec<&mut String> = parts.iter_mut().collect();
+    splice(&JAVA, fixture, args, &starts, &mut setup_lines, &mut texts, |arg| {
+        arg.arg_type == "handle"
+    });
 
     (setup_lines, parts.join(", "))
 }

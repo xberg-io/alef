@@ -1117,7 +1117,7 @@ use visitor::{build_csharp_visitor, resolve_csharp_visitor_config};
 /// C# expression for the mock server's address. It throws when none is set: a built-in default or
 /// an empty string would send the test to whatever happens to listen there, or to a relative URL.
 /// `System` is spelled out so the expression also resolves without `using System;`. ~keep
-const MOCK_SERVER_URL_EXPR: &str = "(System.Environment.GetEnvironmentVariable(\"MOCK_SERVER_URL\") ?? \
+pub(super) const MOCK_SERVER_URL_EXPR: &str = "(System.Environment.GetEnvironmentVariable(\"MOCK_SERVER_URL\") ?? \
      throw new System.InvalidOperationException(\"MOCK_SERVER_URL is not set: start the mock server or export its address\"))";
 
 /// A `new JsonSerializerOptions { ... }` expression that disables HTML-safe escaping.

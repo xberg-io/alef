@@ -298,7 +298,7 @@ pub(super) fn generate_type_stubs(
         // or a field with a default. That is the ONLY way to build such a type's nested/complex
         // fields from PHP — ext-php-rs exposes them read-only — so the stub must declare it or
         // the method is invisible to editors and PHPStan. Mirror the exact same gate here.
-        if struct_needs_from_json_stub(typ, &enum_names, serde_available) {
+        if super::helpers::struct_has_from_json(typ, serde_available) {
             content.push_str(
                 "    /**\n     * Construct from a JSON string — the only way to build this \
                  type's nested/complex fields from PHP, since ext-php-rs exposes them read-only.\n     */\n",

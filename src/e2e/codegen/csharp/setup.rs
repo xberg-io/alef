@@ -5,14 +5,14 @@ use crate::codegen::naming::{csharp_type_name, csharp_variant_name, to_csharp_na
 use crate::core::config::ResolvedCrateConfig;
 use crate::core::ir::{EnumDef, TypeRef};
 use crate::e2e::codegen::call_ir::TargetParams;
+use crate::e2e::codegen::literal_splice::{ArgStart, CSHARP, mark_docs_files, splice};
 use crate::e2e::escape::escape_csharp;
 use heck::{ToLowerCamelCase, ToUpperCamelCase};
 use std::collections::HashMap;
 
 use super::stubs::emit_test_backend_with_class_name;
 use super::values::{
-    ByteWire, byte_array, csharp_scalar_type, json_array_to_csharp_list, render_typed_collection,
-    resolve_csharp_field_type_from_struct,
+    ByteWire, byte_array, json_array_to_csharp_list, render_typed_collection, resolve_csharp_field_type_from_struct,
 };
 use super::{classify_bytes_value_csharp, json_to_csharp, resolve_handle_config_type};
 
@@ -51,8 +51,14 @@ pub(super) fn build_args_and_setup(
 
     let mut setup_lines: Vec<String> = Vec::new();
     let mut parts: Vec<String> = Vec::new();
+    let mut starts: Vec<ArgStart> = Vec::new();
 
     for (index, arg) in args.iter().enumerate() {
+        starts.push(ArgStart {
+            arg: index,
+            setup: setup_lines.len(),
+            part: parts.len(),
+        });
         if arg.arg_type == "bytes" {
             // bytes args must be passed as byte[] in C#.
             let val = fixture.resolve_field_opt(&arg.field);
@@ -215,9 +221,10 @@ pub(super) fn build_args_and_setup(
                 // System.Text.Json [JsonPolymorphic] can find the type discriminator before
                 // reading other properties (a requirement as of .NET 8).
                 let config_type = resolve_handle_config_type(arg, options_type, type_defs);
+                let config_value = mark_docs_files(config_value, &fixture.docs_files_for_arg(&arg.field), "");
                 let wire_value = match &config_type {
-                    Some(config_type) => ByteWire { type_defs, enums }.named(config_value, config_type),
-                    None => config_value.clone(),
+                    Some(config_type) => ByteWire { type_defs, enums }.named(&config_value, config_type),
+                    None => config_value,
                 };
                 let sorted = sort_discriminator_first(wire_value);
                 let json_str = serde_json::to_string(&sorted).unwrap_or_default();
@@ -369,6 +376,10 @@ pub(super) fn build_args_and_setup(
                 parts.push(default_val);
             }
             Some(v) => {
+                let files = fixture.docs_files_for_arg(&arg.field);
+                // The object initializer reads each file field itself; every other spelling
+                // carries the value as JSON text or as literals.
+                let marked = mark_docs_files(v, &files, "");
                 if arg.arg_type == "json_object" {
                     let json_object_type = json_object_csharp_type(arg, options_type, v);
                     // `options_via = "from_json"`: deserialize the entire value (object,
@@ -379,63 +390,30 @@ pub(super) fn build_args_and_setup(
                     if options_via == Some("from_json")
                         && let Some(opts_type) = json_object_type
                     {
-                        let sorted = sort_discriminator_first(ByteWire { type_defs, enums }.named(v, opts_type));
+                        let sorted = sort_discriminator_first(ByteWire { type_defs, enums }.named(&marked, opts_type));
                         let json_str = serde_json::to_string(&sorted).unwrap_or_default();
-                        let escaped = escape_csharp(&json_str);
                         // Use the binding-emitted `<Type>.FromJson(...)` factory so any
                         // System.Text.Json deserialization failure is wrapped in
                         // `<Crate>Exception`, allowing error fixtures asserting
                         // `Assert.ThrowsAny<<Crate>Exception>(...)` to catch the parse
                         // failure (e.g. `Unknown FilePurpose value: invalid-purpose`).
-                        if crate::e2e::codegen::value_contains_mock_url_placeholder(&sorted) {
-                            let env_key = crate::e2e::codegen::mock_url_env_key(fixture_id);
-                            let base_var = format!("{}_MockBaseUrl", arg.name.to_upper_camel_case());
-                            let json_var = format!("{}_Json", arg.name.to_upper_camel_case());
-                            setup_lines.push(format!(
-                                "var {base_var} = Environment.GetEnvironmentVariable(\"{env_key}\") ?? {MOCK_SERVER_URL_EXPR} + \"/fixtures/{fixture_id}\";"
-                            ));
-                            setup_lines.push(format!(
-                                "var {json_var} = \"{escaped}\".Replace(\"{}\", {base_var});",
-                                crate::e2e::codegen::MOCK_URL_PLACEHOLDER
-                            ));
-                            parts.push(format!("{opts_type}.FromJson({json_var})"));
-                        } else {
-                            parts.push(format!("{opts_type}.FromJson(\"{escaped}\")",));
-                        }
+                        parts.push(format!("{opts_type}.FromJson(\"{}\")", escape_csharp(&json_str)));
                         continue;
                     }
                     // Array value: generate a typed List<T> based on element_type.
                     if v.is_array() {
                         let wire_value = match &arg.element_type {
-                            Some(element_type) => ByteWire { type_defs, enums }.named(v, element_type),
-                            None => v.clone(),
+                            Some(element_type) => ByteWire { type_defs, enums }.named(&marked, element_type),
+                            None => marked.clone(),
                         };
                         let arr = wire_value.as_array().map(Vec::as_slice).unwrap_or_default();
-                        if crate::e2e::codegen::value_contains_mock_url_placeholder(v) {
-                            let env_key = crate::e2e::codegen::mock_url_env_key(fixture_id);
-                            let base_var = format!("{}_MockBaseUrl", arg.name.to_upper_camel_case());
-                            let json_var = format!("{}_Json", arg.name.to_upper_camel_case());
-                            let json_str = serde_json::to_string(&wire_value).unwrap_or_default();
-                            let escaped = escape_csharp(&json_str);
-                            let element_type = arg.element_type.as_deref().unwrap_or("object");
-                            let element_type = csharp_scalar_type(element_type).unwrap_or(element_type);
-                            setup_lines.push(format!(
-                                "var {base_var} = Environment.GetEnvironmentVariable(\"{env_key}\") ?? {MOCK_SERVER_URL_EXPR} + \"/fixtures/{fixture_id}\";"
-                            ));
-                            setup_lines.push(format!(
-                                "var {json_var} = \"{escaped}\".Replace(\"{}\", {base_var});",
-                                crate::e2e::codegen::MOCK_URL_PLACEHOLDER
-                            ));
-                            parts.push(format!(
-                                "JsonSerializer.Deserialize<List<{element_type}>>({json_var}, ConfigOptions)!"
-                            ));
-                            continue;
-                        }
                         // With no hint, only the declared parameter knows the element type.
                         let declared = target_params
                             .param_for(&arg.name, index)
                             .filter(|_| arg.element_type.is_none())
-                            .and_then(|param| render_typed_collection(v, &param.ty, ByteWire { type_defs, enums }));
+                            .and_then(|param| {
+                                render_typed_collection(&marked, &param.ty, ByteWire { type_defs, enums })
+                            });
                         parts.push(
                             declared.unwrap_or_else(|| json_array_to_csharp_list(arr, arg.element_type.as_deref())),
                         );
@@ -452,20 +430,23 @@ pub(super) fn build_args_and_setup(
                             nested_types,
                             type_defs,
                             enums,
-                            &fixture.docs_files_for_arg(&arg.field),
+                            &files,
                             "",
                         ));
                         continue;
                     }
                 }
-                if let Some(typed) = ir_typed_csharp_expression(arg, index, v, target_params, type_defs, enums) {
+                if let Some(typed) = ir_typed_csharp_expression(arg, index, &marked, target_params, type_defs, enums) {
                     parts.push(typed);
                     continue;
                 }
-                parts.push(json_to_csharp(v));
+                parts.push(json_to_csharp(&marked));
             }
         }
     }
+
+    let mut texts: Vec<&mut String> = parts.iter_mut().collect();
+    splice(&CSHARP, fixture, args, &starts, &mut setup_lines, &mut texts, |_| true);
 
     (setup_lines, parts.join(", "))
 }
@@ -788,6 +769,7 @@ pub(super) fn csharp_object_initializer_with_enums(
                     }
                 }
             } else if let Some(field_type) = resolve_csharp_field_type_from_struct(type_name, key, type_defs) {
+                let marked = mark_docs_files(val, files, &field_pointer);
                 if let Some(object) = val.as_object()
                     && type_defs.iter().any(|definition| definition.name == field_type)
                 {
@@ -806,7 +788,7 @@ pub(super) fn csharp_object_initializer_with_enums(
                     // This handles model fields (e.g., RerankerConfig.model → RerankerModelType).
                     // Check this BEFORE nested_types to ensure accurate field types take precedence.
                     let normalized = ByteWire { type_defs, enums }
-                        .named(&normalize_csharp_enum_values(val, enum_fields), &field_type);
+                        .named(&normalize_csharp_enum_values(&marked, enum_fields), &field_type);
                     let json_str = serde_json::to_string(&normalized).unwrap_or_default();
                     let escaped = escape_csharp(&json_str);
                     let field_type = csharp_type_name(&field_type);
@@ -820,8 +802,9 @@ pub(super) fn csharp_object_initializer_with_enums(
                 // Explicit nested type mapping: deserialize via JsonSerializer using the binding's custom converters.
                 // This handles sealed records, custom JsonConverters, and sealed unions correctly.
                 // Only used when field type lookup didn't find a match.
-                let normalized =
-                    ByteWire { type_defs, enums }.named(&normalize_csharp_enum_values(val, enum_fields), nested_type);
+                let marked = mark_docs_files(val, files, &field_pointer);
+                let normalized = ByteWire { type_defs, enums }
+                    .named(&normalize_csharp_enum_values(&marked, enum_fields), nested_type);
                 let json_str = serde_json::to_string(&normalized).unwrap_or_default();
                 let escaped = escape_csharp(&json_str);
                 format!("JsonSerializer.Deserialize<{nested_type}>(\"{escaped}\", ConfigOptions)!")
@@ -829,7 +812,10 @@ pub(super) fn csharp_object_initializer_with_enums(
                 .iter()
                 .find(|definition| definition.name == type_name)
                 .and_then(|definition| definition.fields.iter().find(|field| &field.name == key))
-                .and_then(|field| render_typed_collection(val, &field.ty, ByteWire { type_defs, enums }))
+                .and_then(|field| {
+                    let marked = mark_docs_files(val, files, &field_pointer);
+                    render_typed_collection(&marked, &field.ty, ByteWire { type_defs, enums })
+                })
             {
                 collection
             } else if let Some(arr) = val.as_array() {

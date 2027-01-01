@@ -79,6 +79,29 @@ fn write_all(root: &Path, files: &[GeneratedFile]) {
     crate::cli::pipeline::write_scaffold_files_report(files, root, false).expect("write");
 }
 
+/// An `alef.toml` kept in a subdirectory of the core crate puts that crate outside the workspace
+/// root, where alef writes nothing.
+#[test]
+fn a_core_crate_above_the_workspace_root_receives_no_copy() {
+    let root = project(Some(MIT_TEXT));
+    let mut config = config_with(root.path(), "license = \"MIT\"");
+    config.sources = vec![PathBuf::from("../src/lib.rs")];
+
+    let files = mirror_files(&config, LANGUAGES, &[]).expect("mirrors");
+
+    assert!(!files.is_empty());
+    let escaping: Vec<_> = files
+        .iter()
+        .filter(|file| {
+            file.path
+                .components()
+                .any(|part| part == std::path::Component::ParentDir)
+        })
+        .map(|file| file.path.display().to_string())
+        .collect();
+    assert_eq!(escaping, Vec::<String>::new());
+}
+
 #[test]
 fn every_package_directory_receives_every_bundled_file() {
     let root = project(Some(MIT_TEXT));

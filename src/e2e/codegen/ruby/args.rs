@@ -1,6 +1,7 @@
 //! Ruby e2e argument/rendering helpers.
 
 use crate::core::config::ResolvedCrateConfig;
+use crate::e2e::codegen::literal_splice::{ArgStart, RUBY, mark_docs_files, splice};
 use crate::e2e::codegen::{resolve_field_with_config, resolve_urls_field_with_config};
 use crate::e2e::escape::ruby_string_literal;
 use heck::ToSnakeCase;
@@ -44,7 +45,14 @@ pub(super) fn build_args_and_setup(
     // to preserve positional correctness (e.g. extract_file(path, nil, config)).
     let mut skipped_optional_count: usize = 0;
 
-    for arg in args {
+    let mut starts: Vec<ArgStart> = Vec::new();
+
+    for (index, arg) in args.iter().enumerate() {
+        starts.push(ArgStart {
+            arg: index,
+            setup: setup_lines.len(),
+            part: parts.len(),
+        });
         if arg.arg_type == "mock_url" {
             // Flush any pending nil placeholders for skipped optionals before this positional arg.
             for _ in 0..skipped_optional_count {
@@ -284,17 +292,8 @@ pub(super) fn build_args_and_setup(
                         // Only emit as tagged-enum array if all elements are objects.
                         // Otherwise fall through to json_to_ruby for primitive arrays (e.g., String, Int).
                         if !arr.is_empty() && arr.iter().all(|item| item.is_object()) {
-                            let mock_base_var = if crate::e2e::codegen::value_contains_mock_url_placeholder(v) {
-                                let base_var = format!("{}_mock_base_url", arg.name);
-                                let env_key = crate::e2e::codegen::mock_url_env_key(fixture_id);
-                                setup_lines.push(format!(
-                                                "{base_var} = ENV.fetch('{env_key}', nil) || \"#{{ENV.fetch('MOCK_SERVER_URL')}}/fixtures/{fixture_id}\""
-                                            ));
-                                Some(base_var)
-                            } else {
-                                None
-                            };
-                            parts.push(emit_ruby_object_array_with_mock_base(v, mock_base_var.as_deref()));
+                            let marked = mark_docs_files(v, &fixture.docs_files_for_arg(&arg.field), "");
+                            parts.push(emit_ruby_object_array(&marked));
                             continue;
                         }
                     }
@@ -303,16 +302,6 @@ pub(super) fn build_args_and_setup(
                     let object_type = crate::e2e::codegen::recipe::json_object_constructor_type(arg, options_type, v);
                     if let (Some(opts_type), Some(obj)) = (object_type, v.as_object()) {
                         let docs_files = fixture.docs_files_for_arg(&arg.field);
-                        let mock_base_var = if crate::e2e::codegen::value_contains_mock_url_placeholder(v) {
-                            let base_var = format!("{}_mock_base_url", arg.name);
-                            let env_key = crate::e2e::codegen::mock_url_env_key(fixture_id);
-                            setup_lines.push(format!(
-                                "{base_var} = ENV.fetch('{env_key}', nil) || \"#{{ENV.fetch('MOCK_SERVER_URL')}}/fixtures/{fixture_id}\""
-                            ));
-                            Some(base_var)
-                        } else {
-                            None
-                        };
                         let kwargs: Vec<String> = obj
                             .iter()
                             .filter_map(|(k, vv)| {
@@ -329,10 +318,11 @@ pub(super) fn build_args_and_setup(
                                     }
                                 }
                                 let snake_key = k.to_snake_case();
+                                let marked = mark_docs_files(vv, &docs_files, &format!("/{k}"));
                                 let literal = if result_is_simple {
-                                    json_to_ruby(vv)
+                                    json_to_ruby(&marked)
                                 } else {
-                                    super::values::typed_field_value(vv, k, opts_type, type_defs, module_name)
+                                    super::values::typed_field_value(&marked, k, opts_type, type_defs, module_name)
                                 };
                                 let pointer = format!("/{k}");
                                 let rb_val = if let Some(file) = docs_files.iter().find(|file| file.field == pointer) {
@@ -343,19 +333,7 @@ pub(super) fn build_args_and_setup(
                                     .trim_end()
                                     .to_string()
                                 } else {
-                                    if let (Some(base_var), Some(raw)) = (mock_base_var.as_deref(), vv.as_str()) {
-                                        if raw.contains(crate::e2e::codegen::MOCK_URL_PLACEHOLDER) {
-                                            format!(
-                                                "{}.gsub('{}', {base_var})",
-                                                literal,
-                                                crate::e2e::codegen::MOCK_URL_PLACEHOLDER
-                                            )
-                                        } else {
-                                            literal
-                                        }
-                                    } else {
-                                        literal
-                                    }
+                                    literal
                                 };
                                 Some(format!("{snake_key}: {rb_val}"))
                             })
@@ -376,41 +354,28 @@ pub(super) fn build_args_and_setup(
                         continue;
                     }
                 }
-                parts.push(json_to_ruby(v));
+                let marked = mark_docs_files(v, &fixture.docs_files_for_arg(&arg.field), "");
+                parts.push(json_to_ruby(&marked));
             }
         }
     }
 
+    let mut texts: Vec<&mut String> = parts.iter_mut().collect();
+    splice(&RUBY, fixture, args, &starts, &mut setup_lines, &mut texts, |_| true);
+
     (setup_lines, parts.join(", "), teardown_lines)
 }
 
-/// Emit Ruby object-array fixture values and optionally replace `$mock_url`.
-pub(super) fn emit_ruby_object_array_with_mock_base(arr: &serde_json::Value, mock_base_var: Option<&str>) -> String {
-    if let Some(items) = arr.as_array() {
-        let item_strs: Vec<String> = items
-            .iter()
-            .filter_map(|item| {
-                item.as_object().map(|obj| {
-                    let object_value = serde_json::Value::Object(obj.clone());
-                    if let Some(base_var) = mock_base_var
-                        && crate::e2e::codegen::value_contains_mock_url_placeholder(&object_value)
-                    {
-                        let json_str = serde_json::to_string(&object_value).unwrap_or_else(|_| "{}".to_string());
-                        format!(
-                            "JSON.parse({}.gsub('{}', {base_var}))",
-                            ruby_string_literal(&json_str),
-                            crate::e2e::codegen::MOCK_URL_PLACEHOLDER
-                        )
-                    } else {
-                        json_to_ruby(&object_value)
-                    }
-                })
-            })
-            .collect();
-        format!("[{}]", item_strs.join(", "))
-    } else {
-        "[]".to_string()
-    }
+/// Emit Ruby object-array fixture values.
+pub(super) fn emit_ruby_object_array(arr: &serde_json::Value) -> String {
+    let items: Vec<String> = arr
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter(|item| item.is_object())
+        .map(json_to_ruby)
+        .collect();
+    format!("[{}]", items.join(", "))
 }
 
 #[cfg(test)]

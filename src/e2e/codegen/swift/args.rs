@@ -1,6 +1,7 @@
 use crate::core::config::ResolvedCrateConfig;
 use crate::core::ir::{EnumDef, TypeRef};
 use crate::e2e::codegen::call_ir::TargetParams;
+use crate::e2e::codegen::literal_splice::{ArgOutput, SWIFT, splice_mock_urls};
 use crate::e2e::fixture::Fixture;
 use heck::ToLowerCamelCase;
 
@@ -122,9 +123,10 @@ pub(super) fn build_args_and_setup(
             if has_config {
                 if let Some(from_json_fn) = handle_config_fn {
                     let json_str = serde_json::to_string(config_val.unwrap()).unwrap_or_default();
-                    let escaped = escape_swift(&json_str);
+                    let literal = format!("\"{}\"", escape_swift(&json_str));
+                    let json_expr = with_mock_url(literal, arg, fixture, &mut setup_lines);
                     let config_var = format!("{}Config", arg.name.to_lower_camel_case());
-                    setup_lines.push(format!("let {config_var} = try {from_json_fn}(\"{escaped}\")"));
+                    setup_lines.push(format!("let {config_var} = try {from_json_fn}({json_expr})"));
                     setup_lines.push(format!("let {var_name} = try createEngine(config: {config_var})"));
                 } else {
                     setup_lines.push(format!("let {var_name} = try createEngine(config: nil)"));
@@ -252,6 +254,7 @@ pub(super) fn build_args_and_setup(
             };
             let docs_files = fixture.docs_files_for_arg(&arg.field);
             let json_expr = docs_json_expression(&json_str, &arg.name, &docs_files, &mut setup_lines);
+            let json_expr = with_mock_url(json_expr, arg, fixture, &mut setup_lines);
 
             // Detect if config arg is unnamed (index `idx` in unnamed_arg_indices).
             // E2e wrappers keep config unnamed and receive JSON strings.
@@ -338,19 +341,32 @@ pub(super) fn build_args_and_setup(
                         };
 
                         let mut item_vars = Vec::new();
+                        let docs_files = fixture.docs_files_for_arg(&arg.field);
                         for (i, json_str) in json_strs.iter().enumerate() {
-                            let escaped = escape_swift(json_str);
                             let item_var = format!("_item_{var_name}_{i}");
-                            let json_expr = if let Some(base_var) = mock_base_var.as_deref()
+                            let prefix = format!("/{i}");
+                            let item_files: Vec<_> = docs_files
+                                .iter()
+                                .filter_map(|file| {
+                                    let field = file.field.strip_prefix(&prefix)?;
+                                    (field.is_empty() || field.starts_with('/')).then(|| {
+                                        crate::e2e::fixture::FixtureDocsFileInput {
+                                            field: field.to_string(),
+                                            path: file.path.clone(),
+                                        }
+                                    })
+                                })
+                                .collect();
+                            let mut json_expr =
+                                docs_json_expression(json_str, &item_var, &item_files, &mut setup_lines);
+                            if let Some(base_var) = mock_base_var.as_deref()
                                 && json_str.contains(crate::e2e::codegen::MOCK_URL_PLACEHOLDER)
                             {
-                                format!(
-                                    "\"{escaped}\".replacingOccurrences(of: \"{}\", with: {base_var})",
+                                json_expr = format!(
+                                    "{json_expr}.replacingOccurrences(of: \"{}\", with: {base_var})",
                                     crate::e2e::codegen::MOCK_URL_PLACEHOLDER
-                                )
-                            } else {
-                                format!("\"{escaped}\"")
-                            };
+                                );
+                            }
                             // Call the wrapper-module's `{type}FromJson` helper rather than the
                             // raw `RustBridge` one so the resulting element is the
                             // wrapper-module's `PageAction` (etc.), matching the type the
@@ -438,6 +454,7 @@ pub(super) fn build_args_and_setup(
             };
             let docs_files = fixture.docs_files_for_arg(&arg.field);
             let json_expr = docs_json_expression(&json_str, &arg.name, &docs_files, &mut setup_lines);
+            let json_expr = with_mock_url(json_expr, arg, fixture, &mut setup_lines);
             let var_name = format!("_{}", arg.name.to_lower_camel_case());
             if let Some(handle_expr) = visitor_handle_expr {
                 // Use the visitor-aware helper: `{typeCamelCase}FromJsonWithVisitor(json, handle)`.
@@ -576,6 +593,23 @@ fn ir_typed_swift_expression(
     Some(format!("{declared}.{case_name}"))
 }
 
+/// `expression` with the mock server's address in place of its placeholder.
+fn with_mock_url(
+    mut expression: String,
+    arg: &crate::e2e::config::ArgMapping,
+    fixture: &crate::e2e::fixture::Fixture,
+    setup_lines: &mut Vec<String>,
+) -> String {
+    let setup = setup_lines.len()..setup_lines.len();
+    let output = ArgOutput {
+        setup_lines,
+        setup,
+        parts: &mut [&mut expression],
+    };
+    splice_mock_urls(&SWIFT, fixture, arg, output);
+    expression
+}
+
 fn docs_json_expression(
     json: &str,
     variable: &str,
@@ -613,7 +647,7 @@ fn docs_json_expression(
             .to_string(),
         );
         replacements.push_str(&format!(
-            ".replacingOccurrences(of: \"\\\\\\\"{marker}\\\\\\\"\", with: {variable}File{index}Json)"
+            ".replacingOccurrences(of: \"\\\"{marker}\\\"\", with: {variable}File{index}Json)"
         ));
     }
     format!(
@@ -645,8 +679,11 @@ mod tests {
             "let requestFile0 = try Data(contentsOf: URL(fileURLWithPath: \"document.pdf\"))"
         );
         assert!(setup[1].contains("requestFile0.map(String.init)"));
-        assert!(expression.contains("replacingOccurrences"), "{expression}");
-        assert!(expression.contains("requestFile0Json"), "{expression}");
+        // The needle is the marker with its JSON quotes, as the literal holds them at run time.
+        assert_eq!(
+            expression,
+            r#""{\"content\":\"__ALEF_DOC_FILE_0__\"}".replacingOccurrences(of: "\"__ALEF_DOC_FILE_0__\"", with: requestFile0Json)"#
+        );
     }
 
     // --- typed-argument lowering (alef #227) --------------------------------------------------

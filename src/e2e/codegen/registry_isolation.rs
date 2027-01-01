@@ -58,6 +58,17 @@ fn open_with(rendered: &str, signature: &str, guard: &str) -> String {
     format!("{}{guard}{}", &rendered[..body], &rendered[body..])
 }
 
+/// Make a PHPUnit test re-run itself alone in a child PHPUnit process. PHPUnit's own process
+/// isolation does not pass the `-d extension=` flag of the generated runner on to its child, so the
+/// runner exports its flags in `ALEF_PHP_CONFIG_ARGS`.
+pub(crate) fn isolate_php_test(rendered: &str) -> String {
+    let guard = crate::e2e::template_env::render(
+        "php/isolated_test_guard.php.jinja",
+        crate::alef_context! { variable => ISOLATED_TEST_ENV },
+    );
+    open_with(rendered, "public function test_", &guard)
+}
+
 /// Make a Go test re-run itself alone in a child copy of the test binary.
 pub(crate) fn isolate_go_test(rendered: &str) -> String {
     let guard = format!(

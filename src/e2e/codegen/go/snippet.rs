@@ -272,6 +272,9 @@ pub(super) fn render_in_session(
     if joined_setup.contains("os.") || joined_declarations.contains("os.") {
         standard_imports.insert("os");
     }
+    if joined_setup.contains("base64.") {
+        standard_imports.insert("encoding/base64");
+    }
     if joined_setup.contains("json.") {
         standard_imports.insert("encoding/json");
     }

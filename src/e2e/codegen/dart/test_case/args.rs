@@ -11,6 +11,7 @@ use crate::codegen::naming::underscore_camel_case;
 use crate::core::config::ResolvedCrateConfig;
 use crate::core::ir::{EnumDef, TypeRef};
 use crate::e2e::codegen::call_ir::TargetParams;
+use crate::e2e::codegen::literal_splice::{ArgStart, DART, mark_docs_files, splice};
 use crate::e2e::codegen::recipe::ResolvedE2eCallRecipe;
 use crate::e2e::codegen::scalar_element::{ScalarElement, scalar_element};
 use crate::e2e::config::ArgMapping;
@@ -44,7 +45,14 @@ pub(super) struct DartArgContext<'a> {
 /// Build the argument list and setup statements for one fixture's call, mutating `setup_lines`
 /// and `args` in place -- identical to the loop this replaces in `render_test_case`. ~keep
 pub(super) fn build_args_and_setup(setup_lines: &mut Vec<String>, args: &mut Vec<String>, ctx: &DartArgContext<'_>) {
+    let mut starts: Vec<ArgStart> = Vec::new();
+
     for (arg_index, arg_def) in ctx.call_recipe.args.iter().enumerate() {
+        starts.push(ArgStart {
+            arg: arg_index,
+            setup: setup_lines.len(),
+            part: args.len(),
+        });
         match arg_def.arg_type.as_str() {
             "mock_url" => {
                 render_mock_url_arg(setup_lines, args, arg_def, ctx);
@@ -77,7 +85,23 @@ pub(super) fn build_args_and_setup(setup_lines: &mut Vec<String>, args: &mut Vec
         }
     }
 
+    let mut texts: Vec<&mut String> = args.iter_mut().collect();
+    splice(
+        &DART,
+        ctx.fixture,
+        ctx.call_recipe.args,
+        &starts,
+        setup_lines,
+        &mut texts,
+        |_| true,
+    );
     args.sort_by_key(|arg| is_dart_named_arg(arg));
+}
+
+/// The JSON text of an argument, with its file fields marked for [`splice`].
+fn json_text(ctx: &DartArgContext<'_>, arg_def: &ArgMapping, value: &serde_json::Value) -> String {
+    let marked = mark_docs_files(value, &ctx.fixture.docs_files_for_arg(&arg_def.field), "");
+    serde_json::to_string(&marked).unwrap_or_default()
 }
 
 fn is_dart_named_arg(arg: &str) -> bool {
@@ -149,7 +173,7 @@ fn render_handle_arg(
     if config_value.is_null() || config_value.is_object() && config_value.as_object().is_some_and(|o| o.is_empty()) {
         setup_lines.push(format!("final {name} = await {bridge_class}.{create_fn}();"));
     } else {
-        let json_str = serde_json::to_string(&config_value).unwrap_or_default();
+        let json_str = json_text(ctx, arg_def, &config_value);
         let config_var = format!("{name}Config");
         // Derive the createFromJson function name from the config TYPE, not the handle name.
         // E.g., for ExtractionConfig → "createExtractionConfigFromJson",
@@ -505,7 +529,7 @@ fn render_json_object_with_element_type(
     if arg_value.is_object() {
         render_json_object_element_object(setup_lines, args, arg_def, arg_index, elem_type, arg_value, ctx);
     } else if elem_type == "String" && arg_value.is_array() {
-        render_json_object_string_array(setup_lines, args, arg_def, arg_value, ctx);
+        render_json_object_string_array(args, arg_def, arg_value, ctx);
     } else if let Some(items) = arg_value.as_array() {
         match scalar_element(elem_type) {
             Some(element) if element != ScalarElement::String => {
@@ -530,24 +554,11 @@ fn render_json_object_element_object(
     arg_value: &serde_json::Value,
     ctx: &DartArgContext<'_>,
 ) {
-    let fixture = ctx.fixture;
-    let json_str = serde_json::to_string(&arg_value).unwrap_or_default();
+    let json_str = json_text(ctx, arg_def, arg_value);
     let escaped_json = escape_dart(&json_str);
     let var_name = underscore_camel_case(&arg_def.name);
     let dart_fn = type_name_to_create_from_json_dart(elem_type);
-    let json_source = if crate::e2e::codegen::value_contains_mock_url_placeholder(arg_value) {
-        setup_lines.push(format!(
-            "final {var_name}MockBaseUrl = _fixtureUrl(\"{}\");",
-            fixture.id
-        ));
-        setup_lines.push(format!(
-            "final {var_name}Json = '{escaped_json}'.replaceAll(r'{}', {var_name}MockBaseUrl);",
-            crate::e2e::codegen::MOCK_URL_PLACEHOLDER
-        ));
-        format!("{var_name}Json")
-    } else {
-        format!("'{escaped_json}'")
-    };
+    let json_source = format!("'{escaped_json}'");
     setup_lines.push(format!("final {var_name} = await {dart_fn}(json: {json_source});"));
     // The wrapper's shape follows the declared parameter name, which the fixture's need not be.
     let param_name = ctx
@@ -565,40 +576,19 @@ fn render_json_object_element_object(
 }
 
 fn render_json_object_string_array(
-    setup_lines: &mut Vec<String>,
     args: &mut Vec<String>,
     arg_def: &ArgMapping,
     arg_value: &serde_json::Value,
     ctx: &DartArgContext<'_>,
 ) {
-    let fixture = ctx.fixture;
     // Scalar string array. Direct FRB bridge calls require named parameters.
     // Facades can declare these as required positional.
-    let mock_base_var = if crate::e2e::codegen::value_contains_mock_url_placeholder(arg_value) {
-        let var_name = format!("{}MockBaseUrl", arg_def.name);
-        setup_lines.push(format!("final {var_name} = _fixtureUrl(\"{}\");", fixture.id));
-        Some(var_name)
-    } else {
-        None
-    };
     let items: Vec<String> = arg_value
         .as_array()
-        .unwrap()
-        .iter()
+        .into_iter()
+        .flatten()
         .filter_map(|v| v.as_str())
-        .map(|s| {
-            if let Some(base_var) = mock_base_var.as_deref()
-                && s.contains(crate::e2e::codegen::MOCK_URL_PLACEHOLDER)
-            {
-                format!(
-                    "'{}'.replaceAll(r'{}', {base_var})",
-                    escape_dart(s),
-                    crate::e2e::codegen::MOCK_URL_PLACEHOLDER
-                )
-            } else {
-                format!("'{}'", escape_dart(s))
-            }
-        })
+        .map(|s| format!("'{}'", escape_dart(s)))
         .collect();
     let list_literal = format!("<String>[{}]", items.join(", "));
     if ctx.is_frb_bridge_call {
@@ -617,24 +607,11 @@ fn render_json_object_typed_array(
     arg_value: &serde_json::Value,
     ctx: &DartArgContext<'_>,
 ) {
-    let fixture = ctx.fixture;
     // Generic typed array (for example `items: [BatchBytesItem]`). Decode via jsonDecode at
     // test-run time and convert to typed instances.
-    let json_str = serde_json::to_string(&arg_value).unwrap_or_default();
+    let json_str = json_text(ctx, arg_def, arg_value);
     let var_name = arg_def.name.clone();
-    let json_source = if crate::e2e::codegen::value_contains_mock_url_placeholder(arg_value) {
-        setup_lines.push(format!(
-            "final {var_name}MockBaseUrl = _fixtureUrl(\"{}\");",
-            fixture.id
-        ));
-        setup_lines.push(format!(
-            "final {var_name}Json = r'{json_str}'.replaceAll(r'{}', {var_name}MockBaseUrl);",
-            crate::e2e::codegen::MOCK_URL_PLACEHOLDER
-        ));
-        format!("{var_name}Json")
-    } else {
-        format!("r'{json_str}'")
-    };
+    let json_source = format!("r'{json_str}'");
     // FRB-generated `create<ElementType>FromJson(json:)` factory
     // takes a JSON string per item. Map each map to its typed
     // instance and await the futures together so the typed list
@@ -690,7 +667,7 @@ fn render_json_object_from_json_options(
             args.push(format!("req: {var_name}"));
             return;
         }
-        let json_str = serde_json::to_string(&arg_value).unwrap_or_default();
+        let json_str = json_text(ctx, arg_def, arg_value);
         // Escape for Dart single-quoted string literal (handles embedded quotes,
         // backslashes, and interpolation markers).
         let escaped_json = escape_dart(&json_str);
@@ -768,7 +745,7 @@ fn render_config_arg_object_nonempty(
         .or(arg_def.element_type.as_deref())
         .or(ctx.options_type)
         .unwrap_or(&arg_def.name);
-    let json_str = serde_json::to_string(&arg_value).unwrap_or_default();
+    let json_str = json_text(ctx, arg_def, arg_value);
     let escaped_json = escape_dart(&json_str);
     let var_name = underscore_camel_case(&arg_def.name);
     let dart_fn = type_name_to_create_from_json_dart(opts_type);
@@ -859,7 +836,7 @@ fn render_json_object_generic_array(
 ) {
     // Generic JSON array (e.g. batch_urls: ["/page1", "/page2"]).
     // Decode via jsonDecode and cast to List<String> at test-run time.
-    let json_str = serde_json::to_string(&arg_value).unwrap_or_default();
+    let json_str = json_text(ctx, arg_def, arg_value);
     let var_name = arg_def.name.clone();
     setup_lines.push(format!(
         "final {var_name} = (jsonDecode(r'{json_str}') as List<dynamic>).cast<String>();"
@@ -901,7 +878,7 @@ fn render_json_object_generic_object(
             .json_object_constructor_type(arg_def, arg_value)
             .or(ctx.options_type)
     {
-        let json_str = serde_json::to_string(&arg_value).unwrap_or_default();
+        let json_str = json_text(ctx, arg_def, arg_value);
         let escaped_json = escape_dart(&json_str);
         let dart_param_name = underscore_camel_case(&arg_def.name);
         let var_name = underscore_camel_case(&arg_def.name);
