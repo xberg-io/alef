@@ -14,6 +14,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - C# visitor callbacks that throw no longer continue silently: the first exception is rethrown by the call the visitor
   was passed to, as in Java (#1587).
 - C# `*Stream` methods throw when a stream fails, instead of ending it as if it were complete (#1591).
+- Elixir modules for flat data enums declare the struct the NIF returns, and document the discriminator as a string
+  instead of an atom (#1588).
 
 ### Fixed
 

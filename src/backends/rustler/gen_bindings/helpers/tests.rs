@@ -163,13 +163,13 @@ fn should_key_a_flat_data_enum_variants_typespec_by_its_snake_cased_variant_name
     let result = gen_elixir_enum_module(&format_enum, "SampleCrate");
 
     assert!(
-        result.contains("@type pdf :: %{type: :pdf, pdf: map()}"),
+        result.contains("@type pdf :: %__MODULE__{type: String.t(), pdf: map()}"),
         "should key the Pdf variant's payload as `pdf`, the real NifStruct field, not a \
          payload-type-derived name; got:\n{result}"
     );
 
     assert!(
-        result.contains("@type docx :: %{type: :docx, docx: map()}"),
+        result.contains("@type docx :: %__MODULE__{type: String.t(), docx: map()}"),
         "should key the Docx variant's payload as `docx`, the real NifStruct field, not a \
          payload-type-derived name; got:\n{result}"
     );
@@ -567,7 +567,7 @@ fn gen_elixir_enum_module_flat_data_enum_exposes_wire_value_and_string_chars() {
     );
 }
 
-/// The `@type` alias documents the flat-struct shape as `%{DISCRIMINATOR: variant_atom, ...}`,
+/// The `@type` alias documents the flat-struct shape as `%__MODULE__{DISCRIMINATOR: String.t(), ...}`,
 /// and `wire_value/1`'s map clause reads `Map.fetch!(value, :DISCRIMINATOR)` off the exact same
 /// real runtime term. Both descriptions must name the same key -- extracted here from the
 /// rendered output rather than pinned as two independent hard-coded literals, so a future
@@ -604,7 +604,7 @@ fn gen_elixir_enum_module_flat_data_enum_typespec_and_wire_value_discriminator_a
 
     let result = gen_elixir_enum_module(&def, "SampleCrate");
 
-    let typespec_discriminator = extract_discriminator(&result, "@type pdf :: %{", ':');
+    let typespec_discriminator = extract_discriminator(&result, "@type pdf :: %__MODULE__{", ':');
     let wire_value_discriminator = extract_discriminator(&result, "Map.fetch!(value, :", ')');
 
     assert_eq!(
