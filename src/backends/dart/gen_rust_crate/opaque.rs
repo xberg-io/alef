@@ -395,6 +395,8 @@ fn emit_static_opaque_method_body(
                     if types_needing_from_conversion.contains(mirror_name.as_str()) {
                         if p.optional {
                             format!("{param_name}.map({core_ty}::from)")
+                        } else if p.is_mut {
+                            format!("&mut {core_ty}::from({param_name})")
                         } else if p.is_ref {
                             format!("&{core_ty}::from({param_name})")
                         } else {
@@ -414,11 +416,7 @@ fn emit_static_opaque_method_body(
                     if let TypeRef::Named(mirror_name) = inner.as_ref() {
                         let core_ty = resolve_type_path(mirror_name, source_crate_name, type_paths);
                         if types_needing_from_conversion.contains(mirror_name.as_str()) {
-                            if p.optional {
-                                format!("{param_name}.map(|v| v.into_iter().map({core_ty}::from).collect())")
-                            } else {
-                                format!("{param_name}.into_iter().map({core_ty}::from).collect()")
-                            }
+                            bridge_fn::converted_vec_argument(param_name, &core_ty, p)
                         } else {
                             if p.optional {
                                 format!("{param_name}.map(|v| unsafe {{ ::std::mem::transmute::<Vec<{mirror_name}>, Vec<{core_ty}>>(v) }})")
@@ -610,13 +608,7 @@ fn emit_opaque_method_body(
                     if let TypeRef::Named(mirror_name) = inner.as_ref() {
                         let core_ty = resolve_type_path(mirror_name, source_crate_name, type_paths);
                         if types_needing_from_conversion.contains(mirror_name.as_str()) {
-                            if p.optional {
-                                format!("{param_name}.map(|v| v.into_iter().map({core_ty}::from).collect::<Vec<_>>())")
-                            } else if p.is_ref {
-                                format!("&{param_name}.iter().map(|x| {core_ty}::from(x.clone())).collect::<Vec<_>>()")
-                            } else {
-                                format!("{param_name}.into_iter().map({core_ty}::from).collect::<Vec<_>>()")
-                            }
+                            bridge_fn::converted_vec_argument(param_name, &core_ty, p)
                         } else {
                             if p.optional {
                                 format!("{param_name}.map(|v| unsafe {{ ::std::mem::transmute::<Vec<{mirror_name}>, Vec<{core_ty}>>(v) }})")

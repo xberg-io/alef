@@ -460,11 +460,7 @@ fn dart_call_arg_with_mirror_transmute(
     {
         let core_ty = resolve_core_type(type_name, source_crate_name, type_paths);
         if types_needing_from_conversion.contains(type_name.as_str()) {
-            if p.optional {
-                return format!("{name}.map(|v| v.into_iter().map({core_ty}::from).collect::<Vec<_>>())");
-            }
-            let collected = format!("{name}.into_iter().map({core_ty}::from).collect::<Vec<_>>()");
-            return if p.is_ref { format!("&{collected}") } else { collected };
+            return converted_vec_argument(name, &core_ty, p);
         }
         if p.optional {
             return format!(
@@ -560,6 +556,22 @@ fn resolve_core_type(
         Some(path) => path.clone(),
         None => format!("{source_crate_name}::{type_name}"),
     }
+}
+
+/// Convert a list of mirror values into the core values. The mirrors derive no `Clone`, so the
+/// list is consumed, also when the core function only borrows it.
+pub(super) fn converted_vec_argument(name: &str, core_ty: &str, p: &ParamDef) -> String {
+    if p.optional {
+        return format!("{name}.map(|v| v.into_iter().map({core_ty}::from).collect::<Vec<_>>())");
+    }
+    let borrow = if p.is_mut {
+        "&mut "
+    } else if p.is_ref {
+        "&"
+    } else {
+        ""
+    };
+    format!("{borrow}{name}.into_iter().map({core_ty}::from).collect::<Vec<_>>()")
 }
 
 /// Emit a From-based conversion for a single Named parameter going INTO the core fn.

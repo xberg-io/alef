@@ -70,6 +70,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Node: a defaultable DTO parameter that follows an optional one compiles.
 - Dart: the wrapper crate compiles without the feature of a feature-gated enum variant; such an enum is now
   converted field by field instead of transmuted (#1444).
+- Dart: functions and opaque methods taking `&[T]` or `&mut [T]` of an enum or struct that is converted rather
+  than transmuted compile; mirrors derive no `Clone`, so the list is consumed.
 - Node: a crate with both a plugin bridge and a visitor bridge no longer imports the same names twice (#1501).
 - Elixir: a unit enum can be a map key, a visitor bridge compiles on a function that cannot fail, and an options
   type without serde is read through its generated mirror.
