@@ -7,6 +7,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- **Breaking** (PHP): `from_json` decodes through the Rust type, so omitted and supplied fields mean what they
+  mean in Rust, including `#[serde(default)]` values, flattened fields and tagged enums. It rejects a missing
+  required field and other values the Rust type rejects. camelCase keys and a `Duration` as integer milliseconds are
+  still accepted. Structs holding an opaque or sanitized field keep the previous decoding (#1540).
+- Elixir sources go to the scaffolded `native/<app_name>_nif` crate also when `languages` does not list Elixir
+  (#1530).
+- PHP: a unit enum's variant-name arms no longer fail clippy with `unneeded_struct_pattern` (#1567).
+- Ruby: maps with a unit enum key and path or JSON values, and `String`-keyed maps of paths, compile (#1550).
+- Ruby: a free function borrowing an opaque type that implements `Default` compiles (#1551).
+- Ruby: a method or function returning a reference while it locks a handle compiles, as does a fallible method
+  returning a reference (#1552).
+
 ## [1.6.0] - 2027-01-01
 
 ### Added
