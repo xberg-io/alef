@@ -40,6 +40,11 @@ function = "inspect"
 module = "sample"
 args = [{ name = "limit", field = "input.limit", type = "u32", optional = true }]
 
+[crates.e2e.calls.extract_file]
+function = "extract_file"
+module = "sample"
+args = [{ name = "label", field = "input.label", type = "string" }]
+
 [crates.e2e.calls.classify]
 function = "classify"
 module = "sample"
@@ -153,4 +158,28 @@ fn a_dart_file_imports_what_its_file_reads_need() {
     assert!(dart.contains("jsonEncode(File("), "{dart}");
     assert!(dart.contains("import 'dart:convert';"), "{dart}");
     assert!(dart.contains("import 'dart:io';"), "{dart}");
+}
+
+#[test]
+fn a_package_name_inside_a_string_or_a_longer_name_imports_nothing() {
+    let fixture = |call: &str, input: serde_json::Value| {
+        json!({ "id": "quoted", "description": "quoted", "category": "files", "call": call,
+                "input": input, "assertions": [{ "type": "not_error" }] })
+    };
+
+    let go = [fixture(
+        "extract_file",
+        json!({ "label": "see base64. os. strings. context." }),
+    )];
+    let go = generate(&generators::go::GoCodegen, &go, "sample_test.go");
+    assert!(go.contains("see base64. os. strings. context."), "{go}");
+    for import in ["encoding/base64", "\"os\"", "\"strings\"", "\"context\""] {
+        assert!(!go.contains(import), "{import}: {go}");
+    }
+
+    let dart = [fixture("extract_file", json!({ "label": "File( jsonEncode(" }))];
+    let dart = generate(&generators::dart::DartE2eCodegen, &dart, "sample_test.dart");
+    assert!(dart.contains("extractFile("), "{dart}");
+    assert!(!dart.contains("import 'dart:io';"), "{dart}");
+    assert!(!dart.contains("import 'dart:convert';"), "{dart}");
 }
