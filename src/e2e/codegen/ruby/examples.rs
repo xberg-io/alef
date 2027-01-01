@@ -52,53 +52,17 @@ pub(super) fn render_chat_stream_example(
         type_defs,
     );
 
-    // Emit setup calls (e.g., register_reranker_backend before calling rerank).
-    for setup_call in &fixture.setup {
-        let setup_call_config = e2e_config.resolve_call_for_fixture(
-            Some(&setup_call.call),
-            &fixture.id,
-            &fixture.resolved_category(),
-            &fixture.tags,
-            &setup_call.input,
-        );
-        // Setup calls are overwhelmingly trait-bridge registry operations
-        // (`register_reranker_backend`), which is precisely the shape that carries an empty
-        // base `function` and names itself only per language. Reading the base directly here
-        // rendered `client.()` — invalid Ruby. Nothing has been pushed yet at this point, so
-        // a call that names no Ruby symbol drops out whole rather than emitting a fragment. ~keep
-        let Some(setup_fn) = setup_call_config.effective_function("ruby") else {
-            continue;
-        };
-        let setup_args = &setup_call_config.args;
-        let (setup_setup_lines, setup_args_str, setup_teardown_lines) = build_args_and_setup(
-            &setup_call.input,
-            setup_args,
-            call_receiver,
-            module_name,
-            None,
-            enum_fields,
-            false,
-            fixture,
-            None,
-            config,
-            type_defs,
-        );
-
-        for line in setup_setup_lines {
-            setup_lines.push(line);
-        }
-
-        let setup_call_expr = if setup_args_str.is_empty() {
-            format!("{}.{}()", call_receiver, setup_fn)
-        } else {
-            format!("{}.{}({})", call_receiver, setup_fn, setup_args_str)
-        };
-        setup_lines.push(setup_call_expr);
-
-        for line in setup_teardown_lines {
-            teardown_lines.push(line);
-        }
-    }
+    super::setup_calls::push(
+        fixture,
+        e2e_config,
+        call_receiver,
+        module_name,
+        enum_fields,
+        config,
+        type_defs,
+        &mut setup_lines,
+        &mut teardown_lines,
+    );
 
     let mut final_args = args_str;
     if !extra_args.is_empty() {
@@ -423,6 +387,21 @@ pub(super) fn render_example(
         type_defs,
     );
 
+    // ~keep Kept apart from `setup_lines`, which an error example runs inside `expect { }`: a
+    // failing `setup` call must fail the example, not satisfy it.
+    let mut setup_call_lines = Vec::new();
+    super::setup_calls::push(
+        fixture,
+        e2e_config,
+        call_receiver,
+        module_name,
+        enum_fields,
+        config,
+        type_defs,
+        &mut setup_call_lines,
+        &mut teardown_lines,
+    );
+
     // Build visitor if present and add to setup
     let mut visitor_arg = String::new();
     if let Some(visitor_spec) = &fixture.visitor {
@@ -557,6 +536,7 @@ pub(super) fn render_example(
             expects_error => expects_error,
             raise_error_clause => raise_error_clause,
             error_path_assertions => error_path_assertions,
+            setup_call_lines => setup_call_lines,
             setup_lines => setup_lines,
             call_expr => call_expr,
             result_var => result_var,

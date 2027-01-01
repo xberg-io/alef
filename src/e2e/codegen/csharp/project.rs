@@ -33,7 +33,7 @@ pub(super) fn assembly_has_registry_mutating_fixture(
         .filter(|f| fixture_has_callable(f, e2e_config))
         .any(|f| {
             std::iter::once(f.clone())
-                .chain(f.follow_up_fixtures())
+                .chain(f.sequence_fixtures())
                 .any(|call| crate::e2e::codegen::recipe::trait_bridge_function_identity(config, &call).is_some())
         })
 }

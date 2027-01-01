@@ -64,6 +64,7 @@ fn render(class: &str) -> String {
         &[],
         &[],
         &[],
+        &[],
     )
     .expect("kotlin_android smoke test file renders")
 }

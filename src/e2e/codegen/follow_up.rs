@@ -22,16 +22,25 @@ thread_local! {
 pub(crate) fn every_call<'a>(fixtures: impl IntoIterator<Item = &'a Fixture>) -> Vec<Fixture> {
     fixtures
         .into_iter()
-        .flat_map(|fixture| std::iter::once(fixture.clone()).chain(fixture.follow_up_fixtures()))
+        .flat_map(|fixture| std::iter::once(fixture.clone()).chain(fixture.sequence_fixtures()))
         .collect()
 }
 
 /// Render every step of `fixture`; `render` receives the step's 1-based position. Call this
 /// before rendering the main test, which collects the teardown the steps deferred.
-pub(crate) fn render_steps(fixture: &Fixture, mut render: impl FnMut(&Fixture, usize) -> String) -> Vec<String> {
+pub(crate) fn render_steps(fixture: &Fixture, render: impl FnMut(&Fixture, usize) -> String) -> Vec<String> {
+    render_each(fixture.follow_up_fixtures(), render)
+}
+
+/// [`render_steps`] for the generators that render `setup` and `cleanup` as steps too: the
+/// positions run over `setup`, then `follow_up`, then `cleanup`.
+pub(crate) fn render_sequence(fixture: &Fixture, render: impl FnMut(&Fixture, usize) -> String) -> Vec<String> {
+    render_each(fixture.sequence_fixtures(), render)
+}
+
+fn render_each(steps: impl Iterator<Item = Fixture>, mut render: impl FnMut(&Fixture, usize) -> String) -> Vec<String> {
     DEFERRED_TEARDOWN.with(|deferred| deferred.borrow_mut().clear());
-    fixture
-        .follow_up_fixtures()
+    steps
         .enumerate()
         .map(|(index, step)| {
             IN_STEP.set(true);
@@ -114,7 +123,7 @@ pub(crate) fn exclusion(fixture: &Fixture, language: &str, e2e_config: &E2eConfi
 
 /// `fixture` and its follow-up calls: what per-file analysis (imports, setup files) has to read.
 pub(crate) fn with_follow_up_steps(fixture: &Fixture) -> impl Iterator<Item = Fixture> + '_ {
-    std::iter::once(fixture.clone()).chain(fixture.follow_up_fixtures())
+    std::iter::once(fixture.clone()).chain(fixture.sequence_fixtures())
 }
 
 /// Whether the main call or any follow-up call asserts something.

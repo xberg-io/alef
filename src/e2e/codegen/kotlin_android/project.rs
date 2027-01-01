@@ -93,6 +93,7 @@ pub(super) fn generate(
     type_defs: &[crate::core::ir::TypeDef],
     enums: &[crate::core::ir::EnumDef],
     functions: &[crate::core::ir::FunctionDef],
+    errors: &[crate::core::ir::ErrorDef],
 ) -> Result<Vec<GeneratedFile>> {
     let lang = "kotlin_android";
     let output_base = PathBuf::from(e2e_config.effective_output()).join(lang);
@@ -376,6 +377,7 @@ pub(super) fn generate(
             type_defs,
             enums,
             functions,
+            errors,
         )?;
         files.push(GeneratedFile {
             path: test_base.join(&class_file_name),
@@ -446,7 +448,7 @@ features = ["serde"]
             fixtures: vec![fixture],
         }];
 
-        let files = generate(&groups, &e2e_config, &config, &[], &[], &functions).expect("generation succeeds");
+        let files = generate(&groups, &e2e_config, &config, &[], &[], &functions, &[]).expect("generation succeeds");
 
         for file in &files {
             assert!(
@@ -502,7 +504,7 @@ features = ["serde"]
             fixtures: vec![fixture],
         }];
 
-        let files = generate(&groups, &e2e_config, &config, &[], &[], &functions).expect("generation succeeds");
+        let files = generate(&groups, &e2e_config, &config, &[], &[], &functions, &[]).expect("generation succeeds");
 
         assert!(
             files.iter().any(|f| f.content.contains("manifestLanguages(")),
@@ -543,7 +545,7 @@ features = ["serde"]
             fixtures: vec![fixture],
         }];
 
-        let files = generate(&groups, &e2e_config, &config, &[], &[], &functions).expect("generation succeeds");
+        let files = generate(&groups, &e2e_config, &config, &[], &[], &functions, &[]).expect("generation succeeds");
 
         assert!(!files.iter().any(|file| file.content.contains("manifestLanguages(")));
         assert!(files.iter().any(
@@ -563,7 +565,7 @@ features = ["serde"]
         let config = ResolvedCrateConfig::default();
         let e2e_config = E2eConfig::default();
 
-        let files = generate(&[], &e2e_config, &config, &[], &[], &[]).expect("generation succeeds");
+        let files = generate(&[], &e2e_config, &config, &[], &[], &[], &[]).expect("generation succeeds");
 
         let build_gradle = files
             .iter()
@@ -595,7 +597,7 @@ features = ["serde"]
             ..E2eConfig::default()
         };
 
-        let files = generate(&[], &e2e_config, &config, &[], &[], &[]).expect("generation succeeds");
+        let files = generate(&[], &e2e_config, &config, &[], &[], &[], &[]).expect("generation succeeds");
 
         let build_gradle = files
             .iter()

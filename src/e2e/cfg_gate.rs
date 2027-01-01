@@ -80,7 +80,7 @@ impl CompiledOut {
             let name = resolved.core_lookup_name(language)?;
             self.calls.get(name.as_ref()).map(String::as_str)
         };
-        gated(fixture).or_else(|| fixture.follow_up_fixtures().find_map(|step| gated(&step)))
+        gated(fixture).or_else(|| fixture.sequence_fixtures().find_map(|step| gated(&step)))
     }
 
     /// `groups` without the fixtures whose calls are compiled out, naming each one left out.

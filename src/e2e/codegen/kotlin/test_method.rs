@@ -7,6 +7,8 @@
 //! bounded amount of production wiring, not new unrelated functionality.
 
 mod client_options;
+mod declared_error;
+use declared_error::declared_error_check;
 mod inert_refusal;
 mod repeat_follow_up;
 mod teardown;
@@ -42,6 +44,7 @@ pub(super) fn render_test_method(
     type_defs: &[crate::core::ir::TypeDef],
     enums: &[crate::core::ir::EnumDef],
     functions: &[crate::core::ir::FunctionDef],
+    errors: &[crate::core::ir::ErrorDef],
 ) -> anyhow::Result<()> {
     let render = |out: &mut String, fixture: &Fixture| {
         render_one_method(
@@ -60,6 +63,7 @@ pub(super) fn render_test_method(
             type_defs,
             enums,
             functions,
+            errors,
         )
     };
     let start = out.len();
@@ -125,6 +129,7 @@ fn render_one_method(
     type_defs: &[crate::core::ir::TypeDef],
     enums: &[crate::core::ir::EnumDef],
     functions: &[crate::core::ir::FunctionDef],
+    errors: &[crate::core::ir::ErrorDef],
 ) -> anyhow::Result<()> {
     // Delegate HTTP fixtures to the HTTP-specific renderer.
     if let Some(http) = &fixture.http {
@@ -565,7 +570,8 @@ fn render_one_method(
             } else {
                 format!("{call_receiver}.{function_name}({args_str})")
             };
-            let _ = writeln!(out, "        assertFailsWith<Exception> {{");
+            let check = declared_error_check(fixture, errors, kotlin_android_style, config);
+            let _ = writeln!(out, "        {}assertFailsWith<Exception> {{", check.binding());
             for line in &setup_lines {
                 let _ = writeln!(out, "            {line}");
             }
@@ -573,6 +579,7 @@ fn render_one_method(
             let _ = writeln!(out, "            {call_expr}");
             let _ = writeln!(out, "            client.close()");
             let _ = writeln!(out, "        }}");
+            check.write(out);
             crate::e2e::codegen::error_path_assertions::emit_runtime(out, fixture, "        // ", lang);
             // Trailing `Unit` so the runBlocking { ... } lambda's final
             // expression is Unit (not the Exception returned by assertFailsWith).
@@ -636,12 +643,14 @@ fn render_one_method(
     if expects_error {
         // Wrap setup + call in assertFailsWith so validation errors thrown
         // during engine creation are also caught (mirrors Java's assertThrows).
-        let _ = writeln!(out, "        assertFailsWith<Exception> {{");
+        let check = declared_error_check(fixture, errors, kotlin_android_style, config);
+        let _ = writeln!(out, "        {}assertFailsWith<Exception> {{", check.binding());
         for line in &setup_lines {
             let _ = writeln!(out, "            {line}");
         }
         let _ = writeln!(out, "            {call_receiver}.{function_name}({args_str})");
         let _ = writeln!(out, "        }}");
+        check.write(out);
         crate::e2e::codegen::error_path_assertions::emit_runtime(out, fixture, "        // ", lang);
         // Trailing Unit — see comment in the client-factory branch above.
         let _ = writeln!(out, "        Unit");
@@ -781,6 +790,7 @@ mod tests {
             &std::collections::HashMap::new(),
             false,
             &config,
+            &[],
             &[],
             &[],
             &[],
@@ -999,6 +1009,7 @@ mod tests {
             &[type_def],
             &[],
             &[],
+            &[],
         )
         .expect("a registered, implemented trait bridge must render successfully");
 
@@ -1051,6 +1062,7 @@ mod tests {
             &std::collections::HashMap::new(),
             true,
             &config,
+            &[],
             &[],
             &[],
             &[],
@@ -1135,6 +1147,7 @@ mod tests {
             &[],
             &[],
             &[],
+            &[],
         )
         .expect("render_test_method succeeds");
 
@@ -1199,6 +1212,7 @@ mod tests {
             &[],
             &[],
             &[],
+            &[],
         )
         .expect("render_test_method succeeds");
 
@@ -1250,6 +1264,7 @@ mod tests {
             &std::collections::HashMap::new(),
             false,
             &config,
+            &[],
             &[],
             &[],
             &[],

@@ -82,3 +82,13 @@ pub fn read_plain(path: String) -> Result<String, OcrError> {
     let _ = path;
     Ok("plain text".to_string())
 }
+
+/// The registered backends that accept the language, as `name:language`.
+pub fn list_backends() -> Result<String, OcrError> {
+    let backends = registry().write().0.clone();
+    let listed = backends
+        .iter()
+        .filter(|backend| backend.supports_language("xx".to_string()))
+        .map(|backend| format!("{}:xx", backend.name()));
+    Ok(listed.collect::<Vec<_>>().join(","))
+}

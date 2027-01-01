@@ -88,6 +88,7 @@ fn android_test_file_imports_the_union_and_element_types_the_assertions_name() {
             &api.types,
             &api.enums,
             &functions,
+            &[],
         )
         .expect("the test file renders")
     };

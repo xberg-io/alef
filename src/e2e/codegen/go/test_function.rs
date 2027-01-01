@@ -41,12 +41,31 @@ pub(super) fn into_follow_up_helper(rendered: &str, step: &Fixture, position: us
         .replace(&stub, &format!("{stub}_then{position}"))
 }
 
+/// Open the main test with its `cleanup` registrations and `setup` calls. `t.Cleanup` runs after
+/// a failed assertion or a panic too, last registered first, so they are registered in reverse.
+pub(super) fn bracket_with_setup_and_cleanup(main: &str, fixture: &Fixture) -> String {
+    let test = format!("func Test_{}(", fixture.id.to_upper_camel_case());
+    let Some(body) = main
+        .find(&test)
+        .and_then(|start| main[start..].find("{\n").map(|brace| start + brace + 2))
+    else {
+        return main.to_string();
+    };
+    let first_cleanup = fixture.setup.len() + fixture.follow_up.len() + 1;
+    let cleanups = (first_cleanup..first_cleanup + fixture.cleanup_fixtures().count())
+        .rev()
+        .map(|position| format!("\tt.Cleanup(func() {{ {}(t) }})\n", follow_up_name(fixture, position)));
+    let setups = (1..=fixture.setup.len()).map(|position| format!("\t{}(t)\n", follow_up_name(fixture, position)));
+    let opening: String = cleanups.chain(setups).collect();
+    format!("{}{opening}{}", &main[..body], &main[body..])
+}
+
 /// Emit what runs after the assertions: the follow-up calls. A stub is unregistered by the
 /// `t.Cleanup` that [`super::test_backend::cleanup_lines`] declares ahead of the call.
 fn emit_closing(out: &mut String, fixture: &Fixture) {
     let mut lines = Vec::new();
     crate::e2e::codegen::follow_up::settle_teardown(&mut lines, fixture, |position| {
-        format!("\t{}(t)", follow_up_name(fixture, position))
+        format!("\t{}(t)", follow_up_name(fixture, fixture.setup.len() + position))
     });
     for line in lines {
         let _ = writeln!(out, "{line}");

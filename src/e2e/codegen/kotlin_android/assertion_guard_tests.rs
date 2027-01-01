@@ -203,7 +203,7 @@ fn every_emitted_kotlin_android_test_asserts_or_reports_itself_skipped() {
         name: "sample_kit".into(),
         ..ResolvedCrateConfig::default()
     };
-    let files = project::generate(&groups, &sample_e2e_config(), &config, &type_defs, &[], &functions)
+    let files = project::generate(&groups, &sample_e2e_config(), &config, &type_defs, &[], &functions, &[])
         .expect("kotlin_android e2e generation succeeds");
 
     let (total, offenders) = assertion_free_tests(&files);

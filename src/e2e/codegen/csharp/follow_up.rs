@@ -49,20 +49,51 @@ pub(super) fn into_helper(method: &str, class_decls: &mut [String], step: &Fixtu
         .replace(&stub, &renamed_stub)
 }
 
+/// Put `setup` ahead of the test body and each of `closing` in a `finally` of its own, so one
+/// that fails does not keep the rest from running.
+fn bracket(main: &str, setup: &str, closing: &[String]) -> String {
+    let body_start = main.find("\n        {\n").map_or(0, |at| at + "\n        {\n".len());
+    let end = main.rfind("\n        }").map_or(main.len(), |at| at + 1);
+    let indented = |text: &str, spaces: usize| -> String {
+        text.lines()
+            .map(|line| match line {
+                "" => "\n".to_string(),
+                line => format!("{}{line}\n", " ".repeat(spaces)),
+            })
+            .collect()
+    };
+    let mut body = format!("{}{}", indented(setup, 12), &main[body_start..end]);
+    for statement in closing {
+        body = format!(
+            "            try\n            {{\n{}            }}\n            finally\n            {{\n{}            }}\n",
+            indented(&body, 4),
+            indented(statement, 16)
+        );
+    }
+    format!("{}{body}{}", &main[..body_start], &main[end..])
+}
+
 /// Add the calls to the step methods, and the teardown they deferred, to the main test, then
 /// append the step methods.
 pub(super) fn join(main: String, fixture: &Fixture, helpers: Vec<String>, teardown: Vec<String>) -> String {
     if helpers.is_empty() {
         return main;
     }
-    let calls: String = helpers
-        .iter()
-        .enumerate()
-        .map(|(index, helper)| {
-            let awaited = if is_async(helper) { "await " } else { "" };
-            format!("{awaited}{}();\n", helper_name(fixture, index + 1))
-        })
-        .collect();
+    let call = |index: usize| {
+        let awaited = if is_async(&helpers[index]) { "await " } else { "" };
+        format!("{awaited}{}();\n", helper_name(fixture, index + 1))
+    };
+    let setups = fixture.setup.len();
+    let cleanups_from = setups + fixture.follow_up.len();
+    let calls: String = (setups..cleanups_from).map(call).collect();
+    // `setup` or `cleanup` calls bracket the whole body, and their `finally` takes the deferred
+    // teardown, so that a failing `setup` call still unregisters what an earlier one registered.
+    let bracketed = !fixture.setup.is_empty();
+    let (teardown, outer_teardown) = if bracketed {
+        (Vec::new(), teardown)
+    } else {
+        (teardown, Vec::new())
+    };
     let teardown: String = teardown.iter().map(|line| format!("{line}\n")).collect();
     let indented = |text: &str, spaces: usize| -> String {
         text.lines()
@@ -102,6 +133,13 @@ pub(super) fn join(main: String, fixture: &Fixture, helpers: Vec<String>, teardo
             indented(&teardown, 16)
         );
         main.replace_range(body_start..end, &block);
+    }
+
+    if bracketed {
+        let setup_calls: String = (0..setups).map(call).collect();
+        let mut closing: Vec<String> = (cleanups_from..helpers.len()).map(call).collect();
+        closing.extend(outer_teardown.iter().map(|line| format!("{line}\n")));
+        main = bracket(&main, &setup_calls, &closing);
     }
 
     if helpers.iter().any(|helper| is_async(helper)) {
