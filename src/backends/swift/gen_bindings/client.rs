@@ -4,7 +4,11 @@ use crate::core::config::{AdapterConfig, AdapterPattern, ResolvedCrateConfig};
 use crate::core::ir::{ApiSurface, FunctionDef, MethodDef, TypeRef};
 use heck::ToLowerCamelCase;
 
+use super::forwarders::{EnumParamTypes, ForwarderParamTypes, data_enum_from_bridge, enum_container_suffix};
 use super::streaming::render_streaming_chunk_decode;
+use crate::backends::swift::gen_rust_crate::type_bridge::{
+    forces_fallible_argument_bridge, needs_json_bridge_with_handles, result_ok_needs_json_bridge_with_handles,
+};
 
 pub(super) fn emit_doc_comment(doc: &str, indent: &str, out: &mut String) {
     if doc.is_empty() {
@@ -104,6 +108,8 @@ pub(super) struct ClientReturnTypes<'a> {
         &'a std::collections::HashSet<String>,
         &'a std::collections::HashSet<String>,
     )>,
+    /// The serde enums, and the handle types the bridge returns without JSON.
+    bridge: Option<(EnumParamTypes<'a>, &'a std::collections::HashSet<String>)>,
 }
 
 impl<'a> ClientReturnTypes<'a> {
@@ -115,6 +121,7 @@ impl<'a> ClientReturnTypes<'a> {
             dto_names,
             class_names,
             cloned_inputs: None,
+            bridge: None,
         }
     }
 
@@ -125,6 +132,97 @@ impl<'a> ClientReturnTypes<'a> {
     ) -> Self {
         self.cloned_inputs = Some((cloned, handle_types));
         self
+    }
+
+    pub(super) fn with_bridge_types(
+        mut self,
+        enums: EnumParamTypes<'a>,
+        handle_types: &'a std::collections::HashSet<String>,
+    ) -> Self {
+        self.bridge = Some((enums, handle_types));
+        self
+    }
+
+    /// The setup line and argument of a parameter that crosses the bridge as text: an enum, or a
+    /// map or nested list. `None` for any other parameter.
+    fn text_argument(&self, param: &crate::core::ir::ParamDef, swift_name: &str) -> Option<(Option<String>, String)> {
+        let (enums, _) = self.bridge?;
+        let ty = match &param.ty {
+            TypeRef::Optional(inner) => inner.as_ref(),
+            ty => ty,
+        };
+        let is_enum = |ty: &TypeRef| matches!(ty, TypeRef::Named(name) if enums.all.contains(name));
+        let crosses_as_text = match ty {
+            TypeRef::Map(_, _) => true,
+            TypeRef::Vec(item) => is_enum(item) || matches!(item.as_ref(), TypeRef::Vec(_) | TypeRef::Map(_, _)),
+            ty => is_enum(ty),
+        };
+        if !crosses_as_text {
+            return None;
+        }
+        let owned = std::collections::HashSet::new();
+        let (_, argument) = super::forwarders::prepared_param_signature(
+            param,
+            swift_name,
+            ForwarderParamTypes {
+                known_dto_names: self.dto_names,
+                owned_vector_types: &owned,
+                enums,
+            },
+        );
+        Some((argument.setup_line, argument.arg_expr))
+    }
+
+    /// Whether the bridge function of `method` returns a `Result`.
+    fn is_fallible(&self, method: &MethodDef) -> bool {
+        method.error_type.is_some()
+            || method.is_async
+            || self.bridge.is_some_and(|(enums, _)| {
+                forces_fallible_argument_bridge(&method.params, method.error_type.as_ref(), |name| {
+                    enums.all.contains(name)
+                })
+            })
+    }
+
+    /// The statements that return the Swift value of `bridge_call` when the bridge hands back
+    /// JSON text or an enum handle, or `None` for any other return type.
+    fn decoded_return(&self, method: &MethodDef, bridge_call: &str, fallible: bool) -> Option<String> {
+        let (enums, handle_types) = self.bridge?;
+        let ty = &method.return_type;
+        let json = if fallible {
+            result_ok_needs_json_bridge_with_handles(ty, handle_types)
+        } else {
+            needs_json_bridge_with_handles(ty, handle_types)
+        };
+        if json {
+            let decode = super::forwarders::forwarder_return_type(ty);
+            return Some(format!(
+                "        let _rb = {bridge_call}.toString()\n        return try JSONDecoder().decode({decode}.self, from: Data(_rb.utf8))\n"
+            ));
+        }
+        if let TypeRef::Named(name) = ty
+            && enums.all.contains(name)
+        {
+            let swift_name = swift_ident(name);
+            let value = if enums.unit.contains(name) {
+                format!(
+                    "try JSONDecoder().decode({swift_name}.self, from: JSONEncoder().encode(_rb.to_string().toString()))"
+                )
+            } else {
+                data_enum_from_bridge(&swift_name, "_rb")
+            };
+            return Some(format!("        let _rb = {bridge_call}\n        return {value}\n"));
+        }
+        let suffix = enum_container_suffix(ty, enums).or_else(|| match ty {
+            TypeRef::Optional(inner) if matches!(inner.as_ref(), TypeRef::Named(name) if self.dto_names.contains(name)) => {
+                Some(super::forwarders::forwarder_return_conversion_suffix_with_throws(ty, self.dto_names, fallible))
+            }
+            _ => None,
+        })?;
+        Some(format!(
+            "        return try {}{suffix}\n",
+            bridge_call.trim_start_matches("try ")
+        ))
     }
 
     /// The argument expression for a parameter that is not a DTO.
@@ -186,6 +284,16 @@ pub(super) fn emit_client_class(
             .collect();
         let params_str = params.join(", ");
 
+        let setup_lines: Vec<String> = method
+            .params
+            .iter()
+            .filter_map(|p| {
+                return_types
+                    .text_argument(p, &swift_ident(&p.name.to_lower_camel_case()))?
+                    .0
+            })
+            .collect();
+        let fallible = return_types.is_fallible(method);
         let has_dto_param = method
             .params
             .iter()
@@ -203,7 +311,10 @@ pub(super) fn emit_client_class(
                             format!("try {swift_name}.intoRust()")
                         }
                     }
-                    _ => return_types.argument(method, p, swift_name),
+                    _ => match return_types.text_argument(p, &swift_name) {
+                        Some((_, argument)) => argument,
+                        None => return_types.argument(method, p, swift_name),
+                    },
                 }
             })
             .collect();
@@ -218,10 +329,12 @@ pub(super) fn emit_client_class(
         // An async bridge function is always `async throws`: the Rust shim is forced fallible so a
         // spawned task's `JoinError` surfaces as an error instead of leaving the continuation
         // unresumed. ~keep
-        let needs_throws = method.error_type.is_some()
+        // Probe the return conversion once to learn whether it can throw. ~keep
+        let decodes = return_types.decoded_return(method, "", fallible).is_some();
+        let needs_throws = fallible
             || has_dto_param
             || needs_return_init
-            || method.is_async
+            || decodes
             || super::forwarders::return_value_conversion_throws(&method.return_type, first_class_types);
         let throws_clause = if needs_throws { " throws" } else { "" };
         let async_clause = if method.is_async { " async" } else { "" };
@@ -233,12 +346,15 @@ pub(super) fn emit_client_class(
 
         emit_doc_comment(&method.doc, "    ", &mut methods_body);
         let mut method_body = String::new();
-        // An async bridge function is always fallible, see `needs_throws` above. ~keep
+        for line in &setup_lines {
+            method_body.push_str(&format!("        {line}\n"));
+        }
         let bridge_call = super::bridged_call::bridged_call(
             &format!("RustBridge.{bridge_fn_camel}(self.inner{args_str})"),
-            method.error_type.is_some() || method.is_async,
+            fallible,
             method.is_async,
         );
+        let decoded = return_types.decoded_return(method, &bridge_call, fallible);
         let converted_call =
             super::owned_returns::array_suffix(&method.return_type, first_class_types, return_types.class_names)
                 .map(|suffix| {
@@ -252,7 +368,9 @@ pub(super) fn emit_client_class(
                     format!("{prefix}{bridge_call}{suffix}")
                 })
                 .or_else(|| matches!(method.return_type, TypeRef::String).then(|| format!("{bridge_call}.toString()")));
-        if let Some(expression) = converted_call {
+        if let Some(statements) = decoded {
+            method_body.push_str(&statements);
+        } else if let Some(expression) = converted_call {
             method_body.push_str(&crate::backends::swift::template_env::render(
                 "swift_client_method_return_body.swift.jinja",
                 crate::alef_context! { bridge_call => expression },

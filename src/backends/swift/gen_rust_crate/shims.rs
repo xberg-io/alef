@@ -598,7 +598,7 @@ pub(crate) fn emit_function_shim(f: &FunctionDef, context: &FunctionShimContext<
         f.is_async || forces_fallible_argument_bridge(&f.params, f.error_type.as_ref(), |n| all_enum_names.contains(n));
 
     let (return_ty, has_explicit_return) = if is_capsule_return {
-        if forced_fallible {
+        if f.error_type.is_some() || forced_fallible {
             (result_type("usize"), true)
         } else {
             ("usize".to_string(), true)
@@ -830,17 +830,7 @@ pub(crate) fn emit_function_shim(f: &FunctionDef, context: &FunctionShimContext<
                 format!("Ok({source_call}.await.into_raw() as usize)")
             }
         } else if f.error_type.is_some() {
-            let call = format!("{source_call}.map(|__cap| __cap.into_raw() as usize)");
-            if pre_call_bindings.is_empty() {
-                format!("{call}.unwrap_or(0)")
-            } else {
-                // The shim returns the bare pointer, so a rejected argument is the same 0 as a
-                // failed call. ~keep
-                let bindings = std::mem::take(&mut pre_call_bindings).join("\n");
-                format!(
-                    "(|| -> Result<usize, AlefBridgeError> {{\n{bindings}\n    {call}.map_err(alef_bridge_error)\n    }})()\n    .unwrap_or(0)"
-                )
-            }
+            format!("{source_call}.map_err(alef_bridge_error).map(|__cap| __cap.into_raw() as usize)")
         } else if forced_fallible {
             format!("Ok({source_call}.into_raw() as usize)")
         } else {
@@ -880,7 +870,7 @@ pub(crate) fn emit_function_shim(f: &FunctionDef, context: &FunctionShimContext<
 
     let cfg_prefix = f.cfg.as_deref().map(|c| format!("#[cfg({c})]\n")).unwrap_or_default();
 
-    let catch_panic = !f.is_async && !is_capsule_return && (f.error_type.is_some() || forced_fallible);
+    let catch_panic = !f.is_async && (f.error_type.is_some() || forced_fallible);
 
     let return_annotation = if has_explicit_return {
         format!(" -> {return_ty}")

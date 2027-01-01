@@ -47,6 +47,7 @@ const FIXTURE_CORE_CARGO_TOML: &str = r#"[package]
 name = "toolkit"
 version = "0.1.0"
 edition = "2024"
+license = "MIT"
 
 [dependencies]
 serde = { version = "1", features = ["derive"] }
@@ -61,6 +62,25 @@ pub enum Mode {
     Thorough,
 }
 
+#[derive(Clone, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum Shape {
+    Circle { radius: u32 },
+}
+
+pub fn tag(labels: std::collections::HashMap<String, String>) -> u32 {
+    labels.len() as u32
+}
+
+pub fn fallible_shape() -> Result<Option<Shape>, String> {
+    Ok(None)
+}
+
+pub fn shapes() -> Vec<Shape> {
+    Vec::new()
+}
+
+#[derive(Default)]
 pub struct Session {
     token: String,
 }
@@ -73,6 +93,26 @@ impl Session {
     pub fn analyze(&self, input: String, mode: Mode) -> Result<String, String> {
         let _ = (input, mode);
         Err("unimplemented".to_string())
+    }
+
+    pub fn mode(&self) -> Mode {
+        Mode::Fast
+    }
+
+    pub fn last_mode(&self) -> Option<Mode> {
+        None
+    }
+
+    pub fn shape(&self) -> Result<Option<Shape>, String> {
+        Ok(None)
+    }
+
+    pub fn modes(&self) -> Vec<Mode> {
+        Vec::new()
+    }
+
+    pub async fn next_shape(&self) -> Option<Shape> {
+        None
     }
 }
 "#;
@@ -111,6 +151,9 @@ version_from = "Cargo.toml"
 
 [crates.generate]
 public_api = true
+
+[crates.swift.client_constructor_body]
+Session = "Ok::<Session, String>(Session(toolkit::Session::default()))"
 "#;
 
 fn run(program: &str, args: &[&str], cwd: &Path) -> (bool, String) {
@@ -137,6 +180,7 @@ fn emitted_swift_crate_compiles_with_a_fieldless_enum_parameter() {
     std::fs::create_dir_all(root.join("src")).expect("create fixture src directory");
     std::fs::write(root.join("src/lib.rs"), FIXTURE_CORE_SOURCE).expect("write fixture core source");
     std::fs::write(root.join("Cargo.toml"), FIXTURE_CORE_CARGO_TOML).expect("write fixture core Cargo.toml");
+    std::fs::write(root.join("LICENSE"), "MIT\n").expect("write fixture licence text");
 
     std::fs::create_dir_all(root.join("crates/toolkit-ffi/src")).expect("create fixture ffi src directory");
     std::fs::write(root.join("crates/toolkit-ffi/src/lib.rs"), FIXTURE_FFI_SOURCE)

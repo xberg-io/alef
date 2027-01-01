@@ -328,7 +328,7 @@ pub(crate) fn function_bridge_fn(
         f.is_async || forces_fallible_argument_bridge(&f.params, f.error_type.as_ref(), |n| enum_names.contains(n));
 
     let return_ty = if is_capsule_return {
-        if forced_fallible {
+        if f.error_type.is_some() || forced_fallible {
             result_type("usize")
         } else {
             "usize".to_string()

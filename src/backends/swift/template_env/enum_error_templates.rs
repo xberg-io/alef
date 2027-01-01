@@ -8,6 +8,10 @@ pub(super) static TEMPLATES: &[(&str, &str)] = &[
         include_str!("../templates/error_description_probe.swift.jinja"),
     ),
     (
+        "error_methods_probe.swift.jinja",
+        include_str!("../templates/error_methods_probe.swift.jinja"),
+    ),
+    (
         "error_duration_probe.swift.jinja",
         include_str!("../templates/error_duration_probe.swift.jinja"),
     ),
