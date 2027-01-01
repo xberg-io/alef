@@ -226,3 +226,64 @@ fn bridge_aliased_string_fields_are_shown_as_swift_strings() {
         assert!(rendered.contains(expected), "missing `{expected}`:\n{rendered}");
     }
 }
+
+fn doctor_snippet(check_is_opaque: bool) -> String {
+    let fixture: Fixture = serde_json::from_value(serde_json::json!({
+        "id": "doctor", "input": null, "docs": {"topic": "api", "presentation": {"operations": [
+            {"op": "iterate", "path": "checks", "item": "check", "fields": ["name", "status"]}
+        ]}}
+    }))
+    .expect("fixture");
+    let mut e2e = E2eConfig::default();
+    e2e.call.function = "doctor".into();
+    let config = ResolvedCrateConfig {
+        name: "sample".into(),
+        ..Default::default()
+    };
+    let types = vec![
+        record(
+            "DoctorReport",
+            vec![("checks", TypeRef::Vec(Box::new(TypeRef::Named("DoctorCheck".into()))))],
+            false,
+        ),
+        record(
+            "DoctorCheck",
+            vec![
+                ("name", TypeRef::String),
+                ("status", TypeRef::Named("ProbeStatus".into())),
+            ],
+            check_is_opaque,
+        ),
+    ];
+    let enums = vec![crate::core::ir::EnumDef {
+        name: "ProbeStatus".into(),
+        has_serde: true,
+        variants: vec![crate::core::ir::EnumVariant {
+            name: "Ok".into(),
+            ..Default::default()
+        }],
+        ..Default::default()
+    }];
+    let functions = vec![crate::core::ir::FunctionDef {
+        name: "doctor".into(),
+        return_type: TypeRef::Named("DoctorReport".into()),
+        ..Default::default()
+    }];
+    let session = crate::e2e::codegen::SnippetRenderSession::new(&types, &enums, &functions, &[]);
+    render_in_session(&fixture, &e2e, &config, &session).expect("snippet")
+}
+
+#[test]
+fn snippet_reads_owned_dto_elements_as_properties() {
+    let rendered = doctor_snippet(false);
+    assert!(rendered.contains("check.name)"), "{rendered}");
+    assert!(rendered.contains("check.status.rawValue)"), "{rendered}");
+    assert!(!rendered.contains("check.name()"), "{rendered}");
+}
+
+#[test]
+fn snippet_reads_bridge_aliased_elements_as_methods() {
+    let rendered = doctor_snippet(true);
+    assert!(rendered.contains("check.name()"), "{rendered}");
+    assert!(!rendered.contains("rawValue"), "{rendered}");
+}
