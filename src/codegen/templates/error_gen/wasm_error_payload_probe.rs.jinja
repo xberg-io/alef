@@ -1,6 +1,6 @@
 #![allow(non_snake_case)]
 use wasm_bindgen::prelude::*;
-mod sample_core {
+pub mod sample_core {
     pub enum SampleError {
         Failure { message: String, name: String, code: String, kind: String, errorCode: String, statusCode: String, stack: String, cause: String, constructor: String, toString: String, payload: String, obj: String, message_value: String, details: String },
         Empty,
