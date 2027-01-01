@@ -2,6 +2,7 @@ mod defaults;
 pub(crate) mod disambiguation;
 mod functions;
 pub(crate) mod helpers;
+mod lifetimes;
 mod module_scan;
 mod paths;
 mod postprocess;
@@ -453,7 +454,9 @@ fn extract_items(
                                     }
                                 }
 
-                            if has_non_lifetime_generics(&method.sig.generics) {
+                            if has_non_lifetime_generics(&method.sig.generics)
+                                || !lifetimes::elision_equivalent(&method.sig)
+                            {
                                 if method_binding_exclusion_reason.is_none() {
                                     surface.unsupported_public_items.push(UnsupportedPublicItem {
                                         item_kind: "method".to_string(),

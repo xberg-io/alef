@@ -411,7 +411,7 @@ fn apply_named_reexports(
     }
     for func in &mut surface.functions[fns_before..] {
         if names.contains(&func.name) {
-            func.rust_path = format!("{parent_prefix}::{}", func.name);
+            super::paths::repath_function(func, parent_prefix);
         }
     }
 
@@ -522,6 +522,9 @@ fn apply_child_globs(surface: &mut ApiSurface, glob: &ChildGlob<'_>, marks: &Sur
     }
     for mut func in surface.functions.split_off(marks.functions) {
         if let Some(path) = glob.public_path(&func.name, &func.rust_path) {
+            if func.original_rust_path.is_empty() {
+                func.original_rust_path = func.rust_path.clone();
+            }
             func.rust_path = path;
             surface.functions.push(func);
         }
@@ -624,6 +627,7 @@ pub(crate) fn extract_module(
         record_hidden_module(surface, crate_name, &new_module_path);
     }
 
+    let flattened_from = surface.functions.len();
     let mut rwa = ahash::AHashSet::new();
     if let Some((_, items)) = &item_mod.content {
         let _result_context = super::helpers::ResultModuleContextGuard::enter_child(items, &mod_name);
@@ -704,6 +708,11 @@ pub(crate) fn extract_module(
     } else {
         format!("{crate_name}::{module_path}")
     };
+    if has_glob_reexport {
+        for func in &mut surface.functions[flattened_from..] {
+            super::paths::record_flattened_module(func, &parent_prefix, &mod_name);
+        }
+    }
     let marks = SurfaceMarks {
         types: types_before,
         enums: enums_before,
