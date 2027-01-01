@@ -29,9 +29,15 @@ pub(super) fn is_surface_type(ty: &TypeRef, api: &ApiSurface) -> bool {
         if api.types.iter().any(|t| t.name == *name) || api.enums.iter().any(|e| e.name == *name))
 }
 
+/// Whether the parameter is an `Option` string or primitive, which Go passes as a pointer.
+pub(super) fn is_optional_value(param: &ParamDef) -> bool {
+    param.optional && matches!(param.ty, TypeRef::String | TypeRef::Primitive(_))
+}
+
 /// The statements converting each named parameter to what the C function takes, as the method
 /// wrappers do: an opaque type to its handle, a fieldless enum to its discriminant, and a record or
-/// data enum to a handle built from JSON. `fail` is the text before the error in an early `return`,
+/// data enum to a handle built from JSON. An optional string or primitive becomes the C value or
+/// its absent sentinel. `fail` is the text before the error in an early `return`,
 /// or `None` if the method returns none.
 pub(super) fn named_param_setup<'a>(
     params: impl Iterator<Item = &'a ParamDef>,
@@ -53,7 +59,7 @@ pub(super) fn named_param_setup<'a>(
         .map(|e| e.name.clone())
         .collect();
     params
-        .filter(|param| is_surface_type(&param.ty, api))
+        .filter(|param| is_surface_type(&param.ty, api) || is_optional_value(param))
         .map(|param| {
             // The method wrappers guard only an optional data enum against `nil`, leaving its handle
             // zero. A service takes an absent record the same way, and an absent opaque handle too.
@@ -92,6 +98,9 @@ pub(super) fn named_param_setup<'a>(
 /// `json.RawMessage` enum), matching the `nil` comparison [`named_param_setup`] emits.
 pub(super) fn service_go_param_type(param: &ParamDef, api: &ApiSurface, record_pointer: bool) -> String {
     let go_type = super::typeref_to_go_type(&param.ty);
+    if is_optional_value(param) {
+        return format!("*{go_type}");
+    }
     let TypeRef::Named(name) = &param.ty else {
         return go_type;
     };

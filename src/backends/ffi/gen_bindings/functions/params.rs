@@ -102,6 +102,28 @@ fn tuple_text_newtype_shadow(param: &ParamDef, rs_name: &str) -> String {
     }
 }
 
+/// The value that stands for `None` when an optional numeric primitive crosses the C ABI by value.
+pub(in crate::backends::ffi::gen_bindings) fn optional_primitive_sentinel(
+    primitive: &crate::core::ir::PrimitiveType,
+) -> &'static str {
+    use crate::core::ir::PrimitiveType;
+    match primitive {
+        PrimitiveType::U8 => "u8::MAX",
+        PrimitiveType::U16 => "u16::MAX",
+        PrimitiveType::U32 => "u32::MAX",
+        PrimitiveType::U64 => "u64::MAX",
+        PrimitiveType::I8 => "i8::MAX",
+        PrimitiveType::I16 => "i16::MAX",
+        PrimitiveType::I32 => "i32::MAX",
+        PrimitiveType::I64 => "i64::MAX",
+        PrimitiveType::F32 => "f32::NAN",
+        PrimitiveType::F64 => "f64::NAN",
+        PrimitiveType::Usize => "usize::MAX",
+        PrimitiveType::Isize => "isize::MAX",
+        PrimitiveType::Bool => unreachable!("an optional bool crosses as `-1`, `0` or `1`"),
+    }
+}
+
 pub(in crate::backends::ffi::gen_bindings) fn param_has_explicit_newtype(param: &ParamDef) -> bool {
     param
         .newtype_wrapper
@@ -364,21 +386,7 @@ pub(in crate::backends::ffi::gen_bindings) fn gen_param_conversion_with_enums(
                 ));
             }
             TypeRef::Primitive(prim) => {
-                let max_val = match prim {
-                    crate::core::ir::PrimitiveType::U8 => "u8::MAX",
-                    crate::core::ir::PrimitiveType::U16 => "u16::MAX",
-                    crate::core::ir::PrimitiveType::U32 => "u32::MAX",
-                    crate::core::ir::PrimitiveType::U64 => "u64::MAX",
-                    crate::core::ir::PrimitiveType::I8 => "i8::MAX",
-                    crate::core::ir::PrimitiveType::I16 => "i16::MAX",
-                    crate::core::ir::PrimitiveType::I32 => "i32::MAX",
-                    crate::core::ir::PrimitiveType::I64 => "i64::MAX",
-                    crate::core::ir::PrimitiveType::F32 => "f32::NAN",
-                    crate::core::ir::PrimitiveType::F64 => "f64::NAN",
-                    crate::core::ir::PrimitiveType::Usize => "usize::MAX",
-                    crate::core::ir::PrimitiveType::Isize => "isize::MAX",
-                    crate::core::ir::PrimitiveType::Bool => unreachable!("handled above"),
-                };
+                let max_val = optional_primitive_sentinel(prim);
                 let is_float = matches!(
                     prim,
                     crate::core::ir::PrimitiveType::F32 | crate::core::ir::PrimitiveType::F64

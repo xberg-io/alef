@@ -1,6 +1,7 @@
 mod cfg_dedup;
 mod orchestration;
 mod params;
+pub(in crate::backends::ffi::gen_bindings) use params::optional_primitive_sentinel;
 mod result_presence;
 mod return_handling;
 mod signatures;

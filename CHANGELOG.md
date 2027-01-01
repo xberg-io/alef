@@ -76,6 +76,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- A service configurator, registration, variant or entrypoint with an `Option<String>`, `Option<&str>` or
+  `Option<primitive>` parameter generates an FFI crate that compiles. An absent value crosses the C ABI as a null string,
+  `-1` for `bool`, `NaN` for a float and the type's maximum for an integer; the Go service takes a pointer, and `nil` is
+  `None` (#1518).
+- Go: a `nil` optional float parameter reaches Rust as `None`, not `Some(0.0)`, and an `isize` service parameter is
+  declared as `int` instead of the nonexistent `intptr`.
 - Swift: the `*FromJson` helper of a `[crates.swift] lenient_serde_types` type, and of any type that holds one, now
   runs the Rust deserializer before it decodes, so a misspelled member is rejected as it is in Rust. The type stays a
   Swift struct; decoding it with `JSONDecoder` directly still ignores unknown keys (#1497).

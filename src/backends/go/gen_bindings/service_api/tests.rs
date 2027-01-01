@@ -598,7 +598,7 @@ fn marshalled_dto_handle_uses_scalar_zero_sentinel() {
         ..ParamDef::default()
     };
     let setup = named_param_setup(std::iter::once(&param), &api, "sample", Some(""));
-    let argument = service_c_arg_expr(&param.name, &param.ty, &api);
+    let argument = service_c_arg_expr(&param, &api);
     assert_eq!(argument, "cConfig");
     assert!(setup.contains("if cConfig == 0"), "{setup}");
     assert!(!setup.contains("if cConfig == nil"), "{setup}");
