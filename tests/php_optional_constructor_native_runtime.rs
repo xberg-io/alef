@@ -537,6 +537,25 @@ impl Default for Timed {
         Self { wait: std::time::Duration::from_secs(9), limit: std::time::Duration::from_secs(8), step: None }
     }
 }
+#[derive(Clone, Default, serde::Serialize, serde::Deserialize)]
+#[serde(tag = "type", rename_all = "snake_case")]
+pub enum Job { #[default] Idle, Run { max_wait: u32, page_size: u32 } }
+#[derive(Clone, Default, serde::Serialize, serde::Deserialize)]
+pub struct Queued { #[serde(default)] pub job: Job }
+#[derive(Clone, Default, serde::Serialize, serde::Deserialize)]
+pub struct Graced {
+    #[serde(default, deserialize_with = "Graced::seconds")] pub grace: std::time::Duration,
+    #[serde(default)] pub wait: std::time::Duration,
+}
+impl Graced {
+    fn seconds<'de, D: serde::Deserializer<'de>>(d: D) -> Result<std::time::Duration, D::Error> {
+        <u64 as serde::Deserialize>::deserialize(d).map(std::time::Duration::from_secs)
+    }
+}
+pub fn describe_queued(v: Queued) -> String {
+    match v.job { Job::Idle => "idle".into(), Job::Run { max_wait, page_size } => format!("{max_wait} {page_size}") }
+}
+pub fn describe_graced(v: Graced) -> String { format!("{} {}", v.grace.as_millis(), v.wait.as_millis()) }
 pub fn describe_tagged(v: Tagged) -> String {
     match v.backend { Backend::Local => format!("local {}", v.retries), Backend::Remote(e) => format!("remote {} {}", e.base_url, v.retries) }
 }
@@ -576,6 +595,8 @@ same('Tagged', '{"backend":{"type":"remote","baseUrl":"u"},"retries":2}', 'remot
 same('Flat', '{"maxDepth":3,"retries":2}', '3 2');
 same('Keyed', '{"labels":{"maxChars":"x"},"a":{"max_chars":4}}', 'label maxChars=x, profile a=4');
 same('Adjacent', '{"size":{"kind":"fixed","value":{"maxChars":5}}}', 'fixed 5');
+same('Queued', '{"job":{"type":"run","maxWait":5,"pageSize":3}}', '5 3');
+same('Graced', '{"grace":7,"wait":5}', '7000 5');
 same('Timed', '{}', '0 1500 None');
 same('Timed', '{"wait":2500,"limit":{"secs":1,"nanos":0},"step":5}', '2500 1000 Some(5)');
 if ($failures) { echo implode("\n", $failures), "\n"; exit(1); }

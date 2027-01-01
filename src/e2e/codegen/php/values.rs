@@ -118,6 +118,23 @@ fn render_native_php_value(
     }
 }
 
+/// `{class}::from_json(...)` of a document that states nothing beyond what the type requires.
+pub(super) fn default_construction(
+    class: &str,
+    type_name: &str,
+    rename_all: &str,
+    type_defs: &[crate::core::ir::TypeDef],
+    fixture: &crate::e2e::fixture::Fixture,
+) -> String {
+    let empty = serde_json::Value::Object(Default::default());
+    let document = super::payload::complete_or_panic(type_name, &empty, type_defs, fixture);
+    if document == empty {
+        return format!("{class}::from_json('{{}}')");
+    }
+    let document = json_to_php_camel_keys_with_types(&document, Some(type_name), Some(rename_all), type_defs);
+    format!("{class}::from_json(json_encode({document}))")
+}
+
 /// Render a PHP object-array for typed array args.
 ///
 /// Emit PHP object array elements for a typed `json_object` array.

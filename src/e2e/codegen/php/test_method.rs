@@ -363,7 +363,14 @@ pub(super) fn render_test_method(
             if options_via == "from_json" {
                 // When options_via is "from_json", create options from JSON first,
                 // then attach the visitor using with_visitor() since PHP closures can't be JSON-encoded.
-                setup_lines.push(format!("$options = \\{namespace}\\{options_type}::from_json('{{}}');"));
+                let construction = super::values::default_construction(
+                    &format!("\\{namespace}\\{options_type}"),
+                    options_type,
+                    &config.serde_rename_all_for_language(crate::core::config::Language::Php),
+                    type_defs,
+                    fixture,
+                );
+                setup_lines.push(format!("$options = {construction};"));
                 setup_lines.push(format!(
                     "$visitorHandle = \\{namespace}\\VisitorHandle::from_php_object($visitor);"
                 ));

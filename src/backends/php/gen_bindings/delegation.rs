@@ -62,7 +62,7 @@ pub(super) fn gen_delegating_impls(
     for typ in api.types.iter().filter(|typ| delegated.contains(&typ.name)) {
         let walk = walks.get_key_value(typ.name.as_str()).map(|(name, walk)| {
             needed.push(name);
-            walk.function.clone()
+            walk.symbol.clone()
         });
         items.push(crate::backends::php::template_env::render(
             "php_delegating_deserialize.jinja",
@@ -84,7 +84,7 @@ pub(super) fn gen_delegating_impls(
     if !functions.is_empty() {
         let functions: Vec<minijinja::Value> = functions
             .values()
-            .map(|walk| crate::alef_context! { name => &walk.function, lines => &walk.lines })
+            .map(|walk| crate::alef_context! { name => &walk.symbol, lines => &walk.lines })
             .collect();
         items.push(crate::backends::php::template_env::render(
             "php_alias_keys_module.jinja",
@@ -96,7 +96,7 @@ pub(super) fn gen_delegating_impls(
 
 /// The `alias_keys` function of one type.
 struct KeyWalk {
-    function: String,
+    symbol: String,
     lines: Vec<String>,
     children: Vec<String>,
 }
@@ -134,22 +134,15 @@ fn function_name(type_name: &str) -> String {
     format!("walk_{}", crate::codegen::naming::pascal_to_snake(type_name))
 }
 
-/// The `(accepted, wire)` pairs of a struct's declared fields.
-fn struct_renames(typ: &TypeDef, never_skip_cfg_field_names: &[String]) -> Vec<(String, String)> {
-    let wire_name = |field: &FieldDef| {
-        wire_field_name(
-            &field.name,
-            field.serde_rename.as_deref(),
-            typ.serde_rename_all.as_deref(),
-        )
-    };
-    let wire_names: AHashSet<String> = typ.fields.iter().map(wire_name).collect();
+/// The `(accepted, wire)` pairs of the declared fields of a struct or struct variant.
+fn field_renames<'a>(
+    fields: impl Iterator<Item = &'a FieldDef> + Clone,
+    rename_all: Option<&str>,
+) -> Vec<(String, String)> {
+    let wire_name = |field: &FieldDef| wire_field_name(&field.name, field.serde_rename.as_deref(), rename_all);
+    let wire_names: AHashSet<String> = fields.clone().map(wire_name).collect();
     let mut renames = Vec::new();
-    for field in typ
-        .fields
-        .iter()
-        .filter(|field| php_binding_keeps_field(field, never_skip_cfg_field_names))
-    {
+    for field in fields {
         let wire = wire_name(field);
         let mut accepted = vec![field.name.clone(), to_php_name(&field.name)];
         accepted.extend(field.serde_rename.clone());
@@ -165,26 +158,48 @@ fn struct_renames(typ: &TypeDef, never_skip_cfg_field_names: &[String]) -> Vec<(
     renames
 }
 
+fn rename_statement(renames: &[(String, String)]) -> Option<String> {
+    if renames.is_empty() {
+        return None;
+    }
+    let pairs: Vec<String> = renames
+        .iter()
+        .map(|(alias, wire)| format!("({alias:?}, {wire:?})"))
+        .collect();
+    Some(format!("rename(value, &[{}]);", pairs.join(", ")))
+}
+
+fn holds_duration(ty: &TypeRef) -> bool {
+    match ty {
+        TypeRef::Duration => true,
+        TypeRef::Optional(inner) | TypeRef::Vec(inner) | TypeRef::Map(_, inner) => holds_duration(inner),
+        _ => false,
+    }
+}
+
 fn struct_walk(
     typ: &TypeDef,
     walkable: &AHashSet<String>,
     never_skip_cfg_field_names: &[String],
 ) -> (Vec<String>, Vec<String>) {
-    let mut lines = Vec::new();
     let mut children = Vec::new();
-    let renames = struct_renames(typ, never_skip_cfg_field_names);
-    if !renames.is_empty() {
-        let pairs: Vec<String> = renames
+    let renames = field_renames(
+        typ.fields
             .iter()
-            .map(|(alias, wire)| format!("({alias:?}, {wire:?})"))
-            .collect();
-        lines.push(format!("rename(value, &[{}]);", pairs.join(", ")));
-    }
+            .filter(|field| php_binding_keeps_field(field, never_skip_cfg_field_names)),
+        typ.serde_rename_all.as_deref(),
+    );
+    let mut lines: Vec<String> = rename_statement(&renames).into_iter().collect();
+    let custom = &typ.serde_deserialization.custom_deserialize_fields;
     for field in typ
         .fields
         .iter()
         .filter(|field| is_walked(field, never_skip_cfg_field_names))
     {
+        // A custom reader takes its own `Duration` form, often a bare number. ~keep
+        if custom.contains(&field.name) && holds_duration(&field.ty) {
+            continue;
+        }
         // A flattened struct's keys sit beside this struct's own. ~keep
         if field.serde_flatten {
             if !matches!(field.ty, TypeRef::Map(_, _)) {
@@ -273,19 +288,17 @@ fn variant_walk(
             _ => Vec::new(),
         };
     }
-    variant
+    let rename_all = enum_def.rename_all_fields.as_deref();
+    let renames = field_renames(variant.fields.iter(), rename_all);
+    let walks = variant
         .fields
         .iter()
         .filter(|field| field.serde_with.is_none() && !ty_is_or_wraps_json(&field.ty))
         .filter_map(|field| {
-            let wire = wire_field_name(
-                &field.name,
-                field.serde_rename.as_deref(),
-                enum_def.rename_all_fields.as_deref(),
-            );
+            let wire = wire_field_name(&field.name, field.serde_rename.as_deref(), rename_all);
             walk_at(&wire, &field.ty, walkable, children)
-        })
-        .collect()
+        });
+    rename_statement(&renames).into_iter().chain(walks).collect()
 }
 
 /// The types that have a key to rename somewhere below them, with their functions.
@@ -301,11 +314,11 @@ fn key_walks(api: &ApiSurface, never_skip_cfg_field_names: &[String]) -> AHashMa
             .chain(enums)
             .filter(|(_, (lines, _))| !lines.is_empty())
             .map(|(name, (lines, children))| {
-                let function = function_name(name);
+                let symbol = function_name(name);
                 (
                     name.clone(),
                     KeyWalk {
-                        function,
+                        symbol,
                         lines,
                         children,
                     },

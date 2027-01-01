@@ -176,8 +176,9 @@ pub(super) fn build_args_and_setup(
                 // Drop `""` only where it cannot deserialize — an enum-typed field with no empty
                 // variant. On a `String`/`Option<String>` field `""` is the value the fixture is
                 // testing, and dropping it makes PHP the one backend that never sends it. ~keep
+                let config_value = super::payload::complete_or_panic(config_type, config_value, type_defs, fixture);
                 let filtered_config =
-                    super::values::filter_empty_enum_strings_with_types(config_value, Some(config_type), type_defs);
+                    super::values::filter_empty_enum_strings_with_types(&config_value, Some(config_type), type_defs);
                 setup_lines.push(format!(
                     "${name}_config = {config_type}::from_json(json_encode({}));",
                     super::values::json_to_php_camel_keys_with_types(
@@ -297,11 +298,21 @@ pub(super) fn build_args_and_setup(
 
         match val {
             None | Some(serde_json::Value::Null) if arg.arg_type == "json_object" && arg.name == "config" => {
-                if let Some(type_name) = options_type {
-                    parts.push(format!("\\{namespace}\\{type_name}::from_json('{{}}')"));
-                } else {
-                    parts.push("null".to_string());
-                }
+                let empty = serde_json::Value::Object(Default::default());
+                let document = options_type.and_then(|type_name| {
+                    match super::payload::complete(type_name, &empty, type_defs) {
+                        // An optional argument has no need of a document nobody can write. ~keep
+                        Err(_) if arg.optional => None,
+                        _ => Some(super::values::default_construction(
+                            &format!("\\{namespace}\\{type_name}"),
+                            type_name,
+                            php_lang_rename_all,
+                            type_defs,
+                            fixture,
+                        )),
+                    }
+                });
+                parts.push(document.unwrap_or_else(|| "null".to_string()));
                 continue;
             }
             None | Some(serde_json::Value::Null) if arg.optional => {
@@ -346,7 +357,12 @@ pub(super) fn build_args_and_setup(
                         // accepts class instances; raw assoc arrays produce "Failed to convert
                         // array element to {Type}". Every alef-emitted has_default/has_serde
                         // struct gets a `from_json` static method, so this is the portable path.
-                        if v.as_array().is_some() {
+                        if let Some(items) = v.as_array() {
+                            let items = items
+                                .iter()
+                                .map(|item| super::payload::complete_or_panic(elem_type, item, type_defs, fixture))
+                                .collect();
+                            let v = &serde_json::Value::Array(items);
                             if crate::e2e::codegen::value_contains_mock_url_placeholder(v) {
                                 let env_key = crate::e2e::codegen::mock_url_env_key(fixture_id);
                                 let base_var = format!("{}MockBaseUrl", arg.name);
@@ -426,6 +442,9 @@ pub(super) fn build_args_and_setup(
                                 // error path) — type-aware so only enum-typed `""` are dropped.
                                 let filtered_v =
                                     super::values::filter_empty_enum_strings_with_types(v, Some(type_name), type_defs);
+
+                                let filtered_v =
+                                    super::payload::complete_or_panic(type_name, &filtered_v, type_defs, fixture);
 
                                 // For empty objects, construct with from_json('{}') to get the
                                 // type's defaults rather than passing null (which fails for non-optional params).
@@ -537,5 +556,70 @@ mod tests {
             false,
         );
         assert_eq!((setup, call_args.as_str()), (Vec::new(), "\"document\""));
+    }
+
+    /// `from_json` reads the core type, which has no default for a key of a struct that only
+    /// implements `Default`. Both the absent and the partial document have to name it.
+    #[test]
+    fn a_config_document_names_the_keys_the_core_type_requires() {
+        use crate::core::ir::{DefaultValue, FieldDef, PrimitiveType, TypeDef, TypeRef};
+
+        let number = |name: &str, value: i64| FieldDef {
+            name: name.to_string(),
+            ty: TypeRef::Primitive(PrimitiveType::U32),
+            typed_default: Some(DefaultValue::IntLiteral(value)),
+            ..Default::default()
+        };
+        let types = [TypeDef {
+            name: "Limits".to_string(),
+            has_serde: true,
+            has_default: true,
+            fields: vec![number("max_depth", 5), number("page_size", 20)],
+            ..Default::default()
+        }];
+        let args = [ArgMapping {
+            name: "config".to_string(),
+            field: "input.config".to_string(),
+            arg_type: "json_object".to_string(),
+            optional: false,
+            owned: true,
+            element_type: None,
+            go_type: None,
+            vec_inner_is_ref: false,
+            trait_name: None,
+        }];
+        let render = |input: serde_json::Value| {
+            let fixture = Fixture {
+                id: "limits".to_string(),
+                input,
+                ..Fixture::default()
+            };
+            let (setup, call_args, _) = build_args_and_setup(
+                &args,
+                "Sample",
+                &HashMap::new(),
+                &fixture,
+                "from_json",
+                Some("Limits"),
+                None,
+                "Sample",
+                false,
+                &types,
+                "camelCase",
+                &ResolvedCrateConfig::default(),
+                &mut Vec::new(),
+                false,
+            );
+            format!("{} | {call_args}", setup.join(" "))
+        };
+
+        assert_eq!(
+            render(serde_json::json!({})),
+            " | \\Sample\\Limits::from_json(json_encode([\"maxDepth\" => 5, \"pageSize\" => 20]))"
+        );
+        assert_eq!(
+            render(serde_json::json!({ "config": { "max_depth": 1 } })),
+            "$config = \\Sample\\Limits::from_json(json_encode([\"maxDepth\" => 1, \"pageSize\" => 20])); | $config"
+        );
     }
 }

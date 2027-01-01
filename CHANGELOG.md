@@ -12,7 +12,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Breaking** (PHP): `from_json` decodes through the Rust type, so omitted and supplied fields mean what they
   mean in Rust, including `#[serde(default)]` values, flattened fields and tagged enums. It rejects a missing
   required field and other values the Rust type rejects. camelCase keys and a `Duration` as integer milliseconds are
-  still accepted. Structs holding an opaque or sanitized field keep the previous decoding (#1540).
+  still accepted, including camelCase keys of struct-variant fields; a field with `deserialize_with` receives its
+  value unchanged. Structs holding an opaque or sanitized field keep the previous decoding (#1540).
+- PHP e2e tests and snippets name the keys `from_json` requires, filling them from the Rust default. Generation
+  fails, naming the fields, when a required key has no default alef can read and the fixture expects no error.
 - Elixir sources go to the scaffolded `native/<app_name>_nif` crate also when `languages` does not list Elixir
   (#1530).
 - PHP: a unit enum's variant-name arms no longer fail clippy with `unneeded_struct_pattern` (#1567).
