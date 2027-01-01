@@ -1,7 +1,8 @@
 use crate::backends::swift::naming::swift_rust_shim_ident as swift_case_ident;
 use crate::backends::swift::type_map::SwiftMapper;
+use crate::codegen::error_gen::last_error_field_kind;
 use crate::codegen::type_mapper::TypeMapper;
-use crate::core::ir::{ErrorDef, ErrorVariant, FieldDef, PrimitiveType, TypeRef};
+use crate::core::ir::{ErrorDef, ErrorVariant, FieldDef, MethodDef, PrimitiveType, TypeRef};
 use heck::ToLowerCamelCase;
 use std::collections::BTreeSet;
 
@@ -15,14 +16,27 @@ pub(super) fn swift_error_name(error: &ErrorDef, module_name: &str) -> String {
     }
 }
 
-/// Whether the Rust error has a `status_code() -> u16` method.
-fn has_status_code_method(error: &ErrorDef) -> bool {
-    error.methods.iter().any(|method| {
-        method.name == "status_code"
-            && !method.is_static
-            && !method.is_async
-            && method.params.is_empty()
-            && matches!(method.return_type, TypeRef::Primitive(PrimitiveType::U16))
+/// The introspection method whose value `field` holds, if any. ~keep
+///
+/// `status_code` fills any integer status field; every other method fills only the field that has
+/// its name and its type. A same-named field of another type keeps its own data.
+fn method_of_field<'a>(error: &'a ErrorDef, field: &FieldDef) -> Option<&'a MethodDef> {
+    fn inner(ty: &TypeRef) -> &TypeRef {
+        match ty {
+            TypeRef::Optional(inner) => inner,
+            ty => ty,
+        }
+    }
+    error.methods.iter().find(|method| {
+        if last_error_field_kind(method).is_none() {
+            return false;
+        }
+        if method.name == "status_code" {
+            return is_status_field(field)
+                && matches!(inner(&field.ty), TypeRef::Primitive(p)
+                    if !matches!(p, PrimitiveType::Bool | PrimitiveType::F32 | PrimitiveType::F64));
+        }
+        field.name == method.name && inner(&field.ty) == inner(&method.return_type)
     })
 }
 
@@ -33,13 +47,12 @@ fn is_status_field(field: &FieldDef) -> bool {
 
 /// The error as the Swift enum declares it.
 ///
-/// A Rust error with a `status_code` method reports the status of every variant, also of a
-/// variant whose fields hold none (`RateLimited` is always 429). The Swift enum cannot compute
-/// that status, so every variant without a status field gets a `status: UInt16` field. The
-/// error converted from the bridge fills it and `statusCode` reads it back.
+/// The Swift enum cannot call the Rust introspection methods (`status_code`, `is_transient`,
+/// `error_type`, `retry_after`), so every variant without a field that holds a method's value gets
+/// one: `status` for `status_code`, the method name otherwise. The error converted from the bridge
+/// fills it and the computed property reads it back.
 fn swift_view(error: &ErrorDef) -> ErrorDef {
     let mut view = error.clone();
-    let has_status = has_status_code_method(error);
     for variant in &mut view.variants {
         let has_source = variant.has_source;
         variant.fields.retain_mut(|field| {
@@ -59,15 +72,27 @@ fn swift_view(error: &ErrorDef) -> ErrorDef {
             }
             false
         });
-        if !has_status || variant.fields.iter().any(is_status_field) {
-            continue;
+        for method in &error.methods {
+            if last_error_field_kind(method).is_none()
+                || variant
+                    .fields
+                    .iter()
+                    .any(|field| method_of_field(error, field).is_some_and(|found| found.name == method.name))
+            {
+                continue;
+            }
+            variant.is_unit = false;
+            let name = if method.name == "status_code" {
+                "status"
+            } else {
+                &method.name
+            };
+            variant.fields.push(FieldDef {
+                name: name.to_string(),
+                ty: method.return_type.clone(),
+                ..FieldDef::default()
+            });
         }
-        variant.is_unit = false;
-        variant.fields.push(FieldDef {
-            name: "status".to_string(),
-            ty: TypeRef::Primitive(PrimitiveType::U16),
-            ..FieldDef::default()
-        });
     }
     view
 }
@@ -129,6 +154,7 @@ fn associated_values<'a>(variant: &'a ErrorVariant, mapper: &SwiftMapper) -> Vec
 /// clash. The protocol reference is always qualified as `Swift.Error` for clarity.
 pub(super) fn emit_error(error: &ErrorDef, module_name: &str, out: &mut String, mapper: &SwiftMapper) {
     let name = swift_error_name(error, module_name);
+    let source_error = error;
     let error = &swift_view(error);
     super::client::emit_doc_comment(&error.doc, "", out);
     out.push_str(&crate::backends::swift::template_env::render(
@@ -182,40 +208,33 @@ pub(super) fn emit_error(error: &ErrorDef, module_name: &str, out: &mut String, 
             let mut cases = String::new();
             for variant in &error.variants {
                 let case_name = super::enums::swift_variant_case(&variant.name);
-                let field_match = variant.fields.iter().find(|f| {
-                    let camel = f.name.to_lower_camel_case();
-                    let prop_snake = method.name.as_str();
-                    camel == prop_name
-                        || f.name == prop_snake
-                        || (prop_snake == "status_code" && (f.name == "status" || camel == "status"))
-                });
+                let carrier = if variant.is_unit {
+                    None
+                } else {
+                    variant.fields.iter().position(|field| {
+                        method_of_field(source_error, field).is_some_and(|found| found.name == method.name)
+                    })
+                };
                 let wildcard = if variant.is_unit || variant.fields.is_empty() {
                     String::new()
                 } else {
-                    let mut args: Vec<String> = variant
-                        .fields
+                    let args: Vec<String> = associated_values(variant, mapper)
                         .iter()
-                        .enumerate()
-                        .map(|(i, f)| {
-                            let label = super::enums::swift_associated_label(&f.name, i);
-                            if let Some(fm) = &field_match
-                                && fm.name == f.name
-                            {
-                                return format!("{label}: let matched");
-                            }
-                            format!("{label}: _")
+                        .map(|value| {
+                            let carries = carrier.is_some_and(|index| {
+                                value
+                                    .field
+                                    .is_some_and(|field| std::ptr::eq(field, &variant.fields[index]))
+                            });
+                            let binding = if carries { "let matched" } else { "_" };
+                            format!("{}: {binding}", value.label)
                         })
                         .collect();
-                    let has_message_field = variant.fields.iter().any(|f| f.name == "message");
-                    if !has_message_field {
-                        args.insert(0, "message: _".to_string());
-                    }
                     format!("({})", args.join(", "))
                 };
-                let ret_expr = if field_match.is_some() && !variant.is_unit && !variant.fields.is_empty() {
-                    "matched".to_string()
-                } else {
-                    default_val.clone()
+                let ret_expr = match carrier {
+                    Some(index) => carried_value_expression(&variant.fields[index], &method.return_type),
+                    None => default_val.clone(),
                 };
                 cases.push_str(&crate::backends::swift::template_env::render(
                     "swift_error_property_case.swift.jinja",
@@ -255,6 +274,32 @@ pub(super) fn emit_error(error: &ErrorDef, module_name: &str, out: &mut String, 
     }
 }
 
+/// The property value read from `matched`, the associated value bound to `field`.
+fn carried_value_expression(field: &FieldDef, return_type: &TypeRef) -> String {
+    let returns_optional = matches!(return_type, TypeRef::Optional(_));
+    let result = match return_type {
+        TypeRef::Optional(inner) => inner.as_ref(),
+        ty => ty,
+    };
+    let (held, held_optional) = match &field.ty {
+        TypeRef::Optional(inner) => (inner.as_ref(), true),
+        ty => (ty, field.optional),
+    };
+    let convert = matches!(result, TypeRef::Primitive(_)) && held != result;
+    let target = super::overloads::swift_type_name(result);
+    match (convert, held_optional) {
+        (false, false) => "matched".to_string(),
+        (false, true) if returns_optional => "matched".to_string(),
+        (false, true) => format!("matched ?? {}", swift_default_for_type(return_type)),
+        (true, false) => format!("{target}(clamping: matched)"),
+        (true, true) if returns_optional => format!("matched.map {{ {target}(clamping: $0) }}"),
+        (true, true) => format!(
+            "matched.map {{ {target}(clamping: $0) }} ?? {}",
+            swift_default_for_type(return_type)
+        ),
+    }
+}
+
 /// Returns the Swift zero/default literal for a given `TypeRef`.
 pub(super) fn swift_default_for_type(ty: &TypeRef) -> String {
     match ty {
@@ -266,7 +311,7 @@ pub(super) fn swift_default_for_type(ty: &TypeRef) -> String {
             }
         }
         TypeRef::String => "\"\"".to_string(),
-        TypeRef::Optional(_) => "nil".to_string(),
+        TypeRef::Duration => ".zero".to_string(),
         _ => "nil".to_string(),
     }
 }
@@ -292,15 +337,12 @@ fn bridge_value_expression(value: &AssociatedValue<'_>, error: &ErrorDef) -> Opt
     if field.binding_excluded {
         return Some("nil".to_string());
     }
-    if is_status_field(field) && has_status_code_method(error) {
+    let method = method_of_field(error, field);
+    if method.is_some_and(|method| method.name == "status_code") {
         let (inner, optional) = match &field.ty {
             TypeRef::Optional(inner) => (inner.as_ref(), true),
             ty => (ty, field.optional),
         };
-        if !matches!(inner, TypeRef::Primitive(p) if !matches!(p, PrimitiveType::Bool | PrimitiveType::F32 | PrimitiveType::F64))
-        {
-            return None;
-        }
         let integer = SwiftMapper.map_type(inner);
         return Some(if optional {
             format!("status < 0 ? nil : {integer}(clamping: status)")
@@ -308,11 +350,7 @@ fn bridge_value_expression(value: &AssociatedValue<'_>, error: &ErrorDef) -> Opt
             format!("{integer}(clamping: status)")
         });
     }
-    if field.name == "retry_after"
-        && error.methods.iter().any(|method| {
-            method.name == "retry_after" && !method.is_static && !method.is_async && method.params.is_empty()
-        })
-    {
+    if method.is_some_and(|method| method.name == "retry_after") {
         match crate::codegen::error_gen::duration_shape(&field.ty) {
             Some(crate::codegen::error_gen::DurationShape::Optional) => {
                 return Some("retryAfterMs < 0 ? nil : Duration.milliseconds(retryAfterMs)".to_string());
@@ -327,7 +365,12 @@ fn bridge_value_expression(value: &AssociatedValue<'_>, error: &ErrorDef) -> Opt
         }
     }
     bridge_payload_supported(&field.ty).then(|| {
-        let key = serde_json::to_string(&field.name).expect("field names are strings");
+        // The bridge sends a method value under `@name`, which no Rust field name can take.
+        let payload_name = match method {
+            Some(method) => format!("@{}", method.name),
+            None => field.name.clone(),
+        };
+        let key = serde_json::to_string(&payload_name).expect("field names are strings");
         format!(
             "try alefBridgeErrorField(error, {key}, as: ({}).self)",
             value.swift_type
@@ -424,6 +467,10 @@ mod tests;
 #[cfg(test)]
 #[path = "errors_duration_tests.rs"]
 mod duration_tests;
+
+#[cfg(test)]
+#[path = "errors_methods_tests.rs"]
+mod methods_tests;
 
 #[path = "errors_description.rs"]
 mod description;
