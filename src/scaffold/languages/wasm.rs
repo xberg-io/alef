@@ -83,12 +83,14 @@ pub(crate) fn scaffold_wasm(api: &ApiSurface, config: &ResolvedCrateConfig) -> a
         .collect::<Vec<_>>()
         .join(" && ");
 
+    let (homepage_block, bugs_block, _, keywords_block) = super::node::npm_publish_metadata_blocks(&meta);
+
     let pkg_json = format!(
         r#"{{
   "name": "{wasm_pkg_name}",
   "version": "{version}",
   "private": false,
-  "description": "{description}"{license_block}{repository_block},
+  "description": "{description}"{license_block}{repository_block}{homepage_block}{bugs_block}{keywords_block},
   "publishConfig": {{
     "access": "public"
   }},
@@ -120,6 +122,9 @@ pub(crate) fn scaffold_wasm(api: &ApiSurface, config: &ResolvedCrateConfig) -> a
         description = meta.description,
         license_block = license_block,
         repository_block = repository_block,
+        homepage_block = homepage_block,
+        bugs_block = bugs_block,
+        keywords_block = keywords_block,
         files_block = files_block,
         node_target = node_target,
         web_target = web_target,

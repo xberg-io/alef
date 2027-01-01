@@ -1,5 +1,5 @@
 use crate::core::backend::GeneratedFile;
-use crate::core::config::ResolvedCrateConfig;
+use crate::core::config::{Language, ResolvedCrateConfig};
 use crate::core::ir::ApiSurface;
 use crate::core::version::to_dotnet_assembly_version;
 use crate::scaffold::naming::csharp_package_id;
@@ -37,6 +37,29 @@ fn csharp_publish_metadata_blocks(meta: &ScaffoldMeta) -> (String, String, Strin
         .map(|author| format!("    <Company>{}</Company>\n", xml_escape(author)))
         .unwrap_or_default();
     (project_url_block, tags_block, company_block)
+}
+
+/// The `<PackageReadmeFile>` property line and the item that packs the README, empty unless
+/// `[crates.readme.languages.csharp]` generates one: packing a missing file fails `dotnet pack`.
+fn csharp_readme_blocks(config: &ResolvedCrateConfig) -> (String, String) {
+    let Some(readme) = crate::readme::configured_readme_path(config, Language::Csharp) else {
+        return Default::default();
+    };
+    let Some(file_name) = readme.file_name().and_then(|name| name.to_str()) else {
+        return Default::default();
+    };
+    let path = readme.to_string_lossy().replace('\\', "/");
+    let include = match path.strip_prefix("packages/csharp/") {
+        Some(rest) => format!("../{rest}"),
+        None => format!("../../../{path}"),
+    };
+    (
+        format!("    <PackageReadmeFile>{}</PackageReadmeFile>\n", xml_escape(file_name)),
+        format!(
+            "    <None Include=\"{}\" Pack=\"true\" PackagePath=\"/\" />\n",
+            xml_escape(&include)
+        ),
+    )
 }
 
 /// Runtime Identifiers (RIDs) advertised by the binding NuGet package, each
@@ -97,6 +120,7 @@ pub fn render_csharp_csproj(config: &ResolvedCrateConfig, version: &str) -> Stri
         .map(|repository| format!("    <RepositoryUrl>{}</RepositoryUrl>\n", xml_escape(repository)))
         .unwrap_or_default();
     let (project_url_csproj, tags_csproj, company_csproj) = csharp_publish_metadata_blocks(&meta);
+    let (readme_property, readme_item) = csharp_readme_blocks(config);
 
     let assembly_version = to_dotnet_assembly_version(version);
     let runtime_identifiers = PUBLISHED_RUNTIME_IDENTIFIERS
@@ -118,7 +142,7 @@ pub fn render_csharp_csproj(config: &ResolvedCrateConfig, version: &str) -> Stri
     <InformationalVersion>{version}</InformationalVersion>
     <Description>{description}</Description>
     {license_property}
-{repository}{authors}{project_url}{tags}{company}    <Product>{namespace}</Product>
+{readme_property}{repository}{authors}{project_url}{tags}{company}    <Product>{namespace}</Product>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <Nullable>enable</Nullable>
     <!-- AnyCPU managed assembly so the PE `Machine` header stays processor-neutral
@@ -140,7 +164,7 @@ pub fn render_csharp_csproj(config: &ResolvedCrateConfig, version: &str) -> Stri
 
   <ItemGroup>
 {license_items}
-    <!-- Thin meta-package: no runtimes/** payload here. Native closures ship in the
+{readme_item}    <!-- Thin meta-package: no runtimes/** payload here. Native closures ship in the
          per-RID {package_id}.runtime.<rid> packages (see ../{namespace}.Runtime); this
          package only carries the managed assembly plus runtime.json, which tells
          NuGet's RID-fallback graph which runtime package to pull in for the
@@ -172,6 +196,8 @@ pub fn render_csharp_csproj(config: &ResolvedCrateConfig, version: &str) -> Stri
         project_url = project_url_csproj,
         tags = tags_csproj,
         company = company_csproj,
+        readme_property = readme_property,
+        readme_item = readme_item,
         capsule_package_refs = capsule_package_refs(config),
         license_property = crate::scaffold::license::nuget_license_property(config),
         license_items = crate::scaffold::license::nuget_license_items(config),
@@ -282,6 +308,7 @@ pub fn render_csharp_runtime_csproj(config: &ResolvedCrateConfig, version: &str)
         .map(|repository| format!("    <RepositoryUrl>{}</RepositoryUrl>\n", xml_escape(repository)))
         .unwrap_or_default();
     let (project_url_csproj, tags_csproj, company_csproj) = csharp_publish_metadata_blocks(&meta);
+    let (readme_property, readme_item) = csharp_readme_blocks(config);
 
     let assembly_version = to_dotnet_assembly_version(version);
 
@@ -310,7 +337,7 @@ pub fn render_csharp_runtime_csproj(config: &ResolvedCrateConfig, version: &str)
     <InformationalVersion>{version}</InformationalVersion>
     <Description>{description} — native runtime assets for $(PublishedRID).</Description>
     {license_property}
-{repository}{authors}{project_url}{tags}{company}    <Product>{namespace}</Product>
+{readme_property}{repository}{authors}{project_url}{tags}{company}    <Product>{namespace}</Product>
     <!-- No managed assembly ships: this package carries only the RID's native
          payload under runtimes/<rid>/native/. Suppress the build output, its
          transitive dependencies, and the NU5128 "no lib/ref assembly for TFM"
@@ -325,7 +352,7 @@ pub fn render_csharp_runtime_csproj(config: &ResolvedCrateConfig, version: &str)
 
   <ItemGroup>
 {license_items}
-    <None Include="../{namespace}/runtimes/$(PublishedRID)/native/**" Pack="true" PackagePath="runtimes/$(PublishedRID)/native/" />
+{readme_item}    <None Include="../{namespace}/runtimes/$(PublishedRID)/native/**" Pack="true" PackagePath="runtimes/$(PublishedRID)/native/" />
   </ItemGroup>
 
   <Target Name="RequireRuntimeAssets" BeforeTargets="Pack">
@@ -351,6 +378,8 @@ pub fn render_csharp_runtime_csproj(config: &ResolvedCrateConfig, version: &str)
         project_url = project_url_csproj,
         tags = tags_csproj,
         company = company_csproj,
+        readme_property = readme_property,
+        readme_item = readme_item,
     )
 }
 

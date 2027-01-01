@@ -15,6 +15,7 @@ pub(crate) mod languages;
 pub(crate) mod license;
 mod manifest_header;
 pub(crate) mod naming;
+mod publish_metadata_backfill;
 mod repair;
 mod rust_msrv;
 mod template_env;
@@ -22,6 +23,8 @@ mod text_helpers;
 pub(crate) mod version_floor;
 
 use generated_files::scaffold_gitattributes;
+pub(crate) use languages::{npm_platform_description, npm_platform_readme};
+pub(crate) use publish_metadata_backfill::backfill_publish_metadata;
 pub(crate) use repair::repair_missing_cfg_binding_features;
 
 pub use languages::{

@@ -14,6 +14,17 @@ mod template_env;
 #[cfg(test)]
 mod tests;
 
+/// Where this crate's configured README for `lang` is written, or `None` when
+/// `[crates.readme.languages]` has no entry for it.
+pub(crate) fn configured_readme_path(config: &ResolvedCrateConfig, lang: Language) -> Option<std::path::PathBuf> {
+    if !crate::scaffold::readme_language_configured(config, paths::lang_code(lang)) {
+        return None;
+    }
+    let readme_cfg = config.readme.as_ref()?;
+    let entry = template::language_entry(readme_cfg, paths::lang_code(lang)).unwrap_or(serde_json::Value::Null);
+    Some(paths::readme_output_path(config, lang, readme_cfg, &entry))
+}
+
 /// Generate README files for the given languages.
 pub fn generate_readmes(
     api: &ApiSurface,

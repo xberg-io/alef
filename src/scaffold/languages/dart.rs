@@ -11,6 +11,34 @@ use heck::ToLowerCamelCase;
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 
+/// The pubspec `topics` list for the configured keywords. pub.dev accepts at most five topics of
+/// 2 to 32 lowercase letters, digits and single hyphens, starting with a letter and not ending with
+/// a hyphen, and rejects the publish otherwise, so a keyword is rewritten into that form or dropped.
+fn pub_topics_block(keywords: &[String]) -> String {
+    let mut topics: Vec<String> = Vec::new();
+    for keyword in keywords {
+        let words: Vec<String> = keyword
+            .split([' ', '_', '-'])
+            .filter(|word| !word.is_empty())
+            .map(str::to_ascii_lowercase)
+            .collect();
+        let topic = words.join("-");
+        let accepted = (2..=32).contains(&topic.len())
+            && topic.starts_with(|first: char| first.is_ascii_lowercase())
+            && topic
+                .chars()
+                .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-');
+        if accepted && !topics.contains(&topic) && topics.len() < 5 {
+            topics.push(topic);
+        }
+    }
+    if topics.is_empty() {
+        return String::new();
+    }
+    let items: String = topics.iter().map(|topic| format!("  - {topic}\n")).collect();
+    format!("topics:\n{items}")
+}
+
 pub(crate) fn scaffold_dart(api: &ApiSurface, config: &ResolvedCrateConfig) -> anyhow::Result<Vec<GeneratedFile>> {
     let meta = scaffold_meta(config);
     let version = &api.version;
@@ -99,6 +127,18 @@ pub(crate) fn scaffold_dart(api: &ApiSurface, config: &ResolvedCrateConfig) -> a
         format!("homepage: {}\n", meta.homepage)
     };
 
+    let issue_tracker_line = if meta.issues.is_empty() {
+        String::new()
+    } else {
+        format!("issue_tracker: {}\n", meta.issues)
+    };
+    let documentation_line = if meta.documentation.is_empty() {
+        String::new()
+    } else {
+        format!("documentation: {}\n", meta.documentation)
+    };
+    let topics_block = pub_topics_block(&meta.keywords);
+
     let capsule_dependency_lines: String = {
         let mut deps: Vec<(String, String)> = config
             .dart
@@ -127,7 +167,7 @@ pub(crate) fn scaffold_dart(api: &ApiSurface, config: &ResolvedCrateConfig) -> a
         r#"name: {name}
 description: {description}
 version: {version}
-{repository_line}{homepage_line}environment:
+{repository_line}{homepage_line}{issue_tracker_line}{documentation_line}{topics_block}environment:
   sdk: '{dart_sdk}'
 executables:
   download_libs:
@@ -144,6 +184,9 @@ dependencies:
         version = version,
         repository_line = repository_line,
         homepage_line = homepage_line,
+        issue_tracker_line = issue_tracker_line,
+        documentation_line = documentation_line,
+        topics_block = topics_block,
         capsule_dependency_lines = capsule_dependency_lines,
         http_package = http_package,
         crypto_package = crypto_package,

@@ -535,6 +535,19 @@ fn napi_platform_os_cpu_libc(platform: &str) -> (&'static str, &'static str, Opt
     }
 }
 
+pub(crate) fn npm_platform_description(description: &str, platform: &str) -> String {
+    format!("{description} ({platform} native binary)")
+}
+
+pub(crate) fn npm_platform_readme(parent_package_name: &str, description: &str, platform: &str) -> String {
+    let package_name = napi_platform_package_name(parent_package_name, platform);
+    format!(
+        "# {package_name}\n\n{description}\n\nThis package holds the prebuilt {platform} binary of \
+         [`{parent_package_name}`](https://www.npmjs.com/package/{parent_package_name}). Install \
+         `{parent_package_name}`, which selects the binary for your platform.\n"
+    )
+}
+
 fn generate_napi_platform_package_json(
     parent_package_name: &str,
     binary_name: &str,
@@ -555,11 +568,13 @@ fn generate_napi_platform_package_json(
         .map(|value| format!(",\n  \"license\": \"{value}\""))
         .unwrap_or_default();
     let (homepage_block, bugs_block, author_block, keywords_block) = npm_publish_metadata_blocks(meta);
+    let description = serde_json::Value::String(npm_platform_description(&meta.description, platform));
 
     format!(
         r#"{{
   "name": "{package_name}",
-  "version": "{version}"{license_block}{repository_block}{homepage_block}{bugs_block}{author_block}{keywords_block},
+  "version": "{version}",
+  "description": {description}{license_block}{repository_block}{homepage_block}{bugs_block}{author_block}{keywords_block},
   "main": "{binary_file}",
   "files": [
     "{binary_file}"
@@ -773,6 +788,11 @@ pub(crate) fn scaffold_node(api: &ApiSurface, config: &ResolvedCrateConfig) -> a
         ),
         generated_header: false,
     }));
+    files.extend(active_platforms.iter().map(|(platform, _)| GeneratedFile {
+        path: PathBuf::from(format!("crates/{crate_dir}-node/npm/{platform}/README.md")),
+        content: npm_platform_readme(&package_name, &meta.description, platform),
+        generated_header: false,
+    }));
     Ok(files)
 }
 
@@ -861,7 +881,7 @@ fn npm_repository_block(repository_url: &str) -> String {
 /// existing `license_block`/`repository_block` fields. Empty when the
 /// corresponding [`ScaffoldMeta`] field is unset, matching the license/repository
 /// block convention already in place.
-fn npm_publish_metadata_blocks(meta: &ScaffoldMeta) -> (String, String, String, String) {
+pub(crate) fn npm_publish_metadata_blocks(meta: &ScaffoldMeta) -> (String, String, String, String) {
     let homepage_block = if meta.homepage.is_empty() {
         String::new()
     } else {
