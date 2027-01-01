@@ -1403,3 +1403,38 @@ fn carried_skipped_tagged_enum_and_newtype_fields_use_core_types() {
     );
     assert!(!to_core.contains("serde_wasm_bindgen"), "{to_core}");
 }
+
+/// The binding types' `Default` is not the core's: an empty tag or string stands in for the variant
+/// or value the core `Default` holds (#1538).
+#[test]
+fn constructor_fills_an_omitted_field_from_the_core_default() {
+    let typ = TypeDef {
+        name: "Config".to_string(),
+        rust_path: "sample_core::Config".to_string(),
+        has_default: true,
+        fields: vec![
+            class_field("ocr_mode", "OcrMode", false),
+            FieldDef {
+                name: "label".to_string(),
+                ty: TypeRef::String,
+                ..Default::default()
+            },
+        ],
+        ..Default::default()
+    };
+
+    let out = gen_new_method(
+        &typ,
+        &mapper(),
+        &[],
+        "Wasm",
+        &enum_names(&["OcrMode"]),
+        &AHashSet::default(),
+        "ConfigData",
+    );
+
+    assert!(out.contains("ocr_mode: ocrMode.unwrap_or(defaults.ocr_mode)"), "{out}");
+    assert!(out.contains("label: label.unwrap_or(defaults.label)"), "{out}");
+    assert!(out.contains("let defaults = "), "{out}");
+    assert!(!out.contains("unwrap_or_default()"), "{out}");
+}

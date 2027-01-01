@@ -19,6 +19,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   JSON parameter, or a borrowed one such as `&str`, generates an FFI crate and a Zig service that compile. The C ABI
   takes them as the free functions do: milliseconds, a one-character string, a path string, a pointer and a length,
   and JSON text (#1524).
+- The WASM constructor of a struct with a `Default` fills an omitted field from that default, not from the binding
+  type's own: an enum or newtype field no longer becomes an empty tag, string or zero (#1538).
 
 ## [1.6.0] - 2027-01-01
 
