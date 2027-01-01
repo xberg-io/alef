@@ -20,6 +20,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   them (#1554).
 - PHP, Swift and Elixir error tests check a declared error variant (the exception class, the enum case, the `kind`
   atom) instead of skipping it, and Kotlin Android tests assert `error.status_code` (#1592).
+- The generated mock server serves a single-response fixture that has its own listener at `/` too (#1594).
 - C#, Dart, Elixir, PHP, Ruby and Swift e2e suites assert the `stream.has_*_event` and `stream.event_count_min` fields
   (#1593).
 - Kotlin and Kotlin Android error tests assert the declared message (#1547).
