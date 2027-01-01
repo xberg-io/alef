@@ -10,7 +10,7 @@ use std::path::Path;
 
 const NPM_KEYS: [&str; 4] = ["description", "homepage", "bugs", "keywords"];
 const PUBSPEC_KEYS: [&str; 3] = ["issue_tracker", "documentation", "topics"];
-const CSPROJ_PROPERTIES: [&str; 3] = ["PackageReadmeFile", "PackageProjectUrl", "PackageTags"];
+const CSPROJ_PROPERTIES: [&str; 2] = ["PackageProjectUrl", "PackageTags"];
 
 /// Backfill `file`'s manifest on disk. Returns `true` when the file changed.
 pub(crate) fn backfill_publish_metadata(base_dir: &Path, file: &GeneratedFile) -> anyhow::Result<bool> {
@@ -100,35 +100,118 @@ fn backfill_pubspec(existing: &str, generated: &str) -> Option<String> {
 }
 
 fn backfill_csproj(existing: &str, generated: &str) -> Option<String> {
-    let package_id = generated.lines().find(|line| line.contains("<PackageId>"))?.trim();
-    if !existing.lines().any(|line| line.trim() == package_id) {
+    let body = existing.trim_start_matches('\u{feff}');
+    let bom = existing.len() - body.len();
+    let current = roxmltree::Document::parse(body).ok()?;
+    let fresh = roxmltree::Document::parse(generated).ok()?;
+    let package_id = element(&fresh, "PackageId")?;
+    let current_id = element(&current, "PackageId")?;
+    if current_id.text() != package_id.text() {
         return None;
     }
-    let mut lines: Vec<String> = existing.split_inclusive('\n').map(str::to_string).collect();
-    let mut changed = false;
 
+    let mut properties = String::new();
     for property in CSPROJ_PROPERTIES {
-        let tag = format!("<{property}>");
-        if existing.contains(&tag) {
-            continue;
+        if element(&current, property).is_none()
+            && let Some(node) = element(&fresh, property)
+        {
+            properties.push_str(&format!("    {}\n", &generated[node.range()]));
         }
-        let Some(value) = generated.lines().find(|line| line.contains(&tag)) else {
+    }
+    let mut item_group = String::new();
+    if element(&current, "PackageReadmeFile").is_none()
+        && let Some(property) = element(&fresh, "PackageReadmeFile")
+        && let Some(file_name) = property.text()
+        && let Some(item) = fresh.descendants().find(|node| {
+            node.attribute("Include")
+                .is_some_and(|path| base_name(path) == file_name)
+        })
+    {
+        let packed = packed_readme(&current, file_name);
+        if packed != PackedFile::Unknown {
+            properties.push_str(&format!("    {}\n", &generated[property.range()]));
+        }
+        if packed == PackedFile::Absent {
+            item_group = format!("  <ItemGroup>\n    {}\n  </ItemGroup>\n", &generated[item.range()]);
+        }
+    }
+    if properties.is_empty() && item_group.is_empty() {
+        return None;
+    }
+
+    let project_end = closing_tag_line(body, current.root_element())?;
+    let group_end = closing_tag_line(body, current_id.parent_element()?)?;
+    let mut migrated = existing.to_string();
+    migrated.insert_str(bom + project_end, &item_group);
+    migrated.insert_str(bom + group_end, &properties);
+    Some(migrated)
+}
+
+fn element<'a, 'input>(document: &'a roxmltree::Document<'input>, name: &str) -> Option<roxmltree::Node<'a, 'input>> {
+    document.descendants().find(|node| node.tag_name().name() == name)
+}
+
+/// The byte offset at which the line holding `node`'s closing tag starts.
+fn closing_tag_line(text: &str, node: roxmltree::Node<'_, '_>) -> Option<usize> {
+    let close = text[..node.range().end].rfind("</")?;
+    let line_start = text[..close].rfind('\n').map_or(0, |newline| newline + 1);
+    Some(if text[line_start..close].trim().is_empty() {
+        line_start
+    } else {
+        close
+    })
+}
+
+fn base_name(path: &str) -> &str {
+    path.rsplit(['/', '\\']).next().unwrap_or(path)
+}
+
+/// Whether a project already packs `file_name` at the package root.
+#[derive(Debug, PartialEq, Eq)]
+enum PackedFile {
+    Provided,
+    Absent,
+    /// An item might pack it: it is conditional, or uses a wildcard or an MSBuild expression.
+    Unknown,
+}
+
+fn packed_readme(project: &roxmltree::Document<'_>, file_name: &str) -> PackedFile {
+    let mut result = PackedFile::Absent;
+    for item in project.descendants().filter(roxmltree::Node::is_element) {
+        let metadata = |name: &str| {
+            item.attribute(name).or_else(|| {
+                item.children()
+                    .find(|child| child.tag_name().name() == name)
+                    .and_then(|child| child.text())
+            })
+        };
+        let Some(sources) = item.attribute("Include").or_else(|| item.attribute("Update")) else {
             continue;
         };
-        let at = lines.iter().position(|line| line.trim() == "</PropertyGroup>")?;
-        lines.insert(at, format!("{value}\n"));
-        changed = true;
+        if !metadata("Pack").is_some_and(|pack| pack.trim().eq_ignore_ascii_case("true")) {
+            continue;
+        }
+        // With no `PackagePath` an item lands under `content/`, never at the root. ~keep
+        let Some(package_path) = metadata("PackagePath") else {
+            continue;
+        };
+        let destination = package_path.trim().trim_start_matches(['/', '\\']);
+        let at_root = matches!(destination, "" | ".");
+        let conditional = item.ancestors().any(|node| node.attribute("Condition").is_some());
+        for source in sources.split(';').map(str::trim) {
+            let name = base_name(source);
+            // NuGet paths are case-sensitive, so another casing may or may not resolve. ~keep
+            let same = at_root && name.eq_ignore_ascii_case(file_name);
+            let opaque = name.contains(['*', '?']) || name.contains("$(") || name.contains("@(");
+            if (same && name == file_name) || destination == file_name {
+                if !conditional {
+                    return PackedFile::Provided;
+                }
+                result = PackedFile::Unknown;
+            } else if same || (opaque && at_root) || destination.contains("$(") {
+                result = PackedFile::Unknown;
+            }
+        }
     }
-
-    if let Some(item) = generated
-        .lines()
-        .find(|line| line.contains("README.md\" Pack=\"true\""))
-        && !existing.contains("README.md")
-    {
-        let at = lines.iter().position(|line| line.trim() == "<ItemGroup>")?;
-        lines.insert(at + 1, format!("{item}\n"));
-        changed = true;
-    }
-
-    changed.then(|| lines.concat())
+    result
 }

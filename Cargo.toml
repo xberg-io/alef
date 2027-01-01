@@ -86,6 +86,7 @@ proc-macro2 = { version = "1", features = ["span-locations"] }
 quote = "1"
 rayon = "1"
 regex = "1"
+roxmltree = "0.21.3"
 schemars = "1"
 semver = "1"
 serde = { version = "1", features = ["derive"] }

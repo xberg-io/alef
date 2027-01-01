@@ -127,6 +127,100 @@ fn regeneration_adds_missing_properties_to_an_existing_csproj() {
     assert_eq!(regenerate_over(Language::Csharp, path, &migrated), migrated);
 }
 
+/// A csproj from before the readme was packed, with `items` in place of the readme item.
+fn csproj_without_readme(items: &str) -> String {
+    format!(
+        "<Project Sdk=\"Microsoft.NET.Sdk\">\n  <PropertyGroup>\n    <PackageId>MyLib</PackageId>\n  \
+         </PropertyGroup>\n  <ItemGroup>\n{items}  </ItemGroup>\n</Project>\n"
+    )
+}
+
+const MY_LIB_CSPROJ: &str = "packages/csharp/MyLib/MyLib.csproj";
+
+fn readme_counts(csproj: &str, file_name: &str) -> (usize, usize) {
+    let property = format!("<PackageReadmeFile>{file_name}</PackageReadmeFile>");
+    let item = format!("/{file_name}\" Pack=\"true\" PackagePath=\"/\" />");
+    (csproj.matches(&property).count(), csproj.matches(&item).count())
+}
+
+#[test]
+fn a_renamed_readme_is_backfilled_as_property_and_item() {
+    let config = test_config_from_toml(
+        "[crates.readme.languages.csharp]\nname = \"C Sharp\"\noutput_path = \"docs/nuget.md\"\n",
+    );
+    let directory = tempfile::tempdir().expect("tempdir");
+    let full_path = directory.path().join(MY_LIB_CSPROJ);
+    std::fs::create_dir_all(full_path.parent().expect("parent")).expect("create parent");
+    std::fs::write(&full_path, csproj_without_readme("")).expect("write csproj");
+    let mut files = scaffold(&test_api(), &config, &[Language::Csharp]).expect("scaffold");
+    files.retain(|file| file.path == Path::new(MY_LIB_CSPROJ));
+
+    crate::cli::pipeline::write_scaffold_files_report(&files, directory.path(), false).expect("regenerate");
+
+    let migrated = std::fs::read_to_string(full_path).expect("read csproj");
+    assert_eq!(readme_counts(&migrated, "nuget.md"), (1, 1), "{migrated}");
+    assert!(migrated.contains("\"../../../docs/nuget.md\""), "{migrated}");
+}
+
+#[test]
+fn mentions_that_do_not_pack_the_readme_do_not_stop_the_item() {
+    for items in [
+        "    <!-- <None Include=\"../README.md\" Pack=\"true\" PackagePath=\"/\" /> -->\n",
+        "    <None Include=\"../README.md\" />\n",
+        "    <None Include=\"../README.md\" Pack=\"false\" PackagePath=\"/\" />\n",
+        "    <None Include=\"../README.md\" Pack=\"true\" PackagePath=\"docs/\" />\n",
+        "    <None Include=\"../OTHER-README.md\" Pack=\"true\" PackagePath=\"/\" />\n",
+    ] {
+        let migrated = regenerate_over(Language::Csharp, MY_LIB_CSPROJ, &csproj_without_readme(items));
+
+        assert_eq!(
+            migrated
+                .matches("<PackageReadmeFile>README.md</PackageReadmeFile>")
+                .count(),
+            1,
+            "{items}: {migrated}"
+        );
+        let added = "  <ItemGroup>\n    <None Include=\"../README.md\" Pack=\"true\" PackagePath=\"/\" />\n  \
+                     </ItemGroup>\n</Project>\n";
+        assert!(migrated.ends_with(added), "{items}: {migrated}");
+    }
+}
+
+#[test]
+fn a_readme_the_project_already_packs_only_gains_the_property() {
+    for items in [
+        "    <None Include=\"../../README.md\" Pack=\"true\" PackagePath=\"\\\" />\n",
+        "    <None Include=\"../README.md\">\n      <Pack>True</Pack>\n      <PackagePath>/</PackagePath>\n    \
+         </None>\n",
+    ] {
+        let migrated = regenerate_over(Language::Csharp, MY_LIB_CSPROJ, &csproj_without_readme(items));
+
+        assert_eq!(
+            migrated
+                .matches("<PackageReadmeFile>README.md</PackageReadmeFile>")
+                .count(),
+            1,
+            "{items}: {migrated}"
+        );
+        assert_eq!(migrated.matches("README.md\"").count(), 1, "{items}: {migrated}");
+    }
+}
+
+#[test]
+fn an_undeterminable_readme_item_adds_neither_property_nor_item() {
+    for items in [
+        "    <None Include=\"../*.md\" Pack=\"true\" PackagePath=\"/\" />\n",
+        "    <None Include=\"$(ReadmePath)\" Pack=\"true\" PackagePath=\"/\" />\n",
+        "    <None Include=\"../README.md\" Pack=\"true\" PackagePath=\"/\" Condition=\"'$(A)' == ''\" />\n",
+        "    <None Include=\"../readme.md\" Pack=\"true\" PackagePath=\"/\" />\n",
+    ] {
+        let migrated = regenerate_over(Language::Csharp, MY_LIB_CSPROJ, &csproj_without_readme(items));
+
+        assert!(!migrated.contains("PackageReadmeFile"), "{items}: {migrated}");
+        assert_eq!(migrated.matches("<None ").count(), 1, "{items}: {migrated}");
+    }
+}
+
 #[test]
 fn pubspec_carries_topics_issue_tracker_and_documentation() {
     let files = scaffold(&test_api(), &metadata_config(), &[Language::Dart]).expect("scaffold");
