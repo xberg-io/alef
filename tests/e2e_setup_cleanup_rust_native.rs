@@ -129,7 +129,7 @@ fn rust_runs_setup_and_cleanup_around_a_passing_and_a_failing_assertion() {
             &generated,
         );
         let log = directory.path().join("calls.log");
-        let status = Command::new(directory.path().join("probe"))
+        let status = Command::new(directory.path().join(&probe))
             .env("CALL_LOG", &log)
             .output()
             .expect("run probe")
