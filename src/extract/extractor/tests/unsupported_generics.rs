@@ -361,3 +361,38 @@ fn test_asref_with_extra_bound_still_unsupported() {
     assert_eq!(surface.functions.len(), 0);
     assert_eq!(surface.unsupported_public_items.len(), 1);
 }
+
+#[test]
+fn a_function_with_only_lifetime_parameters_is_extracted() {
+    let source = r#"
+        pub struct Counter { name: String }
+
+        impl Counter {
+            pub fn name_of<'a>(&'a self) -> &'a str { &self.name }
+        }
+
+        pub trait Named { fn label(&self) -> String; }
+
+        impl Named for Counter {
+            fn label<'a>(&'a self) -> String { self.name.clone() }
+        }
+
+        pub fn first<'a>(words: &'a str) -> &'a str { words }
+    "#;
+
+    let surface = extract_from_source(source);
+
+    let counter = surface.types.iter().find(|t| t.name == "Counter").expect("Counter");
+    let mut methods: Vec<&str> = counter.methods.iter().map(|m| m.name.as_str()).collect();
+    methods.sort_unstable();
+    assert_eq!(methods, ["label", "name_of"]);
+    assert_eq!(
+        surface.functions.iter().map(|f| f.name.as_str()).collect::<Vec<_>>(),
+        ["first"]
+    );
+    assert!(
+        surface.unsupported_public_items.is_empty(),
+        "{:?}",
+        surface.unsupported_public_items
+    );
+}

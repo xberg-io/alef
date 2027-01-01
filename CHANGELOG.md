@@ -9,6 +9,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- A function or method whose only generic parameters are lifetimes is bound, as its elided form is, instead of
+  being left out (#1577).
+- Bindings with a list or map of `Duration` fields compile; each element is integer milliseconds (#1579).
+- PHP: a `#[serde(default = "…")]` function that is not defined on the field's type, or that fills a unit-enum
+  field, no longer breaks the binding build (#1580).
 - **Breaking** (PHP): `from_json` decodes through the Rust type, so omitted and supplied fields mean what they
   mean in Rust, including `#[serde(default)]` values, flattened fields and tagged enums. It rejects a missing
   required field and other values the Rust type rejects. camelCase keys and a `Duration` as integer milliseconds are

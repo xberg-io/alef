@@ -45,6 +45,9 @@ impl Counter {
     pub fn name_if_ahead(&self, other: &Counter) -> &str {
         if self.hits > other.hits { &self.name } else { "" }
     }
+    pub fn name_if_behind<'a>(&'a self, other: &Counter) -> &'a str {
+        if self.hits < other.hits { &self.name } else { "" }
+    }
 }
 
 impl Counter {

@@ -1,3 +1,4 @@
+use super::super::duration_containers;
 use crate::codegen::checked_int::checked_r_number_expr;
 use crate::codegen::conversions::ConversionConfig;
 use crate::codegen::conversions::config::WasmCamelRecasedEnum;
@@ -106,6 +107,10 @@ fn tagged_shape<'t>(ty: &'t TypeRef, tagged_names: &AHashSet<String>) -> Option<
 
 /// Determine the field conversion expression for binding -> core.
 pub fn field_conversion_to_core(name: &str, ty: &TypeRef, optional: bool) -> String {
+    if let Some(conversion) = duration_containers::conversion(name, ty, optional, "std::time::Duration::from_millis(v)")
+    {
+        return conversion;
+    }
     match ty {
         TypeRef::Primitive(_) | TypeRef::String | TypeRef::Unit => {
             format!("{name}: val.{name}")
@@ -373,6 +378,15 @@ fn map_of_bytes_jsvalue_shape(ty: &TypeRef, optional: bool) -> Option<bool> {
 
 /// Binding→core field conversion with backend-specific config (i64 casts, etc.).
 pub fn field_conversion_to_core_cfg(name: &str, ty: &TypeRef, optional: bool, config: &ConversionConfig) -> String {
+    let millis = if config.cast_large_ints_to_i64 || config.cast_large_ints_to_f64 {
+        int_cast("v", "u64", name, config)
+    } else {
+        "v".to_string()
+    };
+    let duration = format!("std::time::Duration::from_millis({millis})");
+    if let Some(conversion) = duration_containers::conversion(name, ty, optional, &duration) {
+        return conversion;
+    }
     if let Some(conversion) = crate::codegen::conversions::enum_string_maps::to_core(name, ty, optional, config) {
         return conversion;
     }

@@ -178,6 +178,12 @@ fn should_decode_the_wire_shapes_of_the_core_type() {
     probe_omitted_keys(WIRE_CORE, WIRE_PROBE);
 }
 
+#[test]
+#[ignore = "requires PHP development headers"]
+fn should_convert_lists_and_maps_of_durations() {
+    probe_omitted_keys(DURATIONS_CORE, DURATIONS_PROBE);
+}
+
 fn probe_omitted_keys(extra: &str, probe: &str) {
     probe_extension(extra, probe, "");
 }
@@ -600,6 +606,28 @@ same('Graced', '{"grace":7,"wait":5}', '7000 5');
 same('Timed', '{}', '0 1500 None');
 same('Timed', '{"wait":2500,"limit":{"secs":1,"nanos":0},"step":5}', '2500 1000 Some(5)');
 if ($failures) { echo implode("\n", $failures), "\n"; exit(1); }
+echo "omitted keys passed\n";
+"#;
+
+const DURATIONS_CORE: &str = r#"
+use std::time::Duration;
+#[derive(Clone, Default, serde::Serialize, serde::Deserialize)]
+pub struct Schedule {
+    #[serde(default)] pub delays: Vec<Duration>,
+    #[serde(default)] pub maybe: Option<Vec<Duration>>,
+    #[serde(default)] pub named: std::collections::HashMap<String, Duration>,
+}
+pub fn describe_schedule(v: Schedule) -> String {
+    let millis = |list: &[Duration]| list.iter().map(|d| d.as_millis().to_string()).collect::<Vec<_>>().join(",");
+    let named: Vec<String> = v.named.iter().map(|(k, d)| format!("{k}={}", d.as_millis())).collect();
+    format!("{} {:?} {}", millis(&v.delays), v.maybe.as_deref().map(millis), named.join(","))
+}
+"#;
+
+const DURATIONS_PROBE: &str = r#"
+$value = Fixture\Schedule::from_json('{"delays":[5,{"secs":1,"nanos":0}],"maybe":[7],"named":{"a":3}}');
+$actual = Fixture\FixtureApi::describeSchedule($value);
+if ($actual !== '5,1000 Some("7") a=3') { echo $actual, "\n"; exit(1); }
 echo "omitted keys passed\n";
 "#;
 
