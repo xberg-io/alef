@@ -794,7 +794,7 @@ impl TraitReplyChannel {
     let output_dir = resolve_output_dir(
         config.output_paths.get("elixir"),
         &config.name,
-        "packages/elixir/native/{name}_nif/src/",
+        &format!("{}/src/", crate::scaffold::elixir_native_crate_dir(config)),
     );
 
     // A `[crates.output] elixir = "..."` override can point `output_dir` (this `lib.rs`'s own

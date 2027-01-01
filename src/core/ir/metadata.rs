@@ -454,6 +454,10 @@ pub struct SerdeDeserializationPolicy {
     /// Fields marked `#[serde(skip_serializing)]` alone: input may set them, core never writes them.
     #[serde(default, skip_serializing_if = "std::collections::BTreeSet::is_empty")]
     pub write_only_fields: std::collections::BTreeSet<String>,
+    /// Fields read through `#[serde(deserialize_with = "...")]`, whose input shape the field type
+    /// does not describe.
+    #[serde(default, skip_serializing_if = "std::collections::BTreeSet::is_empty")]
+    pub custom_deserialize_fields: std::collections::BTreeSet<String>,
     /// Fields whose type holds a `&'static` borrow, containers included. No decoded or owned
     /// argument can fill one. Kept apart from [`CoreWrapper`], which every backend reads.
     #[serde(default, skip_serializing_if = "std::collections::BTreeSet::is_empty")]
@@ -480,6 +484,7 @@ impl SerdeDeserializationPolicy {
             && self.field_aliases.is_empty()
             && self.skipped_when_empty.is_empty()
             && self.write_only_fields.is_empty()
+            && self.custom_deserialize_fields.is_empty()
             && self.static_borrow_fields.is_empty()
             && self.unassignable_fields.is_empty()
             && self.opaque_fields.is_empty()
@@ -541,6 +546,7 @@ mod deserialization_policy_tests {
                 field_aliases: Default::default(),
                 skipped_when_empty: Default::default(),
                 write_only_fields: std::collections::BTreeSet::from(["secret".to_string()]),
+                custom_deserialize_fields: std::collections::BTreeSet::from(["wait".to_string()]),
                 static_borrow_fields: std::collections::BTreeSet::from(["label".to_string()]),
                 unassignable_fields: std::collections::BTreeSet::from(["grid".to_string()]),
                 opaque_fields: std::collections::BTreeSet::from(["state".to_string()]),

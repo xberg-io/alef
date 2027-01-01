@@ -691,6 +691,14 @@ static TEMPLATES: &[(&str, &str)] = &[
         include_str!("templates/php_final_class_stub_start.jinja"),
     ),
     (
+        "php_delegating_deserialize.jinja",
+        include_str!("templates/php_delegating_deserialize.jinja"),
+    ),
+    (
+        "php_alias_keys_module.jinja",
+        include_str!("templates/php_alias_keys_module.jinja"),
+    ),
+    (
         "serde_defaults_module.jinja",
         include_str!("templates/serde_defaults_module.jinja"),
     ),

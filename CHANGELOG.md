@@ -9,6 +9,26 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- A function or method whose only generic parameters are lifetimes is bound, as its elided form is, instead of
+  being left out (#1577).
+- Bindings with a list or map of `Duration` fields compile; each element is integer milliseconds (#1579).
+- PHP: a `#[serde(default = "…")]` function that is not defined on the field's type, or that fills a unit-enum
+  field, no longer breaks the binding build (#1580).
+- PHP: a `Duration`, or a list of them, in a data-enum struct variant no longer breaks the binding build (#1596).
+- **Breaking** (PHP): `from_json` decodes through the Rust type, so omitted and supplied fields mean what they
+  mean in Rust, including `#[serde(default)]` values, flattened fields and tagged enums. It rejects a missing
+  required field and other values the Rust type rejects. camelCase keys and a `Duration` as integer milliseconds are
+  still accepted, including camelCase keys of struct-variant fields; a field with `deserialize_with` receives its
+  value unchanged. Structs holding an opaque or sanitized field keep the previous decoding (#1540).
+- PHP e2e tests and snippets name the keys `from_json` requires, filling them from the Rust default. Generation
+  fails, naming the fields, when a required key has no default alef can read and the fixture expects no error.
+- Elixir sources go to the scaffolded `native/<app_name>_nif` crate also when `languages` does not list Elixir
+  (#1530).
+- PHP: a unit enum's variant-name arms no longer fail clippy with `unneeded_struct_pattern` (#1567).
+- Ruby: maps with a unit enum key and path or JSON values, and `String`-keyed maps of paths, compile (#1550).
+- Ruby: a free function borrowing an opaque type that implements `Default` compiles (#1551).
+- Ruby: a method or function returning a reference while it locks a handle compiles, as does a fallible method
+  returning a reference (#1552).
 - Go methods on a value type that return only an error report it, instead of always returning `nil`: the error is read
   before the receiver is read back. Free functions that write a `&mut` argument back had the same defect (#1586).
 - C# visitor callbacks that throw no longer continue silently: the first exception is rethrown by the call the visitor

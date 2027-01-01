@@ -402,6 +402,9 @@ jobs:
       - name: A non-exhaustive tagged enum compiles in the Ruby binding
         if: runner.os != 'Windows'
         run: mise run test:run -- --test magnus_non_exhaustive_enum_native -- --ignored --nocapture
+      - name: Borrowed returns, opaque defaults and enum-keyed maps compile in the Ruby binding
+        if: runner.os != 'Windows'
+        run: mise run test:run -- --test magnus_compile_gaps_native -- --ignored --test-threads=1 --nocapture
       - name: A NIF with a streaming adapter loads in Elixir
         if: runner.os != 'Windows'
         run: mise run test:run -- --test rustler_nif_load_native -- --ignored --nocapture
@@ -619,6 +622,10 @@ jobs:
         run: >-
           mise run test:run -- --test php_optional_constructor_native_runtime --
           --ignored --exact should_decode_php_enum_arguments_whose_serde_impls_are_elsewhere --nocapture
+      - name: PHP from_json reads the wire shapes of the Rust types
+        run: >-
+          mise run test:run -- --test php_optional_constructor_native_runtime --
+          --ignored --exact should_decode_the_wire_shapes_of_the_core_type --nocapture
       - name: Borrowed opaque handles compile in the PHP binding
         run: >-
           mise run test:run -- --test opaque_borrow_native --

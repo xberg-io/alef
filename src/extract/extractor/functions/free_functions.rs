@@ -12,7 +12,13 @@ pub(crate) fn extract_function(item: &syn::ItemFn, crate_name: &str, module_path
         return None;
     }
 
-    if !item.sig.generics.params.is_empty() {
+    if item
+        .sig
+        .generics
+        .params
+        .iter()
+        .any(|param| !matches!(param, syn::GenericParam::Lifetime(_)))
+    {
         return None;
     }
 

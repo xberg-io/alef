@@ -368,7 +368,11 @@ pub(crate) fn gen_php_struct(
         }
         // The name comes from `serde_defaults`, the module that will emit the function, so the
         // attribute can never reference a function that module decides not to generate. ~keep
+        let reads_field = !cfg
+            .delegate_deserialize_to_core_for_types
+            .is_some_and(|set| set.contains(&typ.name));
         if cfg.has_serde
+            && reads_field
             && let Some(fn_name) = super::super::serde_defaults::serde_default_fn_name(typ, field, enum_names, api)
         {
             attrs.push(format!("serde(default = \"crate::serde_defaults::{fn_name}\")"));
@@ -393,12 +397,19 @@ pub(crate) fn gen_php_struct(
         attrs
     };
 
+    // `gen_delegating_impls` writes the `Deserialize` of these. ~keep
+    let delegated = cfg.has_serde
+        && cfg
+            .delegate_deserialize_to_core_for_types
+            .is_some_and(|set| set.contains(&typ.name));
     let rendered = if cfg.has_serde {
         // #[serde(default)] so from_json() works with partial JSON (missing fields use
         // the shared struct generator suppresses the auto `#[derive(Default)]` and appends
         let mut extra_derives: Vec<&str> = struct_derives.clone();
         extra_derives.push("serde::Serialize");
-        extra_derives.push("serde::Deserialize");
+        if !delegated {
+            extra_derives.push("serde::Deserialize");
+        }
         let has_custom_core_default = typ.has_default;
         if !has_custom_core_default {
             extra_derives.push("Default");
@@ -436,14 +447,23 @@ pub(crate) fn gen_php_struct(
             skip_methods_when_not_delegatable: cfg.skip_methods_when_not_delegatable,
             source_crate_remaps: cfg.source_crate_remaps,
             emit_delegating_default_for_types: cfg.emit_delegating_default_for_types,
-            delegate_deserialize_to_core_for_types: cfg.delegate_deserialize_to_core_for_types,
+            delegate_deserialize_to_core_for_types: None,
             error_converters: cfg.error_converters,
             type_paths: cfg.type_paths,
             bytes_type_override: None,
             pyref_named_params: false,
             pyref_param_type_names: None,
         };
-        generators::gen_struct_with_per_field_attrs(binding_type.as_ref(), mapper, &modified_cfg, field_attrs_fn)
+        if delegated {
+            generators::gen_struct_with_external_deserialize(
+                binding_type.as_ref(),
+                mapper,
+                &modified_cfg,
+                field_attrs_fn,
+            )
+        } else {
+            generators::gen_struct_with_per_field_attrs(binding_type.as_ref(), mapper, &modified_cfg, field_attrs_fn)
+        }
     } else {
         // Without serde, no `#[serde(default)]` is applied — the binding's `Default` impl
         let modified_cfg = RustBindingConfig {

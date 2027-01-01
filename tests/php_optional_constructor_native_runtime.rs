@@ -139,9 +139,61 @@ fn should_decode_or_throw_on_php_enum_arguments_whose_enum_has_a_default() {
 #[test]
 #[ignore = "requires PHP development headers and PHP"]
 fn should_decode_omitted_wrapped_fields_as_the_rust_defaults() {
+    probe_omitted_keys(WRAPPED_DEFAULT_CORE, WRAPPED_DEFAULT_PROBE);
+}
+
+#[test]
+#[ignore = "requires PHP development headers and PHP"]
+fn should_decode_an_omitted_list_of_newtypes_as_empty() {
+    probe_omitted_keys(NEWTYPE_LIST_CORE, NEWTYPE_LIST_PROBE);
+}
+
+#[test]
+#[ignore = "requires PHP development headers and PHP"]
+fn should_decode_omitted_bare_default_fields_as_their_own_default_not_the_owners() {
+    probe_omitted_keys(OWNER_DEFAULT_CORE, OWNER_DEFAULT_PROBE);
+}
+
+#[test]
+#[ignore = "requires PHP development headers and PHP"]
+fn should_decode_omitted_enum_and_newtype_fields_through_their_serde_default_functions() {
+    probe_omitted_keys(DEFAULT_PATH_CORE, DEFAULT_PATH_PROBE);
+}
+
+#[test]
+#[ignore = "requires PHP development headers and PHP"]
+fn should_decode_through_the_core_type_when_it_has_cfg_fields_and_a_wire_struct() {
+    probe_extension(XBERG_CORE, XBERG_PROBE, "features = [\"html\"]\n");
+}
+
+#[test]
+#[ignore = "requires PHP development headers and PHP"]
+fn should_decode_omitted_keys_through_private_and_owner_default_functions() {
+    probe_omitted_keys(DEFAULT_FN_CORE, DEFAULT_FN_PROBE);
+}
+
+#[test]
+#[ignore = "requires PHP development headers and PHP"]
+fn should_decode_the_wire_shapes_of_the_core_type() {
+    probe_omitted_keys(WIRE_CORE, WIRE_PROBE);
+}
+
+#[test]
+#[ignore = "requires PHP development headers"]
+fn should_convert_lists_and_maps_of_durations() {
+    probe_omitted_keys(DURATIONS_CORE, DURATIONS_PROBE);
+}
+
+fn probe_omitted_keys(extra: &str, probe: &str) {
+    probe_extension(extra, probe, "");
+}
+
+/// Builds the extension for `core_source()` plus `extra` and runs `probe` against it.
+fn probe_extension(extra: &str, probe: &str, crate_config: &str) {
     let fixture = tempfile::tempdir().unwrap();
-    let core = format!("{}\n{}", core_source(), WRAPPED_DEFAULT_CORE);
-    let generated = generate(fixture.path(), &core, true, "[crates.php]\nconstructor_defaults = true\n")
+    let core = format!("{}\n{}", core_source(), extra);
+    let config = format!("{crate_config}[crates.php]\nconstructor_defaults = true\n");
+    let generated = generate(fixture.path(), &core, true, &config)
         // Here the core is a module of the extension rather than a crate of its own. ~keep
         .replace("mod serde_defaults {", "mod serde_defaults {\n    use super::fixture;");
     let library = build_extension(
@@ -155,7 +207,7 @@ fn should_decode_omitted_wrapped_fields_as_the_rust_defaults() {
         .arg("-d")
         .arg(format!("extension={}", library.display()))
         .arg("-r")
-        .arg(WRAPPED_DEFAULT_PROBE)
+        .arg(probe)
         .output()
         .unwrap();
     assert!(
@@ -164,8 +216,227 @@ fn should_decode_omitted_wrapped_fields_as_the_rust_defaults() {
         String::from_utf8_lossy(&output.stdout),
         String::from_utf8_lossy(&output.stderr)
     );
-    assert_eq!(String::from_utf8_lossy(&output.stdout), "wrapped defaults passed\n");
+    assert_eq!(String::from_utf8_lossy(&output.stdout), "omitted keys passed\n");
 }
+
+const XBERG_CORE: &str = r#"
+#[derive(Clone, Default, serde::Serialize, serde::Deserialize)]
+#[serde(tag = "mode", rename_all = "snake_case")]
+pub enum OcrMode { #[default] Auto, ScannedPages { min_confidence: f64 } }
+#[derive(Clone, serde::Serialize, serde::Deserialize)]
+#[serde(default)]
+pub struct SecurityLimits { pub max_archive_size: usize, pub max_depth: usize }
+impl Default for SecurityLimits { fn default() -> Self { Self { max_archive_size: 100, max_depth: 5 } } }
+#[derive(Clone, Default, serde::Serialize, serde::Deserialize)]
+pub struct Chunk { #[serde(default)] pub max_chars: u32 }
+#[derive(Clone, serde::Serialize, serde::Deserialize)]
+#[serde(try_from = "Wire")]
+pub struct Extraction {
+    #[serde(default)] pub ocr_mode: OcrMode,
+    #[serde(default)] pub security_limits: Option<SecurityLimits>,
+    #[serde(default)] pub chunks: Vec<Chunk>,
+    #[serde(default)] pub named: std::collections::HashMap<String, Chunk>,
+    #[cfg(feature = "html")]
+    #[serde(default)] pub html_options: Option<Chunk>,
+    #[serde(default)] pub timeout_secs: u64,
+}
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Wire {
+    #[serde(default)] ocr_mode: OcrMode,
+    #[serde(default)] security_limits: Option<SecurityLimits>,
+    #[serde(default)] chunks: Vec<Chunk>,
+    #[serde(default)] named: std::collections::HashMap<String, Chunk>,
+    #[cfg(feature = "html")]
+    #[serde(default)] html_options: Option<Chunk>,
+    timeout_secs: Option<u64>,
+}
+impl TryFrom<Wire> for Extraction {
+    type Error = String;
+    fn try_from(w: Wire) -> Result<Self, String> {
+        Ok(Self {
+            ocr_mode: w.ocr_mode,
+            security_limits: w.security_limits,
+            chunks: w.chunks,
+            named: w.named,
+            #[cfg(feature = "html")]
+            html_options: w.html_options,
+            timeout_secs: w.timeout_secs.unwrap_or(60),
+        })
+    }
+}
+impl Default for Extraction {
+    fn default() -> Self {
+        Self {
+            ocr_mode: OcrMode::Auto,
+            security_limits: None,
+            chunks: Vec::new(),
+            named: Default::default(),
+            #[cfg(feature = "html")]
+            html_options: None,
+            timeout_secs: 60,
+        }
+    }
+}
+pub fn describe(e: Extraction) -> String {
+    let mode = match e.ocr_mode {
+        OcrMode::Auto => "auto".to_string(),
+        OcrMode::ScannedPages { min_confidence } => format!("scanned {min_confidence}"),
+    };
+    let limits = e.security_limits.map_or("none".to_string(), |l| format!("{}/{}", l.max_archive_size, l.max_depth));
+    let chunks: Vec<u32> = e.chunks.iter().map(|c| c.max_chars).collect();
+    let mut named: Vec<String> = e.named.iter().map(|(k, c)| format!("{k}={}", c.max_chars)).collect();
+    named.sort();
+    #[cfg(feature = "html")]
+    let html = e.html_options.map_or(0, |c| c.max_chars);
+    format!("{mode} {limits} {chunks:?} {named:?} {html} {}", e.timeout_secs)
+}
+"#;
+
+const XBERG_PROBE: &str = r#"
+function check(bool $ok, string $case): void { if (!$ok) { throw new Exception($case); } }
+function decoded(string $json): string { return Fixture\FixtureApi::describe(Fixture\Extraction::from_json($json)); }
+function same(string $json, string $expected): void {
+    $actual = decoded($json);
+    check($actual === $expected, "$json gave '$actual', expected '$expected'");
+}
+function refused(string $json): void {
+    try { Fixture\Extraction::from_json($json); } catch (Exception $e) { return; }
+    throw new Exception("accepted $json");
+}
+$default = Fixture\Extraction::from_json('{}');
+check($default->getOcrMode()->mode_tag === 'auto', "tag '{$default->getOcrMode()->mode_tag}'");
+check((new Fixture\Extraction())->getOcrMode()->mode_tag === 'auto', 'constructed tag');
+same('{}', 'auto none [] [] 0 60');
+same(
+    '{"ocrMode":{"mode":"scanned_pages","min_confidence":0.5},"securityLimits":{"maxArchiveSize":7},'
+    . '"chunks":[{"maxChars":3}],"named":{"maxChars":{"maxChars":4}},"htmlOptions":{"maxChars":9},"timeoutSecs":2}',
+    'scanned 0.5 7/5 [3] ["maxChars=4"] 9 2',
+);
+same(
+    '{"ocr_mode":{"mode":"auto"},"security_limits":{"max_depth":1},"html_options":{"max_chars":8},"timeout_secs":3}',
+    'auto 100/1 [] [] 8 3',
+);
+refused('{"unknown":1}');
+refused('{"securityLimits":{"maxArchiveSize":-1}}');
+echo "omitted keys passed\n";
+"#;
+
+const DEFAULT_FN_CORE: &str = r#"
+#[derive(Clone, Default, serde::Serialize, serde::Deserialize)]
+pub enum Level { #[default] Low, High }
+#[derive(Clone, Default, serde::Serialize, serde::Deserialize)]
+pub struct Chunk { pub max_chars: u32 }
+fn seven() -> u32 { 7 }
+fn high() -> Level { Level::High }
+#[derive(Clone, serde::Serialize, serde::Deserialize)]
+pub struct Review {
+    pub name: String,
+    #[serde(default = "seven")] pub count: u32,
+    #[serde(default = "high")] pub level: Level,
+    #[serde(default = "Review::make")] pub chunk: Chunk,
+}
+impl Default for Review {
+    fn default() -> Self { Self { name: String::new(), count: 9, level: Level::Low, chunk: Chunk::default() } }
+}
+impl Review { pub fn make() -> Chunk { Chunk { max_chars: 42 } } }
+"#;
+
+const DEFAULT_FN_PROBE: &str = r#"
+function check(bool $ok, string $case): void { if (!$ok) { throw new Exception($case); } }
+$decoded = Fixture\Review::from_json('{"name":"n"}');
+check($decoded->count === 7, "private function number {$decoded->count}");
+check($decoded->level === 'High', "private function enum '{$decoded->level}'");
+check($decoded->getChunk()->maxChars === 42, "owner function struct {$decoded->getChunk()->maxChars}");
+try { Fixture\Review::from_json('{}'); $refused = false; } catch (Exception $e) { $refused = true; }
+check($refused, 'a missing required field was accepted');
+echo "omitted keys passed\n";
+"#;
+
+const NEWTYPE_LIST_CORE: &str = r#"
+#[derive(Clone, serde::Serialize, serde::Deserialize)]
+pub struct Id(pub u32);
+impl Default for Id { fn default() -> Self { Self(4) } }
+#[derive(Clone, Default, serde::Serialize, serde::Deserialize)]
+pub struct Batch {
+    #[serde(default)] pub ids: Vec<Id>,
+}
+#[derive(Clone, serde::Serialize, serde::Deserialize)]
+pub struct Order {
+    pub name: String,
+    #[serde(default)] pub ids: Vec<Id>,
+}
+pub fn total(batch: Batch) -> u32 { batch.ids.iter().map(|id| id.0).sum() }
+"#;
+
+const NEWTYPE_LIST_PROBE: &str = r#"
+function check(bool $ok, string $case): void { if (!$ok) { throw new Exception($case); } }
+check(Fixture\Batch::from_json('{}')->ids === [], 'list with an owner default');
+check(Fixture\Order::from_json('{"name":"n"}')->ids === [], 'list without an owner default');
+check(Fixture\FixtureApi::total(Fixture\Batch::from_json('{"ids":[1,2]}')) === 3, 'supplied');
+echo "omitted keys passed\n";
+"#;
+
+const OWNER_DEFAULT_CORE: &str = r#"
+#[derive(Clone, serde::Serialize, serde::Deserialize)]
+pub enum Level { Low, High }
+impl Default for Level { fn default() -> Self { Level::High } }
+#[derive(Clone, serde::Serialize, serde::Deserialize)]
+pub struct Manual {
+    #[serde(default)] pub level: Level,
+    #[serde(default)] pub count: u32,
+    #[serde(default)] pub name: String,
+    #[serde(default)] pub enabled: bool,
+}
+impl Default for Manual {
+    fn default() -> Self { Self { level: Level::Low, count: 9, name: "owner".to_string(), enabled: true } }
+}
+"#;
+
+const OWNER_DEFAULT_PROBE: &str = r#"
+function check(bool $ok, string $case): void { if (!$ok) { throw new Exception($case); } }
+$decoded = Fixture\Manual::from_json('{}');
+check($decoded->level === 'High', "unit enum '{$decoded->level}'");
+check($decoded->count === 0, "number {$decoded->count}");
+check($decoded->name === '', "string '{$decoded->name}'");
+check($decoded->enabled === false, 'bool');
+$built = new Fixture\Manual();
+check($built->level === 'Low' && $built->count === 9 && $built->name === 'owner', 'construction keeps the owner');
+echo "omitted keys passed\n";
+"#;
+
+const DEFAULT_PATH_CORE: &str = r#"
+#[derive(Clone, Default, serde::Serialize, serde::Deserialize)]
+#[serde(tag = "mode", rename_all = "snake_case")]
+pub enum Mode { #[default] Auto, Pages { first: u32 } }
+impl Mode { pub fn pages() -> Self { Mode::Pages { first: 3 } } }
+#[derive(Clone, Default, serde::Serialize, serde::Deserialize)]
+pub enum Level { #[default] Low, High }
+#[derive(Clone, Default, serde::Serialize, serde::Deserialize)]
+pub struct Retries(pub u64);
+#[derive(Clone, Default, serde::Serialize, serde::Deserialize)]
+pub struct Paths {
+    #[serde(default = "Mode::pages")] pub own: Mode,
+    #[serde(default = "Paths::pages_mode")] pub by_owner: Mode,
+    #[serde(default = "Paths::high")] pub level: Level,
+    #[serde(default = "Paths::seven")] pub retries: Retries,
+}
+impl Paths {
+    pub fn pages_mode() -> Mode { Mode::Pages { first: 8 } }
+    pub fn high() -> Level { Level::High }
+    pub fn seven() -> Retries { Retries(7) }
+}
+"#;
+
+const DEFAULT_PATH_PROBE: &str = r#"
+function check(bool $ok, string $case): void { if (!$ok) { throw new Exception($case); } }
+$decoded = Fixture\Paths::from_json('{}');
+check($decoded->getOwn()->mode_tag === 'pages', "enum function '{$decoded->getOwn()->mode_tag}'");
+check($decoded->getByOwner()->mode_tag === 'pages', "owner function '{$decoded->getByOwner()->mode_tag}'");
+check($decoded->level === 'High', "unit enum '{$decoded->level}'");
+check($decoded->retries === 7, "newtype {$decoded->retries}");
+echo "omitted keys passed\n";
+"#;
 
 const WRAPPED_DEFAULT_CORE: &str = r#"
 #[derive(Clone, Default, serde::Serialize, serde::Deserialize)]
@@ -184,8 +455,6 @@ impl Default for Retries { fn default() -> Self { Self(5) } }
 #[derive(Clone, serde::Serialize, serde::Deserialize)]
 pub struct Label(pub String);
 impl Default for Label { fn default() -> Self { Self("core".to_string()) } }
-#[derive(Clone, serde::Serialize, serde::Deserialize)]
-pub struct Id(pub u32);
 #[derive(Clone, Default, serde::Serialize, serde::Deserialize)]
 pub struct Extraction {
     #[serde(default)] pub mode: Mode,
@@ -193,7 +462,6 @@ pub struct Extraction {
     #[serde(default)] pub level: Level,
     #[serde(default)] pub retries: Retries,
     #[serde(default)] pub label: Label,
-    #[serde(default)] pub ids: Vec<Id>,
 }
 #[derive(Clone, serde::Serialize, serde::Deserialize)]
 pub struct Request {
@@ -203,7 +471,6 @@ pub struct Request {
     #[serde(default)] pub level: Level,
     #[serde(default)] pub retries: Retries,
     #[serde(default)] pub label: Label,
-    #[serde(default)] pub ids: Vec<Id>,
 }
 pub fn describe(extraction: Extraction) -> String {
     let mode = match extraction.mode {
@@ -227,7 +494,6 @@ function same(object $actual, string $case): void {
     check($actual->level === 'High', "$case: unit enum '{$actual->level}'");
     check($actual->retries === 5, "$case: number newtype {$actual->retries}");
     check($actual->label === 'core', "$case: string newtype '{$actual->label}'");
-    check($actual->ids === [], "$case: list of newtypes");
 }
 same(new Fixture\Extraction(), 'construction');
 same(Fixture\Extraction::from_json('{}'), 'decoding');
@@ -238,7 +504,137 @@ $set = Fixture\FixtureApi::describe(Fixture\Extraction::from_json(
     '{"mode":{"mode":"pages","first":2},"source":{"kind":"remote"},"level":"Low","retries":1,"label":"mine"}'
 ));
 check($set === 'pages 2, remote, low, 1, mine', "supplied: $set");
-echo "wrapped defaults passed\n";
+echo "omitted keys passed\n";
+"#;
+
+const WIRE_CORE: &str = r#"
+#[derive(Clone, Default, serde::Serialize, serde::Deserialize)]
+pub struct Chunk { #[serde(default)] pub max_chars: u32 }
+#[derive(Clone, Default, serde::Serialize, serde::Deserialize)]
+pub struct Endpoint { #[serde(default)] pub base_url: String }
+#[derive(Clone, Default, serde::Serialize, serde::Deserialize)]
+#[serde(tag = "type", rename_all = "snake_case")]
+pub enum Backend { #[default] Local, Remote(Endpoint) }
+#[derive(Clone, Default, serde::Serialize, serde::Deserialize)]
+pub struct Tagged { #[serde(default)] pub backend: Backend, #[serde(default)] pub retries: u32 }
+#[derive(Clone, Default, serde::Serialize, serde::Deserialize)]
+pub struct Extra { #[serde(default)] pub max_depth: u32 }
+#[derive(Clone, Default, serde::Serialize, serde::Deserialize)]
+pub struct Flat { #[serde(flatten)] pub extra: Extra, #[serde(default)] pub retries: u32 }
+#[derive(Clone, Default, serde::Serialize, serde::Deserialize)]
+pub struct Keyed {
+    #[serde(default)] pub labels: std::collections::HashMap<String, String>,
+    #[serde(flatten)] pub profiles: std::collections::HashMap<String, Chunk>,
+}
+#[derive(Clone, Default, serde::Serialize, serde::Deserialize)]
+#[serde(tag = "kind", content = "value", rename_all = "snake_case")]
+pub enum Size { #[default] Auto, Fixed(Chunk) }
+#[derive(Clone, Default, serde::Serialize, serde::Deserialize)]
+pub struct Adjacent { #[serde(default)] pub size: Size }
+#[derive(Clone, serde::Serialize, serde::Deserialize)]
+pub struct Timed {
+    #[serde(default)] pub wait: std::time::Duration,
+    #[serde(default = "Timed::limit")] pub limit: std::time::Duration,
+    pub step: Option<std::time::Duration>,
+}
+impl Timed { fn limit() -> std::time::Duration { std::time::Duration::from_millis(1500) } }
+impl Default for Timed {
+    fn default() -> Self {
+        Self { wait: std::time::Duration::from_secs(9), limit: std::time::Duration::from_secs(8), step: None }
+    }
+}
+#[derive(Clone, Default, serde::Serialize, serde::Deserialize)]
+#[serde(tag = "type", rename_all = "snake_case")]
+pub enum Job {
+    #[default] Idle,
+    Run { max_wait: std::time::Duration, page_size: u32 },
+    Batch { delays: Vec<std::time::Duration>, grace: Option<std::time::Duration> },
+}
+#[derive(Clone, Default, serde::Serialize, serde::Deserialize)]
+pub struct Queued { #[serde(default)] pub job: Job }
+#[derive(Clone, Default, serde::Serialize, serde::Deserialize)]
+pub struct Graced {
+    #[serde(default, deserialize_with = "Graced::seconds")] pub grace: std::time::Duration,
+    #[serde(default)] pub wait: std::time::Duration,
+}
+impl Graced {
+    fn seconds<'de, D: serde::Deserializer<'de>>(d: D) -> Result<std::time::Duration, D::Error> {
+        <u64 as serde::Deserialize>::deserialize(d).map(std::time::Duration::from_secs)
+    }
+}
+pub fn describe_queued(v: Queued) -> String {
+    match v.job { Job::Idle => "idle".into(), Job::Run { max_wait, page_size } => format!("{} {page_size}", max_wait.as_millis()),
+        Job::Batch { delays, grace } => format!("{delays:?} {grace:?}") }
+}
+pub fn describe_graced(v: Graced) -> String { format!("{} {}", v.grace.as_millis(), v.wait.as_millis()) }
+pub fn describe_tagged(v: Tagged) -> String {
+    match v.backend { Backend::Local => format!("local {}", v.retries), Backend::Remote(e) => format!("remote {} {}", e.base_url, v.retries) }
+}
+pub fn describe_flat(v: Flat) -> String { format!("{} {}", v.extra.max_depth, v.retries) }
+pub fn describe_keyed(v: Keyed) -> String {
+    let mut parts: Vec<String> = v.labels.iter().map(|(k, x)| format!("label {k}={x}")).collect();
+    parts.extend(v.profiles.iter().map(|(k, x)| format!("profile {k}={}", x.max_chars)));
+    parts.sort();
+    parts.join(", ")
+}
+pub fn describe_adjacent(v: Adjacent) -> String {
+    match v.size { Size::Auto => "auto".into(), Size::Fixed(c) => format!("fixed {}", c.max_chars) }
+}
+pub fn describe_timed(v: Timed) -> String {
+    let step = v.step.map(|d| d.as_millis());
+    format!("{} {} {step:?}", v.wait.as_millis(), v.limit.as_millis())
+}
+"#;
+
+const WIRE_PROBE: &str = r#"
+$failures = [];
+function same(string $class, string $json, string $expected): void {
+    global $failures;
+    $from = "Fixture\\$class::from_json";
+    $describe = "Fixture\\FixtureApi::describe$class";
+    try {
+        $actual = $describe($from($json));
+    } catch (Exception $e) {
+        $failures[] = "$class $json: " . $e->getMessage();
+        return;
+    }
+    if ($actual !== $expected) {
+        $failures[] = "$class $json: '$actual', expected '$expected'";
+    }
+}
+same('Tagged', '{"backend":{"type":"remote","baseUrl":"u"},"retries":2}', 'remote u 2');
+same('Flat', '{"maxDepth":3,"retries":2}', '3 2');
+same('Keyed', '{"labels":{"maxChars":"x"},"a":{"max_chars":4}}', 'label maxChars=x, profile a=4');
+same('Adjacent', '{"size":{"kind":"fixed","value":{"maxChars":5}}}', 'fixed 5');
+same('Queued', '{"job":{"type":"run","maxWait":5,"pageSize":3}}', '5 3');
+same('Queued', '{"job":{"type":"batch","delays":[2],"grace":4}}', '[2ms] Some(4ms)');
+same('Graced', '{"grace":7,"wait":5}', '7000 5');
+same('Timed', '{}', '0 1500 None');
+same('Timed', '{"wait":2500,"limit":{"secs":1,"nanos":0},"step":5}', '2500 1000 Some(5)');
+if ($failures) { echo implode("\n", $failures), "\n"; exit(1); }
+echo "omitted keys passed\n";
+"#;
+
+const DURATIONS_CORE: &str = r#"
+use std::time::Duration;
+#[derive(Clone, Default, serde::Serialize, serde::Deserialize)]
+pub struct Schedule {
+    #[serde(default)] pub delays: Vec<Duration>,
+    #[serde(default)] pub maybe: Option<Vec<Duration>>,
+    #[serde(default)] pub named: std::collections::HashMap<String, Duration>,
+}
+pub fn describe_schedule(v: Schedule) -> String {
+    let millis = |list: &[Duration]| list.iter().map(|d| d.as_millis().to_string()).collect::<Vec<_>>().join(",");
+    let named: Vec<String> = v.named.iter().map(|(k, d)| format!("{k}={}", d.as_millis())).collect();
+    format!("{} {:?} {}", millis(&v.delays), v.maybe.as_deref().map(millis), named.join(","))
+}
+"#;
+
+const DURATIONS_PROBE: &str = r#"
+$value = Fixture\Schedule::from_json('{"delays":[5,{"secs":1,"nanos":0}],"maybe":[7],"named":{"a":3}}');
+$actual = Fixture\FixtureApi::describeSchedule($value);
+if ($actual !== '5,1000 Some("7") a=3') { echo $actual, "\n"; exit(1); }
+echo "omitted keys passed\n";
 "#;
 
 const ENUM_CORE: &str = r#"
@@ -522,6 +918,9 @@ fn build_extension(directory: &Path, source: &str) -> PathBuf {
     std::fs::write(directory.join("Cargo.toml"), {
         let mut manifest = CARGO_MANIFEST.replace("{ext_php_rs}", alef::core::template_versions::cargo::EXT_PHP_RS);
         // Only one fixture uses it, and CI denies the warning cargo gives for an unused one. ~keep
+        if source.contains("feature = \"html\"") {
+            manifest.push_str("[features]\ndefault = [\"html\"]\nhtml = []\n");
+        }
         if source.contains("serde_with::") {
             manifest = manifest.replace("[dependencies]\n", "[dependencies]\nserde_with = \"3\"\n");
         }

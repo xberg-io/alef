@@ -15,7 +15,7 @@ fn main() {
         let binding: SampleCall = serde_json::from_value(input).unwrap();
         assert_eq!(binding.call_type, "function", "wire key {key} must populate call_type");
         let wire = serde_json::to_value(binding).unwrap();
-        assert_eq!(wire["type"], "function");
+        assert_eq!(wire["type"], "function", "wire key type must be serialized");
         assert!(wire.get("call_type").is_none());
         assert!(wire.get("callType").is_none());
         let core: CoreCall = serde_json::from_value(wire).unwrap();
