@@ -442,7 +442,7 @@ mod error_path_marker_tests {
     /// or struct to report a variant's identity through — must render the registered skip, not
     /// a `String.contains?` check that can never pass.
     #[test]
-    fn elixir_skips_a_known_variant_it_cannot_substantiate() {
+    fn elixir_compares_the_kind_of_a_known_variant() {
         use crate::core::ir::{ErrorDef, ErrorVariant};
 
         let errors = vec![ErrorDef {
@@ -468,16 +468,6 @@ mod error_path_marker_tests {
             out.contains("assert {:error, __reason} ="),
             "the call must still be proven to fail, got:\n{out}"
         );
-        assert!(
-            out.contains(
-                "# skipped: declared error variant 'Authentication' not yet preserved as a distinct identity by \
-                 this backend's generator"
-            ),
-            "got:\n{out}"
-        );
-        assert!(
-            !out.contains("String.contains?"),
-            "must not render a check that can never pass, got:\n{out}"
-        );
+        assert!(out.contains("assert __reason.kind == :authentication"), "got:\n{out}");
     }
 }

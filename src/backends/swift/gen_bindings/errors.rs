@@ -8,7 +8,7 @@ use std::collections::BTreeSet;
 
 /// The Swift name of the enum for `error`: `{module_name}Error` when the Rust error is named
 /// `Error`, because `public enum Error: Error` would parse as a circular raw-type binding.
-pub(super) fn swift_error_name(error: &ErrorDef, module_name: &str) -> String {
+pub(crate) fn swift_error_name(error: &ErrorDef, module_name: &str) -> String {
     if error.name == "Error" {
         format!("{module_name}Error")
     } else {
@@ -397,6 +397,14 @@ fn bridge_case_expression(variant: &ErrorVariant, mapper: &SwiftMapper, error: &
         arguments.push(format!("{}: {}", value.label, bridge_value_expression(&value, error)?));
     }
     Some(format!(".{case_name}({})", arguments.join(", ")))
+}
+
+/// Whether the bridge conversion of `error` builds the Swift case of the variant named `variant`.
+pub(crate) fn bridge_constructs(error: &ErrorDef, variant: &str) -> bool {
+    let view = swift_view(error);
+    view.variants
+        .iter()
+        .any(|candidate| candidate.name == variant && bridge_case_expression(candidate, &SwiftMapper, &view).is_some())
 }
 
 /// Emits, for every error the bridge reports, the conversion from the error that the Rust bridge

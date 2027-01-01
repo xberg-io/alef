@@ -90,6 +90,10 @@ so completion is not observable here\n",
     let (expr, kind) = match (field, expr_opt) {
         ("chunks", Some(expr)) => (expr, Kind::Chunks),
         ("chunks.length", Some(expr)) => (expr, Kind::Chunks),
+        ("stream.has_page_event" | "stream.has_error_event" | "stream.has_complete_event", Some(expr)) => {
+            (expr, Kind::Bool)
+        }
+        ("stream.event_count_min", Some(expr)) => (expr, Kind::IntTokens),
         ("stream_content", Some(expr)) => (expr, Kind::Str),
         ("finish_reason", Some(expr)) => (expr, Kind::Str),
         ("tool_calls", Some(expr)) => (expr, Kind::Json),

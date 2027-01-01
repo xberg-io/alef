@@ -101,7 +101,7 @@ fn unclaimed_exception_name(name: String, prefix: &str) -> String {
 /// uppercase letter, so `GraphQLError` became `graph_q_l_error` while the same type's other C
 /// symbols (emitted through `c_consumer::method_symbol`, which uses `pascal_to_snake`) spelled
 /// it `graph_ql_error` — two spellings for one type in one header.
-pub(super) fn to_snake_case(s: &str) -> String {
+pub(crate) fn to_snake_case(s: &str) -> String {
     crate::codegen::naming::pascal_to_snake(s)
 }
 

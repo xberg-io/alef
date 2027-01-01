@@ -380,6 +380,9 @@ pub(super) fn render_streaming_test_method(
     // asserts something" for every fixture — the drive is executable text.
     let assertions_start = body.len();
     for assertion in &fixture.assertions {
+        if try_emit_event_assertion(&mut body, assertion, item_type) {
+            continue;
+        }
         if is_chat_stream {
             emit_chat_stream_assertion(&mut body, assertion);
         } else {
@@ -447,6 +450,39 @@ pub(super) fn render_streaming_test_method(
         out.push_str(line);
         out.push('\n');
     }
+}
+
+/// Render a `stream.has_*_event` or `stream.event_count_min` assertion over the collected `chunks`.
+/// `false` leaves the assertion to the other renderers.
+fn try_emit_event_assertion(out: &mut String, assertion: &Assertion, item_type: &str) -> bool {
+    let variant = match assertion.field.as_deref() {
+        Some("stream.has_page_event") => "Page",
+        Some("stream.has_error_event") => "Error",
+        Some("stream.has_complete_event") => "Complete",
+        Some("stream.event_count_min") => {
+            let minimum = assertion.value.as_ref().and_then(serde_json::Value::as_u64);
+            let (Some(minimum), "greater_than_or_equal" | "count_min") = (minimum, assertion.assertion_type.as_str())
+            else {
+                return false;
+            };
+            let _ = writeln!(
+                out,
+                "        Assert.True(chunks.Count >= {minimum}, \"expected at least {minimum} events\");"
+            );
+            return true;
+        }
+        _ => return false,
+    };
+    let check = match assertion.assertion_type.as_str() {
+        "is_true" => "True",
+        "is_false" => "False",
+        _ => return false,
+    };
+    let _ = writeln!(
+        out,
+        "        Assert.{check}(chunks.Exists(e => e is {item_type}.{variant}));"
+    );
+    true
 }
 
 /// Emit assertions for non-chat-completion streams by checking which fields are
@@ -914,6 +950,40 @@ mod emit_chat_stream_assertion_tests {
             out,
             "        Assert.True(alefMockRequestCount((System.Environment.GetEnvironmentVariable(\"MOCK_SERVER_URL\") ?? throw new System.InvalidOperationException(\"MOCK_SERVER_URL is not set: start the mock server or export its address\")), \"/__alef/requests/one?key=POST%20%2Fv1%2Fchat\") >= 2);\n",
             "a mock.* field must resolve via the capture helper, not chat-stream field dispatch -- got: {out}"
+        );
+    }
+}
+
+#[cfg(test)]
+mod event_assertion_tests {
+    use super::try_emit_event_assertion;
+    use crate::e2e::fixture::Assertion;
+
+    fn render(field: &str, assertion_type: &str, value: Option<serde_json::Value>) -> String {
+        let assertion = Assertion {
+            assertion_type: assertion_type.to_string(),
+            field: Some(field.to_string()),
+            value,
+            ..Assertion::default()
+        };
+        let mut out = String::new();
+        try_emit_event_assertion(&mut out, &assertion, "CrawlEvent");
+        out
+    }
+
+    #[test]
+    fn stream_event_assertions_render_against_the_collected_chunks() {
+        assert_eq!(
+            render("stream.has_page_event", "is_true", None),
+            "        Assert.True(chunks.Exists(e => e is CrawlEvent.Page));\n"
+        );
+        assert_eq!(
+            render(
+                "stream.event_count_min",
+                "greater_than_or_equal",
+                Some(serde_json::json!(2))
+            ),
+            "        Assert.True(chunks.Count >= 2, \"expected at least 2 events\");\n"
         );
     }
 }

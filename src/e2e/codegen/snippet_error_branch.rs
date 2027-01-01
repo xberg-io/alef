@@ -112,9 +112,9 @@ mod tests {
         "wasm",
     ];
 
-    /// Backends whose e2e test compares the variant name as a value (a string or a property) and
-    /// whose binding has no distinct host type a snippet could catch.
-    const VALUE_COMPARED: &[&str] = &["c", "node", "wasm"];
+    /// Backends whose e2e test checks the variant (a string, property, atom, case or class) and
+    /// whose snippets keep the generic catch-all.
+    const VALUE_COMPARED: &[&str] = &["c", "node", "wasm", "php", "swift", "elixir"];
 
     fn fixture_naming(variant: &str) -> Fixture {
         Fixture {

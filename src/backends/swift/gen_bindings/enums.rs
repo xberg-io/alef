@@ -14,7 +14,7 @@ use heck::{AsSnakeCase, ToLowerCamelCase};
 /// Use this instead of `heck::ToLowerCamelCase` for a variant name: heck re-segments
 /// acronym runs incorrectly (`RDFa` -> `rdFa`), while [`crate::codegen::naming::pascal_to_camel`]
 /// segments it the way `pascal_to_snake` does (`RDFa` -> `rdfa`). ~keep
-pub(super) fn swift_variant_case(name: &str) -> String {
+pub(crate) fn swift_variant_case(name: &str) -> String {
     crate::codegen::naming::public_host_identifier(
         crate::core::config::Language::Swift,
         crate::codegen::naming::PublicIdentifierKind::EnumVariant,

@@ -4,6 +4,8 @@
 //! of it. The shared streaming resolver reads the path off the last chunk. `Usage` is optional on
 //! a chunk, so a stream without a usage payload yields `null` and fails the matcher.
 
+use std::fmt::Write as _;
+
 use crate::e2e::codegen::streaming_assertions::{StreamingFieldResolver, is_stream_scoped_field};
 use crate::e2e::fixture::Assertion;
 
@@ -32,6 +34,34 @@ pub(super) fn try_render(out: &mut String, assertion: &Assertion, result_var: &s
         return false;
     };
     render(out, &expr, matcher, &dart_format_value(value));
+    true
+}
+
+/// Render a `stream.has_*_event` or `stream.event_count_min` assertion over the collected list.
+fn try_render_event(out: &mut String, assertion: &Assertion, result_var: &str, item_type: &str) -> bool {
+    let Some(field) = assertion.field.as_deref().filter(|field| field.starts_with("stream.")) else {
+        return false;
+    };
+    if field == "stream.event_count_min" {
+        let minimum = assertion.value.as_ref().and_then(serde_json::Value::as_u64);
+        let (Some(minimum), "greater_than_or_equal" | "count_min") = (minimum, assertion.assertion_type.as_str())
+        else {
+            return false;
+        };
+        let _ = writeln!(out, "    expect({result_var}.length, greaterThanOrEqualTo({minimum}));");
+        return true;
+    }
+    let matcher = match assertion.assertion_type.as_str() {
+        "is_true" => "isTrue",
+        "is_false" => "isFalse",
+        _ => return false,
+    };
+    let Some(expression) =
+        StreamingFieldResolver::accessor_with_streaming_context(field, "dart", result_var, None, Some(item_type))
+    else {
+        return false;
+    };
+    let _ = writeln!(out, "    expect({expression}, {matcher});");
     true
 }
 
@@ -88,6 +118,11 @@ pub(in crate::e2e::codegen::dart) fn render_streaming_assertion_dart_with_usage_
         if try_render_with_expression(out, assertion, &expression, &declared) {
             return;
         }
+    }
+    if let Some(context) = context
+        && try_render_event(out, assertion, result_var, context.item_type)
+    {
+        return;
     }
     super::render_streaming_assertion_dart(out, assertion, result_var);
 }

@@ -57,6 +57,21 @@ fn error_field_checks(indent: &str, fixture: &Fixture, errors: &[crate::core::ir
     )
 }
 
+/// The check of `__reason` against the declared `error` value: the `kind` atom of a variant name,
+/// else the message.
+fn declared_error_check(value: &str, fixture: &Fixture, errors: &[crate::core::ir::ErrorDef]) -> String {
+    match crate::e2e::codegen::declared_error_variant::declared_variant(fixture, errors) {
+        Some((_, variant)) => format!(
+            "assert __reason.kind == :{}",
+            crate::codegen::error_gen::to_snake_case(&variant.name)
+        ),
+        None => format!(
+            "assert String.contains?(inspect(__reason), \"{}\")",
+            escape_elixir(value)
+        ),
+    }
+}
+
 /// Emit an `assert {:error, _}` check for a call expression under `indent`.
 ///
 /// ~keep When a declared error value exists, `inspect/1` is used rather than
@@ -65,10 +80,8 @@ fn error_field_checks(indent: &str, fixture: &Fixture, errors: &[crate::core::ir
 /// and an atom/struct reason as its type/variant name, so a single substring
 /// check enforces the same message-OR-type disjunction the other language
 /// backends apply explicitly (see `declared_error_value` in codegen/mod.rs) —
-/// for the fixtures `declared_error_variant::classify` recognises as message-style. A value
-/// naming a real `ErrorVariant` renders the registered skip instead: the NIF boundary
-/// collapses every reason to a String via `.map_err(|e| e.to_string())`, so `inspect/1` never
-/// actually sees an atom or struct to report a variant's identity through.
+/// for the fixtures whose value is message-style. A value naming a real `ErrorVariant` compares
+/// the `kind` of the typed exception instead.
 fn emit_error_assertion(
     out: &mut String,
     indent: &str,
@@ -85,9 +98,8 @@ fn emit_error_assertion(
             let _ = writeln!(out, "{indent}assert {{:error, __reason}} = {call_expr}");
         }
         DeclaredErrorAssertion::Assert(value) => {
-            let escaped = escape_elixir(value);
             let _ = writeln!(out, "{indent}assert {{:error, __reason}} = {call_expr}");
-            let _ = writeln!(out, "{indent}assert String.contains?(inspect(__reason), \"{escaped}\")");
+            let _ = writeln!(out, "{indent}{}", declared_error_check(value, fixture, errors));
         }
         DeclaredErrorAssertion::Unsubstantiable(variant) => {
             let _ = writeln!(out, "{indent}assert {{:error, __reason}} = {call_expr}");
@@ -130,8 +142,7 @@ fn emit_stream_error_assertion(
     match classify("elixir", fixture, errors) {
         DeclaredErrorAssertion::Undeclared => {}
         DeclaredErrorAssertion::Assert(value) => {
-            let escaped = escape_elixir(value);
-            let _ = writeln!(out, "{indent}assert String.contains?(inspect(__reason), \"{escaped}\")");
+            let _ = writeln!(out, "{indent}{}", declared_error_check(value, fixture, errors));
         }
         DeclaredErrorAssertion::Unsubstantiable(variant) => {
             let _ = writeln!(out, "{indent}{}", skip_line("", "#", variant, &fixture.id, "elixir"));

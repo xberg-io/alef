@@ -755,7 +755,7 @@ mod inert_example_refusal_tests {
             "stream_control",
             vec![
                 assertion("count_min", "chunks", serde_json::json!(1)),
-                assertion("is_true", "stream.has_page_event", serde_json::json!(true)),
+                assertion("is_true", "stream.items", serde_json::json!(true)),
             ],
         );
 
@@ -770,7 +770,7 @@ mod inert_example_refusal_tests {
             "the renderable assertion must still be emitted, got:\n{out}"
         );
         assert!(
-            out.contains("streaming assertion on unsupported field 'stream.has_page_event'"),
+            out.contains("streaming assertion on unsupported field 'stream.items'"),
             "the skip marker beside it must survive, got:\n{out}"
         );
         assert!(
@@ -796,16 +796,16 @@ mod inert_example_refusal_tests {
         let fixture = fixture_with(
             "stream_all_skipped",
             vec![
-                assertion("is_true", "stream.has_page_event", serde_json::json!(true)),
-                assertion("is_true", "stream.has_complete_event", serde_json::json!(true)),
+                assertion("is_true", "stream.items", serde_json::json!(true)),
+                assertion("is_true", "stream.items.length", serde_json::json!(true)),
             ],
         );
 
         let out = render_stream(&fixture);
 
         assert!(
-            out.contains("streaming assertion on unsupported field 'stream.has_page_event'")
-                && out.contains("streaming assertion on unsupported field 'stream.has_complete_event'"),
+            out.contains("streaming assertion on unsupported field 'stream.items'")
+                && out.contains("streaming assertion on unsupported field 'stream.items.length'"),
             "the markers must be carried into the refusal, got:\n{out}"
         );
         assert!(
