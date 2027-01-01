@@ -13,7 +13,8 @@ use crate::e2e::config::E2eConfig;
 /// its own signature.
 pub(super) fn keyword_args(e2e_config: &E2eConfig, call: &CallConfig, lang: &str) -> bool {
     let overrides_it = |call: &CallConfig| call.overrides.get(lang).is_some_and(|o| o.keyword_args);
-    overrides_it(call) || (call.function == e2e_config.call.function && overrides_it(&e2e_config.call))
+    let default = &e2e_config.call;
+    overrides_it(call) || (call.core_lookup_name(lang) == default.core_lookup_name(lang) && overrides_it(default))
 }
 
 pub(super) struct ResultShape {
