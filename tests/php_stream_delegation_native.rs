@@ -54,12 +54,51 @@ item_type = "String"
     let methods = stream_methods(&library.content);
     let (_, handle) = alef::adapters::streaming::generate_body(&config.adapters[0], Language::Php, &config).unwrap();
     format!(
-        "{}\n{}\n{}\n{}",
+        "{}\n{}\n{}\n{}\n{}",
         fixture_source(),
+        runtime_items(&library.content),
         methods[0],
         methods[1],
         handle.unwrap()
     )
+}
+
+/// The generated runtime and panic guard the methods call into, taken from the binding itself so that
+/// no stand-in can drift from their signatures.
+fn runtime_items(source: &str) -> String {
+    const NAMES: [&str; 4] = [
+        "WORKER_RUNTIME",
+        "AlefPhpRuntime",
+        "AlefRuntimeError",
+        "__alef_catch_panic",
+    ];
+    let named = |name: String| NAMES.contains(&name.as_str());
+    let items: Vec<String> = syn::parse_file(source)
+        .unwrap()
+        .items
+        .into_iter()
+        .filter(|item| match item {
+            syn::Item::Static(item) => named(item.ident.to_string()),
+            syn::Item::Struct(item) => named(item.ident.to_string()),
+            syn::Item::Fn(item) => named(item.sig.ident.to_string()),
+            // The error's conversion is implemented on `PhpException`, so its trait names it. ~keep
+            syn::Item::Impl(item) => {
+                named(item.self_ty.to_token_stream().to_string())
+                    || item
+                        .trait_
+                        .as_ref()
+                        .is_some_and(|(path, _)| path.to_token_stream().to_string().contains("AlefRuntimeError"))
+            }
+            _ => false,
+        })
+        .map(|item| item.into_token_stream().to_string())
+        .collect();
+    assert_eq!(
+        items.len(),
+        6,
+        "the runtime, its error, their impls and the panic guard"
+    );
+    items.join("\n")
 }
 
 fn stream_methods(source: &str) -> Vec<String> {
@@ -171,6 +210,7 @@ ext-php-rs = "=0.16.3"
 futures-util = "0.3"
 serde_json = "1"
 anyhow = "1"
+stacker = "0.1"
 tokio = { version = "1", features = ["rt-multi-thread"] }
 "#,
     )
@@ -192,8 +232,6 @@ fn cargo_task(path: &Path, task: &str) -> Output {
 fn fixture_source() -> &'static str {
     r#"
 use ext_php_rs::prelude::*;
-static WORKER_RUNTIME: std::sync::LazyLock<tokio::runtime::Runtime> =
-    std::sync::LazyLock::new(|| tokio::runtime::Runtime::new().unwrap());
 mod sample_core {
     pub struct Engine;
     impl Engine {
