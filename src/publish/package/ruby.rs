@@ -62,7 +62,7 @@ pub fn package_ruby(
         rb_files.push(native_lib_path);
     }
 
-    let source_gemspec_name = format!("{gem_name}.gemspec");
+    let source_gemspec_name = config.ruby_gemspec_file_name();
     anyhow::ensure!(
         pkg_dir.join(&source_gemspec_name).is_file(),
         "ruby: missing source gemspec {}",

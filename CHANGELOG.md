@@ -62,7 +62,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   the FFI staging of `alef build` and `alef test` look for their libraries in the crate's own target directory, so a
   crate excluded from the workspace builds and packages (#1498).
 - `alef publish package` looks for the PHP and Ruby libraries under the names the scaffolded crates build,
-  `<core_crate_dir>_php` and `<core_crate_dir>_rb`, and the Ruby gem names its extension the same way.
+  `<core_crate_dir>_php` and `<core_crate_dir>_rb`, and the Ruby gem names its extension the same way. It reads the
+  gemspec the scaffold writes when `gem_name` has a hyphen.
+- `[crates.php] cargo_crate_name` names the scaffolded PHP binding crate, and `config.m4` and packaging look for its
+  library; `config.m4` also finds the crate when the core crate directory differs from the package name.
 - The remaining Elixir and Ruby lookups of `MOCK_SERVER_URL` fail when it is not set instead of building a relative
   URL (#1499).
 - `alef build` builds the PHP, JNI, Ruby and R binding crates by their manifest path when no output path is

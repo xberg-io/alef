@@ -280,13 +280,7 @@ impl E2eCodegen for PhpCodegen {
         });
 
         // Generate run_tests.php that loads the extension and invokes phpunit.
-        // The Cargo package name shown in the build hint mirrors the same default the
-        // scaffold uses for the crate itself (`{core_crate_dir}-php`) when no explicit
-        // `cargo_crate_name` override is configured. ~keep
-        let cargo_package_name = config
-            .php_cargo_crate_name()
-            .map(str::to_string)
-            .unwrap_or_else(|| format!("{}-php", config.core_crate_dir()));
+        let cargo_package_name = config.php_native_crate_name();
         // The binding crate's root, so the harness can also look in a crate-local `target/`.
         // A php extension crate is routinely excluded from the workspace (ext-php-rs links
         // against libphp, which a `cargo build` at the root must not be forced into), and an

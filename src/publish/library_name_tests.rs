@@ -1,6 +1,9 @@
-//! Packaging looks for the library the scaffolded binding crate builds. ~keep
+//! Packaging reads what the scaffolded binding crates build and what the scaffolds write. ~keep
 
+use crate::core::backend::Backend as _;
+use crate::core::config::extras::Language;
 use crate::core::config::{NewAlefConfig, ResolvedCrateConfig};
+use crate::core::ir::ApiSurface;
 use crate::publish::package::php::{DebugMode, PiePackageOptions, TsMode, package_php};
 use crate::publish::package::ruby::package_ruby;
 use crate::publish::platform::RustTarget;
@@ -25,58 +28,91 @@ sources = ["crates/demo-core/src/lib.rs"]
     config.resolve().expect("config resolves").remove(0)
 }
 
-/// Package the PHP extension from a tree holding only `library`.
-fn package_php_from(config: &ResolvedCrateConfig, library: &str) {
+const PHP_CONFIGS: [&str; 3] = [
+    "",
+    "[crates.php]\ncargo_crate_name = \"named-php\"",
+    "[crates.output]\nphp = \"crates/other-php/src/\"",
+];
+
+/// The library cargo builds from the PHP binding manifest the scaffold writes.
+fn scaffolded_php_library(config: &ResolvedCrateConfig) -> String {
+    let files = crate::scaffold::scaffold(&ApiSurface::default(), config, &[Language::Php]).expect("scaffold");
+    let manifest = files
+        .iter()
+        .find(|file| file.path == std::path::Path::new("crates/demo-core-php/Cargo.toml"))
+        .expect("the binding manifest");
+    let manifest: toml::Value = toml::from_str(&manifest.content).expect("manifest parses");
+    let name = manifest["package"]["name"].as_str().expect("package name");
+    format!("lib{}.so", name.replace('-', "_"))
+}
+
+#[test]
+fn php_packaging_takes_the_library_the_scaffolded_manifest_builds() {
+    for extra in PHP_CONFIGS {
+        let config = config(extra);
+        let library = scaffolded_php_library(&config);
+        let root = tempfile::tempdir().expect("tempdir");
+        let release = root.path().join("target").join(TRIPLE).join("release");
+        fs::create_dir_all(&release).expect("release dir");
+        fs::write(release.join(&library), "built").expect("library");
+        let output = root.path().join("dist");
+        fs::create_dir_all(&output).expect("output");
+        let target = RustTarget::parse(TRIPLE).expect("target");
+        let options = PiePackageOptions {
+            php_version: "8.4",
+            ts_mode: TsMode::Nts,
+            debug_mode: DebugMode::NoDebug,
+            libc_override: None,
+            windows_compiler: None,
+        };
+
+        let packaged = package_php(&config, &target, root.path(), &output, "1.0.0", &options);
+
+        assert!(packaged.is_ok(), "{extra:?} builds {library}: {:?}", packaged.err());
+    }
+}
+
+#[test]
+fn the_php_source_build_takes_the_library_the_scaffolded_manifest_builds() {
+    for extra in PHP_CONFIGS {
+        let config = config(extra);
+        let library = scaffolded_php_library(&config);
+        let files = crate::backends::php::PhpBackend
+            .generate_bindings(&ApiSurface::default(), &config)
+            .expect("bindings");
+        let script = files
+            .iter()
+            .find(|file| file.path.ends_with("config.m4"))
+            .expect("config.m4");
+
+        let built = format!("crates/demo-core-php/target/release/{library}");
+        assert!(
+            script.content.contains(&built),
+            "{extra:?} builds {built}: {}",
+            script.content
+        );
+    }
+}
+
+#[test]
+fn ruby_packaging_reads_the_gemspec_the_scaffold_writes() {
+    let config = config("[crates.ruby]\ngem_name = \"my-gem\"");
     let root = tempfile::tempdir().expect("tempdir");
-    let release = root.path().join("target").join(TRIPLE).join("release");
-    fs::create_dir_all(&release).expect("release dir");
-    fs::write(release.join(library), "built").expect("library");
-    let output = root.path().join("dist");
-    fs::create_dir_all(&output).expect("output");
-    let target = RustTarget::parse(TRIPLE).expect("target");
-    let options = PiePackageOptions {
-        php_version: "8.4",
-        ts_mode: TsMode::Nts,
-        debug_mode: DebugMode::NoDebug,
-        libc_override: None,
-        windows_compiler: None,
-    };
-
-    package_php(config, &target, root.path(), &output, "1.0.0", &options).expect("the built library is found");
-}
-
-#[test]
-fn php_packaging_looks_for_the_scaffolded_crates_library() {
-    package_php_from(&config(""), "libdemo_core_php.so");
-}
-
-#[test]
-fn php_packaging_follows_a_configured_crate_directory_and_crate_name() {
-    let output = "[crates.output]\nphp = \"crates/other-php/src/\"";
-    package_php_from(&config(output), "libother_php.so");
-    let named = "[crates.php]\ncargo_crate_name = \"named-php\"";
-    package_php_from(&config(named), "libnamed_php.so");
-}
-
-/// The package has no gemspec, so packaging stops right after it has copied the library.
-#[test]
-fn ruby_packaging_takes_the_scaffolded_extensions_library() {
-    let root = tempfile::tempdir().expect("tempdir");
+    let files = crate::scaffold::scaffold(&ApiSurface::default(), &config, &[Language::Ruby]).expect("scaffold");
+    for file in files.iter().filter(|file| file.path.starts_with("packages/ruby")) {
+        let path = root.path().join(&file.path);
+        fs::create_dir_all(path.parent().expect("parent")).expect("parent dir");
+        fs::write(path, &file.content).expect("scaffolded file");
+    }
     let release = root.path().join("target").join(TRIPLE).join("release");
     fs::create_dir_all(&release).expect("release dir");
     fs::write(release.join("libdemo_core_rb.so"), "built").expect("library");
-    fs::create_dir_all(root.path().join("packages/ruby")).expect("package dir");
     let target = RustTarget::parse(TRIPLE).expect("target");
 
-    let error = package_ruby(&config(""), &target, root.path(), &root.path().join("dist"), "1.0.0")
-        .expect_err("there is no gemspec")
-        .to_string();
-
-    assert!(error.contains("missing source gemspec"), "{error}");
-    let copied: Vec<_> = fs::read_dir(root.path().join("packages/ruby/lib/demo_core_rb"))
-        .expect("the extension directory")
-        .map(|abi| abi.expect("entry").path().join("demo_core_rb.so"))
-        .collect();
-    assert_eq!(copied.len(), 1);
-    assert!(copied[0].is_file(), "{copied:?}");
+    // `gem build` may still reject the bare tree; only the gemspec lookup is under test. ~keep
+    if let Err(error) = package_ruby(&config, &target, root.path(), &root.path().join("dist"), "1.0.0") {
+        let error = format!("{error:#}");
+        assert!(!error.contains("missing source gemspec"), "{error}");
+        assert!(!error.contains("not found in"), "{error}");
+    }
 }

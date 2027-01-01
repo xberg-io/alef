@@ -205,7 +205,7 @@ fn php_self_ref_builder_shares_arc_instead_of_cloning_returned_ref() {
 fn config_m4_uses_underscored_cdylib_stem_and_hyphenated_crate_dir() {
     use super::rust_items::generate_config_m4;
 
-    let m4 = generate_config_m4("demo_ext", "demo-ext", Some("extension-module"));
+    let m4 = generate_config_m4("demo_ext", "demo-ext", "demo-ext-php", Some("extension-module"));
 
     assert!(
         m4.contains("crates/demo-ext-php/Cargo.toml"),
@@ -261,7 +261,7 @@ fn config_m4_uses_underscored_cdylib_stem_and_hyphenated_crate_dir() {
 fn config_m4_underscores_every_hyphen_in_a_multi_hyphen_crate_name() {
     use super::rust_items::generate_config_m4;
 
-    let m4 = generate_config_m4("my_cool_lib", "my-cool-lib", None);
+    let m4 = generate_config_m4("my_cool_lib", "my-cool-lib", "my-cool-lib-php", None);
 
     assert!(
         m4.contains("crates/my-cool-lib-php/Cargo.toml"),

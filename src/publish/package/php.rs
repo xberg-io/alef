@@ -116,12 +116,7 @@ pub fn package_php(
     let ext_name = config.php_extension_name();
 
     // Cargo names the library after the crate, not after the extension. ~keep
-    let cargo_lib_stem = config
-        .php_cargo_crate_name()
-        .map(str::to_string)
-        .or_else(|| crate::publish::crate_name_from_output(config, crate::core::config::extras::Language::Php))
-        .unwrap_or_else(|| format!("{}-php", config.core_crate_dir()))
-        .replace('-', "_");
+    let cargo_lib_stem = config.php_native_crate_name().replace('-', "_");
 
     let archive_name = pie_archive_name(&ext_name, version, target, options)?;
     let archive_path = output_dir.join(&archive_name);
