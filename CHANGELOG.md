@@ -43,6 +43,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- WASM: maps with integer or bool keys keep their entries when read from a plain object, including one the binding
+  handed out, instead of arriving empty (#1598).
+- A private module glob re-exported from a non-root file no longer fails extraction as unreachable (#1599).
 - A function or method whose only generic parameters are lifetimes is bound, as its elided form is, instead of
   being left out (#1577). A trait method whose lifetimes would mean something else once elided, as in
   `fn pick<'a>(&self, input: &'a str) -> &'a str`, is reported as unsupported.
