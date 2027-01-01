@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- `alef generate` works when `alef.toml` sits in a subdirectory of the core crate: licence files are no longer copied
+  outside the project root (#1555).
+
 ## [1.6.0] - 2027-01-01
 
 ### Added
