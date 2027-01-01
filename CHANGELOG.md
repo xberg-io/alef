@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.6.0] - 2027-01-01
+
 ### Added
 
 - Registry metadata in generated packages (#1542, #1543, #1544, #1545): the gemspec links `source_code_uri`,
