@@ -16,6 +16,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - C# `*Stream` methods throw when a stream fails, instead of ending it as if it were complete (#1591).
 - Elixir modules for flat data enums declare the struct the NIF returns, and document the discriminator as a string
   instead of an atom (#1588).
+- Java service parameters of type `Duration` are `long` milliseconds, matching the C ABI (#1572).
 
 ### Fixed
 
