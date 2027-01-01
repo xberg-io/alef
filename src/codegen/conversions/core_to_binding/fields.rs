@@ -260,6 +260,22 @@ pub fn field_conversion_from_core(
             }
         }
         // this is a clone, accepted under the existing `#[allow(clippy::useless_conversion)]`.
+        TypeRef::Map(k, v)
+            if matches!(k.as_ref(), TypeRef::Named(_)) && matches!(v.as_ref(), TypeRef::Json | TypeRef::Path)
+                || matches!(k.as_ref(), TypeRef::String) && matches!(v.as_ref(), TypeRef::Path) =>
+        {
+            let value = if matches!(v.as_ref(), TypeRef::Path) {
+                "v.to_string_lossy().into_owned()"
+            } else {
+                "v.to_string()"
+            };
+            let entries = format!("into_iter().map(|(k, v)| (k.into(), {value})).collect()");
+            if optional {
+                format!("{name}: val.{name}.map(|m| m.{entries})")
+            } else {
+                format!("{name}: val.{name}.{entries}")
+            }
+        }
         TypeRef::Map(_k, v) if matches!(v.as_ref(), TypeRef::Json) => {
             if optional {
                 format!(

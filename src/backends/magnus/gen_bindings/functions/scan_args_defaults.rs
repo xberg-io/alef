@@ -3,7 +3,8 @@ use crate::codegen::type_mapper::TypeMapper;
 use crate::core::ir::{ApiSurface, FunctionDef, TypeRef};
 use ahash::AHashSet;
 
-/// Check if the last parameter is a struct type with has_default (typically a config struct).
+/// Check if the last parameter is a struct type with has_default (typically a config struct). An
+/// opaque handle is not one: it has no fields to default.
 /// Used to determine if a function should use variadic arity for optional config handling.
 pub(in crate::backends::magnus::gen_bindings::functions) fn last_param_is_default_struct(
     func: &FunctionDef,
@@ -14,7 +15,7 @@ pub(in crate::backends::magnus::gen_bindings::functions) fn last_param_is_defaul
             api.types
                 .iter()
                 .find(|t| &t.name == name)
-                .is_some_and(|t| t.has_default)
+                .is_some_and(|t| t.has_default && !t.is_opaque)
         } else {
             false
         }

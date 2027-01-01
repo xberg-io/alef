@@ -95,6 +95,31 @@ pub(super) fn gen_opaque_instance_method(
             inner_access
         };
         let core_call = format!("{inner_access}.{}({})", method.name, call_args);
+        let wrap = |expr: &str| {
+            super::super::method_result_wrap::method_bytes_result(method, expr).unwrap_or_else(|| {
+                generators::wrap_return_with_mutex(
+                    &crate::codegen::generators::binding_helpers::apply_return_newtype_unwrap(
+                        expr,
+                        &method.return_newtype_wrapper,
+                    ),
+                    &method.return_type,
+                    type_name,
+                    opaque_types,
+                    mutex_types,
+                    true,
+                    method.returns_ref,
+                    method.returns_cow,
+                )
+            })
+        };
+        // A borrowed return is converted where it is borrowed: the locks it borrows from drop with the
+        // statement or block that takes them. ~keep
+        let borrows = method.returns_ref || method.returns_cow;
+        let core_call = match (borrows, method.error_type.is_some()) {
+            (false, _) => core_call,
+            (true, true) => format!("{core_call}.map(|result| {})", wrap("result")),
+            (true, false) => wrap(&core_call),
+        };
         let receiver = (has_mut_methods && !is_owned_receiver).then_some((typ.name.as_str(), is_ref_mut_receiver));
         let core_call = crate::codegen::handle_locks::locked_call_refusing(
             core_call,
@@ -129,43 +154,18 @@ pub(super) fn gen_opaque_instance_method(
         if method.error_type.is_some() {
             if matches!(method.return_type, TypeRef::Unit) {
                 format!("{preamble}{core_call}.map_err(alef_magnus_err)?;\n        Ok(())")
-            } else if let Some(bytes) = super::super::method_result_wrap::method_bytes_result(method, "result") {
-                format!("{preamble}let result = {core_call}.map_err(alef_magnus_err)?;\n        Ok({bytes})")
             } else {
-                let wrap = generators::wrap_return_with_mutex(
-                    &crate::codegen::generators::binding_helpers::apply_return_newtype_unwrap(
-                        "result",
-                        &method.return_newtype_wrapper,
-                    ),
-                    &method.return_type,
-                    type_name,
-                    opaque_types,
-                    mutex_types,
-                    true,
-                    method.returns_ref,
-                    method.returns_cow,
-                );
-                format!("{preamble}let result = {core_call}.map_err(alef_magnus_err)?;\n        Ok({wrap})")
+                let value = if borrows { "result".to_string() } else { wrap("result") };
+                format!("{preamble}let result = {core_call}.map_err(alef_magnus_err)?;\n        Ok({value})")
             }
+        } else if borrows {
+            format!("{preamble}{core_call}")
         } else if let Some(bytes) =
             super::super::method_result_wrap::method_bytes_result(method, &format!("({core_call})"))
         {
             format!("{preamble}{bytes}")
         } else {
-            let wrapped = generators::wrap_return_with_mutex(
-                &crate::codegen::generators::binding_helpers::apply_return_newtype_unwrap(
-                    &core_call,
-                    &method.return_newtype_wrapper,
-                ),
-                &method.return_type,
-                type_name,
-                opaque_types,
-                mutex_types,
-                true,
-                method.returns_ref,
-                method.returns_cow,
-            );
-            format!("{preamble}{wrapped}")
+            format!("{preamble}{}", wrap(&core_call))
         }
     } else {
         gen_magnus_unimplemented_body(&method.return_type, &method.name, method.error_type.is_some())

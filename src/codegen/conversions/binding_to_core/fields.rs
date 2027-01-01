@@ -286,13 +286,24 @@ pub fn field_conversion_to_core(name: &str, ty: &TypeRef, optional: bool) -> Str
             let has_json_key = matches!(k.as_ref(), TypeRef::Json);
             let has_vec_named_val = matches!(v.as_ref(), TypeRef::Vec(inner) if matches!(inner.as_ref(), TypeRef::Named(n) if !is_tuple_type_name(n)));
             let has_vec_json_val = matches!(v.as_ref(), TypeRef::Vec(inner) if matches!(inner.as_ref(), TypeRef::Json));
-            if has_json_val || has_json_key || has_named_key || has_named_val || has_vec_named_val || has_vec_json_val {
+            let has_path_val = matches!(v.as_ref(), TypeRef::Path);
+            let converts_path = has_path_val && matches!(k.as_ref(), TypeRef::String);
+            if has_json_val
+                || has_json_key
+                || has_named_key
+                || has_named_val
+                || has_vec_named_val
+                || has_vec_json_val
+                || converts_path
+            {
                 let k_expr = if has_json_key {
                     "serde_json::from_str(&k).unwrap_or(serde_json::Value::String(k))"
                 } else {
                     "k.into()"
                 };
-                let v_expr = if has_json_val {
+                let v_expr = if has_path_val {
+                    "v.into()"
+                } else if has_json_val {
                     "serde_json::from_str(&v).unwrap_or(serde_json::Value::String(v))"
                 } else if has_named_val {
                     "v.into()"
