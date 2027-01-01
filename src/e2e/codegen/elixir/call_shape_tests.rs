@@ -4,6 +4,7 @@ use std::collections::{HashMap, HashSet};
 
 use super::test_case::render_test_case;
 use crate::core::config::e2e::{ArgMapping, CallOverride};
+use crate::core::config::{ElixirConfig, ResolvedCrateConfig, TraitBridgeConfig};
 use crate::core::ir::{FunctionDef, TypeRef};
 use crate::e2e::config::{CallConfig, E2eConfig};
 use crate::e2e::fixture::{Assertion, Fixture};
@@ -60,7 +61,7 @@ fn render(call: CallConfig, function: FunctionDef, assertion_type: &str) -> Stri
         &HashSet::new(),
         &[],
         &[],
-        &crate::core::config::ResolvedCrateConfig::default(),
+        &ResolvedCrateConfig::default(),
         &[],
         &[],
         &[function],
@@ -149,30 +150,66 @@ fn a_fallible_unit_function_asserts_only_the_ok_tuple() {
     );
 }
 
-/// A registration is made through the bridge's delegate, which answers `:ok`, whatever the Rust
-/// function of the same name returns.
-#[test]
-fn a_backend_registration_keeps_the_call_configs_result_shape() {
-    let mut named = call("register_ocr_backend");
-    named.args = vec![ArgMapping {
-        name: "backend".to_string(),
-        field: "input.backend".to_string(),
-        arg_type: "test_backend".to_string(),
-        optional: false,
-        owned: false,
-        element_type: None,
-        go_type: None,
-        vec_inner_is_ref: false,
-        trait_name: None,
-    }];
+/// The shape of `name`, whose Rust function is fallible and whose call config claims a tagged
+/// result.
+fn shape_of(name: &str, config: &ResolvedCrateConfig) -> bool {
+    let mut named = call(name);
+    named.returns_result = true;
     let function = FunctionDef {
-        name: "register_ocr_backend".to_string(),
+        name: name.to_string(),
         return_type: TypeRef::Unit,
         error_type: Some("DemoError".to_string()),
         ..Default::default()
     };
+    super::call_shape::result_shape(&named, None, name, false, config, &[function]).returns_result
+}
 
-    let shape = super::call_shape::result_shape(&named, None, &named.function, false, &named.args, &[function]);
+fn bridged(exclude_languages: &[&str]) -> ResolvedCrateConfig {
+    ResolvedCrateConfig {
+        trait_bridges: vec![TraitBridgeConfig {
+            trait_name: "OcrBackend".to_string(),
+            register_fn: Some("register_ocr_backend".to_string()),
+            unregister_fn: Some("unregister_ocr_backend".to_string()),
+            clear_fn: Some("clear_ocr_backends".to_string()),
+            exclude_languages: exclude_languages.iter().map(|l| (*l).to_string()).collect(),
+            ..Default::default()
+        }],
+        ..Default::default()
+    }
+}
+
+const LIFECYCLE: [&str; 3] = ["register_ocr_backend", "unregister_ocr_backend", "clear_ocr_backends"];
+
+/// A bridge's NIF answers with a bare `:ok | :error`, which `{:ok, _}` does not match.
+#[test]
+fn a_bridge_managed_function_is_bound_bare() {
+    for name in LIFECYCLE {
+        assert!(!shape_of(name, &bridged(&[])), "{name}");
+    }
+}
+
+#[test]
+fn a_bridge_excluded_for_elixir_leaves_its_functions_to_their_signatures() {
+    for excluded in ["elixir", "rustler"] {
+        for name in LIFECYCLE {
+            assert!(shape_of(name, &bridged(&[excluded])), "{name} with {excluded} excluded");
+        }
+    }
+}
+
+#[test]
+fn a_function_excluded_from_elixir_keeps_the_call_configs_result_shape() {
+    let config = ResolvedCrateConfig {
+        elixir: Some(toml::from_str::<ElixirConfig>("exclude_functions = [\"count\"]").expect("valid config")),
+        ..Default::default()
+    };
+    let function = FunctionDef {
+        name: "count".to_string(),
+        error_type: Some("DemoError".to_string()),
+        ..Default::default()
+    };
+
+    let shape = super::call_shape::result_shape(&call("count"), None, "count", false, &config, &[function]);
 
     assert!(!shape.returns_result);
 }

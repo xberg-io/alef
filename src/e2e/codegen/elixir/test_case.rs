@@ -771,7 +771,7 @@ fn render_call(
         call_overrides,
         &function_name,
         client_factory.is_some(),
-        resolved_args,
+        config,
         functions,
     );
 

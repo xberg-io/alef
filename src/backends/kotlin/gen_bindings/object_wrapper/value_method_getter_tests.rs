@@ -16,7 +16,11 @@ fn method(name: &str, return_type: TypeRef) -> MethodDef {
 }
 
 fn render(fields: &[(&str, TypeRef)], methods: Vec<MethodDef>) -> String {
-    let ty = TypeDef {
+    render_type(&vector(fields, methods))
+}
+
+fn vector(fields: &[(&str, TypeRef)], methods: Vec<MethodDef>) -> TypeDef {
+    TypeDef {
         name: "Vector".to_string(),
         rust_path: "demo::Vector".to_string(),
         fields: fields
@@ -30,11 +34,14 @@ fn render(fields: &[(&str, TypeRef)], methods: Vec<MethodDef>) -> String {
         methods,
         has_serde: true,
         ..Default::default()
-    };
+    }
+}
+
+fn render_type(ty: &TypeDef) -> String {
     let serde_type_names = HashSet::from(["Vector"]);
     let mut out = String::new();
     emit_type_with_imports(
-        &ty,
+        ty,
         &mut out,
         &mut BTreeSet::new(),
         &HashMap::new(),
@@ -93,4 +100,22 @@ fn a_field_sharing_an_ignored_getter_property_keeps_its_wire_name() {
         ),
         "{out}"
     );
+}
+
+#[test]
+fn an_explicit_wire_name_follows_the_containers_rename_all() {
+    let fields = [("is_empty_flag", boolean()), ("n_widgets", boolean())];
+    let mut ty = vector(&fields, vec![method("is_empty_flag", boolean())]);
+    ty.serde_rename_all = Some("camelCase".to_string());
+
+    let out = render_type(&ty);
+
+    for wire_name in ["isEmptyFlag", "nWidgets"] {
+        assert!(
+            out.contains(&format!(
+                "@param:com.fasterxml.jackson.annotation.JsonProperty(\"{wire_name}\")"
+            )),
+            "{wire_name}:\n{out}"
+        );
+    }
 }

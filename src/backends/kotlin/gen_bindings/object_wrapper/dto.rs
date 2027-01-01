@@ -1,4 +1,4 @@
-use crate::codegen::naming::field_is_flattened_json_map;
+use crate::codegen::naming::{field_is_flattened_json_map, wire_field_name};
 use crate::core::ir::{MethodDef, PrimitiveType, TypeDef, TypeRef};
 use std::collections::BTreeSet;
 
@@ -200,8 +200,8 @@ pub(crate) fn emit_type_with_imports(
             // Emit @JsonProperty when the Rust field carries #[serde(rename = "...")], or when
             // the plain wire name (`field.name`) would come back mangled through Jackson's
             // default bean-property derivation (see `kotlin_property_name_defeats_bean_
-            // introspection`) — in that case the wire name is `field.name` itself, since there
-            // is no serde rename overriding it. The template emits BOTH `@get:` and `@param:`
+            // introspection`) — in that case the wire name is what the container's
+            // `rename_all` makes of `field.name`. The template emits BOTH `@get:` and `@param:`
             // use-site targets: Kotlin data-class serialization goes through the synthesized
             // getter (ungoverned by a bare `@param:`), while creator-based deserialization
             // consults the constructor parameter — a name needing an explicit wire name needs
@@ -220,7 +220,7 @@ pub(crate) fn emit_type_with_imports(
                 .clone()
                 .or_else(|| {
                     (kotlin_property_name_defeats_bean_introspection(name) || shares_ignored_property(name))
-                        .then(|| field.name.clone())
+                        .then(|| wire_field_name(&field.name, None, ty.serde_rename_all.as_deref()))
                 })
                 .filter(|_| !is_flattened_map);
             if let Some(wire_name) = &wire_name {

@@ -16,8 +16,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Zig e2e trait stubs with no default return value call `@panic` without `return`, which zig rejected as unreachable
   code (#1558).
 - Elixir e2e tests and snippets apply the default call's `keyword_args` only to calls of the same function, and match
-  `{:ok, value}` according to the Rust function's signature instead of the call's `returns_result`; an Elixir override
-  of `returns_result` still wins (#1563).
+  `{:ok, value}` according to the Rust function's signature instead of the call's `returns_result`. A trait bridge's
+  register, unregister and clear calls are bound bare, since their NIFs return `:ok | :error`, and a function in
+  `[crates.elixir] exclude_functions` keeps the call's `returns_result`. An Elixir override of `returns_result` still
+  wins (#1563).
+- Kotlin Android data classes name an explicit `@JsonProperty` by the container's `serde(rename_all)`. This changes
+  the JSON name of a field such as `n_widgets` in a `rename_all = "camelCase"` struct from `n_widgets` to `nWidgets`,
+  which is what serde reads.
 
 ## [1.6.0] - 2027-01-01
 

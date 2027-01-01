@@ -140,7 +140,7 @@ pub(super) fn render_in_session(
         override_config,
         &function,
         has_client_factory,
-        recipe.args,
+        config,
         session.functions(),
     )
     .returns_result;
