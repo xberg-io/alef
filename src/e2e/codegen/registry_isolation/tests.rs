@@ -6,7 +6,7 @@ use crate::e2e::codegen::test_support::generate_files_from_toml;
 
 const CONFIG: &str = r#"
 [workspace]
-languages = ["go", "java", "python", "node", "ruby", "csharp"]
+languages = ["go", "java", "python", "node", "ruby", "csharp", "php", "wasm"]
 
 [[crates]]
 name = "sample"
@@ -120,6 +120,29 @@ fn ruby_runs_the_clearing_case_in_a_child_rspec() {
 #[test]
 fn node_puts_the_clearing_case_in_its_own_test_file() {
     let files = generate(&crate::e2e::codegen::typescript::TypeScriptCodegen);
+    assert!(!content(&files, "sample.test.ts").contains("clearValidators"));
+    assert!(content(&files, "sample_isolated.test.ts").contains("clearValidators"));
+}
+
+#[test]
+fn php_reruns_only_the_clearing_test_in_a_child_phpunit() {
+    let files = generate(&crate::e2e::codegen::php::PhpCodegen);
+    let test = content(&files, "SampleTest.php");
+    assert_eq!(
+        test.matches("getenv('ALEF_ISOLATED_TEST') !== __FUNCTION__").count(),
+        1,
+        "{test}"
+    );
+    assert!(
+        test.contains("function test_clears_validators(): void\n    {\n        // Clears a process-global"),
+        "{test}"
+    );
+    assert!(content(&files, "run_tests.php").contains("putenv('ALEF_PHP_CONFIG_ARGS='"));
+}
+
+#[test]
+fn wasm_puts_the_clearing_case_in_its_own_test_file() {
+    let files = generate(&crate::e2e::codegen::wasm::WasmCodegen);
     assert!(!content(&files, "sample.test.ts").contains("clearValidators"));
     assert!(content(&files, "sample_isolated.test.ts").contains("clearValidators"));
 }

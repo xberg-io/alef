@@ -580,7 +580,7 @@ fn render_one_method(
             let _ = writeln!(out, "            client.close()");
             let _ = writeln!(out, "        }}");
             check.write(out);
-            crate::e2e::codegen::error_path_assertions::emit_runtime(out, fixture, "        // ", lang);
+            emit_skipped_error_assertions(out, fixture, errors, kotlin_android_style, lang);
             // Trailing `Unit` so the runBlocking { ... } lambda's final
             // expression is Unit (not the Exception returned by assertFailsWith).
             // The enclosing `fun ... = runBlocking { ... }` then infers Unit
@@ -651,7 +651,7 @@ fn render_one_method(
         let _ = writeln!(out, "            {call_receiver}.{function_name}({args_str})");
         let _ = writeln!(out, "        }}");
         check.write(out);
-        crate::e2e::codegen::error_path_assertions::emit_runtime(out, fixture, "        // ", lang);
+        emit_skipped_error_assertions(out, fixture, errors, kotlin_android_style, lang);
         // Trailing Unit — see comment in the client-factory branch above.
         let _ = writeln!(out, "        Unit");
         let _ = writeln!(out, "    }}");
@@ -704,6 +704,22 @@ fn render_one_method(
 
     let _ = writeln!(out, "    }}");
     Ok(())
+}
+
+/// Name the error assertions the test does not make.
+fn emit_skipped_error_assertions(
+    out: &mut String,
+    fixture: &Fixture,
+    errors: &[crate::core::ir::ErrorDef],
+    kotlin_android_style: bool,
+    lang: &str,
+) {
+    let reachable = if kotlin_android_style {
+        declared_error::reachable_errors(errors)
+    } else {
+        Vec::new()
+    };
+    crate::e2e::codegen::error_path_assertions::emit_runtime_with_errors(out, fixture, "        // ", lang, &reachable);
 }
 
 #[cfg(test)]

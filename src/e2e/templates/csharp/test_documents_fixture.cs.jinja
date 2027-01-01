@@ -1,0 +1,11 @@
+/// <summary>Enters the fixture documents directory before the first test of the assembly.</summary>
+public sealed class TestDocumentsDirectoryFixture
+{
+    public TestDocumentsDirectoryFixture()
+    {
+        if (TestSetup.DocumentsDirectory != null)
+        {
+            Directory.SetCurrentDirectory(TestSetup.DocumentsDirectory);
+        }
+    }
+}

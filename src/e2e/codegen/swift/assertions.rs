@@ -135,6 +135,13 @@ pub(super) fn render_assertion_with_usage_accessors(
                         let n = assertion.value.as_ref().map(ToString::to_string).unwrap_or_default();
                         format!("        {comparison}(try XCTUnwrap({expr}), {n})\n")
                     }
+                    "greater_than_or_equal" if f == "stream.event_count_min" => {
+                        if let Some(n) = assertion.value.as_ref().and_then(|v| v.as_u64()) {
+                            format!("        XCTAssertGreaterThanOrEqual(chunks.count, {n})\n")
+                        } else {
+                            streaming_assertion_value_skip_line("        ", "//", f, &assertion.assertion_type) + "\n"
+                        }
+                    }
                     "greater_than" => {
                         if let Some(n) = assertion.value.as_ref().and_then(|v| v.as_u64()) {
                             format!("        XCTAssertGreaterThan(chunks.count, {n})\n")

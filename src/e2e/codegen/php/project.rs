@@ -721,6 +721,8 @@ if (__VERSION_MISMATCH_CONDITION__) {
 // passes the environment through, and exporting the path that was just verified is what
 // keeps the harness and the tests on one build rather than two discovery attempts.
 putenv('ALEF_PHP_EXTENSION_PATH=' . $extPath);
+// A test that runs a case in a process of its own starts PHPUnit under the same configuration.
+putenv('ALEF_PHP_CONFIG_ARGS=' . json_encode($phpConfigArgs));
 
 // Invoke PHPUnit through the same isolated, verified configuration.
 $phpunitPath = __DIR__ . '/vendor/bin/phpunit';

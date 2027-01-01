@@ -90,23 +90,12 @@ fn a_json_bridged_count_is_a_limitation_never_an_unacknowledged_gap() {
     );
 }
 
-/// `stream.has_page_event` has no accessor without a resolved item type, and swift's call site
-/// supplies none. The pre-fix renderer emitted NOTHING and returned, so the assertion vanished
-/// and the emitted test body could end up with no assertion call at all — permanently green.
+/// An event predicate names no item type in swift, so it renders a real assertion.
 #[test]
-fn a_streaming_field_with_no_accessor_emits_a_counted_marker() {
+fn a_stream_event_predicate_renders_an_assertion() {
     let out = render(&assertion_on("is_true", "stream.has_page_event", None), true);
-    assert!(!out.is_empty(), "the assertion must not vanish");
-    assert_eq!(
-        FieldSkip::extract_classified(out.trim_end()),
-        Some(("stream.has_page_event", FieldSkip::StreamingAssertionOnUnsupportedField)),
-        "got: {out}"
-    );
-    assert_eq!(
-        field_verdicts(&out),
-        vec![SkipVerdict::AwaitingGeneratorSupport],
-        "alef's own generator debt is counted, never fatal: {out}"
-    );
+    assert!(out.contains("XCTAssertTrue(chunks.contains(where:"), "got: {out}");
+    assert!(field_verdicts(&out).is_empty(), "{out}");
 }
 
 /// A streaming assertion type the renderer does not implement used to emit

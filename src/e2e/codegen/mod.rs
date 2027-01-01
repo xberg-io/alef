@@ -59,6 +59,7 @@ pub(crate) mod follow_up;
 mod setup_cleanup;
 mod stub_returns;
 pub(crate) use follow_up::{declares_assertions, with_follow_up_steps};
+pub(crate) mod code_reference;
 #[cfg(test)]
 mod free_function_call_tests;
 #[cfg(test)]
@@ -71,6 +72,7 @@ pub mod java;
 mod java_mvnw;
 pub mod kotlin;
 pub mod kotlin_android;
+pub(crate) mod literal_splice;
 pub(crate) mod loop_binding;
 pub(crate) mod mock_assertions;
 mod mock_url;

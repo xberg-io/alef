@@ -143,6 +143,7 @@ fn push_repo_root_walk(out: &mut String, test_documents_dir: &str) {
     out.push_str("            if (Directory.Exists(documentsCandidate))\n");
     out.push_str("            {\n");
     out.push_str("                repoRoot = dir;\n");
+    out.push_str("                DocumentsDirectory = documentsCandidate;\n");
     out.push_str("                Directory.SetCurrentDirectory(documentsCandidate);\n");
     out.push_str("                break;\n");
     out.push_str("            }\n");
@@ -172,20 +173,31 @@ pub(super) fn render_test_setup(
         out.push_str("using System.Diagnostics;\n");
     }
     out.push_str("using System.Runtime.CompilerServices;\n");
+    out.push_str("using Xunit;\n\n");
+    // xunit v3 moves the process into the assembly directory after module initializers have run, so
+    // the fixture documents directory has to be entered again from inside the test run. ~keep
+    let _ = writeln!(
+        out,
+        "[assembly: AssemblyFixture(typeof({namespace}.TestDocumentsDirectoryFixture))]"
+    );
     if disable_test_parallelization {
-        out.push_str("using Xunit;\n\n");
         // ~keep A fixture in this assembly clears/(un)registers a process-global trait-bridge
         // registry (see `assembly_has_registry_mutating_fixture` above). xUnit parallelizes test
         // classes within an assembly by default, so without this a class that mutates a registry
         // can race a concurrently-scheduled class that reads it, producing intermittent failures
         // that never reproduce when run alone.
-        out.push_str("[assembly: Xunit.v3.Parallelization(Mode = Xunit.Sdk.ParallelMode.None)]\n\n");
-    } else {
-        out.push('\n');
+        out.push_str("[assembly: Xunit.v3.Parallelization(Mode = Xunit.Sdk.ParallelMode.None)]\n");
     }
+    out.push('\n');
     let _ = writeln!(out, "namespace {namespace};\n");
+    out.push_str(&crate::e2e::template_env::render(
+        "csharp/test_documents_fixture.cs.jinja",
+        crate::alef_context! {},
+    ));
+    out.push('\n');
     out.push_str("internal static class TestSetup\n");
     out.push_str("{\n");
+    out.push_str("    internal static string? DocumentsDirectory { get; private set; }\n\n");
     if needs_mock_server {
         out.push_str("    private static Process? _mockServer;\n\n");
     }
@@ -233,6 +245,33 @@ mod tests {
     const ALL_RIDS: &[&str] = &["win-x64", "win-arm64", "linux-x64", "linux-arm64", "osx-arm64"];
 
     use super::*;
+
+    /// xunit v3 resets the working directory after module initializers, so the documents directory
+    /// is entered again by an assembly fixture.
+    #[test]
+    fn test_setup_enters_the_documents_directory_from_an_assembly_fixture() {
+        for parallelization_disabled in [false, true] {
+            let output = render_test_setup(
+                false,
+                parallelization_disabled,
+                "docs",
+                "FixtureE2E",
+                &BTreeMap::new(),
+                "localhost",
+            );
+
+            assert!(
+                output.contains("[assembly: AssemblyFixture(typeof(FixtureE2E.TestDocumentsDirectoryFixture))]"),
+                "{output}"
+            );
+            assert!(
+                output.contains("Directory.SetCurrentDirectory(TestSetup.DocumentsDirectory);"),
+                "{output}"
+            );
+            assert!(output.contains("DocumentsDirectory = documentsCandidate;"), "{output}");
+            assert_eq!(output.matches("using Xunit;").count(), 1, "{output}");
+        }
+    }
 
     #[test]
     fn test_render_test_setup_with_env_vars() {

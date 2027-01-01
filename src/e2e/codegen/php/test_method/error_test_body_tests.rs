@@ -35,22 +35,9 @@ fn coded_error_def(variant_name: &str) -> ErrorDef {
 }
 
 #[test]
-fn unavailable_variant_still_asserts_an_exception_with_phpunit() {
-    let fixture = fixture_with_declared_error("Authentication");
-    let errors = vec![coded_error_def("Authentication")];
-    let body = render_error_test_body(&[], "Client::create()", &fixture, &errors, &[], "", "result");
-    assert!(body.contains("$this->expectException(\\Exception::class);"), "{body}");
-    assert!(
-        !body.contains("catch ("),
-        "framework failures must not be caught: {body}"
-    );
-    assert!(body.contains("Client::create();"), "the actual call must run: {body}");
-}
-
-#[test]
 fn literal_error_checks_are_outside_the_catch_that_observes_the_call() {
     let fixture = fixture_with_declared_error("Expected an exception to be thrown");
-    let body = render_error_test_body(&[], "Client::create()", &fixture, &[], &[], "", "result");
+    let body = render_error_test_body(&[], "Client::create()", &fixture, &[], &[], "", "result", None);
     let catch_end = body.find("        }\n").expect("catch must end before assertions");
     let assertion = body
         .find("$this->assertInstanceOf(\\Exception::class, $caughtException)")
@@ -76,6 +63,7 @@ fn no_declared_value_is_byte_identical_to_expect_exception() {
         &[],
         "",
         "result",
+        None,
     );
     assert_eq!(
         body,
@@ -88,7 +76,7 @@ fn no_declared_value_is_byte_identical_to_expect_exception() {
 #[test]
 fn declared_value_adds_message_or_class_name_check() {
     let fixture = fixture_with_declared_error("BadRequest");
-    let body = render_error_test_body(&[], "Client::create()", &fixture, &[], &[], "", "result");
+    let body = render_error_test_body(&[], "Client::create()", &fixture, &[], &[], "", "result", None);
     assert_eq!(
         body,
         "        $caughtException = null;\n        try {\n            Client::create();\n        } catch (\\Exception $e) {\n            $caughtException = $e;\n        }\n        $this->assertInstanceOf(\\Exception::class, $caughtException);\n        $this->assertTrue(preg_match('/BadRequest/', $caughtException->getMessage()) === 1 || preg_match('/BadRequest/', get_class($caughtException)) === 1, 'expected exception message or class name to match BadRequest');"
@@ -98,7 +86,7 @@ fn declared_value_adds_message_or_class_name_check() {
 #[test]
 fn declared_value_with_regex_metacharacters_is_escaped() {
     let fixture = fixture_with_declared_error("field.name[0]");
-    let body = render_error_test_body(&[], "Client::create()", &fixture, &[], &[], "", "result");
+    let body = render_error_test_body(&[], "Client::create()", &fixture, &[], &[], "", "result", None);
     assert!(
         body.contains("'/field\\\\.name\\\\[0\\\\]/'"),
         "expected escaped PCRE literal, got: {body}"
@@ -114,7 +102,7 @@ fn declared_value_with_regex_metacharacters_is_escaped() {
 #[test]
 fn declared_value_message_argument_is_a_well_formed_php_single_quoted_literal() {
     let fixture = fixture_with_declared_error("max_depth");
-    let body = render_error_test_body(&[], "Client::create()", &fixture, &[], &[], "", "result");
+    let body = render_error_test_body(&[], "Client::create()", &fixture, &[], &[], "", "result", None);
     let message_start = body
         .find("'expected exception message or class name to match")
         .expect("message argument must be present");
@@ -145,27 +133,22 @@ fn declared_value_message_argument_is_a_well_formed_php_single_quoted_literal() 
 #[test]
 fn declared_value_with_single_quote_is_escaped_in_message() {
     let fixture = fixture_with_declared_error("it's bad");
-    let body = render_error_test_body(&[], "Client::create()", &fixture, &[], &[], "", "result");
+    let body = render_error_test_body(&[], "Client::create()", &fixture, &[], &[], "", "result", None);
     assert!(
         body.contains("match it\\'s bad')"),
         "expected escaped single quote in message, got: {body}"
     );
 }
 
-/// The defect this fix closes: a declared value that names a real `ErrorVariant` — PHP's
-/// generated binding has exactly one exception class for the whole extension — must render
-/// the registered skip, not a `preg_match` comparison that can never pass.
 #[test]
-fn declared_value_naming_a_known_variant_renders_the_registered_skip_instead_of_an_assertion() {
+fn declared_value_naming_a_known_variant_checks_the_exception_class() {
     let fixture = fixture_with_declared_error("Authentication");
     let errors = vec![coded_error_def("Authentication")];
-    let body = render_error_test_body(&[], "Client::create()", &fixture, &errors, &[], "", "result");
-    assert_eq!(
-        body,
-        "        // skipped: declared error variant 'Authentication' not yet preserved as a distinct identity by this backend's generator\n        $this->expectException(\\Exception::class);\n        Client::create();"
-    );
+    let class = Some("Sample\\AuthenticationError".to_string());
+    let body = render_error_test_body(&[], "Client::create()", &fixture, &errors, &[], "", "result", class);
     assert!(
-        !body.contains("assertTrue(preg_match"),
-        "must not render an assertion that can never pass, got: {body}"
+        body.contains("$this->assertInstanceOf(\\Sample\\AuthenticationError::class, $caughtException);"),
+        "{body}"
     );
+    assert!(!body.contains("preg_match"), "{body}");
 }

@@ -1,5 +1,6 @@
 //! Kotlin argument construction and setup helpers.
 
+use crate::e2e::codegen::literal_splice::{ArgOutput, KOTLIN, mark_docs_files, splice_arg};
 use crate::e2e::codegen::scalar_element::{ScalarElement, scalar_element};
 use heck::ToUpperCamelCase;
 
@@ -258,12 +259,21 @@ pub(super) fn build_args_and_setup(
                     // `createEngine`/other `handle`-typed args' config JSON takes, so a fixture
                     // like `warc_basic_output`'s `{"respect_robots_txt":false,...}` (no `ssrf` key
                     // at all) needs it here, not just the `json_object` DTO-arg path below. ~keep
-                    let normalized_config = normalize_typed_json(config_value, &config_type, &kotlin_fill_context);
+                    let marked = mark_docs_files(config_value, &fixture.docs_files_for_arg(&arg.field), "");
+                    let normalized_config = normalize_typed_json(&marked, &config_type, &kotlin_fill_context);
                     let json_str = serde_json::to_string(&normalized_config).unwrap_or_default();
+                    let setup_start = setup_lines.len();
                     setup_lines.push(format!(
                         "val {name}Config = MAPPER.readValue({}, {config_type}::class.java)",
                         super::values::kotlin_string_literal(&json_str),
                     ));
+                    let setup = setup_start..setup_lines.len();
+                    let output = ArgOutput {
+                        setup_lines: &mut setup_lines,
+                        setup,
+                        parts: &mut [],
+                    };
+                    splice_arg(&KOTLIN, fixture, arg, output, true);
                     setup_lines.push(format!(
                         "val {} = {class_name}.{constructor_name}({name}Config)",
                         arg.name,
@@ -479,7 +489,16 @@ pub(super) fn build_args_and_setup(
                     } else {
                         None
                     };
-                    let items: Vec<String> = v
+                    // Only object items travel as JSON text; a path item is read by its own spelling.
+                    let marked = if v
+                        .as_array()
+                        .is_some_and(|items| items.iter().all(|item| item.is_object()))
+                    {
+                        mark_docs_files(v, &fixture.docs_files_for_arg(&arg.field), "")
+                    } else {
+                        v.clone()
+                    };
+                    let items: Vec<String> = marked
                         .as_array()
                         .map(|arr| {
                             arr.iter()
@@ -542,7 +561,15 @@ pub(super) fn build_args_and_setup(
                     } else {
                         "listOf"
                     };
-                    parts.push(format!("{builder}({})", items.join(", ")));
+                    let mut list = format!("{builder}({})", items.join(", "));
+                    let setup = setup_lines.len()..setup_lines.len();
+                    let output = ArgOutput {
+                        setup_lines: &mut setup_lines,
+                        setup,
+                        parts: &mut [&mut list],
+                    };
+                    splice_arg(&KOTLIN, fixture, arg, output, false);
+                    parts.push(list);
                     continue;
                 }
                 // For json_object args, deserialize via Jackson or use pre-deserialized variable.

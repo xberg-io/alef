@@ -7,26 +7,19 @@ use crate::e2e::escape::escape_kotlin;
 use crate::e2e::fixture::Fixture;
 
 /// What follows the `assertFailsWith` block of a fixture's declared `error` value.
-pub(super) enum DeclaredErrorCheck {
-    Undeclared,
-    Assert(String),
-    Skip(String),
+pub(super) struct DeclaredErrorCheck {
+    lines: String,
+    reads_thrown: bool,
 }
 
 impl DeclaredErrorCheck {
-    /// The binding that keeps the thrown exception for the assertion.
+    /// The binding that keeps the thrown exception for the assertions.
     pub(super) fn binding(&self) -> &'static str {
-        match self {
-            Self::Assert(_) => "val thrown = ",
-            Self::Undeclared | Self::Skip(_) => "",
-        }
+        if self.reads_thrown { "val thrown = " } else { "" }
     }
 
     pub(super) fn write(&self, out: &mut String) {
-        if let Self::Assert(line) | Self::Skip(line) = self {
-            out.push_str(line);
-            out.push('\n');
-        }
+        out.push_str(&self.lines);
     }
 }
 
@@ -46,17 +39,71 @@ pub(super) fn declared_error_check(
     } else {
         ("kotlin", "kotlin_android")
     };
-    match classify(verdict_language, fixture, errors) {
-        DeclaredErrorAssertion::Undeclared => DeclaredErrorCheck::Undeclared,
+    let (mut lines, mut reads_thrown) = match classify(verdict_language, fixture, errors) {
+        DeclaredErrorAssertion::Undeclared => (String::new(), false),
         DeclaredErrorAssertion::Assert(declared) => {
             let escaped = escape_kotlin(declared);
-            DeclaredErrorCheck::Assert(format!(
+            let line = format!(
                 "        kotlin.test.assertTrue(thrown.message.orEmpty().contains(\"{escaped}\") || \
-                 thrown::class.simpleName.orEmpty().contains(\"{escaped}\"), \"expected error to match: {escaped}\")"
-            ))
+                 thrown::class.simpleName.orEmpty().contains(\"{escaped}\"), \"expected error to match: {escaped}\")\n"
+            );
+            (line, true)
         }
         DeclaredErrorAssertion::Unsubstantiable(variant) => {
-            DeclaredErrorCheck::Skip(skip_line("        ", "//", variant, &fixture.id, language))
+            let line = skip_line("        ", "//", variant, &fixture.id, language);
+            (line + "\n", false)
         }
+    };
+    if kotlin_android_style {
+        let status = status_checks(fixture, errors, config);
+        reads_thrown |= status.contains("thrown as?");
+        lines.push_str(&status);
+    }
+    DeclaredErrorCheck { lines, reads_thrown }
+}
+
+/// The errors whose `status_code` the Kotlin Android bridge exception carries as `status`.
+pub(super) fn reachable_errors(errors: &[ErrorDef]) -> Vec<ErrorDef> {
+    crate::e2e::codegen::error_field_checks::reachable_errors(
+        errors,
+        crate::e2e::codegen::error_field_checks::STATUS_CODE,
+    )
+}
+
+fn status_checks(fixture: &Fixture, errors: &[ErrorDef], config: &ResolvedCrateConfig) -> String {
+    let package = crate::backends::kotlin_android::naming::kotlin_package(config);
+    let bridge = crate::core::jni::bridge_class_name(&config.name);
+    crate::e2e::codegen::error_field_checks::render(
+        fixture,
+        &reachable_errors(errors),
+        "        // ",
+        "kotlin_android",
+        |_, method, expected| {
+            format!(
+                "        kotlin.test.assertEquals({expected}, (thrown as? {package}.{bridge}Exception)?.status, \
+                 \"expected {method} {expected}\")\n"
+            )
+        },
+    )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::declared_error_check;
+    use crate::core::config::ResolvedCrateConfig;
+    use crate::e2e::codegen::error_field_checks::test_fixtures::{status_code_errors, status_code_fixture};
+
+    #[test]
+    fn kotlin_android_checks_the_status_of_the_thrown_exception() {
+        let config = ResolvedCrateConfig {
+            name: "sample".to_string(),
+            ..ResolvedCrateConfig::default()
+        };
+        let check = declared_error_check(&status_code_fixture(429), &status_code_errors(), true, &config);
+        assert_eq!(check.binding(), "val thrown = ");
+        let mut out = String::new();
+        check.write(&mut out);
+        assert!(out.contains("assertEquals(429, (thrown as? "), "{out}");
+        assert!(out.contains("SampleBridgeException)?.status"), "{out}");
     }
 }

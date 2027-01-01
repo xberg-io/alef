@@ -304,3 +304,128 @@ fn optional_json_field_is_a_plain_constructor_param_and_reachable_via_getter() {
         "Optional(Json) field must still get a getter stub:\n{content}"
     );
 }
+
+/// A DTO of plain scalar fields has no constructor that needs JSON, but the generated e2e suite
+/// and snippets still build it with `from_json`, so the extension and the stub both offer it.
+#[test]
+fn a_scalar_only_serde_struct_offers_from_json() {
+    let api = ApiSurface {
+        crate_name: "test-lib".to_string(),
+        version: "0.1.0".to_string(),
+        types: vec![TypeDef {
+            name: "Record".to_string(),
+            rust_path: "test_lib::Record".to_string(),
+            fields: vec![make_field("content", TypeRef::String, false)],
+            is_clone: true,
+            has_serde: true,
+            ..Default::default()
+        }],
+        ..Default::default()
+    };
+    let root = tempfile::tempdir().expect("tempdir");
+    let output_dir = root.path().join("crates/test-lib-php/src");
+    std::fs::create_dir_all(&output_dir).expect("create output dir");
+    std::fs::write(
+        root.path().join("crates/test-lib-php/Cargo.toml"),
+        "[dependencies]\nserde = { version = \"1\", features = [\"derive\"] }\nserde_json = \"1\"\n",
+    )
+    .expect("write Cargo.toml");
+    let config = make_config_with_php_output(&output_dir);
+
+    let stubs = PhpBackend.generate_type_stubs(&api, &config).unwrap();
+    let bindings = PhpBackend.generate_bindings(&api, &config).unwrap();
+
+    assert!(
+        stubs[0].content.contains("function from_json(string $json): self"),
+        "{}",
+        stubs[0].content
+    );
+    assert!(
+        bindings
+            .iter()
+            .any(|file| file.content.contains("pub fn from_json(json: String)")),
+        "the extension must emit from_json for the struct"
+    );
+}
+
+/// `Record` with a hand-written `from_json`, and the PHP stub and extension generated for it.
+fn render_own_from_json(method: alef::core::ir::MethodDef, exclude_functions: &[&str]) -> (String, String) {
+    let api = ApiSurface {
+        crate_name: "test-lib".to_string(),
+        version: "0.1.0".to_string(),
+        types: vec![TypeDef {
+            name: "Record".to_string(),
+            rust_path: "test_lib::Record".to_string(),
+            fields: vec![make_field("content", TypeRef::String, false)],
+            methods: vec![method],
+            is_clone: true,
+            has_serde: true,
+            ..Default::default()
+        }],
+        ..Default::default()
+    };
+    let root = tempfile::tempdir().expect("tempdir");
+    let output_dir = root.path().join("crates/test-lib-php/src");
+    std::fs::create_dir_all(&output_dir).expect("create output dir");
+    std::fs::write(
+        root.path().join("crates/test-lib-php/Cargo.toml"),
+        "[dependencies]\nserde = { version = \"1\", features = [\"derive\"] }\nserde_json = \"1\"\n",
+    )
+    .expect("write Cargo.toml");
+    let mut config = make_config_with_php_output(&output_dir);
+    config.php.as_mut().expect("php config").exclude_functions =
+        exclude_functions.iter().map(|name| name.to_string()).collect();
+
+    let stubs = PhpBackend.generate_type_stubs(&api, &config).unwrap();
+    let bindings = PhpBackend.generate_bindings(&api, &config).unwrap();
+    let lib = bindings.iter().map(|file| file.content.as_str()).collect();
+    (stubs[0].content.clone(), lib)
+}
+
+fn own_from_json() -> alef::core::ir::MethodDef {
+    alef::core::ir::MethodDef {
+        name: "from_json".to_string(),
+        params: vec![alef::core::ir::ParamDef {
+            name: "json".to_string(),
+            ty: TypeRef::String,
+            ..Default::default()
+        }],
+        return_type: TypeRef::Named("Record".to_string()),
+        is_static: true,
+        ..Default::default()
+    }
+}
+
+/// Every caller asks for `from_json`, so the generated one keeps that name and the hand-written
+/// method stays `fromJson`, under a Rust name of its own in the same `#[php_impl]` block.
+#[test]
+fn a_hand_written_from_json_leaves_the_generated_one_its_name() {
+    let (stub, lib) = render_own_from_json(own_from_json(), &[]);
+
+    assert_eq!(stub.matches("function from_json(").count(), 1, "{stub}");
+    assert_eq!(stub.matches("function fromJson(").count(), 1, "{stub}");
+    assert_eq!(lib.matches("name = \"from_json\"").count(), 1, "{lib}");
+    assert_eq!(lib.matches("pub fn from_json(").count(), 1, "{lib}");
+    assert_eq!(lib.matches("pub fn alef_from_json(").count(), 1, "{lib}");
+}
+
+#[test]
+fn a_hand_written_from_json_that_is_not_emitted_keeps_the_generated_one() {
+    let asynchronous = alef::core::ir::MethodDef {
+        is_async: true,
+        ..own_from_json()
+    };
+    let sanitized = alef::core::ir::MethodDef {
+        sanitized: true,
+        ..own_from_json()
+    };
+    let cases: [(alef::core::ir::MethodDef, &[&str]); 3] =
+        [(asynchronous, &[]), (sanitized, &[]), (own_from_json(), &["from_json"])];
+
+    for (method, excluded) in cases {
+        let (stub, lib) = render_own_from_json(method, excluded);
+
+        assert_eq!(stub.matches("function from_json(").count(), 1, "{stub}");
+        assert_eq!(lib.matches("name = \"from_json\"").count(), 1, "{lib}");
+    }
+}

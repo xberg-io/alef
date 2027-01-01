@@ -1,0 +1,17 @@
+        // Clears a process-global plugin registry, so it runs in a process of its own.
+        if (getenv('{{ variable }}') !== __FUNCTION__) {
+            $alefCommand = array_merge(
+                [PHP_BINARY],
+                json_decode((string) getenv('ALEF_PHP_CONFIG_ARGS'), true) ?: [],
+                [dirname(__DIR__) . '/vendor/bin/phpunit', '--configuration', dirname(__DIR__) . '/phpunit.xml'],
+                ['--fail-on-empty-test-suite', '--filter', '/::' . __FUNCTION__ . '$/', __FILE__],
+            );
+            putenv('{{ variable }}=' . __FUNCTION__);
+            exec(implode(' ', array_map('escapeshellarg', $alefCommand)) . ' 2>&1', $alefOutput, $alefStatus);
+            putenv('{{ variable }}');
+            $this->assertSame(0, $alefStatus, implode("\n", $alefOutput));
+            if (str_contains(implode("\n", $alefOutput), 'Skipped: 1')) {
+                $this->markTestSkipped(implode("\n", $alefOutput));
+            }
+            return;
+        }

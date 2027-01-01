@@ -85,6 +85,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - A Ruby e2e example of a non-streaming call runs the fixture's `setup` calls; it dropped them and passed without
   them (#1554).
+- PHP, Swift and Elixir error tests check a declared error variant (the exception class, the enum case, the `kind`
+  atom) instead of skipping it, and Kotlin Android tests assert `error.status_code` (#1592).
+- The generated mock server serves a single-response fixture that has its own listener at `/` too (#1594).
+- C#, Dart, Elixir, PHP, Ruby and Swift e2e suites assert the `stream.has_*_event` and `stream.event_count_min` fields
+  (#1593).
 - Kotlin and Kotlin Android error tests assert the declared message (#1547).
 - A C# e2e call of a trait bridge's `unregister_fn` uses the facade's `Unregister<Trait>` method.
 - A C# trait bridge registration error test compiles: it calls `<Trait>Bridge.Register` without the facade prefix and
@@ -118,6 +123,25 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `JSONValue?` (#1566).
 - Swift snippets read the fields of owned DTO elements as properties, and show a fieldless enum with `rawValue`
   (#1519).
+- Generated e2e tests substitute the mock server address for `$mock_url` wherever a fixture value is rendered, including
+  JSON documents, typed objects and list items (C#, Dart, Elixir, Go, Java, Kotlin, Node, PHP, Ruby, Swift) (#1553,
+  #1562).
+- Snippets read `docs.presentation.files` entries inside arrays and nested objects instead of emitting the path string
+  (C#, Dart, Elixir, Go, Java, Kotlin, PHP, R, Ruby, Swift) (#1556).
+- C# e2e tests run from the fixture documents directory again under xunit v3, which resets the working directory after
+  module initializers (#1561).
+- WASM and PHP e2e tests that clear a plugin registry run in a process of their own (#1560).
+- PHP DTOs with fields and no static `new` method expose `from_json` whenever serde is available, and the stubs declare
+  it (#1564).
+- `alef generate` works when `alef.toml` sits in a subdirectory of the core crate: licence files are no longer copied
+  outside the project root (#1555).
+- Go e2e packages declare the `ptr` and `mustReadFile` helpers once, in `helpers_test.go`, and import
+  `encoding/base64` where a test uses it.
+- Dart e2e tests import `dart:convert` and `dart:io` when a test body reads or encodes a documented file.
+- PHP DTOs with a `from_json` of their own keep the generated `from_json` that e2e tests, snippets and stubs call;
+  the hand-written method is `fromJson`.
+- Go e2e tests and snippets and Dart e2e tests do not import a package that only a string, comment or longer name
+  mentions.
 
 ## [1.6.0] - 2027-01-01
 

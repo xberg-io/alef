@@ -1,6 +1,7 @@
 //! R e2e argument rendering.
 
 use crate::core::config::ResolvedCrateConfig;
+use crate::e2e::codegen::literal_splice::{ArgOutput, R, mark_docs_files, splice_arg};
 use crate::e2e::escape::escape_r;
 use crate::e2e::fixture::Fixture;
 
@@ -207,8 +208,16 @@ pub(super) fn build_args_string(
                     }
                     return format!("{arg_name} = {r_value}");
                 }
-                let json_literal = serde_json::to_string(val).unwrap_or_else(|_| "[]".to_string());
-                let escaped = escape_r(&json_literal);
+                let docs_files = fixture.docs_files_for_arg(&arg.field);
+                let marked = mark_docs_files(val, &docs_files, "");
+                let json_literal = serde_json::to_string(&marked).unwrap_or_else(|_| "[]".to_string());
+                let mut literal = format!("\"{}\"", escape_r(&json_literal));
+                let output = ArgOutput {
+                    setup_lines,
+                    setup: 0..0,
+                    parts: &mut [&mut literal],
+                };
+                splice_arg(&R, fixture, arg, output, false);
                 if crate::e2e::codegen::value_contains_mock_url_placeholder(val) {
                     let env_key = crate::e2e::codegen::mock_url_env_key(&fixture.id);
                     let base_var = format!(".{}_mock_base_url", arg_name);
@@ -217,11 +226,11 @@ pub(super) fn build_args_string(
                         fixture.id
                     ));
                     return format!(
-                        "{arg_name} = gsub(\"{}\", {base_var}, \"{escaped}\", fixed = TRUE)",
+                        "{arg_name} = gsub(\"{}\", {base_var}, {literal}, fixed = TRUE)",
                         crate::e2e::codegen::MOCK_URL_PLACEHOLDER
                     );
                 }
-                return format!("{arg_name} = \"{escaped}\"");
+                return format!("{arg_name} = {literal}");
             }
             // `bytes` arg type: convert string fixture values into runtime
             // `readBin(...)` calls so the wrapper receives raw bytes instead
