@@ -102,17 +102,16 @@ pub struct WorkspaceConfig {
     /// Per-target build opt-out toggles, shared across all crates.
     ///
     /// Keys are canonical target families — `linux_x64`, `linux_arm64`,
-    /// `linux_x64_musl`, `linux_arm64_musl`, `mac_intel`, `mac_arm`,
-    /// `windows_x64`, `windows_arm64` (see
+    /// `linux_x64_musl`, `linux_arm64_musl`, `mac_arm`, `windows_x64`,
+    /// `windows_arm64` (see
     /// [`crate::publish::platform::CANONICAL_TARGET_KEYS`]). Setting a key to
     /// `false` drops every matching target triple from every language's
     /// generated target list (napi platforms, elixir nif targets, C# RIDs,
     /// ruby cross-platforms, dart native RIDs). The toggles only filter: they
-    /// cannot add a target the generated default lists omit, so `mac_intel = true`
-    /// does not restore Intel macOS, which the defaults no longer contain. Name
-    /// such a target in an explicit per-language platform list instead. Absent
-    /// keys leave the default lists unchanged. A per-crate `[[crates]] targets`
-    /// table overrides individual keys.
+    /// cannot add a target the generated default lists omit. Intel macOS is not
+    /// supported: `mac_intel = true` is an error and `mac_intel = false` has no
+    /// effect. Absent keys leave the default lists unchanged. A per-crate
+    /// `[[crates]] targets` table overrides individual keys.
     #[serde(default)]
     pub targets: std::collections::BTreeMap<String, bool>,
 

@@ -352,6 +352,7 @@ impl NewAlefConfig {
         // Per-target toggles: workspace defaults, overridden per key by the crate. ~keep
         let mut targets = ws.targets.clone();
         targets.extend(krate.targets.iter().map(|(k, v)| (k.clone(), *v)));
+        super::intel_macos::take_target_toggle(&krate.name, &mut targets)?;
         for key in targets.keys() {
             if !crate::publish::platform::CANONICAL_TARGET_KEYS.contains(&key.as_str()) {
                 return Err(ResolveError::InvalidConfig(format!(
@@ -456,6 +457,7 @@ impl NewAlefConfig {
         apply_scaffolded_source_dirs(&mut resolved, &ws.output_template, multi_crate);
         validate_all_effective_ffi_configs(&resolved)?;
         validate_package_coordinates(&resolved)?;
+        super::intel_macos::enforce(&resolved)?;
         Ok(resolved)
     }
 }

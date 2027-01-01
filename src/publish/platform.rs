@@ -1,6 +1,7 @@
 //! Rust target triple parsing and per-language platform name mapping.
 
 use crate::core::config::extras::Language;
+use crate::core::config::intel_macos::{INTEL_MACOS_TRIPLE, UNSUPPORTED};
 use anyhow::{Context, Result, bail};
 use std::fmt;
 
@@ -67,6 +68,9 @@ pub struct RustTarget {
 impl RustTarget {
     /// Parse a Rust target triple string.
     pub fn parse(triple: &str) -> Result<Self> {
+        if triple == INTEL_MACOS_TRIPLE {
+            bail!("unsupported target {triple}: {UNSUPPORTED}");
+        }
         let parts: Vec<&str> = triple.split('-').collect();
         if parts.len() < 2 {
             bail!("invalid target triple: {triple}");
@@ -333,7 +337,6 @@ impl RustTarget {
     /// filtered by the toggle.
     pub fn canonical_target_key(&self) -> Option<&'static str> {
         match (self.arch, self.os, self.env) {
-            (Arch::X86_64, Os::MacOs, _) => Some("mac_intel"),
             (Arch::Aarch64, Os::MacOs, _) => Some("mac_arm"),
             (Arch::X86_64, Os::Linux, Env::Musl) => Some("linux_x64_musl"),
             (Arch::Aarch64, Os::Linux, Env::Musl) => Some("linux_arm64_musl"),
@@ -358,7 +361,6 @@ pub const CANONICAL_TARGET_KEYS: &[&str] = &[
     "linux_arm64",
     "linux_x64_musl",
     "linux_arm64_musl",
-    "mac_intel",
     "mac_arm",
     "windows_x64",
     "windows_arm64",
@@ -775,7 +777,6 @@ mod tests {
 
     #[test]
     fn canonical_target_key_maps_each_family() {
-        assert_eq!(key_of("x86_64-apple-darwin"), Some("mac_intel"));
         assert_eq!(key_of("aarch64-apple-darwin"), Some("mac_arm"));
         assert_eq!(key_of("x86_64-unknown-linux-gnu"), Some("linux_x64"));
         assert_eq!(key_of("aarch64-unknown-linux-gnu"), Some("linux_arm64"));
@@ -800,7 +801,6 @@ mod tests {
     fn every_canonical_key_is_reachable() {
         // Guard against a key in CANONICAL_TARGET_KEYS that no triple maps to. ~keep
         let reachable: std::collections::BTreeSet<&str> = [
-            "x86_64-apple-darwin",
             "aarch64-apple-darwin",
             "x86_64-unknown-linux-gnu",
             "aarch64-unknown-linux-gnu",
@@ -820,16 +820,15 @@ mod tests {
     #[test]
     fn target_triple_enabled_empty_map_is_all_on() {
         let toggles = std::collections::BTreeMap::new();
-        assert!(target_triple_enabled(&toggles, "x86_64-apple-darwin"));
+        assert!(target_triple_enabled(&toggles, "aarch64-apple-darwin"));
         assert!(target_triple_enabled(&toggles, "aarch64-unknown-linux-gnu"));
     }
 
     #[test]
     fn target_triple_enabled_disables_only_matching_family() {
         let mut toggles = std::collections::BTreeMap::new();
-        toggles.insert("mac_intel".to_string(), false);
-        assert!(!target_triple_enabled(&toggles, "x86_64-apple-darwin"));
-        assert!(target_triple_enabled(&toggles, "aarch64-apple-darwin"));
+        toggles.insert("mac_arm".to_string(), false);
+        assert!(!target_triple_enabled(&toggles, "aarch64-apple-darwin"));
         assert!(target_triple_enabled(&toggles, "x86_64-unknown-linux-gnu"));
         assert!(target_triple_enabled(&toggles, "wasm32-unknown-unknown"));
     }
@@ -845,7 +844,18 @@ mod tests {
     #[test]
     fn target_triple_enabled_explicit_true_is_on() {
         let mut toggles = std::collections::BTreeMap::new();
-        toggles.insert("mac_intel".to_string(), true);
-        assert!(target_triple_enabled(&toggles, "x86_64-apple-darwin"));
+        toggles.insert("linux_x64".to_string(), true);
+        assert!(target_triple_enabled(&toggles, "x86_64-unknown-linux-gnu"));
+    }
+
+    #[test]
+    fn parse_rejects_intel_macos_by_name() {
+        let error = RustTarget::parse("x86_64-apple-darwin").unwrap_err().to_string();
+        assert!(error.contains("Intel macOS (x86_64) is not supported"), "{error}");
+    }
+
+    #[test]
+    fn x86_64_ios_simulator_still_parses_and_is_not_a_mac_target() {
+        assert_eq!(key_of("x86_64-apple-ios"), None);
     }
 }

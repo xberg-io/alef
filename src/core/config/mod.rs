@@ -12,6 +12,7 @@ pub mod derive;
 pub mod dto;
 pub mod e2e;
 pub mod extras;
+pub(crate) mod intel_macos;
 pub mod languages;
 pub mod legacy;
 pub mod lint_defaults;

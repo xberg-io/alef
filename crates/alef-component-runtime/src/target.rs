@@ -1,7 +1,8 @@
 //! Host target detection for native components.
 
 /// The Rust target triple of the host this crate was compiled for, when it is one a component
-/// artifact can be published for; `None` otherwise (e.g. mobile, wasm, musl or 32-bit hosts).
+/// artifact can be published for; `None` otherwise (e.g. Intel macOS, mobile, wasm, musl or 32-bit
+/// hosts).
 ///
 /// The result is the `identity.target` string used to select a lock entry, so it must agree
 /// with the triples `alef component package` records. Generated bindings use the same table.
@@ -12,8 +13,6 @@ pub fn host_target() -> Option<&'static str> {
     return Some("x86_64-unknown-linux-gnu");
     #[cfg(all(target_arch = "aarch64", target_os = "linux", target_env = "gnu"))]
     return Some("aarch64-unknown-linux-gnu");
-    #[cfg(all(target_arch = "x86_64", target_os = "macos"))]
-    return Some("x86_64-apple-darwin");
     #[cfg(all(target_arch = "aarch64", target_os = "macos"))]
     return Some("aarch64-apple-darwin");
     #[cfg(all(target_arch = "x86_64", target_os = "windows", target_env = "msvc"))]
@@ -57,10 +56,8 @@ mod tests {
             target_os = "linux",
             target_env = "gnu",
             any(target_arch = "x86_64", target_arch = "aarch64")
-        )) || cfg!(all(
-            target_os = "macos",
-            any(target_arch = "x86_64", target_arch = "aarch64")
-        )) {
+        )) || cfg!(all(target_os = "macos", target_arch = "aarch64"))
+        {
             assert!(host_target().is_some());
         }
     }

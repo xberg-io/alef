@@ -350,7 +350,7 @@ let package = Package(
       path: "packages/swift/Sources/RustBridgeC",
       publicHeadersPath: "."
     ),
-    // RustBridgeBinary: pre-built static library for macOS (arm64, x86_64),
+    // RustBridgeBinary: pre-built static library for macOS (arm64),
     // iOS (device, simulator), and Linux (arm64, x86_64). The artifactbundle
     // ships `.a` files only — SwiftPM binary targets cannot supply Swift
     // modules, so the swift-bridge generated Swift sources live in the

@@ -105,7 +105,6 @@ func TestStreamWithErrReportsTheStreamError(t *testing.T) {
 fn native_library_dir() -> Option<&'static str> {
     match (std::env::consts::OS, std::env::consts::ARCH) {
         ("macos", "aarch64") => Some(".lib/macos-arm64"),
-        ("macos", "x86_64") => Some(".lib/macos-x86_64"),
         ("linux", "x86_64") => Some(".lib/linux-x86_64"),
         ("linux", "aarch64") => Some(".lib/linux-aarch64"),
         ("windows", "x86_64") => Some(".lib/windows-x86_64"),

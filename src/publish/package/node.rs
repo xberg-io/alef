@@ -139,7 +139,6 @@ fn platform_to_os_cpu_libc(platform: &str) -> (&'static str, &'static str, Optio
         "linux-x64-musl" => ("linux", "x64", Some("musl")),
         "linux-arm64-gnu" => ("linux", "arm64", Some("glibc")),
         "linux-arm64-musl" => ("linux", "arm64", Some("musl")),
-        "darwin-x64" => ("darwin", "x64", None),
         "darwin-arm64" => ("darwin", "arm64", None),
         "win32-x64-msvc" => ("win32", "x64", None),
         "win32-arm64-msvc" => ("win32", "arm64", None),

@@ -724,6 +724,10 @@ fn test_scaffold_node_defaults_exclude_intel_macos() {
         !index_js.content.contains("darwin-x64"),
         "default index.js dispatch table must not reference darwin-x64"
     );
+    assert!(
+        index_js.content.contains("Intel macOS (x86_64) is not supported"),
+        "index.js must name the reason an Intel Mac cannot load a binding"
+    );
 }
 
 #[test]

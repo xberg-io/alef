@@ -5,7 +5,7 @@
 //! classifier JAR. Optionally invokes `mvn package` to produce the JAR.
 //!
 //! The directory is the name the generated loader resolves (`platform_for(Java)`):
-//! `linux-x86_64`, `linux-aarch64`, `linux-musl-<arch>`, `macos-arm64`, `macos-x86_64`
+//! `linux-x86_64`, `linux-aarch64`, `linux-musl-<arch>`, `macos-arm64`
 //! and `windows-x86_64`.
 
 use super::PackageArtifact;
@@ -194,7 +194,6 @@ sources = ["src/lib.rs"]
             "x86_64-unknown-linux-musl",
             "aarch64-unknown-linux-musl",
             "aarch64-apple-darwin",
-            "x86_64-apple-darwin",
             "x86_64-pc-windows-msvc",
         ] {
             let t = RustTarget::parse(triple).unwrap();
@@ -208,12 +207,6 @@ sources = ["src/lib.rs"]
     fn jni_classifier_macos_arm64() {
         let t = RustTarget::parse("aarch64-apple-darwin").unwrap();
         assert_eq!(derive_jni_classifier(&t), "macos-arm64");
-    }
-
-    #[test]
-    fn jni_classifier_macos_x64() {
-        let t = RustTarget::parse("x86_64-apple-darwin").unwrap();
-        assert_eq!(derive_jni_classifier(&t), "macos-x86_64");
     }
 
     #[test]

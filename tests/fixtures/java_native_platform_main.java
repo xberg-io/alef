@@ -31,6 +31,10 @@ public final class NativePlatformMain {
         expect("linux-musl-aarch64", NativeLib.NativePlatform.resolveNativesRid("linux", "aarch64", true));
         expect("macos-arm64", NativeLib.NativePlatform.resolveNativesRid("mac os x", "aarch64", true));
         expect("windows-x86_64", NativeLib.NativePlatform.resolveNativesRid("windows 11", "amd64", true));
+        expect("", NativeLib.NativePlatform.unsupportedHint("macos-arm64"));
+        if (!NativeLib.NativePlatform.unsupportedHint("macos-x86_64").contains("Intel macOS (x86_64) is not supported")) {
+            throw new AssertionError("an Intel Mac must be told why no library loads");
+        }
     }
 
     private static void libcDetection() throws Exception {

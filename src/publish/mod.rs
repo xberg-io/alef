@@ -23,6 +23,7 @@ mod release_asset_guard_tests;
 #[cfg(test)]
 mod tests;
 mod validate;
+mod validate_intel_macos;
 #[cfg(test)]
 mod validate_php_tests;
 #[cfg(test)]
