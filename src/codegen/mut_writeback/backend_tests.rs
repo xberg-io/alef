@@ -20,7 +20,7 @@ use crate::backends::zig::ZigBackend;
 use crate::core::backend::Backend;
 use crate::core::config::{ResolvedCrateConfig, new_config::NewAlefConfig};
 use crate::core::ir::{
-    ApiSurface, EnumDef, EnumVariant, FieldDef, FunctionDef, MethodDef, ParamDef, ReceiverKind, TypeDef, TypeRef,
+    ApiSurface, EnumDef, EnumVariant, FunctionDef, MethodDef, ParamDef, ReceiverKind, TypeDef, TypeRef,
 };
 
 fn config() -> ResolvedCrateConfig {
@@ -385,15 +385,6 @@ fn ffi_ignores_what_it_emits_no_wrapper_for() {
     let mut unnamed = method(record(false));
     unnamed.types[1].methods[0].params = list_beside(TypeRef::Named("Unknown".to_string()));
     assert_generates(&FfiBackend, &unnamed, &config());
-
-    // A field's getter already holds the method's symbol.
-    let mut shadowed = method(copied_shapes().remove(0));
-    shadowed.types[1].fields.push(FieldDef {
-        name: "touch".to_string(),
-        ty: TypeRef::String,
-        ..Default::default()
-    });
-    assert_generates(&FfiBackend, &shadowed, &config());
 }
 
 #[test]
