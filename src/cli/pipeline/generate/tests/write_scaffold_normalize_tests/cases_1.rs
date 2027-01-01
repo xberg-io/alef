@@ -727,7 +727,14 @@ fn test_finalize_hashes_sweeping_restamps_file_absent_from_explicit_path_set() {
     let sources_hash = "sources";
     let alef_toml_bytes = b"[workspace]\nlanguages = [\"java\"]\n";
 
-    let updated = finalize_hashes_sweeping(&explicit_paths, &roots, sources_hash, alef_toml_bytes).expect("sweep ok");
+    let updated = finalize_hashes_sweeping(
+        &explicit_paths,
+        &roots,
+        &Default::default(),
+        sources_hash,
+        alef_toml_bytes,
+    )
+    .expect("sweep ok");
     assert_eq!(updated, 1, "the swept, previously-unstamped file must be finalized");
 
     let after = std::fs::read_to_string(&cached_language_file).expect("read after sweep");
@@ -753,7 +760,14 @@ fn test_finalize_hashes_sweeping_does_not_duplicate_explicitly_tracked_file() {
     let explicit_paths: std::collections::HashSet<std::path::PathBuf> = std::iter::once(file_path.clone()).collect();
     let roots = vec![dir.path().to_path_buf()];
 
-    let updated = finalize_hashes_sweeping(&explicit_paths, &roots, "sources", b"[workspace]\n").expect("sweep ok");
+    let updated = finalize_hashes_sweeping(
+        &explicit_paths,
+        &roots,
+        &Default::default(),
+        "sources",
+        b"[workspace]\n",
+    )
+    .expect("sweep ok");
     assert_eq!(updated, 1, "one physical file must produce exactly one update");
 }
 

@@ -53,6 +53,35 @@ pub fn tracked_paths_under(root: &Path) -> Option<HashSet<PathBuf>> {
     Some(tracked)
 }
 
+/// Tracked files under `root` whose working-tree or index content differs from `HEAD`, or `None`
+/// when that cannot be determined (no work tree, no commit yet, or no `git`).
+pub fn uncommitted_paths_under(root: &Path) -> Option<HashSet<PathBuf>> {
+    let output = std::process::Command::new("git")
+        .arg("-C")
+        .arg(root)
+        .args([
+            "diff",
+            "--name-only",
+            "--no-renames",
+            "--relative",
+            "-z",
+            "HEAD",
+            "--",
+            ".",
+        ])
+        .output()
+        .ok()?;
+    if !output.status.success() {
+        return None;
+    }
+    output
+        .stdout
+        .split(|&byte| byte == 0)
+        .filter(|entry| !entry.is_empty())
+        .map(|entry| Some(root.join(std::str::from_utf8(entry).ok()?)))
+        .collect()
+}
+
 /// Whether a discovered path may be rewritten, judged by git's ignore rules rather than by the
 /// name of the directory it sits in.
 ///

@@ -438,6 +438,19 @@ load its library reports partial coverage or none.
 For Go, `[crates.go] wrapper_tests = true` adds tests of the generated wrappers to the measurement. An `error` fixture
 reaches the error types, which success fixtures never touch.
 
+### Orphaned outputs and hand-maintained files
+
+`alef all` records the files it writes under the language output directories in `.alef-outputs.toml`. Commit it. When
+nothing generates a listed file any more, `alef all` deletes it, unless its content differs from the hash recorded for
+it or it has uncommitted changes.
+
+To maintain a generated file by hand, declare it, and alef never overwrites or deletes it:
+
+```toml
+[workspace.ownership]
+user_owned = ["packages/python/sample/extra.py", "packages/*/src/test/**"]
+```
+
 ### Vendoring the `alef.toml` JSON Schema
 
 `schemas/alef.schema.json` is Alef's own config schema — the JSON Schema for `alef.toml` — which

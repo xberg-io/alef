@@ -39,7 +39,8 @@ pub(crate) use generation::{generate_service_api_for_manifest, generate_stubs_fo
 pub(crate) use header_freshness::{check_ffi_header_freshness, ensure_ffi_header_freshness, ffi_header_copies};
 pub use normalization::normalize_content;
 pub use orphans::{
-    collect_alef_headered_paths, generate_sweep_roots, sweep_manifest_orphans, sweep_orphans, targeted_e2e_sweep_roots,
+    collect_alef_headered_paths, edited_since_stamped, generate_sweep_roots, sweep_manifest_orphans, sweep_orphans,
+    targeted_e2e_sweep_roots,
 };
 pub(crate) use scaffold::merge_managed_toml_preview;
 pub use scaffold::{readme, reconcile_managed_scaffold_manifests, scaffold};

@@ -88,6 +88,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Generated Swift, TypeScript and C# tests unregister a stub backend through the function the binding exports for `unregister_fn`, and emit no unregister call when it is unset.
 - TypeScript E2E tests that expect an error also unregister their backends in `finally`, and WASM suites leave out an
   unregister function listed in `[crates.wasm] exclude_functions` (#1403).
+- `alef all` removes orphaned binding files on a fresh checkout (#1487). It records the files it writes under the
+  language output directories in `.alef-outputs.toml`, which you must commit. A listed file is deleted only if it was
+  committed without changes, its content matches the hash recorded for it, and nothing generates it now; nothing is deleted under
+  `--crate`, after a failed stage, or by a binary lacking a recorded extension. Declare a file under
+  `[workspace.ownership] user_owned` to keep it. Files orphaned before the record exists are still only reported by
+  `alef verify`.
+- `alef all` and `alef generate` no longer re-stamp an edited file they did not emit (one whose `alef:hash:` did not
+  match its content before the run), so `alef verify` reports the edit.
+- Markdown whitespace normalization keeps blank lines inside fenced code blocks, so a README or docs snippet matches its
+  source program (#1488).
 - `alef setup` no longer reports a failed install command or before hook as a timeout; a real timeout is still reported
   by the underlying error, and the per-language log lines now include that cause (#1481).
 - `dart:ffi` style: list, map, struct, fieldless enum and byte parameters are marshalled as the C FFI reads them.

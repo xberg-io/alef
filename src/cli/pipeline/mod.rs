@@ -35,7 +35,7 @@ pub(crate) use format::{
 };
 pub use format::{format_generated, format_generated_reporting, unstamp_before_formatting, warn_missing_formatters};
 pub use generate::{
-    WriteReport, collect_alef_headered_paths, diff_files, diff_files_with_sync, finalize_hashes,
+    WriteReport, collect_alef_headered_paths, diff_files, diff_files_with_sync, edited_since_stamped, finalize_hashes,
     finalize_hashes_after_tree_format, finalize_hashes_sweeping, find_create_once_template_drift, generate,
     generate_public_api, generate_service_api, generate_stubs, generate_sweep_roots, managed_generated_files,
     managed_output_paths, normalize_content, readme, reclaim_components_only_leftovers,
