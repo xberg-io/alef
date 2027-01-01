@@ -76,6 +76,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **Breaking** (Elixir): the error introspection functions, such as `error_status_code` and `error_is_transient`,
+  return the values of the Rust error. They ignored their argument and returned `0`, `false` or `""` (#1533). They now
+  take the exception struct instead of a message string, their NIFs are removed, and the exception struct gains a field
+  for each `is_transient` and `error_type` method. For a `StreamError`, pass its `reason`. A method whose signature the
+  struct cannot carry gets no function. Regenerate the Elixir package and rebuild its NIF together.
 - A service configurator, registration, variant or entrypoint with an `Option<String>`, `Option<&str>` or
   `Option<primitive>` parameter generates an FFI crate that compiles. An absent value crosses the C ABI as a null string,
   `-1` for `bool`, `NaN` for a float and the type's maximum for an integer; the Go service takes a pointer, and `nil` is

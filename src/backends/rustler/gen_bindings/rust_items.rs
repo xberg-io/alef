@@ -4,16 +4,6 @@ use crate::core::ir::ApiSurface;
 use ahash::AHashSet;
 use heck::ToSnakeCase;
 
-pub(super) fn rustler_default_for_type(ty: &crate::core::ir::TypeRef) -> &'static str {
-    use crate::core::ir::{PrimitiveType, TypeRef};
-    match ty {
-        TypeRef::Primitive(PrimitiveType::Bool) => "false",
-        TypeRef::Primitive(_) => "0",
-        TypeRef::String | TypeRef::Char | TypeRef::Path | TypeRef::Json => "String::new()",
-        _ => "Default::default()",
-    }
-}
-
 /// Generate a from_json NIF shim for one serde-capable struct type.
 ///
 /// `serde_json::from_str` walks and validates the whole document, so the shim runs on the dirty

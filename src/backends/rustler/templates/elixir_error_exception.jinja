@@ -4,15 +4,17 @@ defmodule {{ exception_module }} do
 
   `kind` is the error variant as a snake_case atom. `status` is the HTTP status, or 0 when the
   error has none. `retry_after_ms` is the delay in milliseconds before a retry, or `nil`.
-  Match on these fields, not on the message text.
+{% if details %}  {% for field, typespec in details %}`{{ field }}`{% if not loop.last %}, {% endif %}{% endfor %} {% if details|length == 1 %}holds{% else %}hold{% endif %} the value of the Rust error method of the same name.
+{% endif %}  Match on these fields, not on the message text.
   """
 
-  defexception [:kind, :message, :status, :retry_after_ms]
+  defexception [:kind, :message, :status, :retry_after_ms{% for field, typespec in details %}, :{{ field }}{% endfor %}]
 
   @type t :: %__MODULE__{
           kind: atom(),
           message: String.t(),
           status: non_neg_integer(),
-          retry_after_ms: non_neg_integer() | nil
+          retry_after_ms: non_neg_integer() | nil{% for field, typespec in details %},
+          {{ field }}: {{ typespec }}{% endfor %}
         }
 end

@@ -1695,7 +1695,7 @@ fn make_error_with_methods() -> ErrorDef {
 }
 
 #[test]
-fn error_methods_emit_nif_shims_in_lib_rs() {
+fn error_methods_emit_elixir_readers_and_no_nifs() {
     let backend = RustlerBackend;
     let api = ApiSurface {
         docs_only: Default::default(),
@@ -1713,130 +1713,33 @@ fn error_methods_emit_nif_shims_in_lib_rs() {
         unsupported_public_items: Vec::new(),
     };
     let config = make_config("demo");
-    let files = backend.generate_bindings(&api, &config).unwrap();
-    let lib_rs = files
-        .iter()
-        .find(|f| f.path.to_string_lossy().replace('\\', "/").ends_with("lib.rs"))
-        .expect("lib.rs must be generated");
-    let content = &lib_rs.content;
-    assert!(
-        content.contains("fn demoerror_status_code(_msg: String) -> u16"),
-        "status_code NIF shim missing:\n{content}"
-    );
-    assert!(
-        content.contains("fn demoerror_is_transient(_msg: String) -> bool"),
-        "is_transient NIF shim missing:\n{content}"
-    );
-    assert!(
-        content.contains("fn demoerror_error_type(_msg: String) -> String"),
-        "error_type NIF shim missing:\n{content}"
-    );
-}
-
-#[test]
-fn error_methods_emit_elixir_spec_and_def_wrappers() {
-    let backend = RustlerBackend;
-    let api = ApiSurface {
-        docs_only: Default::default(),
-        unresolved_modules: Vec::new(),
-        crate_name: "demo".into(),
-        version: "0.1.0".into(),
-        types: vec![],
-        functions: vec![],
-        enums: vec![],
-        errors: vec![make_error_with_methods()],
-        excluded_type_paths: ::std::collections::BTreeMap::new(),
-        excluded_trait_names: ::std::collections::HashSet::new(),
-        services: vec![],
-        handler_contracts: vec![],
-        unsupported_public_items: Vec::new(),
-    };
-    let config = make_config("demo");
-    let files = backend.generate_public_api(&api, &config).unwrap();
-    let ex_file = files
-        .iter()
-        .find(|f| f.path.to_string_lossy().replace('\\', "/").ends_with("demo.ex"))
-        .expect("demo.ex must be generated");
-    let content = &ex_file.content;
-    assert!(
-        content.contains("@spec demoerror_status_code(String.t()) :: non_neg_integer()"),
-        "status_code @spec missing:\n{content}"
-    );
-    assert!(
-        content.contains("@spec demoerror_is_transient(String.t()) :: boolean()"),
-        "is_transient @spec missing:\n{content}"
-    );
-    assert!(
-        content.contains("@spec demoerror_error_type(String.t()) :: String.t()"),
-        "error_type @spec missing:\n{content}"
-    );
-    assert!(
-        content.contains("def demoerror_status_code(msg)"),
-        "status_code def missing:\n{content}"
-    );
-    assert!(
-        content.contains("def demoerror_is_transient(msg)"),
-        "is_transient def missing:\n{content}"
-    );
-    assert!(
-        content.contains("def demoerror_error_type(msg)"),
-        "error_type def missing:\n{content}"
-    );
-}
-
-/// Regression test: every Rust NIF emitted for error introspection methods (`<errname>_status_code`,
-/// `<errname>_is_transient`, `<errname>_error_type`) must have a matching
-/// `:erlang.nif_error(:nif_not_loaded)` stub in the `<App>.Native` Elixir module. Without these
-/// stubs, rustler-precompiled's `on_load` fails and the BEAM aborts module load.
-#[test]
-fn error_methods_emit_matching_native_ex_stubs() {
-    let backend = RustlerBackend;
-    let api = ApiSurface {
-        docs_only: Default::default(),
-        unresolved_modules: Vec::new(),
-        crate_name: "demo".into(),
-        version: "0.1.0".into(),
-        types: vec![],
-        functions: vec![],
-        enums: vec![],
-        errors: vec![make_error_with_methods()],
-        excluded_type_paths: ::std::collections::BTreeMap::new(),
-        excluded_trait_names: ::std::collections::HashSet::new(),
-        services: vec![],
-        handler_contracts: vec![],
-        unsupported_public_items: Vec::new(),
-    };
-    let config = make_config("demo");
-
     let bindings = backend.generate_bindings(&api, &config).unwrap();
-    let lib_rs = bindings
-        .iter()
-        .find(|f| f.path.to_string_lossy().replace('\\', "/").ends_with("lib.rs"))
-        .expect("lib.rs must be generated");
-    let rust_content = &lib_rs.content;
-    assert!(
-        rust_content.contains("fn demoerror_status_code(_msg: String) -> u16"),
-        "Rust NIF status_code shim missing — test premise broken:\n{rust_content}"
-    );
-
     let public = backend.generate_public_api(&api, &config).unwrap();
-    let native_ex = public
-        .iter()
-        .find(|f| f.path.to_string_lossy().replace('\\', "/").ends_with("native.ex"))
-        .expect("native.ex must be generated");
-    let native_content = &native_ex.content;
-    assert!(
-        native_content.contains("def demoerror_status_code(_msg), do: :erlang.nif_error(:nif_not_loaded)"),
-        "native.ex stub demoerror_status_code missing:\n{native_content}"
-    );
-    assert!(
-        native_content.contains("def demoerror_is_transient(_msg), do: :erlang.nif_error(:nif_not_loaded)"),
-        "native.ex stub demoerror_is_transient missing:\n{native_content}"
-    );
-    assert!(
-        native_content.contains("def demoerror_error_type(_msg), do: :erlang.nif_error(:nif_not_loaded)"),
-        "native.ex stub demoerror_error_type missing:\n{native_content}"
-    );
+    let find = |files: &[alef::core::backend::GeneratedFile], suffix: &str| {
+        files
+            .iter()
+            .find(|f| f.path.to_string_lossy().replace('\\', "/").ends_with(suffix))
+            .unwrap_or_else(|| panic!("{suffix} must be generated"))
+            .content
+            .clone()
+    };
+    let lib_rs = find(&bindings, "lib.rs");
+    let native_ex = find(&public, "native.ex");
+    let content = find(&public, "demo.ex");
+
+    for (name, field, spec) in [
+        ("status_code", "status", "non_neg_integer()"),
+        ("is_transient", "is_transient", "boolean()"),
+        ("error_type", "error_type", "String.t()"),
+    ] {
+        let nif = format!("demoerror_{name}");
+        assert!(!lib_rs.contains(&nif), "{nif} must not be a NIF:\n{lib_rs}");
+        assert!(!native_ex.contains(&nif), "{nif} must have no stub:\n{native_ex}");
+        let typespec = format!("@spec {nif}(Demo.Error.t()) :: {spec}");
+        assert!(content.contains(&typespec), "missing `{typespec}`:\n{content}");
+        let def = format!("def {nif}(%{{__struct__: Demo.Error, {field}: value}}) do\n    value\n  end");
+        assert!(content.contains(&def), "missing `{def}`:\n{content}");
+    }
 }
 
 /// Regression test: opaque types with static constructor methods (like `new`) that return `Self`

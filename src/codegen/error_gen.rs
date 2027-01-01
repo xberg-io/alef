@@ -61,8 +61,8 @@ pub(crate) use python_names::{
     ReservedClassNames, reserve_class_names, reserve_php_class_names, reserve_python_class_names,
 };
 pub use rustler::{
-    gen_rustler_error_converter, gen_rustler_error_support, rustler_converter_fn_name, rustler_error_module_name,
-    rustler_typed_errors,
+    RustlerErrorReader, gen_rustler_error_converter, gen_rustler_error_support, rustler_converter_fn_name,
+    rustler_error_module_name, rustler_error_readers, rustler_typed_errors,
 };
 pub(crate) use shared::error_variant_wildcard_pattern;
 pub use shared::{acronym_aware_snake_phrase, python_exception_name, strip_thiserror_placeholders};
