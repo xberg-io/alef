@@ -47,18 +47,35 @@ pub(crate) fn lock_stream_receivers(
         let Some(owner) = adapter.owner_type.as_deref() else {
             continue;
         };
-        // A PHP sync method adapter takes its receiver the way a stream does.
-        if !matches!(
-            adapter.pattern,
-            AdapterPattern::Streaming | AdapterPattern::SyncFunction
-        ) || !locked_owners.contains(owner)
-        {
+        if !matches!(adapter.pattern, AdapterPattern::Streaming) || !locked_owners.contains(owner) {
             continue;
         }
         if let Some(body) = bodies.get_mut(&format!("{owner}.{}", adapter.name)) {
             *body = body.replace(from, to);
         }
     }
+}
+
+/// Take the lock of each mutex-held owner in the PHP method adapters.
+pub(crate) fn lock_php_receivers(
+    bodies: &mut AdapterBodies,
+    adapters: &[AdapterConfig],
+    locked_owners: &AHashSet<String>,
+) -> anyhow::Result<()> {
+    let locked = "self.inner.lock().unwrap_or_else(|e| e.into_inner()).";
+    lock_stream_receivers(bodies, adapters, locked_owners, "self.inner.", locked);
+    for adapter in adapters {
+        let Some(owner) = adapter.owner_type.as_deref() else {
+            continue;
+        };
+        if matches!(adapter.pattern, AdapterPattern::SyncFunction) && locked_owners.contains(owner) {
+            bodies.insert(
+                format!("{owner}.{}", adapter.name),
+                sync_function::locked_php_method_body(adapter)?,
+            );
+        }
+    }
+    Ok(())
 }
 
 /// Build a map of adapter-generated method/function bodies for a language.

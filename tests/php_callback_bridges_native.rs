@@ -57,7 +57,7 @@ owner_type = "Source"
 [[crates.adapters]]
 name = "describe"
 pattern = "sync_function"
-core_path = "describe"
+core_path = "fixture::Source::describe"
 owner_type = "Source"
 params = [{ name = "name", type = "String" }]
 returns = "String"

@@ -104,14 +104,26 @@ fn gen_ruby_body(adapter: &AdapterConfig, _config: &ResolvedCrateConfig) -> Stri
 fn gen_php_body(adapter: &AdapterConfig, _config: &ResolvedCrateConfig) -> anyhow::Result<String> {
     let core_path = &adapter.core_path;
     let returns = adapter.returns.as_deref();
-    let args = call_args(adapter).join(", ");
-
     if adapter.owner_type.is_none() {
+        let args = call_args(adapter).join(", ");
         let map = returns.map_or_else(String::new, |returns| format!(".map({returns}::from)\n        "));
         return Ok(format!("{core_path}({args})\n        {map}.map_err(alef_php_err)"));
     }
-    // A method: only a configured `error_type` says the core returns a `Result`.
-    let call = super::rust_callable::receiver_call(core_path, "self.inner", "&self.inner", &args)?;
+    php_method_body(adapter, "self.inner", "&self.inner")
+}
+
+/// [`gen_php_body`] for a method of a mutex-held owner, which a call reaches through its lock.
+/// A qualified path borrows the guard rather than the handle.
+pub(super) fn locked_php_method_body(adapter: &AdapterConfig) -> anyhow::Result<String> {
+    let guard = "self.inner.lock().unwrap_or_else(std::sync::PoisonError::into_inner)";
+    php_method_body(adapter, guard, &format!("&mut {guard}"))
+}
+
+/// Only a configured `error_type` says the core method returns a `Result`.
+fn php_method_body(adapter: &AdapterConfig, receiver: &str, borrowed: &str) -> anyhow::Result<String> {
+    let returns = adapter.returns.as_deref();
+    let args = call_args(adapter).join(", ");
+    let call = super::rust_callable::receiver_call(&adapter.core_path, receiver, borrowed, &args)?;
     Ok(match (returns, adapter.error_type.is_some()) {
         (Some(returns), true) => format!("{call}\n        .map({returns}::from)\n        .map_err(alef_php_err)"),
         (Some(returns), false) => format!("{returns}::from({call})"),
@@ -364,5 +376,28 @@ mod tests {
             php_body(&owned_adapter("peek", None, Some("Error"))),
             "self.inner.peek(name.into())\n        .map_err(alef_php_err)"
         );
+    }
+
+    #[test]
+    fn a_php_method_adapter_locks_a_mutex_held_owner_for_either_spelling_of_its_path() {
+        let guard = "self.inner.lock().unwrap_or_else(std::sync::PoisonError::into_inner)";
+        let owners = ["Source".to_owned()].into_iter().collect();
+        for (core_path, call) in [
+            ("peek", format!("{guard}.peek(name.into())")),
+            (
+                "sample::Source::peek",
+                format!("sample::Source::peek(&mut {guard}, name.into())"),
+            ),
+        ] {
+            let config = ResolvedCrateConfig {
+                adapters: vec![owned_adapter(core_path, None, None)],
+                ..ResolvedCrateConfig::default()
+            };
+            let mut bodies = crate::adapters::build_adapter_bodies(&config, Language::Php).unwrap();
+
+            crate::adapters::lock_php_receivers(&mut bodies, &config.adapters, &owners).unwrap();
+
+            assert_eq!(bodies.get("Source.peek"), Some(&call));
+        }
     }
 }
