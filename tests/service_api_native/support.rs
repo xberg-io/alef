@@ -165,6 +165,26 @@ pub fn cargo(root: &Path, manifest: &Path, arguments: &[&str]) {
         .env("ALEF_EXPORT_GENERATED_HEADERS", "1"));
 }
 
+/// Every C string `service.go` allocates is named, and that name is freed within the next few lines.
+/// `cResp` is exempt: Rust owns it and returns it through the paired free callback.
+#[allow(dead_code)] // Only `go_package_test` calls it.
+fn assert_c_strings_freed(package: &str) {
+    let lines: Vec<&str> = package.lines().collect();
+    let leaked: Vec<&str> = lines
+        .iter()
+        .enumerate()
+        .filter(|(_, line)| !line.trim_start().starts_with("//"))
+        .filter(|(_, line)| line.contains("C.CString(") && !line.contains("cResp"))
+        .filter(|(index, line)| {
+            let name = line.split('=').next().unwrap_or_default().trim_end_matches(':').trim();
+            let free = format!("C.free(unsafe.Pointer({name}))");
+            !lines.iter().skip(index + 1).take(4).any(|next| next.contains(&free))
+        })
+        .map(|(_, line)| *line)
+        .collect();
+    assert!(leaked.is_empty(), "C strings never freed: {leaked:?}");
+}
+
 /// Generate the Go package over the FFI crate already built in `target`, then `go test` it with
 /// `driver`, the body of a `_test.go` file in the generated package.
 #[allow(dead_code)] // Only the Go test includes this module and calls it.
@@ -179,6 +199,7 @@ pub fn go_package_test(root: &Path, api: &ApiSurface, config: &ResolvedCrateConf
         .iter()
         .find(|file| file.path.ends_with("service.go"))
         .expect("service.go");
+    assert_c_strings_freed(&service.content);
     let package_dir = root.join(service.path.parent().expect("Go package directory"));
     let header = std::fs::read_dir(root.join("crates/sample-core-ffi/include"))
         .expect("include directory")

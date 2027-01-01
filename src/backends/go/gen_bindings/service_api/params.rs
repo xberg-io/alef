@@ -34,11 +34,17 @@ pub(super) fn is_optional_value(param: &ParamDef) -> bool {
     param.optional && matches!(param.ty, TypeRef::String | TypeRef::Primitive(_))
 }
 
-/// The statements converting each named parameter to what the C function takes, as the method
-/// wrappers do: an opaque type to its handle, a fieldless enum to its discriminant, and a record or
-/// data enum to a handle built from JSON. An optional string or primitive becomes the C value or
-/// its absent sentinel. `fail` is the text before the error in an early `return`,
-/// or `None` if the method returns none.
+/// Whether the parameter is converted by [`named_param_setup`] ahead of the call rather than inline.
+/// A string is, so the C copy has a name to free.
+pub(super) fn needs_setup(param: &ParamDef, api: &ApiSurface) -> bool {
+    matches!(param.ty, TypeRef::String) || is_surface_type(&param.ty, api) || is_optional_value(param)
+}
+
+/// The statements converting each string and named parameter to what the C function takes, as the method
+/// wrappers do. A string becomes a C copy that is freed, and an opaque type its handle. A fieldless enum
+/// becomes its discriminant, and a record or data enum a handle built from JSON. An optional string or
+/// primitive becomes the C value or its absent sentinel. `fail` is the text before the error in an early
+/// `return`, or `None` if the method returns none.
 pub(super) fn named_param_setup<'a>(
     params: impl Iterator<Item = &'a ParamDef>,
     api: &ApiSurface,
@@ -59,7 +65,7 @@ pub(super) fn named_param_setup<'a>(
         .map(|e| e.name.clone())
         .collect();
     params
-        .filter(|param| is_surface_type(&param.ty, api) || is_optional_value(param))
+        .filter(|param| needs_setup(param, api))
         .map(|param| {
             // The method wrappers guard only an optional data enum against `nil`, leaving its handle
             // zero. A service takes an absent record the same way, and an absent opaque handle too.
