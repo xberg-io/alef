@@ -210,13 +210,14 @@ pub(super) fn render_test_file(category: &str, fixtures: &[&Fixture], context: G
         functions,
     };
     for (i, fixture) in rendered_fixtures.iter().enumerate() {
-        let helpers = crate::e2e::codegen::follow_up::render_steps(fixture, |step, position| {
+        let helpers = crate::e2e::codegen::follow_up::render_sequence(fixture, |step, position| {
             let mut helper = String::new();
             render_test_function_with_facts(&mut helper, step, context(), crate_facts);
             super::test_function::into_follow_up_helper(&helper, step, position)
         });
         let mut main = String::new();
         render_test_function_with_facts(&mut main, fixture, context(), crate_facts);
+        main = super::test_function::bracket_with_setup_and_cleanup(&main, fixture);
         if crate::e2e::codegen::registry_isolation::clears_a_registry(
             fixture,
             e2e_config,

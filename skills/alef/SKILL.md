@@ -279,7 +279,13 @@ the assertions to the second result; use it to catch a binding that consumes a h
 A `test_backend` stub is still unregistered when the test ends, so unregistering a name that is already gone must
 succeed. A call that the target skips, or an HTTP fixture, leaves the fixture out.
 
-Every target that runs fixtures renders both keys (`homebrew` and `php_ext` run none). C, Brew, Gleam and Kotlin (JVM)
+`setup` lists `{ "call", "input" }` entries made before the main call. An entry's `cleanup: { "call", "input" }` is
+made after everything else, the last entry's first, also when a call or an assertion fails; for example register a
+backend, assert on a read-only list call, and unregister the backend. Rust, C# and Go run both, and Ruby runs `setup`
+without `cleanup`; other targets leave the fixture out. Rust runs `cleanup` from `Drop`, so its call must not be
+async.
+
+Every target that runs fixtures renders `repeat` and `follow_up` (`homebrew` and `php_ext` run none). C, Brew, Gleam and Kotlin (JVM)
 have no in-process test backend stub and leave out a sequence that registers one.
 
 ## Snippets

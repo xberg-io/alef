@@ -43,6 +43,18 @@ fn fixture(extract: &str) -> String {
     )
 }
 
+/// A read-only call that lists what a `setup` call registered, with the `cleanup` that undoes it
+/// (#1554).
+fn listing_fixture(expected: &str) -> String {
+    format!(
+        r#"{{"id":"lists_backend","description":"the registered backend is listed","call":"list_backends",
+  "setup":[{{"call":"register_backend",
+    "input":{{"backend":{{"name":"test-backend","supports_language":true}}}},
+    "cleanup":{{"call":"unregister_backend","input":{{"name":"test-backend"}}}}}}],
+  "assertions":[{{"type":"equals","value":"{expected}"}}]}}"#
+    )
+}
+
 fn e2e_config(fixtures: &Path) -> E2eConfig {
     let call = |name: &str| {
         format!(
@@ -79,6 +91,23 @@ name = "backend"
 field = "input.backend"
 type = "test_backend"
 trait = "OcrBackend"
+
+[calls.list_backends]
+function = "list_backends"
+result_var = "result"
+result_is_simple = true
+returns_result = true
+[calls.list_backends.overrides.go]
+result_is_pointer = false
+
+[calls.unregister_backend]
+function = "unregister_backend"
+returns_void = true
+returns_result = true
+[[calls.unregister_backend.args]]
+name = "name"
+field = "input.name"
+type = "string"
 [packages.csharp]
 path = "../../packages/csharp/Sample/Sample.csproj"
 {}{}"#,
@@ -135,10 +164,10 @@ fn native() -> Suite {
 
 impl Suite {
     /// Write the e2e project of `language` for the fixture that calls `extract`.
-    fn generate(&self, language: &str, extract: &str) -> PathBuf {
+    fn generate(&self, language: &str, fixture: &str) -> PathBuf {
         let root = self.root.path();
         let fixtures = root.join("fixtures");
-        write(&fixtures.join("contract/receipt.json"), &fixture(extract));
+        write(&fixtures.join("contract/receipt.json"), fixture);
         let project = root.join("e2e").join(language);
         let _ = std::fs::remove_dir_all(&project);
         let (files, error) = alef::e2e::generate_e2e(
@@ -162,7 +191,7 @@ impl Suite {
     /// the missing receipt, and both unregister the stub.
     fn check(&self, language: &str, command: impl Fn(&Path) -> Command) {
         for (extract, passes) in [("extract_file", true), ("read_plain", false)] {
-            let project = self.generate(language, extract);
+            let project = self.generate(language, &fixture(extract));
             let log = self.root.path().join(format!("{language}-{extract}.log"));
             let output = command(&project).env("OCR_STUB_LOG", &log).output().expect("spawns");
             let report = format!(
@@ -178,6 +207,27 @@ impl Suite {
             assert_eq!(
                 log, "register test-backend\nunregister test-backend\n",
                 "{language} {extract}\n{report}"
+            );
+        }
+    }
+
+    /// Run `command` for a listing that matches and one naming a similarly prefixed backend,
+    /// which fails. The `cleanup` call and the stub's own teardown unregister after both.
+    fn check_setup_and_cleanup(&self, language: &str, command: impl Fn(&Path) -> Command) {
+        for (expected, passes) in [("test-backend:xx", true), ("test-backend-2:xx", false)] {
+            let project = self.generate(language, &listing_fixture(expected));
+            let log = self.root.path().join(format!("{language}-{passes}.log"));
+            let output = command(&project).env("OCR_STUB_LOG", &log).output().expect("spawns");
+            let report = format!(
+                "{}{}",
+                String::from_utf8_lossy(&output.stdout),
+                String::from_utf8_lossy(&output.stderr)
+            );
+            assert_eq!(output.status.success(), passes, "{language} {expected}\n{report}");
+            let log = std::fs::read_to_string(&log).expect("the core logged the registry calls");
+            assert_eq!(
+                log, "register test-backend\nunregister test-backend\nunregister test-backend\n",
+                "{language} {expected}\n{report}"
             );
         }
     }
@@ -213,7 +263,7 @@ fn generated_go_suite_reaches_the_authored_stub() {
         write(&package.join("go.mod"), "module example.com/sample\n\ngo 1.26\n");
     }
     let libraries = suite.library_directory().display().to_string();
-    suite.check("go", |project| {
+    let go = |project: &Path| {
         let mut command = alef::core::tool_command("go");
         command
             .args(["test", "-mod=mod", "-count=1", "./..."])
@@ -222,7 +272,9 @@ fn generated_go_suite_reaches_the_authored_stub() {
             .env("GOFLAGS", "-mod=mod")
             .env("CGO_LDFLAGS", format!("-L{libraries} -Wl,-rpath,{libraries}"));
         command
-    });
+    };
+    suite.check("go", go);
+    suite.check_setup_and_cleanup("go", go);
 }
 
 /// Generate the Java package and build the jar the JVM e2e projects depend on.
@@ -434,9 +486,11 @@ fn generated_csharp_suite_reaches_the_authored_stub() {
         std::fs::create_dir_all(&native).expect("native directory");
         std::fs::copy(&suite.library, native.join(file_name)).expect("native library");
     }
-    suite.check("csharp", |project| {
+    let dotnet = |project: &Path| {
         let mut command = alef::core::tool_command("dotnet");
         command.arg("test").current_dir(project);
         command
-    });
+    };
+    suite.check("csharp", dotnet);
+    suite.check_setup_and_cleanup("csharp", dotnet);
 }

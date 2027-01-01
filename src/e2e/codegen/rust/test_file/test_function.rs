@@ -100,10 +100,9 @@ pub fn render_test_function(
         )
     };
     let main = render_body(fixture);
-    let steps: Vec<CallBody> = fixture.follow_up_fixtures().map(|step| render_body(&step)).collect();
-
+    let steps = super::sequence::Steps::render(fixture, render_body);
     let fn_name = crate::e2e::escape::sanitize_ident(&fixture.id);
-    let is_async = main.is_async || steps.iter().any(|step| step.is_async);
+    let is_async = main.is_async || steps.is_async();
     let has_mock = fixture.mock_response.is_some();
     let _ = writeln!(out, "#[test]");
     let _ = writeln!(out, "fn test_{fn_name}() {{");
@@ -112,16 +111,8 @@ pub fn render_test_function(
     }
     let _ = writeln!(out, "    // {}", fixture.description);
 
-    // Each follow-up call runs in a block of its own, before the main call's handle is torn
-    // down. ~keep
     let mut body = super::super::trait_stub::unregister_guards(fixture, e2e_config, config, dep_name);
-    body.push_str(&main.body);
-    for step in steps {
-        let _ = writeln!(body, "    {{");
-        body.push_str(&step.body);
-        body.push_str(&step.teardown);
-        let _ = writeln!(body, "    }}");
-    }
+    steps.write(&mut body, &main.body);
     body.push_str(&main.teardown);
     if is_async {
         let _ = writeln!(body, "    }});");
@@ -132,10 +123,10 @@ pub fn render_test_function(
 
 /// One call of a test function: its statements and assertions, and the teardown that follows any
 /// later call.
-struct CallBody {
-    body: String,
-    teardown: String,
-    is_async: bool,
+pub(super) struct CallBody {
+    pub(super) body: String,
+    pub(super) teardown: String,
+    pub(super) is_async: bool,
 }
 
 #[allow(clippy::too_many_arguments)]

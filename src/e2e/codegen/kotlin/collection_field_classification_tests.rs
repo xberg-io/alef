@@ -114,6 +114,7 @@ fn render(fixture: &Fixture, e2e_config: &E2eConfig, type_defs: &[TypeDef], func
         type_defs,
         &[],
         functions,
+        &[],
     )
     .expect("render_test_method succeeds");
     out

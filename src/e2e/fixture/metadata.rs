@@ -28,6 +28,19 @@ pub struct SetupCall {
     pub call: String,
     #[serde(default)]
     pub input: serde_json::Value,
+    /// Made after everything else, also when a `setup` call, the main call or an assertion
+    /// fails.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cleanup: Option<CleanupCall>,
+}
+
+/// The call that undoes a [`SetupCall`].
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct CleanupCall {
+    pub call: String,
+    #[serde(default)]
+    pub input: serde_json::Value,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]

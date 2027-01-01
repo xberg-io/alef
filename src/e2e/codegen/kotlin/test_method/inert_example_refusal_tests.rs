@@ -51,6 +51,7 @@ fn render(fixture_id: &str, assertions: Vec<Assertion>) -> String {
         &[],
         &[],
         &[],
+        &[],
     )
     .expect("render_test_method succeeds");
     out

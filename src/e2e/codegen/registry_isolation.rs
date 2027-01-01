@@ -23,7 +23,7 @@ pub(crate) fn clears_a_registry(
 ) -> bool {
     let shares_registrations = matches!(language, Language::Dart | Language::Go);
     std::iter::once(fixture.clone())
-        .chain(fixture.follow_up_fixtures())
+        .chain(fixture.sequence_fixtures())
         .any(|step| {
             let call = e2e_config.resolve_call_for_fixture(
                 step.call.as_deref(),

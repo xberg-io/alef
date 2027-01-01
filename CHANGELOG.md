@@ -7,6 +7,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Rust, C# and Go e2e suites run a fixture's `setup` calls, and the new `cleanup` call of each `setup` entry also
+  when a call or an assertion fails. Other targets leave such a fixture out with a reason; Ruby keeps running `setup`
+  without `cleanup` (#1554).
+
+### Fixed
+
+- Kotlin and Kotlin Android error tests assert the declared message (#1547).
+- A C# e2e call of a trait bridge's `unregister_fn` uses the facade's `Unregister<Trait>` method.
+- A C# trait bridge registration error test compiles: it calls `<Trait>Bridge.Register` without the facade prefix and
+  expects `InvalidOperationException` (#1549).
+
 ## [1.6.0] - 2027-01-01
 
 ### Added

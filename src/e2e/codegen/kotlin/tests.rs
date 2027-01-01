@@ -1062,6 +1062,7 @@ fn make_not_error_fixture_test_file(id: &str, assertions: Vec<Assertion>) -> Str
         &type_defs,
         &[],
         &[],
+        &[],
     )
     .expect("not_error test file renders")
 }
