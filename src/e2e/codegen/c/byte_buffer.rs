@@ -87,6 +87,11 @@ pub(super) fn render_assertions(out: &mut String, fixture: &Fixture) {
             "is_null" => {
                 let _ = writeln!(out, "    assert(out_ptr == NULL && \"expected no value\");");
             }
+            "min_length" if assertion.value.as_ref().is_some_and(serde_json::Value::is_u64) => {
+                if let Some(minimum) = assertion.value.as_ref().and_then(serde_json::Value::as_u64) {
+                    let _ = writeln!(out, "    assert(out_len >= {minimum} && \"expected minimum length\");");
+                }
+            }
             "not_empty" | "not_null" => {
                 if !emitted_len_check {
                     let _ = writeln!(out, "    assert(out_len > 0 && \"expected non-empty value\");");
@@ -187,5 +192,92 @@ mod tests {
             rendered_assertion("is_null"),
             "    assert(out_ptr == NULL && \"expected no value\");\n"
         );
+    }
+
+    /// alef#1582: the emitted C test must call the exported symbol, check `min_length` against
+    /// the returned byte count and release the buffer.
+    #[test]
+    fn a_byte_result_minimum_length_is_checked_when_the_program_runs() {
+        let Some(compiler) = ["cc", "clang", "gcc"]
+            .into_iter()
+            .find(|candidate| which::which(candidate).is_ok())
+        else {
+            return;
+        };
+        for (minimum, passes) in [(3_u64, true), (4_u64, false)] {
+            let fixture: Fixture = serde_json::from_value(serde_json::json!({
+                "id": "annotate",
+                "description": "Annotate",
+                "assertions": [{"type": "min_length", "value": minimum}],
+            }))
+            .expect("fixture");
+            let mut assertions = String::new();
+            render_assertions(&mut assertions, &fixture);
+            let directory = tempfile::tempdir().expect("temporary C directory");
+            let source = directory.path().join("main.c");
+            std::fs::write(
+                &source,
+                format!(
+                    "#include <assert.h>\n#include <stdint.h>\nstatic uint8_t bytes[3];\n\
+                     int main(void) {{\n    uint8_t* out_ptr = bytes;\n    uintptr_t out_len = 3;\n\
+                     (void)out_ptr;\n{assertions}    return 0;\n}}\n"
+                ),
+            )
+            .expect("write C program");
+            let binary = directory.path().join("main");
+            let compile = std::process::Command::new(compiler)
+                .args(["-std=c11", "-Wall", "-Werror", "-o"])
+                .arg(&binary)
+                .arg(&source)
+                .output()
+                .expect("run C compiler");
+            assert!(compile.status.success(), "{}", String::from_utf8_lossy(&compile.stderr));
+            let run = std::process::Command::new(&binary).output().expect("run C program");
+            assert_eq!(run.status.success(), passes, "minimum {minimum}: {assertions}");
+        }
+    }
+
+    /// alef#1582: the test file and the snippet must both call the prefixed export.
+    #[test]
+    fn a_byte_returning_free_function_is_called_by_its_exported_symbol_in_the_test_file() {
+        use crate::e2e::codegen::c::{CallIr, FieldResolver, render_test_file};
+
+        let mut e2e = crate::e2e::config::E2eConfig::default();
+        e2e.call.function = "annotate".into();
+        e2e.call.result_is_bytes = true;
+        let config = crate::core::config::ResolvedCrateConfig {
+            name: "sample".into(),
+            ..Default::default()
+        };
+        let fixture = Fixture {
+            id: "annotate".into(),
+            description: "Annotate".into(),
+            input: serde_json::json!({}),
+            ..Fixture::default()
+        };
+        let empty = Default::default();
+        let resolver = FieldResolver::new(&Default::default(), &empty, &empty, &empty, &empty);
+        let rendered = render_test_file(
+            "contract",
+            &[&fixture],
+            "sample.h",
+            "sample",
+            "result",
+            &e2e,
+            "c",
+            &resolver,
+            &config,
+            &[],
+            &[],
+            &[],
+            CallIr::default(),
+        )
+        .expect("test file renders");
+
+        assert!(
+            rendered.contains("sample_annotate(&out_ptr, &out_len, &out_cap)"),
+            "{rendered}"
+        );
+        assert!(!rendered.contains(" annotate(&"), "{rendered}");
     }
 }
