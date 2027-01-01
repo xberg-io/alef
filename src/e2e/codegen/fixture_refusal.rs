@@ -101,6 +101,8 @@ enum RefusalKind {
     Field,
     EnumValue,
     EnumPayload,
+    /// `type_name` holds the excluded function; there is no key.
+    UnexportedCleanup,
 }
 
 #[derive(Debug, Clone)]
@@ -132,6 +134,25 @@ pub(crate) fn record_enum_payload(type_name: &str, value: &serde_json::Value) {
     let rendered = value.to_string();
     let summary: String = rendered.chars().take(80).collect();
     record_value(type_name, &summary, RefusalSite::Argument, RefusalKind::EnumPayload);
+}
+
+/// Record a backend registration whose `unregister_fn` the WASM build does not export.
+pub(crate) fn record_unexported_cleanup(language: &str, fixture_id: &str, function: &str) {
+    // Attributed here: `attribute` would also claim the builders' not yet attributed entries. ~keep
+    LEDGER.with(|ledger| {
+        ledger.borrow_mut().push(FixtureKeyRefusal {
+            type_name: function.to_owned(),
+            key: String::new(),
+            site: RefusalSite::Argument,
+            attribution: Some(Attribution {
+                language: language.to_owned(),
+                fixture_id: fixture_id.to_owned(),
+                call_key: None,
+                options_type_source: OptionsTypeSource::Unset,
+            }),
+            kind: RefusalKind::UnexportedCleanup,
+        });
+    });
 }
 
 fn record_value(type_name: &str, key: &str, site: RefusalSite, kind: RefusalKind) {
@@ -210,6 +231,14 @@ impl FixtureKeyRefusal {
             .unwrap_or(fallback_language);
         let type_name = &self.type_name;
         let key = &self.key;
+        if let (RefusalKind::UnexportedCleanup, Some(attribution)) = (self.kind, self.attribution.as_ref()) {
+            return format!(
+                "fixture `{}` (language `{language}`) registers a backend, but `{type_name}` is listed in \
+                 `[crates.wasm] exclude_functions`, so its cleanup cannot be emitted; export the function or \
+                 skip the fixture for {language}.",
+                attribution.fixture_id
+            );
+        }
         let problem = match self.kind {
             RefusalKind::Field => format!("key `{key}` is not declared as a field by `{type_name}`"),
             RefusalKind::EnumValue => format!("value `{key}` is not a declared wire variant of enum `{type_name}`"),
@@ -217,6 +246,7 @@ impl FixtureKeyRefusal {
                 "payload `{key}` of flat data enum `{type_name}` cannot be resolved to a decodable variant \
                  struct (no untagged variant shape matches, or its internal tagging does not flatten its payload)"
             ),
+            RefusalKind::UnexportedCleanup => format!("the cleanup function `{type_name}` is not exported"),
         };
         let mut message = match self.attribution.as_ref() {
             Some(attribution) => format!(

@@ -111,7 +111,7 @@ pub(super) use helpers::resolve_node_function_name;
 pub(in crate::e2e::codegen::typescript::test_file) use helpers::{
     canonical_ts_type_name, enum_field_key, has_bytes_file_reads, has_later_arg_value, has_trait_bridge_args,
     is_typescript_primitive_element_type, registered_backends, resolve_enum_type, resolve_js_function_name,
-    strip_setup_metadata, ts_method_helper_import,
+    strip_setup_metadata, ts_method_helper_import, unexported_cleanups,
 };
 pub(in crate::e2e::codegen::typescript::test_file) use http::render_http_test_case;
 pub(in crate::e2e::codegen::typescript::test_file) use mock_url_splice::splice_mock_url_into_builder_code;
