@@ -92,3 +92,82 @@ fn json_method_shim_takes_bytes_params_as_byte_vectors() {
         "shim signature disagrees with its declaration:\n{lib}"
     );
 }
+
+/// The `Path` and `Bytes` convenience overloads call the typed forwarder, so they have to declare
+/// `throws` exactly when it does, including for a function without an error type that can reject a
+/// trailing argument.
+#[test]
+fn convenience_overloads_declare_throws_when_the_forwarder_rejects_an_argument() {
+    let function = |name: &str, first: TypeRef, trailing: TypeRef| FunctionDef {
+        name: name.into(),
+        rust_path: format!("fixture::{name}"),
+        params: vec![
+            ParamDef {
+                name: "input".into(),
+                ty: first,
+                ..Default::default()
+            },
+            ParamDef {
+                name: "extra".into(),
+                ty: trailing,
+                ..Default::default()
+            },
+        ],
+        return_type: TypeRef::Primitive(PrimitiveType::U32),
+        ..Default::default()
+    };
+    let mode = || TypeRef::Named("Mode".into());
+    let count = || TypeRef::Primitive(PrimitiveType::U32);
+    let list = || TypeRef::Vec(Box::new(mode()));
+    let map = || TypeRef::Map(Box::new(TypeRef::String), Box::new(TypeRef::String));
+    let api = ApiSurface {
+        crate_name: "fixture".into(),
+        functions: vec![
+            function("load_sync", TypeRef::Path, mode()),
+            function("index_sync", TypeRef::Path, list()),
+            function("digest_sync", TypeRef::Bytes, mode()),
+            function("tag_sync", TypeRef::Bytes, map()),
+            function("open_sync", TypeRef::Path, count()),
+            function("hash_sync", TypeRef::Bytes, count()),
+        ],
+        enums: vec![EnumDef {
+            name: "Mode".into(),
+            rust_path: "fixture::Mode".into(),
+            has_serde: true,
+            variants: vec![EnumVariant {
+                name: "Fast".into(),
+                ..Default::default()
+            }],
+            ..Default::default()
+        }],
+        ..Default::default()
+    };
+    let config: NewAlefConfig = toml::from_str(
+        "[workspace]\nlanguages = [\"swift\"]\n[[crates]]\nname = \"fixture\"\nsources = [\"src/lib.rs\"]\n",
+    )
+    .expect("config parses");
+    let swift: String = SwiftBackend
+        .generate_bindings(&api, &config.resolve().expect("config resolves").remove(0))
+        .expect("swift bindings generate")
+        .into_iter()
+        .filter(|file| file.path.extension().is_some_and(|extension| extension == "swift"))
+        .map(|file| file.content)
+        .collect();
+
+    for (name, overloads, throws) in [
+        ("load", 1, true),
+        ("index", 1, true),
+        ("digest", 2, true),
+        ("tag", 2, true),
+        ("open", 1, false),
+        ("hash", 2, false),
+    ] {
+        let opening = format!("public func {name}(");
+        let clauses: Vec<bool> = swift
+            .split(&opening)
+            .skip(1)
+            .map(|rest| rest.split('{').next().expect("declaration").contains(") throws -> "))
+            .collect();
+        assert_eq!(clauses, vec![throws; overloads], "`{name}` overloads in:\n{swift}");
+    }
+}

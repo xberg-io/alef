@@ -28,10 +28,10 @@ pub(super) fn emit_convenience_wrappers(
     exclude_types: &std::collections::HashSet<String>,
     exclude_functions: &std::collections::HashSet<String>,
     bridgeability: &crate::backends::swift::gen_rust_crate::shims::BridgeabilityFilter<'_>,
+    known_dto_names: &std::collections::HashSet<String>,
+    enum_names: &std::collections::HashSet<String>,
     out: &mut String,
 ) {
-    let all_names: std::collections::HashSet<&str> = api.functions.iter().map(|f| f.name.as_str()).collect();
-
     let bridgeable = |f: &&FunctionDef| {
         !f.binding_excluded && !exclude_functions.contains(&f.name) && bridgeability.is_bridgeable(f)
     };
@@ -65,32 +65,25 @@ pub(super) fn emit_convenience_wrappers(
     }
 
     out.push_str("// MARK: - Convenience Wrapper Functions\n");
-    out.push_str("// These wrappers bridge String / [UInt8] inputs to RustBridge's\n");
-    out.push_str("// RustVec<UInt8> requirement. The config parameter must be a fully\n");
-    out.push_str("// constructed opaque type (built via the generated initializer);\n");
-    out.push_str("// JSON-config decoding is not available because swift-bridge opaque\n");
-    out.push_str("// proxy classes are not Codable Swift structs.\n\n");
+    out.push_str("// These wrappers accept a file path as a `String`, or bytes as a `String` or\n");
+    out.push_str("// `[UInt8]`, and call the typed forwarder of the same function.\n\n");
 
-    if !bytes_candidates.is_empty() {
-        out.push_str("/// Converts a Swift `[UInt8]` array to a `RustVec<UInt8>` by pushing each byte.\n");
-        out.push_str("/// swift-bridge's `RustVec<T>` runtime only exposes `init()` and `push(value:)`;\n");
-        out.push_str("/// no array-initializer shorthand exists.\n");
-        out.push_str("private func makeByteVec(_ bytes: [UInt8]) -> RustVec<UInt8> {\n");
-        out.push_str("    let vec = RustVec<UInt8>()\n");
-        out.push_str("    for b in bytes { vec.push(value: b) }\n");
-        out.push_str("    return vec\n");
-        out.push_str("}\n\n");
-    }
+    let opaque_types: ahash::AHashSet<String> = api
+        .types
+        .iter()
+        .filter(|t| t.is_opaque)
+        .map(|t| t.name.clone())
+        .collect();
+    let result_of =
+        |func: &FunctionDef| super::forwarders::sync_forwarder_result(func, known_dto_names, enum_names, &opaque_types);
 
     for func in &bytes_candidates {
-        super::overloads::emit_bytes_overloads(func, &all_names, out);
+        super::overloads::emit_bytes_overloads(func, result_of(func), out);
     }
 
     for func in &path_candidates {
-        super::overloads::emit_path_overload(func, &all_names, out);
+        super::overloads::emit_path_overload(func, result_of(func), out);
     }
-
-    let _ = api;
 }
 
 /// - Constructor bridge fn: `create_<snake_type_name>` → camelCase `create<PascalTypeName>`

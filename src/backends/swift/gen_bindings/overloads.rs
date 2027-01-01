@@ -349,86 +349,70 @@ pub(super) fn enum_emits_codable(en: &EnumDef, known_dto_names: &std::collection
     super::enums::all_variants_codable_safe(en, known_dto_names)
 }
 
-pub(super) fn emit_bytes_overloads(func: &FunctionDef, _all_names: &std::collections::HashSet<&str>, out: &mut String) {
-    let swift_inner = swift_ident(&func.name.to_lower_camel_case());
-    let wrapper_name = if swift_inner.ends_with("Sync") {
-        swift_inner[..swift_inner.len() - 4].to_string()
-    } else {
-        swift_inner.clone()
-    };
-    let inner_call = swift_inner.clone();
-
-    let trailing_params: Vec<&crate::core::ir::ParamDef> = func.params.iter().skip(1).collect();
-
-    let return_ty = swift_return_type(&func.return_type);
-    let throws_clause = if func.error_type.is_some() { " throws" } else { "" };
-    let return_suffix = swift_return_conversion_suffix(&func.return_type);
-
-    let trailing_param_text = render_trailing_params(trailing_params.iter().copied());
-    let trailing_args = render_trailing_args(trailing_params.iter().copied());
-
-    out.push_str(&crate::backends::swift::template_env::render(
-        "swift_bytes_string_overload.jinja",
-        crate::alef_context! {
-            wrapper_name => &wrapper_name,
-            trailing_params => &trailing_param_text,
-            throws_clause => throws_clause,
-            return_ty => &return_ty,
-            inner_call => &inner_call,
-            trailing_args => &trailing_args,
-            return_suffix => &return_suffix,
-        },
-    ));
-
-    out.push_str(&crate::backends::swift::template_env::render(
-        "swift_bytes_array_overload.jinja",
-        crate::alef_context! {
-            wrapper_name => &wrapper_name,
-            trailing_params => &trailing_param_text,
-            throws_clause => throws_clause,
-            return_ty => &return_ty,
-            inner_call => &inner_call,
-            trailing_args => &trailing_args,
-            return_suffix => &return_suffix,
-        },
-    ));
+/// A public convenience overload of a `Bytes`- or `Path`-first function. It calls the typed
+/// forwarder, so it declares what that forwarder returns and throws.
+struct Overload {
+    wrapper_name: String,
+    inner_call: String,
+    first_label: String,
+    return_ty: String,
+    throws_clause: &'static str,
 }
 
-pub(super) fn emit_path_overload(func: &FunctionDef, _all_names: &std::collections::HashSet<&str>, out: &mut String) {
-    let swift_inner = swift_ident(&func.name.to_lower_camel_case());
-    let wrapper_name = if swift_inner.ends_with("Sync") {
-        swift_inner[..swift_inner.len() - 4].to_string()
-    } else {
-        swift_inner.clone()
-    };
-    let inner_call = swift_inner.clone();
+impl Overload {
+    fn of(func: &FunctionDef, (return_type, throws_clause): (TypeRef, &'static str)) -> Self {
+        let inner_call = swift_ident(&func.name.to_lower_camel_case());
+        let wrapper_name = inner_call.strip_suffix("Sync").unwrap_or(&inner_call).to_string();
+        let first_label = func
+            .params
+            .first()
+            .map(|param| swift_ident(&param.name.to_lower_camel_case()))
+            .unwrap_or_default();
+        Self {
+            wrapper_name,
+            inner_call,
+            first_label,
+            return_ty: super::forwarders::forwarder_return_type(&return_type),
+            throws_clause,
+        }
+    }
 
-    let trailing_params: Vec<&crate::core::ir::ParamDef> = func.params.iter().skip(1).collect();
-    let return_ty = swift_return_type(&func.return_type);
-    let throws_clause = if func.error_type.is_some() { " throws" } else { "" };
-    let return_suffix = swift_return_conversion_suffix(&func.return_type);
+    fn render(&self, template: &str, trailing_params: &str, trailing_args: &str, out: &mut String) {
+        out.push_str(&crate::backends::swift::template_env::render(
+            template,
+            crate::alef_context! {
+                wrapper_name => &self.wrapper_name,
+                trailing_params => trailing_params,
+                throws_clause => self.throws_clause,
+                return_ty => &self.return_ty,
+                inner_call => &self.inner_call,
+                first_label => &self.first_label,
+                trailing_args => trailing_args,
+            },
+        ));
+    }
+}
 
-    let trailing_param_text = render_trailing_params_with_defaults(trailing_params.iter().copied());
-    let trailing_args = render_trailing_args(trailing_params.iter().copied());
+pub(super) fn emit_bytes_overloads(func: &FunctionDef, result: (TypeRef, &'static str), out: &mut String) {
+    let overload = Overload::of(func, result);
+    let trailing_params = render_trailing_params(func.params.iter().skip(1));
+    let trailing_args = render_trailing_args(func.params.iter().skip(1));
+    for template in ["swift_bytes_string_overload.jinja", "swift_bytes_array_overload.jinja"] {
+        overload.render(template, &trailing_params, &trailing_args, out);
+    }
+}
 
-    out.push_str(&crate::backends::swift::template_env::render(
-        "swift_path_overload.jinja",
-        crate::alef_context! {
-            wrapper_name => &wrapper_name,
-            trailing_params => &trailing_param_text,
-            throws_clause => throws_clause,
-            return_ty => &return_ty,
-            inner_call => &inner_call,
-            trailing_args => &trailing_args,
-            return_suffix => &return_suffix,
-        },
-    ));
+pub(super) fn emit_path_overload(func: &FunctionDef, result: (TypeRef, &'static str), out: &mut String) {
+    let overload = Overload::of(func, result);
+    let trailing_params = render_trailing_params_with_defaults(func.params.iter().skip(1));
+    let trailing_args = render_trailing_args(func.params.iter().skip(1));
+    overload.render("swift_path_overload.jinja", &trailing_params, &trailing_args, out);
 }
 
 pub(super) fn render_trailing_params<'a>(params: impl Iterator<Item = &'a crate::core::ir::ParamDef>) -> String {
     let mut out = String::new();
     for p in params {
-        let swift_name = p.name.to_lower_camel_case();
+        let swift_name = swift_ident(&p.name.to_lower_camel_case());
         let ty_str = if p.optional {
             format!("{}?", swift_type_name(&p.ty))
         } else {
@@ -450,7 +434,7 @@ pub(super) fn render_trailing_params_with_defaults<'a>(
 ) -> String {
     let mut out = String::new();
     for p in params {
-        let swift_name = p.name.to_lower_camel_case();
+        let swift_name = swift_ident(&p.name.to_lower_camel_case());
         if p.optional {
             let ty_str = swift_type_name(&p.ty);
             out.push_str(&crate::backends::swift::template_env::render(
@@ -477,7 +461,7 @@ pub(super) fn render_trailing_params_with_defaults<'a>(
 pub(super) fn render_trailing_args<'a>(params: impl Iterator<Item = &'a crate::core::ir::ParamDef>) -> String {
     let mut out = String::new();
     for p in params {
-        let swift_name = p.name.to_lower_camel_case();
+        let swift_name = swift_ident(&p.name.to_lower_camel_case());
         out.push_str(&crate::backends::swift::template_env::render(
             "swift_trailing_arg.jinja",
             crate::alef_context! {
@@ -522,15 +506,6 @@ pub(super) fn swift_type_name(ty: &TypeRef) -> String {
 
 pub(super) fn swift_return_type(ty: &TypeRef) -> String {
     swift_type_name(ty)
-}
-
-pub(super) fn swift_return_conversion_suffix(ty: &TypeRef) -> String {
-    match ty {
-        TypeRef::String => ".toString()".to_string(),
-        TypeRef::Bytes => ".map { $0 }".to_string(),
-        TypeRef::Vec(inner) if matches!(inner.as_ref(), TypeRef::Primitive(_)) => ".map { $0 }".to_string(),
-        _ => String::new(),
-    }
 }
 
 pub(super) fn convenience_name_shadows_bridge(func: &FunctionDef) -> bool {
@@ -910,6 +885,8 @@ mod tests {
             &exclude_types,
             &exclude_functions,
             &filter,
+            &std::collections::HashSet::new(),
+            &std::collections::HashSet::new(),
             &mut out,
         );
         emit_json_string_overloads(&api, &exclude_types, &filter, &mut out);

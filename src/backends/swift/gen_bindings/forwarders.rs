@@ -457,6 +457,41 @@ fn rejects_arguments(func: &FunctionDef, enums: EnumParamTypes<'_>) -> bool {
     forces_fallible_argument_bridge(&func.params, func.error_type.as_ref(), |n| enums.all.contains(n))
 }
 
+/// The `throws` word of the sync forwarder declared for `func`. ~keep
+fn sync_throws_clause(
+    func: &FunctionDef,
+    known_dto_names: &HashSet<String>,
+    enums: EnumParamTypes<'_>,
+) -> &'static str {
+    let fallible = func.error_type.is_some() || rejects_arguments(func, enums);
+    super::effects_clause(&func.params, &func.return_type, fallible, false, known_dto_names)
+}
+
+/// What a caller of the sync forwarder declared for `func` has to declare itself: the returned
+/// type and the `throws` word. A write-back forwarder returns the updated value and always
+/// throws. ~keep
+pub(super) fn sync_forwarder_result(
+    func: &FunctionDef,
+    known_dto_names: &HashSet<String>,
+    enum_names: &HashSet<String>,
+    opaque_types: &ahash::AHashSet<String>,
+) -> (TypeRef, &'static str) {
+    if let Some(updated) =
+        crate::codegen::mut_writeback::effective_return_type(&func.params, &func.return_type, opaque_types)
+    {
+        return (updated, " throws");
+    }
+    // Only whether a parameter is an enum matters here, not whether the enum is unit-only. ~keep
+    let enums = EnumParamTypes {
+        all: enum_names,
+        unit: enum_names,
+    };
+    (
+        func.return_type.clone(),
+        sync_throws_clause(func, known_dto_names, enums),
+    )
+}
+
 pub(super) fn emit_single_free_function_forwarder(
     func: &FunctionDef,
     swift_name: &str,
@@ -472,7 +507,7 @@ pub(super) fn emit_single_free_function_forwarder(
     // Whether the bridge function returns a `Result`: the core's error, or a rejected argument. ~keep
     let rejects_arguments = rejects_arguments(func, enums);
     let fallible = func.error_type.is_some() || rejects_arguments;
-    let throws_clause = super::effects_clause(&func.params, &func.return_type, fallible, false, known_dto_names);
+    let throws_clause = sync_throws_clause(func, known_dto_names, enums);
     let return_ty = forwarder_return_type(&func.return_type);
     let return_clause = if matches!(&func.return_type, TypeRef::Unit) {
         String::new()

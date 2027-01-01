@@ -562,7 +562,20 @@ impl Backend for SwiftBackend {
             }
         }
 
-        client::emit_convenience_wrappers(api, &exclude_types, &exclude_functions, &bridgeability, &mut body);
+        let all_enum_names: std::collections::HashSet<String> = unit_serde_enum_names
+            .iter()
+            .chain(untagged_enum_names.iter())
+            .cloned()
+            .collect();
+        client::emit_convenience_wrappers(
+            api,
+            &exclude_types,
+            &exclude_functions,
+            &bridgeability,
+            &known_dto_names,
+            &all_enum_names,
+            &mut body,
+        );
 
         overloads::emit_json_string_overloads(api, &exclude_types, &bridgeability, &mut body);
 
@@ -578,11 +591,6 @@ impl Backend for SwiftBackend {
 
         bridge_artifacts::emit_inbound_protocols(api, config, &exclude_types, &mut body);
 
-        let all_enum_names: std::collections::HashSet<String> = unit_serde_enum_names
-            .iter()
-            .chain(untagged_enum_names.iter())
-            .cloned()
-            .collect();
         // Mirrors the fallback used above for first-class struct emission: prefer the ~keep
         // crate's declared error type, falling back to `{module_name}Error` when the IR ~keep
         // uses the generic placeholder name `Error`. ~keep
