@@ -1,4 +1,5 @@
 use crate::backends::php::type_map::PhpMapper;
+use crate::codegen::conversions::duration_containers::{holds_duration, mapped as mapped_durations};
 use crate::codegen::conversions::helpers::map_holds_named;
 use crate::codegen::generators::binding_helpers::map_argument;
 use crate::codegen::generators::binding_helpers::opaque_optional_arg;
@@ -125,6 +126,42 @@ fn named_value_map_argument(
         &value_expr,
         false,
     ))
+}
+
+/// The argument for a list or map of `Duration`, which PHP passes as integer milliseconds. The
+/// collected type is named where the core signature cannot supply it through a borrow.
+fn duration_container_argument(p: &ParamDef, php_name: &str) -> Option<String> {
+    let turbofish = match &p.ty {
+        TypeRef::Vec(_) => "::<Vec<_>>",
+        TypeRef::Map(_, _) if p.map_is_btree => "::<std::collections::BTreeMap<_, _>>",
+        // The binding crate names no `ahash` type, so the core signature has to supply it. ~keep
+        TypeRef::Map(_, _) if p.map_is_ahash => "",
+        TypeRef::Map(_, _) => "::<std::collections::HashMap<_, _>>",
+        _ => return None,
+    };
+    if !holds_duration(&p.ty) || p.sanitized || p.newtype_wrapper.is_some() {
+        return None;
+    }
+    let value = if p.optional { "v" } else { php_name };
+    let converted = mapped_durations(value, &p.ty, &checked_millis_expr("v", &p.name));
+    let converted = format!("{}.collect{turbofish}()", converted.strip_suffix(".collect()")?);
+    let borrow = match (p.is_ref, p.is_mut) {
+        (_, true) => "&mut ",
+        (true, false) => "&",
+        _ => "",
+    };
+    Some(if !p.optional {
+        format!("{borrow}{converted}")
+    } else {
+        let lend = match (&p.ty, p.is_ref, p.is_mut) {
+            (TypeRef::Vec(_), _, true) => ".as_deref_mut()",
+            (TypeRef::Vec(_), true, false) => ".as_deref()",
+            (_, _, true) => ".as_mut()",
+            (_, true, false) => ".as_ref()",
+            _ => "",
+        };
+        format!("{php_name}.map(|v| {converted}){lend}")
+    })
 }
 
 /// The struct name of a `Vec<Vec<Struct>>` type whose element is a plain `#[php_class]` struct
@@ -339,6 +376,9 @@ pub(crate) fn gen_php_call_args_vec(
                 }
                 if let Some(converted) = php_newtype_argument(&php_name, p) {
                     return converted;
+                }
+                if let Some(argument) = duration_container_argument(p, &php_name) {
+                    return argument;
                 }
                 if let Some(argument) = named_value_map_argument(p, &php_name, opaque_types, enum_names) {
                     return argument;
@@ -611,6 +651,9 @@ pub(crate) fn gen_php_call_args_with_let_bindings_vec(
                 }
                 if let Some(converted) = php_newtype_argument(&php_name, p) {
                     return converted;
+                }
+                if let Some(argument) = duration_container_argument(p, &php_name) {
+                    return argument;
                 }
                 if let Some(argument) = named_value_map_argument(p, &php_name, opaque_types, enum_names) {
                     return argument;
