@@ -1,6 +1,7 @@
 mod capsule;
 mod components;
 mod duplicate_exports;
+mod enum_params;
 mod field_ownership;
 mod functions;
 mod helpers;
@@ -8,6 +9,7 @@ mod last_error;
 mod legacy_params;
 mod lib_rs;
 mod lib_setup;
+mod method_checks;
 mod rust_literal;
 pub(crate) mod service_api;
 mod stable_exports;

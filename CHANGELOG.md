@@ -98,6 +98,25 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   match its content before the run), so `alef verify` reports the edit.
 - Markdown whitespace normalization keeps blank lines inside fenced code blocks, so a README or docs snippet matches its
   source program (#1488).
+- C FFI: a service method with an enum parameter compiles. A fieldless enum is read from its discriminant, a data enum
+  crosses as a handle, and its `_from_json` and `_free` are exported (#1507).
+- Go: opaque and DTO returns, write-back results and visitor conversions name a type as it is declared, so a package
+  with a type such as `HttpClient` compiles. Service registration and entrypoint parameters that are records are built
+  from JSON instead of read from a `.ptr` field the record does not have (#1508).
+- Go: `service.go` compiles. Named types are spelled as the binding declares them (`HTTPConfig`), service API
+  parameters that are enums are marshalled like method parameters, numeric configurator parameters are converted with
+  `C.` types, only the imports the file uses are written, and
+  `StartBackground` is emitted only for a service with a `config` configurator taking a record with `host` and `port`
+  fields and a fallible `run` entrypoint without parameters (#1508).
+- Go: a registration variant passes every parameter its C function declares, not only those of the wrapper
+  constructor. A variant without a wrapper constructor has no C function and is omitted with a warning instead of
+  calling one (#1508).
+- C FFI and Go: an `Option` service parameter that is an enum, record or opaque type compiles, and an absent value
+  reaches the core as `None`. Go declares it as a pointer, or as the interface or `json.RawMessage` it already is
+  (#1508).
+- C#: a `Copy` struct parameter is declared as an `AlefHandle` with its `FromJson` and `Free` imports, as the C header
+  declares it, instead of an `int`. Service API parameters follow the same rule, so a fieldless enum that is not `Copy`
+  is an `int` there too (#1490).
 - `alef setup` no longer reports a failed install command or before hook as a timeout; a real timeout is still reported
   by the underlying error, and the per-language log lines now include that cause (#1481).
 - `dart:ffi` style: list, map, struct, fieldless enum and byte parameters are marshalled as the C FFI reads them.
@@ -539,6 +558,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed (BREAKING)
 
+- **Breaking** (Rust API): `backends::ffi::type_map::is_scalar_c_abi_named_type` is removed, and
+  `scalar_c_abi_param_named_types` returns only fieldless enums (#1490). Migration: use the latter for parameters.
+- **Breaking** (C FFI, and the C#, Go, Java, Zig and Kotlin/Native bindings on it): generation fails for a method that
+  shares its name with a field unless it is a plain getter returning the field's type, or the bare `Vec` or map of an
+  optional field. The getter takes `&self`, or `self` on a `Copy` type. Getters of byte fields fail too. The FFI crate
+  exported only the field accessor, so Go and C# called it with the method's signature (#1486). Migration: rename the method, or add
+  `"Type.method"` to `[crates.exclude] methods`, which removes it from every binding, Python's `from_<name>` included.
 - **Breaking** (every binding): a method with a `&mut` list-of-newtype parameter, such as `&mut Vec<Label>` or
   `Option<&mut Vec<Label>>`, or one that returns a borrowed list of newtypes, such as `&[Label]`, is now a generation
   error. A per-language exclude does not lift it: exclude the method for the whole crate with

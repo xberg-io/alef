@@ -224,7 +224,7 @@ fn test_skips_method_with_receiver_reference_return() {
 ///
 /// The field accessor is emitted first and kept; the same-named method wrapper is
 /// skipped, since it is redundant with the field accessor and callers can reach the
-/// field's value through it.
+/// field's value through it. Any other method fails generation (see `method_checks`).
 #[test]
 fn test_field_and_same_named_method_do_not_emit_duplicate_symbol() {
     let api = ApiSurface {
@@ -239,7 +239,7 @@ fn test_field_and_same_named_method_do_not_emit_duplicate_symbol() {
             fields: vec![FieldDef {
                 version: Default::default(),
                 name: "providers".to_string(),
-                ty: TypeRef::Optional(Box::new(TypeRef::String)),
+                ty: TypeRef::Optional(Box::new(TypeRef::Vec(Box::new(TypeRef::String)))),
                 optional: true,
                 default: None,
                 doc: String::new(),
@@ -267,7 +267,7 @@ fn test_field_and_same_named_method_do_not_emit_duplicate_symbol() {
             methods: vec![MethodDef {
                 name: "providers".to_string(),
                 params: vec![],
-                return_type: TypeRef::String,
+                return_type: TypeRef::Vec(Box::new(TypeRef::String)),
                 original_return_type: None,
                 is_async: false,
                 is_static: false,

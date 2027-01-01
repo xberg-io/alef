@@ -32,7 +32,7 @@ use crate::backends::kotlin::gen_bindings::{to_lower_camel, to_pascal_case};
 /// 2. `packages/kotlin-native/<crate>.def`
 /// 3. `packages/kotlin-native/build.gradle.kts`
 pub fn emit(api: &ApiSurface, config: &ResolvedCrateConfig) -> anyhow::Result<Vec<GeneratedFile>> {
-    let kt = emit_kotlin_source(api, config);
+    let kt = emit_kotlin_source(api, config)?;
     let def = cinterop_def::emit_def_file(config);
     let gradle = native_build_gradle::emit_gradle_build(config);
 
@@ -70,7 +70,7 @@ pub fn emit(api: &ApiSurface, config: &ResolvedCrateConfig) -> anyhow::Result<Ve
     ])
 }
 
-fn emit_kotlin_source(api: &ApiSurface, config: &ResolvedCrateConfig) -> String {
+fn emit_kotlin_source(api: &ApiSurface, config: &ResolvedCrateConfig) -> anyhow::Result<String> {
     let package = config.kotlin_package();
     let exclude_functions: std::collections::HashSet<&str> = config
         .kotlin
@@ -88,10 +88,7 @@ fn emit_kotlin_source(api: &ApiSurface, config: &ResolvedCrateConfig) -> String 
     imports.insert(format!("import {}.*", cinterop_def::package_name(config)));
 
     let enums = visible_enums(api, config);
-    let exports = crate::backends::ffi::gen_bindings::exported_symbols(api, config).unwrap_or_else(|error| {
-        tracing::warn!(%error, "no FFI symbols: structs, data enums and methods are left out of the bindings");
-        Default::default()
-    });
+    let exports = crate::backends::ffi::gen_bindings::exported_symbols(api, config)?;
     let excluded: Vec<String> = exclude_types.iter().map(|name| (*name).to_owned()).collect();
     let prefix = config.ffi_prefix();
     let records = Records::new(api, &enums, &excluded, &prefix, &exports);
@@ -154,7 +151,7 @@ fn emit_kotlin_source(api: &ApiSurface, config: &ResolvedCrateConfig) -> String 
     }
     content.push('\n');
     content.push_str(&body);
-    content
+    Ok(content)
 }
 
 /// The opt-ins every file that calls cinterop needs.

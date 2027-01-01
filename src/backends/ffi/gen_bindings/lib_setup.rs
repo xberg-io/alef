@@ -27,12 +27,7 @@ pub(super) fn build_lib_setup_context<'a>(api: &ApiSurface, config: &'a Resolved
 
     let enum_names = crate::backends::ffi::type_map::scalar_c_abi_named_types(api);
 
-    let ffi_param_enums: AHashSet<String> = api
-        .enums
-        .iter()
-        .filter(|e| e.variants.iter().all(|v| v.fields.is_empty() && !v.is_tuple))
-        .map(|e| e.name.clone())
-        .collect();
+    let ffi_param_enums = crate::backends::ffi::type_map::scalar_c_abi_param_named_types(api);
 
     let clone_names: AHashSet<String> = api
         .types

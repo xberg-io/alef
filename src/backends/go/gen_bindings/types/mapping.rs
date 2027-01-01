@@ -220,7 +220,7 @@ fn named_return_expr(
 ) -> String {
     let free_string_fn = c_symbols::free_string_symbol(ffi_prefix);
     if opaque_names.contains(name) {
-        format!("&{go_type}{{ptr: {var_name}}}", go_type = name, var_name = var_name,)
+        format!("&{go_type}{{ptr: {var_name}}}", go_type = go_type_name(name))
     } else {
         let type_snake = c_symbols::type_component(name);
         let go_type = go_type_name(name);
@@ -252,7 +252,10 @@ fn optional_return_expr(
     let free_string_fn = c_symbols::free_string_symbol(ffi_prefix);
     match inner {
         TypeRef::Named(name) if opaque_names.contains(name.as_str()) => {
-            format!("func() *{name} {{ if {var_name} == 0 {{ return nil }}; return &{name}{{ptr: {var_name}}} }}()")
+            let go_type = go_type_name(name);
+            format!(
+                "func() *{go_type} {{ if {var_name} == 0 {{ return nil }}; return &{go_type}{{ptr: {var_name}}} }}()"
+            )
         }
         TypeRef::Bytes => {
             format!(

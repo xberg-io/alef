@@ -3,7 +3,7 @@ use super::super::types::emit_type_doc;
 use crate::backends::go::c_symbols;
 use crate::backends::go::template_env::render;
 use crate::backends::go::type_map::{alef_handle_c_type, go_optional_type, go_type};
-use crate::codegen::naming::{go_free_function_name, go_param_name, pascal_to_snake, to_go_name};
+use crate::codegen::naming::{go_free_function_name, go_param_name, go_type_name, pascal_to_snake, to_go_name};
 use crate::core::config::TraitBridgeConfig;
 use crate::core::ir::{FunctionDef, TypeRef};
 use std::collections::HashSet;
@@ -247,7 +247,7 @@ fn render_visitor_result(out: &mut String, ffi_prefix: &str, names: &VisitorWrap
             to_json_fn => &to_json_fn,
             use_prefix_free_string => true,
             free_string_fn => c_symbols::free_string_symbol(ffi_prefix),
-            return_type_name => names.return_type_name,
+            return_type_name => go_type_name(names.return_type_name),
         },
     ));
 }

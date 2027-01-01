@@ -15,13 +15,10 @@ fn is_opaque(api: &ApiSurface, name: &str) -> bool {
     api.types.iter().any(|typ| typ.name == name && typ.is_opaque)
 }
 
-/// True when a `Named` service param crosses the C ABI as a bare scalar discriminant.
-///
-/// Reads `backends::ffi::type_map`, the module that decides the C signature, rather than asking
-/// `api.enums` directly: enum-ness is not the deciding fact — being `Copy` is — so a non-`Copy`
-/// enum is boxed as an `AlefHandle` and a `Copy` struct is not. ~keep
+/// True when a `Named` service param crosses the C ABI as a bare scalar discriminant, by the rule
+/// of `backends::ffi::type_map`, the module that decides the C signature. ~keep
 fn crosses_as_scalar(api: &ApiSurface, name: &str) -> bool {
-    crate::backends::ffi::type_map::is_scalar_c_abi_named_type(api, name)
+    crate::backends::ffi::type_map::scalar_c_abi_param_named_types(api).contains(name)
 }
 
 fn primitive_managed_type(primitive: &crate::core::ir::PrimitiveType) -> &'static str {

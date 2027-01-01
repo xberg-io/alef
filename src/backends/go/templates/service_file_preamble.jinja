@@ -18,11 +18,6 @@ static inline ServiceHandlerResponseFreePtr get_service_handler_response_free(vo
 import "C"
 
 import (
-	"encoding/json"
-	"errors"
-	"fmt"
-	"net"
-	"sync"
-	"time"
-	"unsafe"
-)
+{% for import in imports %}
+	"{{ import }}"
+{% endfor %})
