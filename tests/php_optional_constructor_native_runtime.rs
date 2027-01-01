@@ -136,6 +136,111 @@ fn should_decode_or_throw_on_php_enum_arguments_whose_enum_has_a_default() {
     assert_eq!(String::from_utf8_lossy(&output.stdout), "enum arguments passed\n");
 }
 
+#[test]
+#[ignore = "requires PHP development headers and PHP"]
+fn should_decode_omitted_wrapped_fields_as_the_rust_defaults() {
+    let fixture = tempfile::tempdir().unwrap();
+    let core = format!("{}\n{}", core_source(), WRAPPED_DEFAULT_CORE);
+    let generated = generate(fixture.path(), &core, true, "[crates.php]\nconstructor_defaults = true\n")
+        // Here the core is a module of the extension rather than a crate of its own. ~keep
+        .replace("mod serde_defaults {", "mod serde_defaults {\n    use super::fixture;");
+    let library = build_extension(
+        fixture.path(),
+        &format!(
+            "{generated}\npub mod fixture {{ pub mod core {{ {} }} }}",
+            core.replace("#[alef(legacy_constructor_fields = [\"url\"])]", "")
+        ),
+    );
+    let output = Command::new("php")
+        .arg("-d")
+        .arg(format!("extension={}", library.display()))
+        .arg("-r")
+        .arg(WRAPPED_DEFAULT_PROBE)
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "stdout={} stderr={}",
+        String::from_utf8_lossy(&output.stdout),
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert_eq!(String::from_utf8_lossy(&output.stdout), "wrapped defaults passed\n");
+}
+
+const WRAPPED_DEFAULT_CORE: &str = r#"
+#[derive(Clone, Default, serde::Serialize, serde::Deserialize)]
+#[serde(tag = "mode", rename_all = "snake_case")]
+pub enum Mode { #[default] Auto, Pages { first: u32 } }
+#[derive(Clone, serde::Serialize, serde::Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum Source { Local { depth: u32 }, Remote }
+impl Default for Source { fn default() -> Self { Source::Local { depth: 7 } } }
+#[derive(Clone, serde::Serialize, serde::Deserialize)]
+pub enum Level { Low, High }
+impl Default for Level { fn default() -> Self { Level::High } }
+#[derive(Clone, serde::Serialize, serde::Deserialize)]
+pub struct Retries(pub u64);
+impl Default for Retries { fn default() -> Self { Self(5) } }
+#[derive(Clone, serde::Serialize, serde::Deserialize)]
+pub struct Label(pub String);
+impl Default for Label { fn default() -> Self { Self("core".to_string()) } }
+#[derive(Clone, serde::Serialize, serde::Deserialize)]
+pub struct Id(pub u32);
+#[derive(Clone, Default, serde::Serialize, serde::Deserialize)]
+pub struct Extraction {
+    #[serde(default)] pub mode: Mode,
+    #[serde(default)] pub source: Source,
+    #[serde(default)] pub level: Level,
+    #[serde(default)] pub retries: Retries,
+    #[serde(default)] pub label: Label,
+    #[serde(default)] pub ids: Vec<Id>,
+}
+#[derive(Clone, serde::Serialize, serde::Deserialize)]
+pub struct Request {
+    pub name: String,
+    #[serde(default)] pub mode: Mode,
+    #[serde(default)] pub source: Source,
+    #[serde(default)] pub level: Level,
+    #[serde(default)] pub retries: Retries,
+    #[serde(default)] pub label: Label,
+    #[serde(default)] pub ids: Vec<Id>,
+}
+pub fn describe(extraction: Extraction) -> String {
+    let mode = match extraction.mode {
+        Mode::Auto => "auto".to_string(),
+        Mode::Pages { first } => format!("pages {first}"),
+    };
+    let source = match extraction.source {
+        Source::Local { depth } => format!("local {depth}"),
+        Source::Remote => "remote".to_string(),
+    };
+    let level = match extraction.level { Level::Low => "low", Level::High => "high" };
+    format!("{mode}, {source}, {level}, {}, {}", extraction.retries.0, extraction.label.0)
+}
+"#;
+
+const WRAPPED_DEFAULT_PROBE: &str = r#"
+function check(bool $ok, string $case): void { if (!$ok) { throw new Exception($case); } }
+function same(object $actual, string $case): void {
+    check($actual->getMode()->mode_tag === 'auto', "$case: tagged union tag '{$actual->getMode()->mode_tag}'");
+    check($actual->getSource()->kind_tag === 'local', "$case: data default tag '{$actual->getSource()->kind_tag}'");
+    check($actual->level === 'High', "$case: unit enum '{$actual->level}'");
+    check($actual->retries === 5, "$case: number newtype {$actual->retries}");
+    check($actual->label === 'core', "$case: string newtype '{$actual->label}'");
+    check($actual->ids === [], "$case: list of newtypes");
+}
+same(new Fixture\Extraction(), 'construction');
+same(Fixture\Extraction::from_json('{}'), 'decoding');
+same(Fixture\Request::from_json('{"name":"n"}'), 'decoding without an owner default');
+$omitted = Fixture\FixtureApi::describe(Fixture\Extraction::from_json('{}'));
+check($omitted === 'auto, local 7, high, 5, core', "core values: $omitted");
+$set = Fixture\FixtureApi::describe(Fixture\Extraction::from_json(
+    '{"mode":{"mode":"pages","first":2},"source":{"kind":"remote"},"level":"Low","retries":1,"label":"mine"}'
+));
+check($set === 'pages 2, remote, low, 1, mine', "supplied: $set");
+echo "wrapped defaults passed\n";
+"#;
+
 const ENUM_CORE: &str = r#"
 #[derive(Clone, Default, serde::Serialize, serde::Deserialize)]
 pub enum Shape { #[default] Empty, Sized { width: u32 } }
