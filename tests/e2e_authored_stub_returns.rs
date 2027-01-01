@@ -292,3 +292,21 @@ fn typescript_stubs_return_the_shape_each_bridge_decodes() {
         }
     }
 }
+
+#[test]
+fn should_return_the_authored_receipt_from_a_php_stub() {
+    let test = generate("php", "ContractTest.php");
+
+    assert!(
+        test.contains("public function supports_language($language): bool { return true; }"),
+        "{test}"
+    );
+    let receipt = test
+        .lines()
+        .find(|line| line.contains("public function process_image("))
+        .unwrap_or_else(|| panic!("no process_image in {test}"));
+    assert!(
+        receipt.contains("::from_json(") && receipt.contains("receipt from the stub"),
+        "{receipt}"
+    );
+}

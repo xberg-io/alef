@@ -39,6 +39,9 @@ impl {{ handle }} {
     /// Only one call may be in flight per handle: the stream lives outside the mutex while it is
     /// polled, so a concurrent `next()` sees the empty slot and reports the end of the stream.
     pub fn next(&self) -> std::result::Result<Option<String>, ext_php_rs::exception::PhpException> {
+{% if callbacks %}
+        crate::callbacks::pinned(|| -> std::result::Result<Option<String>, ext_php_rs::exception::PhpException> {
+{% endif %}
         use futures_util::StreamExt;
         // Take the stream out of the slot before waiting on it. Holding the mutex across the
         // blocking poll would make `close()` wait for the next chunk, which never resolves when
@@ -65,6 +68,9 @@ impl {{ handle }} {
                     .map_err(|e| ext_php_rs::exception::PhpException::from_message(e.to_string()))
             }
             Some(Err(e)) => {
+{% if callbacks %}
+                crate::callbacks::alef_note!(&e);
+{% endif %}
                 *guard = None;
                 self.closed.store(true, std::sync::atomic::Ordering::Release);
                 Err(alef_php_err(e))
@@ -75,6 +81,9 @@ impl {{ handle }} {
                 Ok(None)
             }
         }
+{% if callbacks %}
+        })
+{% endif %}
     }
 
     /// Drop the stream. The generator calls this when it ends or is destroyed. Safe to call

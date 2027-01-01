@@ -7,6 +7,9 @@
 {% endif %}
 #[php_function]
 pub fn {{ fn_name }}(registrations: &Zval{% if configurators %}, configurations: &Zval{% endif %}{{ param_sig }}) -> PhpResult<()> {
+{% if callbacks %}
+    crate::callbacks::pinned(|| -> PhpResult<()> {
+{% endif %}
 {% for param in conversions %}
     let {{ param.name }} = {{ param.value }};
 {% endfor %}
@@ -30,6 +33,7 @@ pub fn {{ fn_name }}(registrations: &Zval{% if configurators %}, configurations:
 {%- if method.fallible %}
                 {% if method.owned %}owner = {% endif %}owner
                     .{{ method.method }}({{ method.args }})
+                    {% if callbacks %}.inspect_err(|error| crate::callbacks::alef_note!(error)){% endif %}
                     .map_err(|e| PhpException::from_message(e.to_string()))?;
 {%- elif method.owned %}
                 owner = owner.{{ method.method }}({{ method.args }});
@@ -68,6 +72,7 @@ pub fn {{ fn_name }}(registrations: &Zval{% if configurators %}, configurations:
 {% if reg.fallible %}
                 owner
                     .{{ reg.method }}({{ reg.args }}handler)
+                    {% if callbacks %}.inspect_err(|error| crate::callbacks::alef_note!(error)){% endif %}
                     .map_err(|e| PhpException::from_message(e.to_string()))?;
 {% else %}
                 owner.{{ reg.method }}({{ reg.args }}handler);
@@ -91,8 +96,10 @@ pub fn {{ fn_name }}(registrations: &Zval{% if configurators %}, configurations:
     let result = owner.{{ ep_method }}({{ args }});
 {% endif %}
 {% if fallible %}
-    result.map_err(|e| PhpException::from_message(e.to_string()))?;
+    result{% if callbacks %}.inspect_err(|error| crate::callbacks::alef_note!(error)){% endif %}.map_err(|e| PhpException::from_message(e.to_string()))?;
 {% endif %}
     Ok(())
+{% if callbacks %}
+    })
+{% endif %}
 }
-

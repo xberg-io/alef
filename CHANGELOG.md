@@ -9,6 +9,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- PHP e2e trait-bridge stubs return the values a fixture authors in `input.backend.<method>`, and implement a
+  defaulted method only when one is authored (#1403).
+- PHP runs trait bridge callbacks again: plugin bridges and `options_field` visitor bridges. PHP objects stay on their
+  request thread; a call that may invoke them runs on a worker thread while the request thread serves its callbacks
+  (ADR 0043). A callback no call is serving returns an error, a thrown exception reaches the caller, and registrations
+  end with the request. A bridge runs callbacks when PHP is not excluded for it: remove `php` or `php:callbacks` from
+  `exclude_languages` to enable it. `php:callbacks` still emits lifecycle functions only. Visitor bridges attached
+  through a function parameter are now a configuration error for PHP. A plugin interface declares `name()` and
+  `version()`, and registration requires both. A call that would wait for a lock held by the call running the
+  callback throws instead, a service entrypoint or configurator included. The visitor interface takes `array $context` and
+  returns `string|array`.
 - The generated mock server can serve TLS: a fixture that uses `{{mock_tls_origin}}` gets an `https://127.0.0.1:<port>`
   sibling of its listener, with a self-signed certificate generated at run time, so a certificate-error fixture needs no
   public host. Set `ALEF_MOCK_TLS_CERT_OUT` to have the standalone binary write the public certificate, one path per server process. Only projects
@@ -99,6 +110,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Swift: a unit free function taking `&mut` a data enum compiles and returns the value the core wrote (#1522).
 - Swift: these generated calls compile: a function that returns a data enum, one with an optional data enum
   parameter, and one that the core declares infallible but that takes an enum (#1516, #1522).
+- PHP: a `sync_function` adapter with an opaque `owner_type` calls the method on its handle, and converts a result only
+  when `returns` or `error_type` configure it, instead of generating code that does not compile (#1513).
+- PHP: `async_method` and `streaming` adapters lock a mutex-held owner, including through a qualified `core_path`,
+  instead of generating code that does not compile.
+- PHP: a callback's exception object is rethrown also by calls that stay on the request thread, such as sync
+  adapters, mutex-held handles, streams and service entrypoints, instead of being replaced by one with its message.
+- PHP: an `async_method` adapter passes an owned `String` to a core method that takes one, and configuring no
+  `returns` no longer generates code that does not compile (#1521).
 - Swift: the `*FromJson` helper of a `[crates.swift] lenient_serde_types` type, and of any type that holds one, now
   runs the Rust deserializer before it decodes, so a misspelled member is rejected as it is in Rust. The type stays a
   Swift struct; decoding it with `JSONDecoder` directly still ignores unknown keys (#1497).

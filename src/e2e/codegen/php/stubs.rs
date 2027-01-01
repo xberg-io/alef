@@ -95,6 +95,26 @@ fn native_struct_php_return(
     Some(if optional { format!("?{qualified}") } else { qualified })
 }
 
+/// What the stub returns where the fixture authors a value, or where the declared return type is a
+/// binding class, which only an instance satisfies.
+fn return_value(
+    method: &crate::core::ir::MethodDef,
+    authored: Option<&serde_json::Value>,
+    php_return_type: &str,
+) -> Option<String> {
+    let is_class = matches!(method.return_type, TypeRef::Named(_) | TypeRef::Optional(_)) && php_return_type != "mixed";
+    if !is_class {
+        return authored.map(super::values::json_to_php);
+    }
+    if authored.is_some_and(serde_json::Value::is_null) {
+        return Some("null".to_string());
+    }
+    let class = php_return_type.trim_start_matches('?');
+    let document = authored.map_or_else(|| "{}".to_string(), ToString::to_string);
+    let document = super::values::json_to_php(&serde_json::Value::String(document));
+    Some(format!("{class}::from_json({document})"))
+}
+
 /// Namespace-aware variant called directly from the PHP e2e renderer.
 /// `binding_namespace` is the PHP namespace where the binding interfaces live (e.g. `SampleCrate`).
 /// `binding_class` is the unqualified class name used for static teardown calls
@@ -133,21 +153,25 @@ pub fn emit_test_backend_with_ns(
             setup,
             "    public function name(): string {{ return '{escaped_name}'; }}"
         );
+        let _ = writeln!(setup, "    public function version(): string {{ return '1.0.0'; }}");
     }
 
-    // Emit stubs for all required methods.
-    // PHP interfaces require ALL abstract methods to be implemented, even if they have
-    // default implementations in the Rust trait.
+    // Required methods, and any the fixture authors a value for: the bridge forwards a defaulted
+    // method the class defines, so an unauthored one is left to Rust.
     // When super_trait is set, name() is already hardcoded above, so exclude it from iteration.
     for method in methods
         .iter()
-        .filter(|m| !(trait_bridge.super_trait.is_some() && m.name == "name"))
+        .filter(|m| !(trait_bridge.super_trait.is_some() && ["name", "version"].contains(&m.name.as_str())))
     {
         // Stubs must match the generated interface signature, which preserves
         // snake_case Rust names verbatim (the interface does not opt into the
         // ext-php-rs `#[php(name = ...)]` camelCase rename — see
         // packages/php/src/DocumentExtractor.php for the canonical contract).
         let php_name = method.name.clone();
+        let authored = crate::e2e::codegen::stub_returns::authored(fixture, &method.name);
+        if method.has_default_impl && authored.is_none() {
+            continue;
+        }
         // Named types are not defined in the PHP binding scope.  The PHP bridge
         // deserialises the return value via json_decode, so return a JSON-safe
         // empty-object string instead of attempting a constructor call.
@@ -193,6 +217,7 @@ pub fn emit_test_backend_with_ns(
                 }
                 .to_string()
             });
+        let default_val = return_value(method, authored, &php_return_type).unwrap_or(default_val);
         // Unit-returning methods (e.g. PostProcessor::process) map to `mixed`; emit a null
         // return so the stub is callable — the registry never reads the result.
         if matches!(method.return_type, TypeRef::Unit) {

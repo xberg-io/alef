@@ -1,0 +1,6 @@
+#[php_function]
+pub fn {{ register_fn }}(_backend: &mut ext_php_rs::types::ZendObject) -> ext_php_rs::prelude::PhpResult<()> {
+    Err(ext_php_rs::exception::PhpException::from_message(
+        "PHP callback bridge `{{ trait_name }}` is unsupported: this extension was built with `php:callbacks`, which keeps the registration symbols without running PHP callbacks".to_string(),
+    ))
+}

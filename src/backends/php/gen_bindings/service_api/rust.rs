@@ -29,6 +29,7 @@ pub(in crate::backends::php::gen_bindings) fn gen_service_rs(api: &ApiSurface, c
     }
 
     let core_import = config.core_import_name();
+    let _routing = crate::backends::php::gen_bindings::callbacks::Routing::of(api, config);
     let mut out = render("php_service_rust_header.jinja", crate::alef_context! {});
 
     let mut names: Vec<&str> = api
@@ -129,7 +130,7 @@ fn zval_conversion(ty: &TypeRef, zval: &str, name: &str, api: &ApiSurface, core_
                 if !typ.is_opaque {
                     format!("{core_import}::{n}::from((*{borrow}).clone())")
                 } else if crate::codegen::generators::structs::type_needs_mutex(typ) {
-                    format!("{borrow}.inner.lock().unwrap_or_else(std::sync::PoisonError::into_inner).clone()")
+                    clone_locked(&borrow)
                 } else {
                     format!("{borrow}.inner.as_ref().clone()")
                 }
@@ -155,6 +156,20 @@ fn zval_conversion(ty: &TypeRef, zval: &str, name: &str, api: &ApiSurface, core_
         ),
         other => read(&typeref_to_rust_type(other, core_import)),
     }
+}
+
+/// Clone what the mutex-held handle `borrow` guards. Where callbacks run, a service call made
+/// from one must not wait for a lock that the call running the callback holds.
+fn clone_locked(borrow: &str) -> String {
+    const LOCK: &str = "lock().unwrap_or_else(std::sync::PoisonError::into_inner).clone()";
+    if !crate::backends::php::gen_bindings::callbacks::routed() {
+        return format!("{borrow}.inner.{LOCK}");
+    }
+    format!(
+        "{{\n            let held = {borrow};\n            \
+         crate::callbacks::reject_busy(Some(&*held.inner))?;\n            \
+         let value = held.inner.{LOCK};\n            value\n        }}"
+    )
 }
 
 /// The `#[php_function]` signature type of an entrypoint parameter.
@@ -280,6 +295,7 @@ fn gen_run_php_function(
             args => args,
             is_async => ep.is_async,
             fallible => ep.error_type.is_some(),
+            callbacks => crate::backends::php::gen_bindings::callbacks::routed(),
         },
     ));
 }

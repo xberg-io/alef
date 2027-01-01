@@ -1,4 +1,5 @@
 use crate::adapters::AdapterBodies;
+use crate::backends::php::gen_bindings::callbacks::{borrowed, busy_checks, pin, refuse_busy, route_blocking};
 use crate::backends::php::type_map::PhpMapper;
 use crate::codegen::doc_emission;
 use crate::codegen::generators::binding_helpers::apply_return_newtype_unwrap;
@@ -45,6 +46,7 @@ pub(crate) fn gen_async_function_as_static_method(
         mutex_types,
         &enum_returns,
     );
+    let body = route_blocking(body, &borrowed(false, &func.params, type_sets.opaque));
     let bridge_names = bridge_param_names(bridges);
     let visible_params: Vec<_> = func
         .params
@@ -62,6 +64,9 @@ pub(crate) fn gen_async_function_as_static_method(
     }
 
     let (body, return_annotation) = fallible_on_runtime(body, return_annotation);
+    let promoted = promote_default_params(&func.params, type_sets.default, type_sets.opaque);
+    let checks = busy_checks(None, &promoted, mutex_types);
+    let (body, return_annotation) = refuse_busy(body, return_annotation, checks);
     let (body, return_annotation) = guard_panics(
         body,
         return_annotation,
@@ -98,6 +103,15 @@ pub(crate) fn gen_async_function_as_static_method(
         ));
     }
     out
+}
+
+/// An adapter body with no blocking call to route still has to finish as a routed call does.
+fn finish_adapter(body: String, is_adapter: bool, return_annotation: &str) -> String {
+    if is_adapter && !body.contains("alef_call!") {
+        pin(body, return_annotation)
+    } else {
+        body
+    }
 }
 
 /// Starting the shared runtime can fail, so a body that blocks on it throws even when the core call
@@ -364,6 +378,9 @@ pub(crate) fn gen_async_instance_method(
         return String::new();
     };
 
+    let body = route_blocking(body, &borrowed(true, &method.params, opaque_types));
+    let body = finish_adapter(body, adapter_bodies.contains_key(&adapter_key), &return_annotation);
+
     let same_object = if is_ref_mut && is_opaque {
         crate::codegen::handle_locks::same_object_checks(
             &method.params,
@@ -387,6 +404,8 @@ pub(crate) fn gen_async_instance_method(
     };
 
     let (body, return_annotation) = fallible_on_runtime(body, return_annotation);
+    let checks = busy_checks(Some(type_name), &method.params, mutex_types);
+    let (body, return_annotation) = refuse_busy(body, return_annotation, checks);
     let (body, return_annotation) = guard_panics(
         body,
         return_annotation,

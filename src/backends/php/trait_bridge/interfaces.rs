@@ -81,11 +81,8 @@ fn rust_type_to_php_type(ty: &TypeRef, _is_ref: bool, optional: bool, _type_path
         }
     }
 
-    if optional {
-        "?mixed".to_string()
-    } else {
-        "mixed".to_string()
-    }
+    // `mixed` already admits null, and PHP rejects `?mixed`.
+    "mixed".to_string()
 }
 
 /// Description used for the callback's context parameter when the configured context type is not
@@ -308,7 +305,30 @@ pub fn gen_registration_interface(
         ));
     }
 
-    for method in required {
+    // The bridge reads these off every plugin, though they belong to the super trait.
+    if bridge_cfg.super_trait.is_some() {
+        for (name, doc) in [
+            ("name", "The name the plugin is registered under."),
+            ("version", "The plugin's version."),
+        ] {
+            out.push_str(&crate::backends::php::template_env::render(
+                "php_interface_method.jinja",
+                crate::alef_context! {
+                    method_name => name,
+                    method_params => "",
+                    return_type => "string",
+                    doc_lines => doc,
+                    param_docs => "",
+                },
+            ));
+            out.push('\n');
+        }
+    }
+
+    for method in required
+        .into_iter()
+        .filter(|method| bridge_cfg.super_trait.is_none() || !["name", "version"].contains(&method.name.as_str()))
+    {
         let name = &method.name;
 
         let mut method_params_parts = Vec::new();

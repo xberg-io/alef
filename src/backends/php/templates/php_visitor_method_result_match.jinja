@@ -1,5 +1,0 @@
-        match result {
-            Err(_) => {{ default_variant }},
-            Ok(val) => php_visit_result_with_template(&val, {{ tmpl_vars_expr }}),
-        }
-    }

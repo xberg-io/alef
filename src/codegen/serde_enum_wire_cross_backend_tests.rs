@@ -391,13 +391,10 @@ fn all_backends() -> Vec<(&'static str, Box<dyn Backend>)> {
 
 /// Backends that deliberately refuse the trait-bridged fixture, each with its reason. Any other
 /// generation error fails the test.
-const BRIDGE_REFUSALS: &[(&str, &str)] = &[
-    ("php", "PHP trait bridge `SampleVisitor` is disabled"),
-    (
-        "ffi",
-        "cannot generate owned FFI field accessor `SampleOptions.visitor`",
-    ),
-];
+const BRIDGE_REFUSALS: &[(&str, &str)] = &[(
+    "ffi",
+    "cannot generate owned FFI field accessor `SampleOptions.visitor`",
+)];
 
 /// Everything a backend generated for the fixture, across both the plain and the trait-bridged
 /// surfaces, since some backends only reach the enum through one of them.

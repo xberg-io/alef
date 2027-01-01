@@ -265,21 +265,41 @@ fn php_bytes_map_expr(raw_returns: &str) -> Option<&'static str> {
 }
 
 fn gen_php_body(adapter: &AdapterConfig, _config: &ResolvedCrateConfig) -> anyhow::Result<String> {
-    let raw_returns = adapter.returns.as_deref().unwrap_or("()");
+    php_method_body(adapter, "self.inner", "&self.inner", &[])
+}
 
-    let args = call_args_cloned(adapter);
+/// A PHP method body calling the core through `receiver`, or `borrowed` for a qualified path.
+/// `owned` names the parameters the core takes as an owned `String`.
+pub(super) fn php_method_body(
+    adapter: &AdapterConfig,
+    receiver: &str,
+    borrowed: &str,
+    owned: &[&str],
+) -> anyhow::Result<String> {
+    let args: Vec<String> = adapter
+        .params
+        .iter()
+        .zip(call_args_cloned(adapter))
+        .map(|(param, argument)| {
+            if owned.contains(&param.name.as_str()) {
+                format!("{}.clone()", param.name.to_lower_camel_case())
+            } else {
+                argument
+            }
+        })
+        .collect();
 
-    let inner_call =
-        super::rust_callable::receiver_call(&adapter.core_path, "self.inner", "&self.inner", &args.join(", "))?;
+    let inner_call = super::rust_callable::receiver_call(&adapter.core_path, receiver, borrowed, &args.join(", "))?;
 
-    let map_expr = match php_bytes_map_expr(raw_returns) {
-        Some(map_expr) => map_expr.to_string(),
-        None => format!(".map({raw_returns}::from)"),
-    };
+    let map_expr = adapter
+        .returns
+        .as_deref()
+        .map(|returns| php_bytes_map_expr(returns).map_or_else(|| format!(".map({returns}::from)"), str::to_owned));
+    let fallible = map_expr.is_some() || adapter.error_type.is_some();
 
     Ok(crate::codegen::template_env::render(
         "adapters/async_php_body.rs.jinja",
-        crate::alef_context! { inner_call => inner_call, map_expr => map_expr },
+        crate::alef_context! { inner_call => inner_call, map_expr => map_expr, fallible => fallible },
     )
     .trim_end()
     .to_owned())

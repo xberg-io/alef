@@ -1,0 +1,20 @@
+match self.inner.{{ call }}(
+    "{{ method_name }}",
+    {% if is_result_type %}true{% else %}false{% endif %},
+    vec![{% for arg in args %}{{ arg }}, {% endfor %}],
+    {{ decode }},
+){% if awaited %}
+.await{% endif %} {
+{% if is_result_type %}
+    Ok(value) => Ok(value),
+    Err(error) => Err({{ error_expr }}),
+{% else %}
+    Ok(value) => value,
+    // The signature cannot report a failure: a PHP exception is rethrown when the library call
+    // returns, and anything else leaves the default.
+    Err(error) => {
+        tracing::warn!(wrapper = "{{ wrapper }}", method = "{{ method_name }}", %error, "PHP callback failed; returning the default");
+        Default::default()
+    }
+{% endif %}
+}

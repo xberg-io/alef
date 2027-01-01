@@ -5,6 +5,16 @@ pub(super) fn gen_php_body(
     adapter: &AdapterConfig,
     config: &ResolvedCrateConfig,
 ) -> anyhow::Result<(String, Option<String>)> {
+    gen_php_body_through(adapter, config, "self.inner", "&self.inner")
+}
+
+/// [`gen_php_body`], calling the core through `receiver`, or `borrowed` for a qualified path.
+pub(super) fn gen_php_body_through(
+    adapter: &AdapterConfig,
+    config: &ResolvedCrateConfig,
+    receiver: &str,
+    borrowed: &str,
+) -> anyhow::Result<(String, Option<String>)> {
     let core_import = config.core_import_name();
     let item_type = source_type(adapter.item_type.as_deref().unwrap_or("()"), &core_import);
     let error_type = source_type(adapter.error_type.as_deref().unwrap_or("anyhow::Error"), &core_import);
@@ -17,12 +27,13 @@ pub(super) fn gen_php_body(
     ]);
     let context = crate::alef_context! {
         core_path => &adapter.core_path,
-        core_call => crate::adapters::rust_callable::receiver_call(&adapter.core_path, "self.inner", "&self.inner", &call_args(adapter).join(", "))?,
+        core_call => crate::adapters::rust_callable::receiver_call(&adapter.core_path, receiver, borrowed, &call_args(adapter).join(", "))?,
         namespace => &namespace,
         function => &function,
         function_name => format!("{namespace}\\{function}"),
         class_name => format!("{namespace}\\{handle}"),
         handle => &handle,
+        callbacks => crate::backends::php::routes_callbacks(),
         return_type => crate::backends::php::STREAM_RESULT_TYPE,
         stream_type => format!("futures_util::stream::BoxStream<'static, std::result::Result<{item_type}, {error_type}>>"),
         call_args => call_args(adapter).join(", "),

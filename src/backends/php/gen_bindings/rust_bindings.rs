@@ -122,6 +122,7 @@ pub(super) fn generate_bindings(api: &ApiSurface, config: &ResolvedCrateConfig) 
     super::enum_cfg::specialize(&mut deduped_api, config, &php_declared_features)?;
     let api = &deduped_api;
 
+    let _routing = super::callbacks::Routing::of(api, config);
     let php_config = config.php.as_ref();
     let exclude_functions = php_config.map(|c| c.exclude_functions.clone()).unwrap_or_default();
     let exclude_types = php_config.map(|c| c.exclude_types.clone()).unwrap_or_default();
@@ -270,7 +271,7 @@ pub(super) fn generate_bindings(api: &ApiSurface, config: &ResolvedCrateConfig) 
             .any(|a| matches!(a.pattern, crate::core::config::AdapterPattern::Streaming));
 
     if has_async {
-        builder.add_item(&gen_tokio_runtime());
+        builder.add_item(&gen_tokio_runtime(super::callbacks::routed()));
     }
 
     let opaque_types: AHashSet<String> = api
@@ -305,13 +306,7 @@ pub(super) fn generate_bindings(api: &ApiSurface, config: &ResolvedCrateConfig) 
     let php_namespace = php_autoload_namespace(config);
 
     let mut adapter_bodies = crate::adapters::build_adapter_bodies(config, Language::Php)?;
-    crate::adapters::lock_stream_receivers(
-        &mut adapter_bodies,
-        &config.adapters,
-        &mutex_types,
-        "self.inner.",
-        "self.inner.lock().unwrap_or_else(|e| e.into_inner()).",
-    );
+    crate::adapters::finish_php_method_bodies(&mut adapter_bodies, config, api, &mutex_types)?;
 
     // ~keep Source order, not a hash set: the PHP backend is the only one that *iterates* these keys
     // to emit methods (`types::gen_opaque_struct_methods_with_exclude`), and an `AHashSet` is seeded
@@ -471,7 +466,6 @@ pub(super) fn generate_bindings(api: &ApiSurface, config: &ResolvedCrateConfig) 
         .filter(|f| !exclude_functions.contains(&f.name))
         .collect();
     if !included_functions.is_empty() || config.trait_bridges_for(Language::Php).next().is_some() {
-        let active_trait_bridges = config.trait_bridges_for_vec(Language::Php);
         let php_api_class_name = php_ext_api_class_name(&extension_name);
         // Build each static method body (no #[php_function] attribute — they live inside
         // a #[php_impl] block which handles registration via the class machinery).
@@ -500,12 +494,7 @@ pub(super) fn generate_bindings(api: &ApiSurface, config: &ResolvedCrateConfig) 
                 &func.return_type,
                 &opaque_types,
             )?;
-            let bridge_param = crate::backends::php::trait_bridge::find_bridge_param(func, &active_trait_bridges)
-                .filter(|(_, bridge_cfg)| crate::backends::php::trait_bridge::targets_php(bridge_cfg));
-            if let Some((_, bridge_cfg)) = bridge_param {
-                let item = crate::backends::php::trait_bridge::gen_bridge_function(func, bridge_cfg);
-                method_items.push(item);
-            } else if func.is_async {
+            if func.is_async {
                 let item = gen_async_function_as_static_method(
                     func,
                     &mapper,
@@ -621,7 +610,7 @@ pub(super) fn generate_bindings(api: &ApiSurface, config: &ResolvedCrateConfig) 
                     bridge_cfg,
                     &core_import,
                     &config.error_type_name(),
-                    &config.trait_bridge_error_constructor_without_source(&bridge_cfg.trait_name),
+                    &config.trait_bridge_error_constructor_expr(&bridge_cfg.trait_name, Some(Language::Php)),
                     api,
                 );
                 for imp in &bridge.imports {
@@ -917,14 +906,18 @@ pub(super) fn generate_bindings(api: &ApiSurface, config: &ResolvedCrateConfig) 
     // The #[php_module] macro defaults to env!("CARGO_PKG_NAME"), which may differ from
     let version = &api.version;
     // `#[php_function]` keeps what `wrap_function!` needs private to `service.rs`. ~keep
+    if super::callbacks::routed() {
+        builder.add_item("mod callbacks;");
+    }
     let service_functions = if service_module {
         "        let builder = service::register(builder);\n"
     } else {
         ""
     };
+    let shutdown = super::callbacks::shutdown_hook();
     let module_code = format!(
-        "static __EXT_PHP_RS_MODULE_STARTUP: ::ext_php_rs::internal::ModuleStartupMutex =\n    ::ext_php_rs::internal::MODULE_STARTUP_INIT;\n\nextern \"C\" fn __ext_php_rs_module_startup(ty: i32, mod_num: i32) -> i32 {{\n    ::ext_php_rs::internal::startup_guard(|| {{\n        ::ext_php_rs::internal::ext_php_rs_startup();\n        match __EXT_PHP_RS_MODULE_STARTUP.lock().take() {{\n            Some(startup) => startup.startup(ty, mod_num),\n            None => Ok(()),\n        }}\n    }})\n}}\n\nstatic __EXT_PHP_RS_BUILD_ERROR: ::std::sync::OnceLock<::std::string::String> =\n    ::std::sync::OnceLock::new();\n\nextern \"C\" fn __ext_php_rs_failed_startup(_ty: i32, _mod_num: i32) -> i32 {{\n    ::ext_php_rs::internal::failed_module_startup(\n        __EXT_PHP_RS_BUILD_ERROR.get().map_or(\"unknown error\", ::std::string::String::as_str),\n    )\n}}\n\n#[doc(hidden)]\n#[unsafe(no_mangle)]\npub extern \"C\" fn get_module() -> *mut ::ext_php_rs::zend::ModuleEntry {{\n    static __EXT_PHP_RS_MODULE_ENTRY: ::ext_php_rs::zend::StaticModuleEntry = ::ext_php_rs::zend::StaticModuleEntry::new();\n    __EXT_PHP_RS_MODULE_ENTRY.get_or_init(|| {{\n        let builder = ::ext_php_rs::builders::ModuleBuilder::new(\"{}\", \"{}\")\n            .startup_function(__ext_php_rs_module_startup);\n        let builder = builder{};\n{}        match builder.try_into() {{\n            Ok((entry, startup, owned)) => {{\n                __EXT_PHP_RS_MODULE_STARTUP.lock().replace(startup);\n                (entry, owned)\n            }}\n            Err(error) => {{\n                let _ = __EXT_PHP_RS_BUILD_ERROR.set(error.to_string());\n                let (entry, _, owned) = ::ext_php_rs::builders::ModuleBuilder::new(\"{}\", \"{}\")\n                    .startup_function(__ext_php_rs_failed_startup)\n                    .try_into()\n                    .unwrap_or_else(|_| ::std::unreachable!(\"a module with literal name and version always builds\"));\n                (entry, owned)\n            }}\n        }}\n    }})\n}}\n",
-        extension_name, version, class_registrations, service_functions, extension_name, version
+        "static __EXT_PHP_RS_MODULE_STARTUP: ::ext_php_rs::internal::ModuleStartupMutex =\n    ::ext_php_rs::internal::MODULE_STARTUP_INIT;\n\nextern \"C\" fn __ext_php_rs_module_startup(ty: i32, mod_num: i32) -> i32 {{\n    ::ext_php_rs::internal::startup_guard(|| {{\n        ::ext_php_rs::internal::ext_php_rs_startup();\n        match __EXT_PHP_RS_MODULE_STARTUP.lock().take() {{\n            Some(startup) => startup.startup(ty, mod_num),\n            None => Ok(()),\n        }}\n    }})\n}}\n\nstatic __EXT_PHP_RS_BUILD_ERROR: ::std::sync::OnceLock<::std::string::String> =\n    ::std::sync::OnceLock::new();\n\nextern \"C\" fn __ext_php_rs_failed_startup(_ty: i32, _mod_num: i32) -> i32 {{\n    ::ext_php_rs::internal::failed_module_startup(\n        __EXT_PHP_RS_BUILD_ERROR.get().map_or(\"unknown error\", ::std::string::String::as_str),\n    )\n}}\n\n#[doc(hidden)]\n#[unsafe(no_mangle)]\npub extern \"C\" fn get_module() -> *mut ::ext_php_rs::zend::ModuleEntry {{\n    static __EXT_PHP_RS_MODULE_ENTRY: ::ext_php_rs::zend::StaticModuleEntry = ::ext_php_rs::zend::StaticModuleEntry::new();\n    __EXT_PHP_RS_MODULE_ENTRY.get_or_init(|| {{\n        let builder = ::ext_php_rs::builders::ModuleBuilder::new(\"{}\", \"{}\")\n            .startup_function(__ext_php_rs_module_startup){};\n        let builder = builder{};\n{}        match builder.try_into() {{\n            Ok((entry, startup, owned)) => {{\n                __EXT_PHP_RS_MODULE_STARTUP.lock().replace(startup);\n                (entry, owned)\n            }}\n            Err(error) => {{\n                let _ = __EXT_PHP_RS_BUILD_ERROR.set(error.to_string());\n                let (entry, _, owned) = ::ext_php_rs::builders::ModuleBuilder::new(\"{}\", \"{}\")\n                    .startup_function(__ext_php_rs_failed_startup)\n                    .try_into()\n                    .unwrap_or_else(|_| ::std::unreachable!(\"a module with literal name and version always builds\"));\n                (entry, owned)\n            }}\n        }}\n    }})\n}}\n",
+        extension_name, version, shutdown, class_registrations, service_functions, extension_name, version
     );
     builder.add_item(&module_code);
 
@@ -964,6 +957,9 @@ pub(super) fn generate_bindings(api: &ApiSurface, config: &ResolvedCrateConfig) 
         content,
         generated_header: false,
     }];
+    if super::callbacks::routed() {
+        generated_files.push(super::callbacks::runtime_file(api, &output_dir));
+    }
 
     let extension_name = config.php_extension_name();
     let feature_gate = config.php.as_ref().and_then(|php| php.feature_gate.as_deref());
@@ -987,12 +983,7 @@ pub(super) fn generate_bindings(api: &ApiSurface, config: &ResolvedCrateConfig) 
 
     for bridge_cfg in config.trait_bridges_for(Language::Php) {
         if let Some(trait_type) = crate::backends::php::trait_bridge::active_bridge_trait(bridge_cfg, api) {
-            let is_visitor_bridge = bridge_cfg.type_alias.is_some()
-                && bridge_cfg.register_fn.is_none()
-                && bridge_cfg.super_trait.is_none()
-                && bridge_cfg.context_type.is_some()
-                && bridge_cfg.result_type.is_some()
-                && trait_type.methods.iter().all(|m| m.has_default_impl);
+            let is_visitor_bridge = crate::backends::php::trait_bridge::is_visitor_bridge(trait_type, bridge_cfg);
 
             let interface_content = if is_visitor_bridge {
                 crate::backends::php::trait_bridge::gen_visitor_interface(

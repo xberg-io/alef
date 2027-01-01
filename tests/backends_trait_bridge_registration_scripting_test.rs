@@ -357,23 +357,21 @@ fn magnus_binds_no_module_function_when_the_bridged_trait_is_absent_from_the_api
 }
 
 #[test]
-fn php_active_bridge_reports_no_surface_and_fails_closed_with_or_without_trait() {
+fn php_active_bridge_reports_the_surface_it_generates() {
     let config = minimal_config("php", "");
-    for api in [plugin_api(), api_without_the_trait()] {
-        assert!(PhpBackend.trait_bridge_registration_surface(&api, &config).is_empty());
-        for result in [
-            PhpBackend.generate_bindings(&api, &config),
-            PhpBackend.generate_public_api(&api, &config),
-        ] {
-            let error = result.expect_err("an active PHP trait bridge must fail closed");
-            assert!(
-                error
-                    .to_string()
-                    .contains("PHP trait bridge `SamplePlugin` is disabled"),
-                "the safety error must identify the disabled bridge: {error}"
-            );
-        }
-    }
+    assert!(
+        PhpBackend
+            .trait_bridge_registration_surface(&api_without_the_trait(), &config)
+            .is_empty()
+    );
+
+    let surfaces = PhpBackend.trait_bridge_registration_surface(&plugin_api(), &config);
+
+    assert_eq!(surfaces.len(), 1);
+    assert!(surfaces[0].register_symbol.is_some());
+    PhpBackend
+        .generate_bindings(&plugin_api(), &config)
+        .expect("an active bridge generates");
 }
 
 #[test]

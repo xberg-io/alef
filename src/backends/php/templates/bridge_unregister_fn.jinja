@@ -1,4 +1,12 @@
 #[php_function]
-pub fn {{ unregister_fn }}(name: String) -> ext_php_rs::prelude::PhpResult<()> {
+pub fn {{ function }}(name: String) -> ext_php_rs::prelude::PhpResult<()> {
+{% if callbacks %}
+    let _registering = crate::callbacks::Registering::enter("{{ function }}")?;
+    let removed = crate::callbacks::alef_call!({{ host_path }}(&name));
+    removed.map_err(|e| ext_php_rs::exception::PhpException::from_message(format!("{}", e)))?;
+    crate::callbacks::forget_registration("{{ trait_name }}", Some(&name));
+    Ok(())
+{% else %}
     {{ host_path }}(&name).map_err(|e| ext_php_rs::exception::PhpException::from_message(format!("{}", e)))
+{% endif %}
 }

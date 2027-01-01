@@ -8,6 +8,7 @@ pub mod streaming;
 pub mod sync_function;
 
 use crate::core::config::{AdapterConfig, AdapterPattern, Language, ResolvedCrateConfig};
+use crate::core::ir::{ApiSurface, TypeRef};
 use ahash::{AHashMap, AHashSet};
 
 /// Key: "TypeName.method_name" for methods, "function_name" for free functions.
@@ -33,26 +34,69 @@ pub fn stream_adapter_body_key(method_name: &str) -> String {
     format!("{}.__stream_body__", method_name)
 }
 
-/// Make streaming bodies take the lock of an owner that is wrapped in a mutex for its `&mut self`
-/// methods: `from` is the receiver the body names and `to` the locked one. The guard only has to
-/// live until the core returns the `'static` stream.
-pub(crate) fn lock_stream_receivers(
+/// Build the PHP method adapters again with what the configuration alone does not say.
+///
+/// That is the lock of a mutex-held owner and the parameters the core takes as an owned `String`. A
+/// qualified path borrows the guard, so no rewrite of `self.inner.` reaches every call.
+///
+/// The guard is a `std` one and lives to the end of the statement, so an async call holds it across
+/// `.await`. `block_on` polls that future on the one thread that took the lock, which the other
+/// generated async methods of such an owner rely on too.
+pub(crate) fn finish_php_method_bodies(
     bodies: &mut AdapterBodies,
-    adapters: &[AdapterConfig],
+    config: &ResolvedCrateConfig,
+    api: &ApiSurface,
     locked_owners: &AHashSet<String>,
-    from: &str,
-    to: &str,
-) {
-    for adapter in adapters {
+) -> anyhow::Result<()> {
+    let guard = "self.inner.lock().unwrap_or_else(std::sync::PoisonError::into_inner)";
+    let borrowed = format!("&mut {guard}");
+    for adapter in &config.adapters {
         let Some(owner) = adapter.owner_type.as_deref() else {
             continue;
         };
-        if !matches!(adapter.pattern, AdapterPattern::Streaming) || !locked_owners.contains(owner) {
+        let locked = locked_owners.contains(owner);
+        let owned = owned_strings(api, owner, adapter);
+        if !locked && (owned.is_empty() && adapter.returns.is_some()) {
             continue;
         }
-        if let Some(body) = bodies.get_mut(&format!("{owner}.{}", adapter.name)) {
-            *body = body.replace(from, to);
-        }
+        let (receiver, borrowed) = if locked {
+            (guard, borrowed.as_str())
+        } else {
+            ("self.inner", "&self.inner")
+        };
+        // A skipped stream has no body to lock.
+        let Some(body) = bodies.get_mut(&format!("{owner}.{}", adapter.name)) else {
+            continue;
+        };
+        *body = match adapter.pattern {
+            AdapterPattern::SyncFunction => sync_function::php_method_body(adapter, receiver, borrowed)?,
+            AdapterPattern::AsyncMethod => async_method::php_method_body(adapter, receiver, borrowed, &owned)?,
+            AdapterPattern::Streaming => streaming::php_method_body(adapter, config, receiver, borrowed)?,
+            AdapterPattern::CallbackBridge => continue,
+        };
+    }
+    Ok(())
+}
+
+/// The parameters of the adapted method that the core takes as an owned `String`.
+fn owned_strings<'a>(api: &'a ApiSurface, owner: &str, adapter: &AdapterConfig) -> Vec<&'a str> {
+    let method = adapter.core_path.rsplit("::").next().unwrap_or_default();
+    api.types
+        .iter()
+        .filter(|ty| ty.name == owner)
+        .flat_map(|ty| &ty.methods)
+        .filter(|candidate| candidate.name == method)
+        .flat_map(|method| &method.params)
+        .filter(|param| !param.is_ref && is_string(&param.ty))
+        .map(|param| param.name.as_str())
+        .collect()
+}
+
+fn is_string(ty: &TypeRef) -> bool {
+    match ty {
+        TypeRef::String => true,
+        TypeRef::Optional(inner) => is_string(inner),
+        _ => false,
     }
 }
 
@@ -99,4 +143,114 @@ pub fn build_adapter_bodies(config: &ResolvedCrateConfig, language: Language) ->
     }
 
     Ok(bodies)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::core::config::AdapterParam;
+    use crate::core::ir::{MethodDef, ParamDef, TypeDef};
+
+    fn adapter(name: &str, pattern: AdapterPattern, core_path: &str) -> AdapterConfig {
+        AdapterConfig {
+            name: name.into(),
+            pattern,
+            core_path: core_path.into(),
+            params: Vec::new(),
+            returns: Some("String".into()),
+            error_type: Some("Error".into()),
+            owner_type: Some("Source".into()),
+            item_type: Some("String".into()),
+            gil_release: false,
+            trait_name: None,
+            trait_method: None,
+            detect_async: false,
+            request_type: None,
+            skip_languages: Vec::new(),
+        }
+    }
+
+    #[test]
+    fn every_php_method_adapter_locks_a_mutex_held_owner_for_either_spelling_of_its_path() {
+        let guard = "self.inner.lock().unwrap_or_else(std::sync::PoisonError::into_inner)";
+        let owners = ["Source".to_owned()].into_iter().collect();
+        let mut checked = 0;
+        for pattern in [
+            AdapterPattern::SyncFunction,
+            AdapterPattern::AsyncMethod,
+            AdapterPattern::Streaming,
+        ] {
+            for (core_path, call) in [
+                ("peek", format!("{guard}.peek()")),
+                ("sample::Source::peek", format!("sample::Source::peek(&mut {guard})")),
+            ] {
+                let config = ResolvedCrateConfig {
+                    adapters: vec![adapter("peek", pattern.clone(), core_path)],
+                    ..ResolvedCrateConfig::default()
+                };
+                let mut bodies = build_adapter_bodies(&config, Language::Php).unwrap();
+
+                finish_php_method_bodies(&mut bodies, &config, &ApiSurface::default(), &owners).unwrap();
+
+                let body = &bodies["Source.peek"];
+                assert!(body.contains(&call), "{pattern:?} `{core_path}`:\n{body}");
+                assert_eq!(body.matches("self.inner").count(), 1, "{body}");
+                checked += 1;
+            }
+        }
+        assert_eq!(checked, 6);
+    }
+
+    fn name_param(is_ref: bool) -> (AdapterParam, ParamDef) {
+        let configured = AdapterParam {
+            name: "name".into(),
+            ty: "String".into(),
+            optional: false,
+        };
+        let extracted = ParamDef {
+            name: "name".into(),
+            ty: TypeRef::String,
+            is_ref,
+            ..ParamDef::default()
+        };
+        (configured, extracted)
+    }
+
+    #[test]
+    fn a_php_async_adapter_passes_a_string_as_the_core_takes_it_and_converts_only_a_configured_return() {
+        let mut checked = 0;
+        for (is_ref, argument) in [(true, "peek(name.as_str())"), (false, "peek(name.clone())")] {
+            let (configured, extracted) = name_param(is_ref);
+            let mut peek = adapter("peek", AdapterPattern::AsyncMethod, "peek");
+            peek.params = vec![configured];
+            peek.returns = None;
+            let mut api = ApiSurface::default();
+            api.types.push(TypeDef {
+                name: "Source".into(),
+                methods: vec![MethodDef {
+                    name: "peek".into(),
+                    params: vec![extracted],
+                    ..MethodDef::default()
+                }],
+                ..TypeDef::default()
+            });
+            for error_type in [Some("Error".to_owned()), None] {
+                peek.error_type = error_type.clone();
+                let config = ResolvedCrateConfig {
+                    adapters: vec![peek.clone()],
+                    ..ResolvedCrateConfig::default()
+                };
+                let mut bodies = build_adapter_bodies(&config, Language::Php).unwrap();
+
+                finish_php_method_bodies(&mut bodies, &config, &api, &AHashSet::new()).unwrap();
+
+                let body = &bodies["Source.peek"];
+                assert!(body.contains(argument), "{body}");
+                assert!(!body.contains("::from"), "{body}");
+                assert_eq!(body.contains(".map_err"), error_type.is_some(), "{body}");
+                checked += 1;
+            }
+        }
+        assert_eq!(checked, 4);
+    }
 }

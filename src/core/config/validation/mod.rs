@@ -109,15 +109,9 @@ fn validate_dart_library_name(config: &ResolvedCrateConfig) -> Result<(), AlefEr
 /// backends otherwise omit the registration function. Fail those mixed or non-Ruby configs
 /// before generation while permitting a Ruby-only bridge to delegate lifecycle and locking.
 fn validate_trait_bridges(config: &ResolvedCrateConfig) -> Result<(), AlefError> {
-    // ~keep ext-php-rs deliberately leaves Zval !Send + !Sync because Zend refcounts are
-    // non-atomic. Every generated trait bridge retains a request-bound Zend object while the
-    // Rust trait may move, call, or drop it on another thread or after request shutdown.
     if config.targets(Language::Php) {
         for bridge in config.trait_bridges_for(Language::Php) {
-            if !bridge.php_callbacks_unsupported() {
-                return Err(AlefError::Config(bridge.php_safety_error()));
-            }
-            if let Some(error) = bridge.php_lifecycle_only_error() {
+            if let Some(error) = bridge.php_unsupported_error() {
                 return Err(AlefError::Config(error));
             }
         }
@@ -782,91 +776,33 @@ trait_name = "SamplePlugin"
     }
 
     #[test]
-    fn php_rejects_every_zend_object_trait_bridge_shape() {
-        let cases = [
-            (
-                "registry",
-                r#"super_trait = "Plugin"
+    fn php_accepts_registry_and_options_field_bridges_and_rejects_function_parameter_attachment() {
+        validate_resolved(&php_bridge_config(
+            r#"super_trait = "Plugin"
 register_fn = "register_sample_plugin"
 registry_getter = "sample_core::plugins::registry""#,
-            ),
-            ("direct host registration", r#"register_fn = "register_sample_plugin""#),
-            (
-                "function parameter",
-                r#"type_alias = "SamplePluginHandle"
-param_name = "plugin"
-bind_via = "function_param""#,
-            ),
-            (
-                "options field",
-                r#"type_alias = "SamplePluginHandle"
-param_name = "plugin"
-bind_via = "options_field"
-options_type = "SampleOptions"
-options_field = "plugin""#,
-            ),
-            (
-                "visitor",
-                r#"type_alias = "VisitorHandle"
-param_name = "visitor"
-context_type = "NodeContext"
-result_type = "VisitResult""#,
-            ),
-        ];
-
-        for (shape, bridge) in cases {
-            let config = php_bridge_config(bridge);
-            let error = match validate_resolved(&config) {
-                Ok(()) => panic!("PHP {shape} bridge unexpectedly validated"),
-                Err(error) => error,
-            };
-            assert!(
-                error
-                    .to_string()
-                    .contains("PHP trait bridge `SamplePlugin` is disabled"),
-                "{shape} must fail at the Zend lifetime safety gate: {error}"
-            );
-        }
-    }
-
-    #[test]
-    fn php_safety_error_recommends_only_migrations_valid_for_the_bridge_shape() {
-        let visitor = php_bridge_config(
+        ))
+        .expect("a registry bridge runs its callbacks");
+        validate_resolved(&php_bridge_config(
             r#"type_alias = "VisitorHandle"
 param_name = "visitor"
 bind_via = "options_field"
 options_type = "SampleOptions"
-options_field = "visitor"
 context_type = "NodeContext"
 result_type = "VisitResult""#,
-        );
-        let visitor_message = validate_resolved(&visitor)
-            .expect_err("an attached PHP visitor must fail closed")
-            .to_string();
-        assert!(
-            visitor_message.contains("`php:callbacks` cannot preserve this visitor callback"),
-            "the diagnostic must not recommend an incompatible lifecycle-only mode: {visitor_message}"
-        );
-        assert!(
-            visitor_message.contains("omit the PHP callback interface and its options-field carrier"),
-            "the diagnostic must state what plain `php` removes: {visitor_message}"
-        );
-        assert!(
-            !visitor_message.contains("as `php:callbacks` to preserve"),
-            "the diagnostic must not present `php:callbacks` as a valid migration: {visitor_message}"
-        );
+        ))
+        .expect("an options-field visitor runs its callbacks");
 
-        let lifecycle = php_bridge_config(
-            r#"super_trait = "Plugin"
-register_fn = "register_sample_plugin"
-registry_getter = "sample_core::plugins::registry""#,
-        );
-        let lifecycle_message = validate_resolved(&lifecycle)
-            .expect_err("an enabled PHP lifecycle bridge must fail closed")
-            .to_string();
+        let error = validate_resolved(&php_bridge_config(
+            r#"type_alias = "VisitorHandle"
+param_name = "visitor"
+context_type = "NodeContext"
+result_type = "VisitResult""#,
+        ))
+        .expect_err("PHP cannot attach a bridge through a function parameter");
         assert!(
-            lifecycle_message.contains("as `php:callbacks` to preserve its public lifecycle surface"),
-            "a lifecycle-only bridge must retain its valid compatibility migration: {lifecycle_message}"
+            error.to_string().contains("attaches through a function parameter"),
+            "{error}"
         );
     }
 

@@ -1,8 +1,8 @@
     /**
      * {{ doc_lines }}
      *
-     * @param {{ context_type }} $context {{ context_doc }}
+     * @param array<string, mixed> $context {{ context_type }} fields. {{ context_doc }}
 {{ param_docs }}
-     * @return {{ result_type }} How to proceed with traversal{{ result_values }}
+     * @return string|array<string, string> {{ result_type }}: how to proceed with traversal{{ result_values }}
      */
-    public function {{ method_name }}({{ context_type }} $context{% if method_params %}, {{ method_params }}{% endif %}): {{ result_type }};
+    public function {{ method_name }}(array $context{% if method_params %}, {{ method_params }}{% endif %}): string|array;

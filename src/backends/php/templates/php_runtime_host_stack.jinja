@@ -1,0 +1,5 @@
+// A call that stays on the PHP thread may call PHP, which needs the engine's own stack.
+        if crate::callbacks::has_objects() {
+            return Ok(runtime.block_on(future));
+        }
+        Ok(stacker::grow(
