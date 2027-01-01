@@ -7,6 +7,40 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **Breaking** (Rust API): `SetupCall` gains the public field `cleanup` (#1554).
+- `[[workspace.poly.file-safety-jobs]]` scopes poly's `file_safety` checks in the generated `poly.toml`, so a file can
+  be exempt from one check and keep the others (#1514).
+- `[crates.test.<lang>] coverage_min` sets a line-coverage target per language for `alef coverage` (#1297).
+- Rust, C# and Go e2e suites run a fixture's `setup` calls, and the new `cleanup` call of each `setup` entry also
+  when a call or an assertion fails. Other targets leave such a fixture out with a reason; Ruby keeps running `setup`
+  without `cleanup` (#1554).
+- Kotlin Android: the thrown bridge exception carries `isTransient` and `errorType` (#1539).
+
+### Changed
+
+- **Breaking** (Zig): a stream's `next()` returns `?std.json.Parsed(T)` instead of `?T`. Read the item from `value` and
+  call `deinit()` on the result; the items were leaked before (#1590).
+- **Breaking** (Zig): service registration, variant and entrypoint methods take optional string, number, duration,
+  path, byte slice and collection parameters as Zig optionals (`?[*:0]const u8`, `?u32`, `?[]const u8`), byte slices
+  as `[]const u8`, and paths, lists, maps and JSON values as `[*:0]const u8` text (#1527, #1524).
+- **Breaking** (Swift): error cases carry the values of the Rust introspection methods. A variant without a matching
+  field gains `status`, `isTransient`, `errorType` or `retryAfter` associated values, so `case` patterns and direct
+  case construction must list them (#1539).
+- **Breaking** (Swift): a synchronous capsule function with a core error type returns a `Result` from the raw
+  `RustBridge` call, and throws the typed core error (#1536).
+- **Breaking** (Kotlin Android): the bridge exception constructor the native layer calls takes `isTransient` and
+  `errorType` too; the four-argument form shipped in 1.6.0 is gone. Regenerate the JNI crate and the Kotlin sources
+  together (#1539).
+- **Breaking** (Swift): client-class methods that take an enum, map or list argument, or return an enum, are `throws`
+  (#1528).
+- **Breaking** (PHP): `from_json` decodes through the Rust type, so omitted and supplied fields mean what they
+  mean in Rust, including `#[serde(default)]` values, flattened fields and tagged enums. It rejects a missing
+  required field and other values the Rust type rejects. camelCase keys and a `Duration` as integer milliseconds are
+  still accepted, including camelCase keys of struct-variant fields; a field with `deserialize_with` receives its
+  value unchanged. Structs holding an opaque or sanitized field keep the previous decoding (#1540).
+
 ### Fixed
 
 - WASM: maps with integer or bool keys keep their entries when read from a plain object, including one the binding
@@ -21,11 +55,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   field, no longer breaks the binding build (#1580). The function is matched by its module path, whether the
   path names where it is declared or where it is re-exported.
 - PHP: a `Duration`, or a list of them, in a data-enum struct variant no longer breaks the binding build (#1596).
-- **Breaking** (PHP): `from_json` decodes through the Rust type, so omitted and supplied fields mean what they
-  mean in Rust, including `#[serde(default)]` values, flattened fields and tagged enums. It rejects a missing
-  required field and other values the Rust type rejects. camelCase keys and a `Duration` as integer milliseconds are
-  still accepted, including camelCase keys of struct-variant fields; a field with `deserialize_with` receives its
-  value unchanged. Structs holding an opaque or sanitized field keep the previous decoding (#1540).
+- PHP: functions and methods that take or return a list or map of `Duration` compile; PHP passes and receives
+  integer milliseconds (#1597).
 - PHP e2e tests and snippets name the keys `from_json` requires, filling them from the Rust default. Generation
   fails, naming the fields, when a required key has no default alef can read and the fixture expects no error. A
   required enum key takes its default variant; a required key with `deserialize_with` or `with` is never guessed.
@@ -77,17 +108,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Kotlin Android data classes name an explicit `@JsonProperty` by the container's `serde(rename_all)`. This changes
   the JSON name of a field such as `n_widgets` in a `rename_all = "camelCase"` struct from `n_widgets` to `nWidgets`,
   which is what serde reads.
-
-### Changed
-
-- **Breaking** (Zig): a stream's `next()` returns `?std.json.Parsed(T)` instead of `?T`. Read the item from `value` and
-  call `deinit()` on the result; the items were leaked before (#1590).
-- **Breaking** (Zig): service registration, variant and entrypoint methods take optional string, number, duration,
-  path, byte slice and collection parameters as Zig optionals (`?[*:0]const u8`, `?u32`, `?[]const u8`), byte slices
-  as `[]const u8`, and paths, lists, maps and JSON values as `[*:0]const u8` text (#1527, #1524).
-
-### Fixed
-
 - A service configurator, registration, variant or entrypoint with a `Duration`, `char`, `Path`, byte, `Vec`, map or
   JSON parameter, or a borrowed one such as `&str`, generates an FFI crate and a Zig service that compile. The C ABI
   takes them as the free functions do: milliseconds, a one-character string, a path string, a pointer and a length,
@@ -96,22 +116,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   type's own: an enum or newtype field no longer becomes an empty tag, string or zero (#1538).
 - Python, Node, Elixir, R and WASM async method adapters pass a `String` the core takes by value instead of a `&str`,
   and Node, Elixir and R adapters without `returns` no longer map the result through `()::from` (#1521).
-
-### Added
-
-- `[[workspace.poly.file-safety-jobs]]` scopes poly's `file_safety` checks in the generated `poly.toml`, so a file can
-  be exempt from one check and keep the others (#1514).
-- `[crates.test.<lang>] coverage_min` sets a line-coverage target per language for `alef coverage` (#1297).
-
-### Added
-
-- **Breaking** (Rust API): `SetupCall` gains the public field `cleanup` (#1554).
-- Rust, C# and Go e2e suites run a fixture's `setup` calls, and the new `cleanup` call of each `setup` entry also
-  when a call or an assertion fails. Other targets leave such a fixture out with a reason; Ruby keeps running `setup`
-  without `cleanup` (#1554).
-
-### Fixed
-
 - A Ruby e2e example of a non-streaming call runs the fixture's `setup` calls; it dropped them and passed without
   them (#1554).
 - PHP, Swift and Elixir error tests check a declared error variant (the exception class, the enum case, the `kind`
@@ -126,26 +130,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - A C# e2e call of a trait bridge's `unregister_fn` uses the facade's `Unregister<Trait>` method.
 - A C# trait bridge registration error test compiles: it calls `<Trait>Bridge.Register` without the facade prefix and
   expects `InvalidOperationException` (#1549).
-
-### Changed
-
-- **Breaking (Swift):** error cases carry the values of the Rust introspection methods. A variant without a matching
-  field gains `status`, `isTransient`, `errorType` or `retryAfter` associated values, so `case` patterns and direct
-  case construction must list them (#1539).
-- **Breaking (Swift):** a synchronous capsule function with a core error type returns a `Result` from the raw
-  `RustBridge` call, and throws the typed core error (#1536).
-- **Breaking (Kotlin Android):** the bridge exception constructor the native layer calls takes `isTransient` and
-  `errorType` too; the four-argument form shipped in 1.6.0 is gone. Regenerate the JNI crate and the Kotlin sources
-  together (#1539).
-- **Breaking (Swift):** client-class methods that take an enum, map or list argument, or return an enum, are `throws`
-  (#1528).
-
-### Added
-
-- Kotlin Android: the thrown bridge exception carries `isTransient` and `errorType` (#1539).
-
-### Fixed
-
 - Swift `isTransient`, `errorType`, `retryAfter` and `statusCode` return the core error's values instead of `false`,
   `""`, `nil` and `0` (#1539).
 - Swift capsule functions no longer replace the core error message with "Capsule function returned null" (#1536).

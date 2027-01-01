@@ -634,6 +634,18 @@ pub fn describe_schedule(v: Schedule) -> String {
     let named: Vec<String> = v.named.iter().map(|(k, d)| format!("{k}={}", d.as_millis())).collect();
     format!("{} {:?} {}", millis(&v.delays), v.maybe.as_deref().map(millis), named.join(","))
 }
+fn total(list: &[Duration]) -> u64 { list.iter().map(|d| d.as_millis() as u64).sum() }
+pub fn total_owned(delays: Vec<Duration>) -> u64 { total(&delays) }
+pub fn total_borrowed(delays: &[Duration]) -> u64 { total(delays) }
+pub fn total_optional(delays: Option<Vec<Duration>>) -> u64 { delays.map_or(0, |d| total(&d)) }
+pub fn total_named(delays: std::collections::HashMap<String, Duration>) -> u64 {
+    delays.values().map(|d| d.as_millis() as u64).sum()
+}
+pub fn backoff(steps: u32) -> Vec<Duration> { (1..=steps).map(|s| Duration::from_millis(u64::from(s) * 10)).collect() }
+pub fn maybe_backoff(steps: u32) -> Option<Vec<Duration>> { (steps > 0).then(|| backoff(steps)) }
+pub fn named_backoff() -> std::collections::HashMap<String, Duration> {
+    [("a".to_string(), Duration::from_secs(1))].into_iter().collect()
+}
 "#;
 
 const DURATIONS_PROBE: &str = r#"
@@ -641,6 +653,14 @@ $value = Fixture\Schedule::from_json('{"delays":[5,{"secs":1,"nanos":0}],"maybe"
 $actual = Fixture\FixtureApi::describeSchedule($value);
 if ($actual !== '5,1000 Some("7") a=3') { echo $actual, "\n"; exit(1); }
 if ($value->total() !== 1015) { echo $value->total(), "\n"; exit(1); }
+$api = Fixture\FixtureApi::class;
+$got = [
+    $api::totalOwned([1, 2]), $api::totalBorrowed([3, 4]), $api::totalOptional([5]), $api::totalOptional(),
+    $api::totalNamed(['a' => 6]), $api::backoff(2), $api::maybeBackoff(1), $api::maybeBackoff(0),
+    $api::namedBackoff(),
+];
+if ($got !== [3, 7, 5, 0, 6, [10, 20], [10], null, ['a' => 1000]]) { var_export($got); exit(1); }
+try { $api::totalOwned([-1]); echo "negative accepted\n"; exit(1); } catch (Exception $e) {}
 echo "omitted keys passed\n";
 "#;
 

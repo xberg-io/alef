@@ -340,12 +340,16 @@ pub fn make_backend_vtable(comptime T: type, instance: *T) VTable {{
     return .{{ .process_image = Thunk.process_image }};
 }}
 
-pub fn register_backend(name: [*c]const u8, vtable: VTable, data: *anyopaque, out_error: ?*anyopaque) error{{Declined}}!i32 {{
+pub fn register_backend(name: [*c]const u8, vtable: VTable, data: *anyopaque, out_error: ?*?[*c]u8) i32 {{
     _ = name;
     _ = out_error;
     process = vtable.process_image;
     context = data;
     return 0;
+}}
+
+pub fn _free_string(ptr: [*c]u8) void {{
+    _ = ptr;
 }}
 
 pub fn unregister_backend(name: [*c]const u8) error{{Declined}}!void {{
