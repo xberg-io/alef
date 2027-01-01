@@ -4,7 +4,7 @@ let cached_name = self.cached_name.clone();
 let {{ param_name }} = {{ param_name }}.to_string();
 {% endfor %}
 
-// Use block_in_place if already in a tokio context; otherwise use block_on.
+// Use block_in_place if already in a tokio context; otherwise call PHP directly.
 if let Ok(handle) = tokio::runtime::Handle::try_current() {
     tokio::task::block_in_place(|| {
         handle.block_on(async {
@@ -36,7 +36,6 @@ if let Ok(handle) = tokio::runtime::Handle::try_current() {
         })
     })
 } else {
-    WORKER_RUNTIME.block_on(async {
         match inner_obj.try_call_method("{{ method_name }}", {{ args_expr }}) {
 {% if is_result_type %}
             Ok(val) => {
@@ -62,5 +61,4 @@ if let Ok(handle) = tokio::runtime::Handle::try_current() {
 {% endif %}
             Err(e) => Err({{ call_error_expr }}),
         }
-    })
 }

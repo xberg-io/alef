@@ -268,12 +268,14 @@ pub(in crate::backends::magnus::gen_bindings) fn gen_module_init(
             lines.push("    class.undef_default_alloc_func();".into());
             for variant in &enum_def.variants {
                 let name = crate::codegen::naming::pascal_to_snake(&variant.name);
+                let cfg = crate::codegen::cfg_variants::host_variant_cfg_of(enum_def, &variant.name, &core_import);
+                let cfg = crate::codegen::cfg_variants::cfg_prefix(cfg);
                 lines.push(format!(
-                    "    class.define_singleton_method(\"from_{name}\", function!({}::from_{name}, 1))?;",
+                    "    {cfg}class.define_singleton_method(\"from_{name}\", function!({}::from_{name}, 1))?;",
                     enum_def.name
                 ));
                 lines.push(format!(
-                    "    class.define_method(\"{name}\", method!({}::{name}, 0))?;",
+                    "    {cfg}class.define_method(\"{name}\", method!({}::{name}, 0))?;",
                     enum_def.name
                 ));
             }
@@ -295,7 +297,10 @@ pub(in crate::backends::magnus::gen_bindings) fn gen_module_init(
             },
         ));
         lines.push("    class.undef_default_alloc_func();".into());
-        for (ruby_name, function_name, arity) in &registrations {
+        for (cfg, ruby_name, function_name, arity) in &registrations {
+            if let Some(cfg) = cfg {
+                lines.push(format!("    #[cfg({cfg})]"));
+            }
             lines.push(crate::backends::magnus::template_env::render(
                 "module_class_singleton_method_register.rs.jinja",
                 crate::alef_context! {

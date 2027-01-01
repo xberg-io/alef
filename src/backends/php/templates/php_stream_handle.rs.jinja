@@ -50,7 +50,7 @@ impl {{ handle }} {
         if self.closed.load(std::sync::atomic::Ordering::Acquire) {
             return Ok(None);
         }
-        let next = WORKER_RUNTIME.block_on(stream.next());
+        let next = WORKER_RUNTIME.block_on(stream.next())?;
         let mut guard = self.stream.lock().unwrap_or_else(|e| e.into_inner());
         // `close()` may have run while the poll was in flight. Drop the local stream instead of
         // restoring it, so a closed handle stays closed and never resumes producing chunks.

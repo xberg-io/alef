@@ -81,8 +81,8 @@ pub fn enum_variant_declaration(
 ///
 /// A host-owned gate naming a feature is declared whatever this build configures: the wrapper
 /// forwards that feature, so `--features` reaches the variant and both conversions name it. The
-/// declaration is then a mirror of the core enum, and the binding-to-core conversion needs
-/// `ConversionConfig::declaration_keeps_gated_host_variants`. Any other host-owned gate is decided
+/// emitter declares it through `codegen::cfg_variants`, which hands the macro only the variants
+/// this build compiles. Any other host-owned gate is decided
 /// against `configured_features`. A foreign-owned variant defers to `enum_variant_declaration` with
 /// `None`, which keeps it unconditionally. ~keep
 #[must_use]
@@ -213,28 +213,6 @@ fn emit_cfg_gated_arm(
     Some(crate::alef_context! { arm => arm, cfg => cfg })
 }
 
-/// The `cfg` under which a binding enum declares a variant that the core crate lacks: a mirror enum
-/// keeps a host-owned gated variant in its declaration, while the variant's match arm and the core
-/// variant are compiled out with the feature. `None` when no host-owned variant is gated.
-pub(crate) fn gated_off_variant_cfg(enum_def: &EnumDef, is_host_enum: bool) -> Option<String> {
-    if !is_host_enum {
-        return None;
-    }
-    let cfgs: std::collections::BTreeSet<&str> = enum_def
-        .variants
-        .iter()
-        .filter_map(|variant| variant.cfg.as_deref())
-        .collect();
-    let mut cfgs = cfgs.into_iter();
-    let first = cfgs.next()?;
-    let rest: Vec<&str> = cfgs.collect();
-    Some(if rest.is_empty() {
-        format!("not({first})")
-    } else {
-        format!("not(all({first}, {}))", rest.join(", "))
-    })
-}
-
 /// Whether a generated `From<...>` match over `enum_def`'s variants needs a trailing
 /// `_ => Default::default()` catch-all to stay exhaustive under `-D warnings`.
 ///
@@ -344,18 +322,9 @@ pub fn gen_enum_from_binding_to_core_cfg(enum_def: &EnumDef, core_import: &str, 
     );
     let needs_catch_all = enum_conversion_needs_catch_all(has_unresolved_cfg_variants, is_host_enum, false);
 
-    // An existing catch-all already covers a gated-off variant. A backend whose declaration drops the
-    // variants its build lacks has nothing to cover. ~keep
-    let mirrors_host_variants =
-        config.declaration_drops_unreachable_foreign_variants || config.declaration_keeps_gated_host_variants;
-    let gated_off = (!needs_catch_all && mirrors_host_variants)
-        .then(|| gated_off_variant_cfg(enum_def, is_host_enum))
-        .flatten();
-
     crate::codegen::template_env::render(
         "conversions/enum_from_binding_to_core",
         crate::alef_context! {
-            gated_off => gated_off,
             binding_name => binding_name,
             core_path => core_path,
             arms => arms,

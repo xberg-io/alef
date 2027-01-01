@@ -8,6 +8,7 @@ pub(crate) mod borrow_shapes;
 pub mod builder;
 pub mod c_consumer;
 pub mod cfg;
+pub(crate) mod cfg_variants;
 pub(crate) mod checked_int;
 pub mod component;
 pub mod component_go;

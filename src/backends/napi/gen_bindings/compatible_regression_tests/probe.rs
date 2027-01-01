@@ -38,9 +38,9 @@ fn projected_item(item: syn::Item) -> Option<syn::Item> {
         }
         syn::Item::Impl(item)
             if item.trait_.as_ref().is_some_and(|(path, _)| {
-                path.segments
-                    .last()
-                    .is_some_and(|segment| matches!(segment.ident.to_string().as_str(), "From" | "TryFrom"))
+                path.segments.last().is_some_and(|segment| {
+                    matches!(segment.ident.to_string().as_str(), "From" | "TryFrom" | "Serialize")
+                })
             }) =>
         {
             Some(syn::Item::Impl(item))

@@ -5,7 +5,7 @@
         .stack_size(16 * 1024 * 1024)
         .spawn(move || {
             let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(move || -> Result<(), String> {
-{% if is_async %}                crate::alef_nif_runtime().block_on(async move {
+{% if is_async %}                crate::alef_nif_runtime()?.block_on(async move {
 {% if fallible %}                    owner.{{ ep_method }}({{ ep_params }}).await.map(drop).map_err(|e| e.to_string())
 {% else %}                    let _ = owner.{{ ep_method }}({{ ep_params }}).await;
                     Ok(())

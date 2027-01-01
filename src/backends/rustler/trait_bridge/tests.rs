@@ -43,7 +43,7 @@ fn visitor_context_helper_builds_pairs_as_a_vec_literal_not_init_then_push() {
     );
     assert!(
         output.code.contains(
-            r#"        (rustler::types::atom::Atom::from_str(env, "display_name").unwrap().to_term(env), ctx.display_name.encode(env)),"#
+            r#"        (rustler::types::atom::Atom::from_str(env, "display_name").map_or_else(|_| rustler::Encoder::encode("display_name", env), |atom| atom.to_term(env)), ctx.display_name.encode(env)),"#
         ),
         "each context field must render as a vec! element:\n{}",
         output.code

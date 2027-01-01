@@ -1119,7 +1119,7 @@ fn test_arc_vec_string_field_transparent() {
 }
 
 /// Regression: `Arc<Mutex<String>>` field — the `ArcMutex` CoreWrapper drives
-/// codegen to emit `.lock().unwrap().clone()` on the read path (core→binding) and
+/// codegen to emit `.lock().unwrap_or_else(std::sync::PoisonError::into_inner).clone()` on the read path (core→binding) and
 /// `Arc::new(Mutex::new(...))` on the write path (binding→core). Verifies the
 /// ArcMutex branch is wired end-to-end.
 #[test]
@@ -1129,8 +1129,8 @@ fn test_arc_mutex_string_field_transparent() {
     let typ = arc_field_type(field);
     let to_binding = gen_from_core_to_binding(&typ, "my_crate", &AHashSet::new());
     assert!(
-        to_binding.contains("val.state.lock().unwrap().clone().into()"),
-        "expected .lock().unwrap().clone().into() for Arc<Mutex<String>>, got: {to_binding}"
+        to_binding.contains("val.state.lock().unwrap_or_else(std::sync::PoisonError::into_inner).clone().into()"),
+        "expected .lock().unwrap_or_else(std::sync::PoisonError::into_inner).clone().into() for Arc<Mutex<String>>, got: {to_binding}"
     );
     let to_core = gen_from_binding_to_core(&typ, "my_crate");
     assert!(

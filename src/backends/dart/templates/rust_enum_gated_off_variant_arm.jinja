@@ -1,0 +1,2 @@
+            #[cfg(not({{ condition }}))]
+            {{ name }}::{{ vname }} { .. } => panic!("this build does not include the feature of {{ name }}.{{ vname }}"),

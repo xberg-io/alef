@@ -1,4 +1,4 @@
 let core_req = {{ call_str }};
-    alef_magnus_runtime().block_on(async { {{ core_call }}.await })
+    alef_magnus_runtime()?.block_on(async { {{ core_call }}.await })
         {{ map_expr }}
         .map_err(alef_magnus_err)

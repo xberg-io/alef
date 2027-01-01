@@ -8,7 +8,8 @@ where
     if tokio::runtime::Handle::try_current().is_ok() {
         let _ = tokio::task::spawn_blocking(send);
     } else {
-        let _ = alef_nif_runtime().spawn_blocking(send);
+        // Without a runtime the message is never sent, and the call's watchdog reports it. ~keep
+        let _ = alef_nif_runtime().map(|runtime| runtime.spawn_blocking(send));
     }
 }
 

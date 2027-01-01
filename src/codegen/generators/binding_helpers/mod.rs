@@ -20,9 +20,10 @@ pub(crate) use call_args::{
 pub use call_args::{
     core_bytes_from_owned, gen_call_args, gen_call_args_cfg, gen_call_args_no_promote, gen_call_args_vec,
     gen_call_args_with_let_bindings, gen_call_args_with_let_bindings_json_str,
-    gen_call_args_with_let_bindings_json_str_cast_vec, gen_call_args_with_let_bindings_json_str_vec,
-    gen_call_args_with_let_bindings_mutex, gen_call_args_with_let_bindings_mutex_json_str,
-    gen_call_args_with_let_bindings_mutex_no_promote, gen_call_args_with_let_bindings_no_promote,
+    gen_call_args_with_let_bindings_json_str_cast_vec, gen_call_args_with_let_bindings_json_str_no_promote,
+    gen_call_args_with_let_bindings_json_str_vec, gen_call_args_with_let_bindings_mutex,
+    gen_call_args_with_let_bindings_mutex_json_str, gen_call_args_with_let_bindings_mutex_no_promote,
+    gen_call_args_with_let_bindings_no_promote,
 };
 pub(crate) use error_conversion::resolve_err_conv;
 pub(in crate::codegen::generators) use let_bindings::{gen_named_let_bindings, gen_named_let_bindings_by_ref};

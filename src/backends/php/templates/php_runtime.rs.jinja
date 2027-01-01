@@ -17,7 +17,7 @@ impl AlefPhpRuntime {
     // stack overflow aborts the process instead of raising a catchable panic.
     const WORKER_RUNTIME_STACK_SIZE_BYTES: usize = 16 * 1024 * 1024;
 
-    fn get(&self) -> &'static tokio::runtime::Runtime {
+    fn get(&self) -> PhpResult<&'static tokio::runtime::Runtime> {
         use std::sync::atomic::Ordering;
 
         struct Abandon<'a>(&'a std::sync::atomic::AtomicU32);
@@ -32,7 +32,7 @@ impl AlefPhpRuntime {
             // SAFETY: a published runtime is leaked, never freed.
             if let Some((owner, runtime)) = unsafe { self.published.load(Ordering::Acquire).as_ref() } {
                 if *owner == process {
-                    return runtime;
+                    return Ok(runtime);
                 }
             }
             let builder = self.building.load(Ordering::Acquire);
@@ -43,17 +43,20 @@ impl AlefPhpRuntime {
                     .is_ok()
             {
                 let abandon = Abandon(&self.building);
-                let built = Box::leak(Box::new((
-                    process,
-                    tokio::runtime::Builder::new_multi_thread()
-                        .enable_all()
-                        .thread_stack_size(Self::WORKER_RUNTIME_STACK_SIZE_BYTES)
-                        .build()
-                        .expect("Failed to create Tokio runtime"),
-                )));
+                // A failed build drops `abandon`, so a later call tries again. ~keep
+                let runtime = tokio::runtime::Builder::new_multi_thread()
+                    .enable_all()
+                    .thread_stack_size(Self::WORKER_RUNTIME_STACK_SIZE_BYTES)
+                    .build()
+                    .map_err(|error| {
+                        ext_php_rs::exception::PhpException::from_message(format!(
+                            "failed to create the Tokio runtime: {error}"
+                        ))
+                    })?;
+                let built = Box::leak(Box::new((process, runtime)));
                 std::mem::forget(abandon);
                 self.published.store(built, Ordering::Release);
-                return &built.1;
+                return Ok(&built.1);
             }
             std::thread::yield_now();
         }
@@ -61,8 +64,10 @@ impl AlefPhpRuntime {
 
     /// Poll `future` on the calling thread but on a stack of its own, so it need not be `Send`.
     /// The future must not call into PHP: the engine rejects calls made from another stack.
-    fn block_on<F: std::future::Future>(&self, future: F) -> F::Output {
-        let runtime = self.get();
-        stacker::grow(Self::WORKER_RUNTIME_STACK_SIZE_BYTES, || runtime.block_on(future))
+    fn block_on<F: std::future::Future>(&self, future: F) -> PhpResult<F::Output> {
+        let runtime = self.get()?;
+        Ok(stacker::grow(Self::WORKER_RUNTIME_STACK_SIZE_BYTES, || {
+            runtime.block_on(future)
+        }))
     }
 }

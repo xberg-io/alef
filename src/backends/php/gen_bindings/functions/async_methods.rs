@@ -61,6 +61,7 @@ pub(crate) fn gen_async_function_as_static_method(
         return_annotation = override_bytes_return_type(&return_annotation);
     }
 
+    let (body, return_annotation) = fallible_on_runtime(body, return_annotation);
     let (body, return_annotation) = guard_panics(
         body,
         return_annotation,
@@ -97,6 +98,18 @@ pub(crate) fn gen_async_function_as_static_method(
         ));
     }
     out
+}
+
+/// Starting the shared runtime can fail, so a body that blocks on it throws even when the core call
+/// cannot fail.
+fn fallible_on_runtime(body: String, annotation: String) -> (String, String) {
+    if annotation.starts_with("PhpResult<") || !body.contains("WORKER_RUNTIME.block_on(") {
+        return (body, annotation);
+    }
+    (
+        format!("Ok({{\n        {body}\n    }})"),
+        format!("PhpResult<{annotation}>"),
+    )
 }
 
 /// Whether decoding an argument of `func` can fail, so that an infallible function returns a result.
@@ -253,7 +266,7 @@ pub(crate) fn gen_async_instance_method(
         let inner_clone = "let inner = self.inner.clone();\n    ";
         let needs_lock = mutex_types.contains(type_name);
         let inner_name = if needs_lock {
-            "self.inner.lock().unwrap()"
+            "self.inner.lock().unwrap_or_else(std::sync::PoisonError::into_inner)"
         } else {
             "inner"
         };
@@ -302,7 +315,10 @@ pub(crate) fn gen_async_instance_method(
         let call_args = gen_php_call_args_with_let_bindings(&method.params, opaque_types, enum_names, mutex_types);
         let needs_lock = mutex_types.contains(type_name);
         let (let_bindings, core_call) = if needs_lock {
-            let core_call = format!("self.inner.lock().unwrap().{}({})", method.name, call_args);
+            let core_call = format!(
+                "self.inner.lock().unwrap_or_else(std::sync::PoisonError::into_inner).{}({})",
+                method.name, call_args
+            );
             (named_let_bindings, core_call)
         } else {
             let inner_prefix = "let inner = self.inner.clone();\n    ".to_string();
@@ -370,6 +386,7 @@ pub(crate) fn gen_async_instance_method(
         )
     };
 
+    let (body, return_annotation) = fallible_on_runtime(body, return_annotation);
     let (body, return_annotation) = guard_panics(
         body,
         return_annotation,

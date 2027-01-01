@@ -2096,7 +2096,7 @@ fn async_nifs_share_one_process_wide_runtime() {
     assert!(
         lib_rs
             .content
-            .contains("fn alef_nif_runtime() -> &'static tokio::runtime::Runtime"),
+            .contains("fn alef_nif_runtime() -> std::result::Result<&'static tokio::runtime::Runtime, String>"),
         "an async NIF must use the shared runtime helper"
     );
     assert_eq!(
@@ -2166,7 +2166,7 @@ fn streaming_adapter_emits_the_shared_nif_runtime() {
     assert!(
         lib_rs
             .content
-            .contains("fn alef_nif_runtime() -> &'static tokio::runtime::Runtime"),
+            .contains("fn alef_nif_runtime() -> std::result::Result<&'static tokio::runtime::Runtime, String>"),
         "a streaming adapter must emit the shared runtime helper even with no async IR method:\n{}",
         lib_rs.content
     );

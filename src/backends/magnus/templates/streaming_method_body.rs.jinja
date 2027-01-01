@@ -6,7 +6,7 @@
         use magnus::value::ReprValue;
         let inner = self.inner.clone();
         let core_req: {{ request_core }} = req.into();
-        let runtime = alef_magnus_runtime();
+        let runtime = alef_magnus_runtime()?;
         // The stream is established by a network call; run it detached so the Ruby thread
         // keeps the GVL while it waits.
         let stream = {

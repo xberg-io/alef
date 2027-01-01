@@ -55,6 +55,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   Java and Kotlin bindings, and C callers still see writes through the handle. Change the core signature to take the
   value by move and return it, or exclude the item (`[crates.<language>] exclude_functions`,
   `[crates.exclude] methods`) (#1465, #1474).
+- **Breaking** (Node, Python, Ruby, Elixir, PHP, R and WASM): a variant behind a feature the binding is built
+  without is no longer declared, so the host cannot name it (`Mode.Turbo` does not exist) and passing its value
+  raises the host's invalid-value error. It used to be declared and panic when converted (#1444). Dart and Swift
+  still declare the variant and fail at run time when given it: Dart panics, which flutter_rust_bridge raises as
+  a Dart exception, and Swift can still panic while decoding a JSON argument that names it.
+- **Breaking** (Ruby): a method or free function raises `ArgumentError` for `nil` in a required parameter that follows
+  an optional one, instead of aborting the call with a panic (#1444).
+- **Breaking** (generated Rust): the async runtime helpers of the Node, PHP, Ruby and Elixir bindings return a
+  `Result`, and the Node wrapper of an untagged data enum has a second field. Regenerate any hand-written code that
+  calls or builds them together with the bindings (#1444).
 - The TypeScript e2e global setup keeps a preset `MOCK_SERVER_URL` when `SUT_URL` names another server (#1442).
 - Node: the unused second `service.ts` under `packages/node` is no longer written (#1432).
 - Ruby, Elixir and R: without `[crates.output]` or `[workspace.output_template]`, the sources are written into the
@@ -149,6 +159,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `compile_error!`, and in the Swift bindings, which pass it as JSON text (#1469, #1475).
 - Maps of structs or enums, and `AHashMap`s, compile as parameters in the Node, PHP, Elixir, Dart, wasm, JNI, Swift
   and C bindings (#1464).
+- Node: the Tokio runtime is installed through an exported constant, `ALEF_ASYNC_RUNTIME`, instead of
+  `#[napi(module_exports)]`, which napi allows once per addon (#1444).
+- Node: an untagged data enum whose core value fails to serialize reports the error when the wrapper is
+  serialized or converted back, not only when it is returned to JavaScript (#1444).
+- Node: a defaultable DTO parameter that follows an optional one compiles.
+- Dart: the wrapper crate compiles without the feature of a feature-gated enum variant; such an enum is now
+  converted field by field instead of transmuted (#1444).
+- Dart: functions and opaque methods compile when they take an enum or struct, or a list of one, by value, as
+  `&T` or `&mut T`, or as any of these in an `Option`.
+- Node: a crate with both a plugin bridge and a visitor bridge no longer imports the same names twice (#1501).
+- Elixir: a unit enum can be a map key, a visitor bridge compiles on a function that cannot fail, and an options
+  type without serde is read through its generated mirror.
+- PHP: a service handler is looked up by a token of its own on the thread that registered it, so a handler bridge on
+  another ZTS thread, or kept past its service call, fails instead of calling another handler (#1491).
+- Node, PHP, Ruby and Elixir: a failed async runtime start, a poisoned handle lock, an unserializable value and a
+  missing required argument reach the host as its error, or are recovered from, instead of a panic. Ruby methods with
+  such an argument did not compile (#1444).
 - Node: generation fails, naming the item, for a method of an opaque type that takes a DTO or a list of DTOs by `&mut`.
   Node and Python: the same for a free function, and Python for an opaque method, that takes a list of DTOs or an
   optional DTO by `&mut`. The generated binding did not compile.

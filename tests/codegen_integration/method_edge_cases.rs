@@ -295,7 +295,7 @@ fn test_gen_method_with_mutex_opaque_type() {
 
     assert!(result.contains("pub fn get_count"), "should have method name");
     assert!(
-        result.contains("lock().unwrap()"),
+        result.contains("lock().unwrap_or_else(std::sync::PoisonError::into_inner)"),
         "mutex types acquire lock before calling method"
     );
 }

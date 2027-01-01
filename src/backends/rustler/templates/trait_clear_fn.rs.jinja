@@ -1,7 +1,7 @@
 #[rustler::nif{% if calls_host %}(schedule = "DirtyIo"){% endif %}]
 pub fn {{ clear_fn }}(env: rustler::Env<'_>) -> rustler::Atom {
     match {{ host_path }}() {
-        Ok(_) => rustler::types::atom::Atom::from_str(env, "ok").unwrap(),
-        Err(_) => rustler::types::atom::Atom::from_str(env, "error").unwrap(),
+        Ok(_) => rustler::types::atom::ok(),
+        Err(_) => rustler::types::atom::error(),
     }
 }

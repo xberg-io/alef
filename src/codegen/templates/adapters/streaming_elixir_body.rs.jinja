@@ -25,9 +25,10 @@ pub fn {{ start_fn }}(
     {{ bindings_block }}let inner = resource.inner.read().unwrap_or_else(|e| e.into_inner()).clone();
     // Built and driven on a blocking-pool thread, so the opening future need not be `Send`. The
     // error is converted there too: a task's output must be `Send`. ~keep
-    let stream = alef_nif_runtime()
-        .block_on(alef_nif_runtime().spawn_blocking(move || {
-            alef_nif_runtime().block_on(async move { {{ core_call }}.await.map_err(alef_nif_err) })
+    let alef_runtime = alef_nif_runtime()?;
+    let stream = alef_runtime
+        .block_on(alef_runtime.spawn_blocking(move || {
+            alef_runtime.block_on(async move { {{ core_call }}.await.map_err(alef_nif_err) })
         }))
         .map_err(|e| e.to_string())??;
     let handle = {{ handle_struct }} {
@@ -46,6 +47,7 @@ pub fn {{ next_fn }}(
 ) -> std::result::Result<Option<String>, AlefNifError> {
     use futures_util::StreamExt;
     let mut guard = handle.stream.lock().map_err(|e| e.to_string())?;
+    let alef_runtime = alef_nif_runtime()?;
     // The poll runs on a runtime worker, so the task owns the stream until it hands it back. ~keep
     let mut stream = match std::mem::replace(&mut *guard, Ok(None)) {
         Ok(Some(stream)) => stream,
@@ -57,7 +59,7 @@ pub fn {{ next_fn }}(
     };
     // Chunks and errors are converted inside the task: a `Send` stream may yield values that are
     // not, and a task's output must be `Send`. ~keep
-    let polled = alef_nif_runtime().block_on(alef_nif_runtime().spawn(async move {
+    let polled = alef_runtime.block_on(alef_runtime.spawn(async move {
         let item = stream.next().await.map(|item| match item {
             Ok(chunk) => Ok(serde_json::to_string(&chunk).map_err(|e| e.to_string())),
             Err(e) => Err((e.to_string(), alef_nif_err(e))),

@@ -335,7 +335,7 @@ pub(super) fn types_needing_self_delegation_reverse_impl(
                 continue;
             }
             let is_ref_mut_receiver = matches!(method.receiver.as_ref(), Some(ReceiverKind::RefMut));
-            // Mirrors gen_method: this path calls `self.inner.lock().unwrap().{method}(..)`
+            // Mirrors gen_method: this path calls `self.inner.lock().unwrap_or_else(std::sync::PoisonError::into_inner).{method}(..)`
             // directly on the core value held by the opaque wrapper — no `From` impl needed.
             if is_opaque_type && has_mut_methods && !is_ref_mut_receiver {
                 continue;

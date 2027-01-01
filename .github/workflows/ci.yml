@@ -492,6 +492,10 @@ jobs:
         run: >-
           mise run test:run -- --test newtype_params_native --test map_params_native --
           --ignored --skip php --test-threads=1 --nocapture
+      - name: Generated Node, Ruby and Elixir bindings report errors instead of panicking
+        if: runner.os == 'Linux'
+        timeout-minutes: 30
+        run: mise run test:run -- --test host_errors_native -- --ignored --skip php --test-threads=1 --nocapture
       - name: Verify emitted Swift callback policy
         if: runner.os == 'macOS'
         timeout-minutes: 10
@@ -621,6 +625,8 @@ jobs:
           --ignored php --test-threads=1 --nocapture
       - name: Transparent strings in free functions compile in the PHP binding
         run: mise run test:run -- --test php_transparent_string_native -- --ignored --nocapture
+      - name: A generated PHP binding throws instead of panicking
+        run: mise run test:run -- --test host_errors_native -- --ignored php --test-threads=1 --nocapture
       - name: Generated PHP service API, built with cargo and phpize
         run: >-
           mise run test:run -- --test service_api_native --

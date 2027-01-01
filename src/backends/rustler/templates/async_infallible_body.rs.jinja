@@ -1,4 +1,5 @@
-{{ preamble }}match alef_nif_runtime().block_on(alef_nif_runtime().spawn_blocking(move || alef_nif_runtime().block_on(async move {
+{{ preamble }}let alef_runtime = alef_nif_runtime()?;
+match alef_runtime.block_on(alef_runtime.spawn_blocking(move || alef_runtime.block_on(async move {
     let result = {{ core_call }}.await;
     Ok::<_, AlefNifError>({{ result_wrap }})
 }))) {

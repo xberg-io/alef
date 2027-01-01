@@ -483,6 +483,15 @@ pub fn gen_call_args_with_let_bindings_json_str(params: &[ParamDef], opaque_type
     gen_call_args_with_let_bindings_json_str_vec(params, opaque_types).join(", ")
 }
 
+/// [`gen_call_args_with_let_bindings_json_str`] without optional-parameter promotion, for a caller
+/// that has already unwrapped the promoted parameters.
+pub fn gen_call_args_with_let_bindings_json_str_no_promote(
+    params: &[ParamDef],
+    opaque_types: &AHashSet<String>,
+) -> String {
+    gen_call_args_with_let_bindings_inner(params, opaque_types, true, false, false, false).join(", ")
+}
+
 /// Per-parameter form of [`gen_call_args_with_let_bindings_json_str`]. Use this when each
 /// expression must be paired with its source param (e.g. struct-literal field inits) so there is no
 /// need to re-split a comma-joined string.
@@ -710,7 +719,7 @@ fn gen_call_args_with_let_bindings_inner(
 /// Like `gen_call_args_with_let_bindings` but additionally handles opaque Named params that are
 /// mutex-wrapped and passed as `&mut` (i.e. `is_ref=true && is_mut=true`).
 ///
-/// For such params the call argument must be `&mut *{name}.inner.lock().unwrap()` rather than
+/// For such params the call argument must be `&mut *{name}.inner.lock().unwrap_or_else(std::sync::PoisonError::into_inner)` rather than
 /// the plain `&{name}.inner` emitted by the base function.
 pub fn gen_call_args_with_let_bindings_mutex(
     params: &[ParamDef],
@@ -805,7 +814,10 @@ fn gen_call_args_with_let_bindings_mutex_inner(
             && !p.optional
         {
             let old_expr = format!("&{}.inner", p.name);
-            let new_expr = format!("&mut *{}.inner.lock().unwrap()", p.name);
+            let new_expr = format!(
+                "&mut *{}.inner.lock().unwrap_or_else(std::sync::PoisonError::into_inner)",
+                p.name
+            );
             patched = patched.replace(&old_expr, &new_expr);
         }
     }

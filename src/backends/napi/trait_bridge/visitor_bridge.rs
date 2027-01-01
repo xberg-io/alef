@@ -128,7 +128,7 @@ fn accessor_support(spec: &crate::codegen::visitor_accessor::VisitorAccessorSpec
     let accessor_lines = format!(
         r#"    let __alef_accessor_id = ctx as *const {core_type} as usize;
     obj.define_properties(&[napi::bindgen_prelude::Property::new()
-        .with_utf8_name("{method}").unwrap()
+        .with_utf8_name("{method}")?
         .with_getter_closure(move |_env, _this| -> napi::Result<std::collections::HashMap<String, String>> {{
             Ok({scope}.with(|scope| scope.read(__alef_accessor_id)).unwrap_or_default())
         }})])?;"#

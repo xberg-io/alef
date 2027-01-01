@@ -2,7 +2,8 @@
    directly; Ruby registers them via define_singleton_method under the snake_case name. #}
 impl {{ enum_name }} {
 {% for ctor in constructors %}
-    pub fn {{ ctor.rust_fn_name }}({{ ctor.params }}) -> Self {
+{% if ctor.cfg %}    #[cfg({{ ctor.cfg }})]
+{% endif %}    pub fn {{ ctor.rust_fn_name }}({{ ctor.params }}) -> Self {
         Self::{{ ctor.variant_name }} { {{ ctor.field_inits }} }
     }
 {% endfor %}

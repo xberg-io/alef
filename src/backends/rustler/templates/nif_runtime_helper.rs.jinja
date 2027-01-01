@@ -5,14 +5,17 @@
 /// overflowing the ~2 MB default and aborting the process with SIGBUS. NIFs therefore build and drive
 /// their futures on its blocking pool: `block_on` alone polls on the calling BEAM scheduler's small
 /// stack, and `spawn` would reject a core future that is not `Send`. ~keep
-fn alef_nif_runtime() -> &'static tokio::runtime::Runtime {
+fn alef_nif_runtime() -> std::result::Result<&'static tokio::runtime::Runtime, String> {
     static RUNTIME: std::sync::OnceLock<tokio::runtime::Runtime> = std::sync::OnceLock::new();
-    RUNTIME.get_or_init(|| {
-        const NIF_RUNTIME_STACK_SIZE_BYTES: usize = 16 * 1024 * 1024;
-        tokio::runtime::Builder::new_multi_thread()
-            .enable_all()
-            .thread_stack_size(NIF_RUNTIME_STACK_SIZE_BYTES)
-            .build()
-            .expect("failed to build the shared NIF runtime")
-    })
+    if let Some(runtime) = RUNTIME.get() {
+        return Ok(runtime);
+    }
+    const NIF_RUNTIME_STACK_SIZE_BYTES: usize = 16 * 1024 * 1024;
+    let runtime = tokio::runtime::Builder::new_multi_thread()
+        .enable_all()
+        .thread_stack_size(NIF_RUNTIME_STACK_SIZE_BYTES)
+        .build()
+        .map_err(|error| format!("failed to build the shared NIF runtime: {error}"))?;
+    // A concurrent first call may have published its own; this one is then dropped, outside a runtime. ~keep
+    Ok(RUNTIME.get_or_init(|| runtime))
 }

@@ -229,7 +229,7 @@ pub(in crate::backends::napi::gen_bindings) fn gen_opaque_instance_method(
     let locked_inner = if throws_when_busy {
         "alef_lock_now(&self.inner)?"
     } else {
-        "self.inner.lock().unwrap()"
+        "self.inner.lock().unwrap_or_else(std::sync::PoisonError::into_inner)"
     };
 
     let async_result = apply_return_newtype_unwrap("result", &method.return_newtype_wrapper);
@@ -558,6 +558,9 @@ fn blocking_worker_lock(body: &str) -> String {
     static TRY_LOCK_EACH: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| {
         regex::Regex::new(r"alef_lock_each_with\s*\(\s*(\w+)\s*,\s*alef_lock_now\s*\)\s*\?").expect("static regex")
     });
-    let body = TRY_LOCK.replace_all(body, "self.inner.lock().unwrap()");
+    let body = TRY_LOCK.replace_all(
+        body,
+        "self.inner.lock().unwrap_or_else(std::sync::PoisonError::into_inner)",
+    );
     TRY_LOCK_EACH.replace_all(&body, "alef_lock_each($1)").into_owned()
 }

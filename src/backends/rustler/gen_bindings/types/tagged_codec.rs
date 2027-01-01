@@ -3,6 +3,7 @@
 //! `%{"mode" => "auto"}`, which neither derive can read.
 
 use super::{field_type_for_rustler, variant_wire_name};
+use crate::codegen::cfg_variants::{cfg_prefix, host_variant_cfg};
 use crate::codegen::naming::{internal_rust_identifier, wire_field_name};
 use crate::core::ir::{EnumDef, EnumVariant, FieldDef, TypeRef};
 use heck::ToSnakeCase;
@@ -12,12 +13,19 @@ pub(super) fn uses_tagged_codec(enum_def: &EnumDef) -> bool {
     enum_def.serde_tag.is_some() && enum_def.serde_content.is_none() && !enum_def.serde_untagged
 }
 
-pub(super) fn gen_tagged_codec(enum_def: &EnumDef, variants: &[&EnumVariant]) -> String {
+pub(super) fn gen_tagged_codec(enum_def: &EnumDef, variants: &[&EnumVariant], is_host_enum: bool) -> String {
     let name = &enum_def.name;
     let tag = enum_def.serde_tag.as_deref().unwrap_or_default();
-    let encode_arms: String = variants.iter().map(|variant| encode_arm(variant)).collect();
+    let gate = |variant: &EnumVariant| cfg_prefix(host_variant_cfg(variant, is_host_enum));
+    let encode_arms: String = variants
+        .iter()
+        .map(|variant| format!("{}{}", gate(variant), encode_arm(variant)))
+        .collect();
     let tag_arms = tag_arms(variants, enum_def);
-    let decode_arms: String = variants.iter().map(|variant| decode_arm(variant, enum_def)).collect();
+    let decode_arms: String = variants
+        .iter()
+        .map(|variant| format!("{}{}", gate(variant), decode_arm(variant, enum_def)))
+        .collect();
     let json_helper = if variants.iter().any(|variant| variant.fields.iter().any(is_json_field)) {
         format!("{JSON_VALUE_HELPER}{JSON_TEXT_HELPER}")
     } else {
@@ -28,8 +36,8 @@ pub(super) fn gen_tagged_codec(enum_def: &EnumDef, variants: &[&EnumVariant]) ->
 impl ::rustler::Encoder for {name} {{
     fn encode<'a>(&self, env: ::rustler::Env<'a>) -> ::rustler::Term<'a> {{
         let atom = |name: &str| {{
-            let atom = ::rustler::types::atom::Atom::from_str(env, name).expect(\"variant atom\");
-            ::rustler::Encoder::encode(&atom, env)
+            ::rustler::types::atom::Atom::from_str(env, name)
+                .map_or_else(|_| ::rustler::Encoder::encode(name, env), |atom| atom.to_term(env))
         }};
         match self {{
 {encode_arms}        }}
@@ -88,20 +96,23 @@ fn encode_arm(variant: &EnumVariant) -> String {
         .enumerate()
         .map(|(index, field)| format!("{}: field_{index}", internal_rust_identifier(&field.name)))
         .collect();
+    // `map_put` refuses only a term that is not a map, and `payload` starts as one.
     let puts: String = variant
         .fields
         .iter()
         .enumerate()
         .map(|(index, field)| {
             format!(
-                "\n                    .map_put(atom(\"{}\"), ::rustler::Encoder::encode(field_{index}, env))\
-                 \n                    .expect(\"map_put\")",
+                "                let payload = payload\n                    \
+                 .map_put(atom(\"{}\"), ::rustler::Encoder::encode(field_{index}, env))\n                    \
+                 .unwrap_or(payload);\n",
                 atom_name(field)
             )
         })
         .collect();
     format!(
-        "            Self::{rust} {{ {} }} => {{\n                let payload = ::rustler::Term::map_new(env){puts};\n                \
+        "            Self::{rust} {{ {} }} => {{\n                let payload = ::rustler::Term::map_new(env);\n\
+         {puts}                \
          ::rustler::Encoder::encode(&(atom(\"{atom}\"), payload), env)\n            }}\n",
         bindings.join(", ")
     )
