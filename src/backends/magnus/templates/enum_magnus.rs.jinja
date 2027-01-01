@@ -94,13 +94,7 @@ impl magnus::TryConvert for {{ enum_name }} {
         let json_str: String = if let Ok(s) = <String as magnus::TryConvert>::try_convert(val) {
             s
         } else {
-{%- if has_write_only %}
-            // A variant object's `to_json` omits what core never writes; input still carries it. ~keep
-            let reader = if val.respond_to("alef_input_json", true)? { "alef_input_json" } else { "to_json" };
-            val.funcall::<_, _, String>(reader, ()).map_err(|e| {
-{%- else %}
-            val.funcall::<_, _, String>("to_json", ()).map_err(|e| {
-{%- endif %}
+            alef_input_json(val).map_err(|e| {
                 magnus::Error::new(unsafe { Ruby::get_unchecked() }.exception_type_error(),
                     format!("no implicit conversion into {{ enum_name }}: {}", e))
             })?

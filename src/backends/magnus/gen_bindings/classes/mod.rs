@@ -221,19 +221,22 @@ fn build_method_preamble(
 /// The binding adds `default` only where core's own input may omit the field, or core ignores it:
 /// a required write-only field stays required. A field with a timeout default already has its one
 /// `default`, and serde refuses a second. ~keep
-fn unwritten_field_attribute(typ: &TypeDef, field: &FieldDef) -> Option<&'static str> {
+fn unwritten_field_attribute(typ: &TypeDef, field: &FieldDef) -> Option<String> {
     let write_only = typ.serde_deserialization.write_only_fields.contains(&field.name);
     if !field.serde_skip && !write_only {
         return None;
     }
+    let skip = if write_only {
+        "skip_serializing_if = \"alef_unwritten\""
+    } else {
+        "skip_serializing"
+    };
     let omittable = field.serde_skip || field.default.as_deref() == Some("/* serde(default) */");
-    Some(
-        if omittable && !typ.has_default && !super::field_wants_default_timeout(field) {
-            "skip_serializing, default"
-        } else {
-            "skip_serializing"
-        },
-    )
+    if omittable && !typ.has_default && !super::field_wants_default_timeout(field) {
+        Some(format!("{skip}, default"))
+    } else {
+        Some(skip.to_string())
+    }
 }
 
 /// Whether a DTO class gets a `to_json` of its own. Without one, a DTO held by a `Data` variant

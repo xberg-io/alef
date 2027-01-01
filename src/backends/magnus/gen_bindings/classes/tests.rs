@@ -698,7 +698,7 @@ fn should_not_serialize_a_write_only_field_nor_default_a_required_one() {
     );
 
     assert!(
-        code.contains("#[serde(skip_serializing)]\n    secret: String"),
+        code.contains("#[serde(skip_serializing_if = \"alef_unwritten\")]\n    secret: String"),
         "{code}"
     );
 }

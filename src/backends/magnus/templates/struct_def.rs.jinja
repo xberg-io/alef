@@ -55,7 +55,7 @@
         let json_str: String = if let Ok(s) = <String as magnus::TryConvert>::try_convert(val) {
             s
         } else {
-            val.funcall::<_, _, String>("to_json", ()).map_err(|e| {
+            alef_input_json(val).map_err(|e| {
                 magnus::Error::new(unsafe { magnus::Ruby::get_unchecked() }.exception_type_error(),
                     format!("no implicit conversion into {{ struct_name }}: {}", e))
             })?

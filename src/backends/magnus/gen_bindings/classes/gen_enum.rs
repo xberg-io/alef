@@ -211,7 +211,6 @@ pub fn gen_enum_with_module(
             default_variant => default_variant,
             first_variant_default => &first_variant_default,
             has_sensitive => has_sensitive,
-            has_write_only => !enum_def.serde_variant_write_only_fields.is_empty(),
         },
     );
     rendered.push_str(&crate::codegen::generators::gen_redacted_enum_debug_impl(enum_def));
@@ -288,10 +287,17 @@ fn enum_field_context(
     // read without gets a `default`. ~keep
     let write_only = is_write_only_variant_field(definition, variant, field);
     let omittable = field.serde_skip || field.default.as_deref() == Some("/* serde(default) */");
-    let serde_skip = (field.serde_skip || write_only).then_some(if omittable {
-        "skip_serializing, default"
-    } else {
-        "skip_serializing"
+    let serde_skip = (field.serde_skip || write_only).then(|| {
+        let skip = if write_only {
+            "skip_serializing_if = \"alef_unwritten\""
+        } else {
+            "skip_serializing"
+        };
+        if omittable {
+            format!("{skip}, default")
+        } else {
+            skip.to_string()
+        }
     });
     crate::alef_context! {
         serde_skip => serde_skip,

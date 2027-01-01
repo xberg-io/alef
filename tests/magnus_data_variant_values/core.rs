@@ -94,6 +94,7 @@ pub fn secrets_of(key: Key) -> String {
     match key {
         Key::Resumed(session) => session.nonce,
         Key::Fresh(login) => login.secret,
+        Key::Signed { proof, pin, .. } => format!("{proof}/{pin}"),
         _ => "holds no secret".to_string(),
     }
 }
@@ -115,6 +116,15 @@ pub fn signature_of(key: Key) -> String {
         Key::Signed { cache, proof, pin, .. } => format!("{cache}/{proof}/{pin}"),
         _ => "unsigned".to_string(),
     }
+}
+
+#[derive(Clone, serde::Serialize, serde::Deserialize)]
+pub struct Chain {
+    pub ring: Ring,
+}
+
+pub fn chain_secrets(chain: Chain) -> String {
+    chain.ring.keys.into_iter().map(secrets_of).collect::<Vec<_>>().join(",")
 }
 
 pub fn describe_body(body: Body) -> String {

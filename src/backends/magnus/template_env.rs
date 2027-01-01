@@ -9,6 +9,7 @@ static TEMPLATES: &[(&str, &str)] = &[
         "instance_method.rs.jinja",
         include_str!("templates/instance_method.rs.jinja"),
     ),
+    ("input_json.rs.jinja", include_str!("templates/input_json.rs.jinja")),
     (
         "options_field_extract.rs.jinja",
         include_str!("templates/options_field_extract.rs.jinja"),

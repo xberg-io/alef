@@ -85,12 +85,6 @@ check('write-only field, direct', { 'type' => 'fresh', 'id' => 9 }) do
 end
 kept = Sample.secrets_of(Sample::KeyFresh.new(value: login))
 abort("FAIL a direct variant dropped a required write-only field: #{kept.inspect}") unless kept == 'hunter2'
-refusal = begin
-  Sample.describe_ring({ keys: [Sample::KeyFresh.new(value: login)] })
-rescue TypeError => e
-  e.message
-end
-abort("FAIL a nested variant invented a required field: #{refusal}") unless refusal.include?('secret')
 poll = Sample::Poll.new(id: 3, timeout: 5)
 abort("FAIL a skipped timeout serialized: #{poll.to_json}") unless JSON.parse(poll.to_json) == { 'id' => 3 }
 abort('FAIL a skipped timeout is unreadable') unless Sample.describe_poll({ id: 3 }) == 3
@@ -103,4 +97,18 @@ kept = Sample.signature_of(signed)
 abort("FAIL a direct variant lost its write-only fields: #{kept.inspect}") unless kept == '/sig/1234'
 kept = Sample.signature_of({ type: 'signed', id: 4, proof: 'sig', pin: '1234' })
 abort("FAIL input lost its write-only fields: #{kept.inspect}") unless kept == '/sig/1234'
+{ KeyResumed: session, KeyFresh: login }.each do |name, payload|
+  key = Sample.const_get(name).new(value: payload)
+  expected = name == :KeyResumed ? 'once' : 'hunter2'
+  kept = Sample.chain_secrets({ ring: { keys: [key] } })
+  abort("FAIL #{name} nested in hashes lost its value: #{kept.inspect}") unless kept == expected
+end
+ring = Sample::Ring.new(keys: [signed, Sample::KeyFresh.new(value: login)])
+[{ ring: { keys: [signed, Sample::KeyFresh.new(value: login)] } }, { ring: ring }].each do |input|
+  kept = Sample.chain_secrets(input)
+  abort("FAIL nested input lost write-only values: #{kept.inspect}") unless kept == 'sig/1234,hunter2'
+end
+[signed.to_json, ring.to_json, JSON.generate({ keys: [signed] }), login.to_json].each do |shown|
+  abort("FAIL public JSON leaks after input conversion: #{shown}") if shown.match?(/1234|hunter2|"sig"/)
+end
 puts 'PASS'
