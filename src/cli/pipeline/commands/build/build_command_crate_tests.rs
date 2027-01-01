@@ -1,4 +1,5 @@
 //! The default build command of each `cargo`-built binding, run against a real workspace.
+#![cfg(unix)]
 
 use super::build_command::build_command_for;
 use crate::core::backend::{BuildConfig, BuildDependency};
@@ -6,7 +7,6 @@ use crate::core::config::Language;
 
 /// `alef build` compiles each binding crate where the scaffold writes it, under the name the
 /// scaffold gives it, also when the consumer's workspace excludes it (alef #1498). ~keep
-#[cfg(unix)]
 #[test]
 fn default_binding_crates_build_outside_the_consumer_workspace() {
     let _cargo = crate::test_support::RealCargoGuard::acquire();
