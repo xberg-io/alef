@@ -304,3 +304,46 @@ fn optional_json_field_is_a_plain_constructor_param_and_reachable_via_getter() {
         "Optional(Json) field must still get a getter stub:\n{content}"
     );
 }
+
+/// A DTO of plain scalar fields has no constructor that needs JSON, but the generated e2e suite
+/// and snippets still build it with `from_json`, so the extension and the stub both offer it.
+#[test]
+fn a_scalar_only_serde_struct_offers_from_json() {
+    let api = ApiSurface {
+        crate_name: "test-lib".to_string(),
+        version: "0.1.0".to_string(),
+        types: vec![TypeDef {
+            name: "Record".to_string(),
+            rust_path: "test_lib::Record".to_string(),
+            fields: vec![make_field("content", TypeRef::String, false)],
+            is_clone: true,
+            has_serde: true,
+            ..Default::default()
+        }],
+        ..Default::default()
+    };
+    let root = tempfile::tempdir().expect("tempdir");
+    let output_dir = root.path().join("crates/test-lib-php/src");
+    std::fs::create_dir_all(&output_dir).expect("create output dir");
+    std::fs::write(
+        root.path().join("crates/test-lib-php/Cargo.toml"),
+        "[dependencies]\nserde = { version = \"1\", features = [\"derive\"] }\nserde_json = \"1\"\n",
+    )
+    .expect("write Cargo.toml");
+    let config = make_config_with_php_output(&output_dir);
+
+    let stubs = PhpBackend.generate_type_stubs(&api, &config).unwrap();
+    let bindings = PhpBackend.generate_bindings(&api, &config).unwrap();
+
+    assert!(
+        stubs[0].content.contains("function from_json(string $json): self"),
+        "{}",
+        stubs[0].content
+    );
+    assert!(
+        bindings
+            .iter()
+            .any(|file| file.content.contains("pub fn from_json(json: String)")),
+        "the extension must emit from_json for the struct"
+    );
+}
