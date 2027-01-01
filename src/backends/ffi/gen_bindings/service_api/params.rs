@@ -1,11 +1,14 @@
 //! How service parameters cross the C ABI.
 
 use super::{render, typeref_to_rust_ffi_type};
-use crate::backends::ffi::gen_bindings::functions::optional_primitive_sentinel;
-use crate::backends::ffi::type_map::is_fieldless;
+use crate::backends::ffi::gen_bindings::functions::{
+    ParamConversionContext, free_param_call_arg, gen_param_conversion_returning, optional_primitive_sentinel,
+};
+use crate::backends::ffi::type_map::{c_param_type, is_fieldless};
 use crate::codegen::conversions::core_enum_path;
 use crate::codegen::naming::pascal_to_snake;
-use crate::core::ir::{ApiSurface, ParamDef, PrimitiveType, TypeRef};
+use crate::core::ir::{ApiSurface, CoreWrapper, ParamDef, PrimitiveType, TypeRef};
+use ahash::{AHashMap, AHashSet};
 
 /// A C-ABI binding for one non-callback parameter (registration metadata or entrypoint param).
 pub(super) struct FfiParamBinding {
@@ -19,11 +22,15 @@ pub(super) struct FfiParamBinding {
     pub(super) pointer: bool,
 }
 
+/// Between two declarations of a parameter list, also within a binding that declares two.
+const PARAM_SEPARATOR: &str = ",\n    ";
+
 /// The names of the parameters `param_decl_suffix` declares, to forward them in a delegating call.
 pub(super) fn param_name_suffix(bindings: &[FfiParamBinding]) -> String {
     bindings
         .iter()
-        .filter_map(|binding| binding.decl.split_once(':'))
+        .flat_map(|binding| binding.decl.split(PARAM_SEPARATOR))
+        .filter_map(|decl| decl.split_once(':'))
         .map(|(name, _)| format!(", {name}"))
         .collect()
 }
@@ -31,7 +38,7 @@ pub(super) fn param_name_suffix(bindings: &[FfiParamBinding]) -> String {
 pub(super) fn param_decl_suffix(bindings: &[FfiParamBinding]) -> String {
     bindings
         .iter()
-        .map(|binding| format!(",\n    {}", binding.decl))
+        .map(|binding| format!("{PARAM_SEPARATOR}{}", binding.decl))
         .collect()
 }
 
@@ -75,14 +82,109 @@ fn handle_binding(name: &str, core_path: &str, failure_return: &str) -> FfiParam
     }
 }
 
-/// [`required_param_binding`], where an absent `Option` enum crosses as `-1`, an absent `Option`
-/// handle as `0`, and an absent string or primitive as [`optional_value_binding`] describes.
+/// [`scalar_param_binding`], or [`decoded_param_binding`] for a type only the free functions'
+/// conversions can build.
 pub(super) fn ffi_param_binding(
     p: &ParamDef,
     core_import: &str,
     api: &ApiSurface,
     failure_return: &str,
 ) -> FfiParamBinding {
+    match &p.ty {
+        TypeRef::Duration | TypeRef::Path | TypeRef::Bytes | TypeRef::Vec(_) | TypeRef::Map(_, _) | TypeRef::Json => {
+            decoded_param_binding(p, core_import, failure_return)
+        }
+        TypeRef::Char => char_param_binding(p, failure_return),
+        _ => {
+            let mut binding = scalar_param_binding(p, core_import, api, failure_return);
+            // The wrappers above own their value; a borrowing core parameter takes a reference to it.
+            // An optional string is already passed through `as_deref`.
+            if p.is_ref && !p.is_mut && !(p.optional && p.ty == TypeRef::String) {
+                binding.arg = if p.optional {
+                    format!("{}.as_ref()", binding.arg)
+                } else {
+                    format!("&{}", binding.arg)
+                };
+            } else if p.core_wrapper == CoreWrapper::Cow && p.ty == TypeRef::String {
+                binding.arg = if p.optional {
+                    format!("{}.map(std::borrow::Cow::Owned)", binding.arg)
+                } else {
+                    format!("{}.into()", binding.arg)
+                };
+            }
+            binding
+        }
+    }
+}
+
+/// A `Duration` (milliseconds), path, byte slice, collection or JSON parameter, declared and decoded
+/// as the free functions do it.
+fn decoded_param_binding(p: &ParamDef, core_import: &str, failure_return: &str) -> FfiParamBinding {
+    let name = &p.name;
+    let mut decl = format!("{name}: {}", c_param_type(&p.ty, core_import));
+    if p.ty == TypeRef::Bytes {
+        decl.push_str(&format!("{PARAM_SEPARATOR}{name}_len: usize"));
+    }
+    let (path_map, enum_names, clone_types) = (AHashMap::new(), AHashSet::new(), AHashSet::new());
+    let context = ParamConversionContext {
+        has_error: false,
+        is_bytes_result: false,
+        return_type: &TypeRef::Unit,
+        ffi_return_type: None,
+        core_import,
+        path_map: &path_map,
+        enum_names: &enum_names,
+        clone_types: &clone_types,
+    };
+    let conversion = gen_param_conversion_returning(p, &context, &format!("return {failure_return};"));
+    FfiParamBinding {
+        decl,
+        conversion: format!("    {}\n", conversion.trim()),
+        arg: free_param_call_arg(p, &format!("{name}_rs")),
+        pointer: false,
+    }
+}
+
+/// A `char` crosses as a string holding exactly one character.
+fn char_param_binding(p: &ParamDef, failure_return: &str) -> FfiParamBinding {
+    let name = &p.name;
+    let parse = format!(
+        "// SAFETY: non-null here, and null-terminated per the caller's contract.\n        \
+         let text = unsafe {{ CStr::from_ptr({name}) }}.to_str().ok();\n        \
+         match text.and_then(|text| text.parse::<char>().ok()) {{\n            \
+             Some(value) => value,\n            \
+             None => {{\n                \
+                 set_last_error(ALEF_FFI_INVALID_ARGUMENT_ERROR, \"parameter `{name}` must be one character\");\n                \
+                 return {failure_return};\n            \
+             }}\n        \
+         }}"
+    );
+    let conversion = if p.optional {
+        format!(
+            "    let {name} = if {name}.is_null() {{\n        None\n    }} else {{\n        {parse};\n        \
+             Some(value)\n    }};\n"
+        )
+        .replace("match text", "let value = match text")
+    } else {
+        format!("    let {name} = {{\n        {parse}\n    }};\n")
+    };
+    FfiParamBinding {
+        decl: format!("{name}: *const c_char"),
+        conversion,
+        arg: if p.is_ref && p.optional {
+            format!("{name}.as_ref()")
+        } else if p.is_ref {
+            format!("&{name}")
+        } else {
+            name.clone()
+        },
+        pointer: !p.optional,
+    }
+}
+
+/// [`required_param_binding`], where an absent `Option` enum crosses as `-1`, an absent `Option`
+/// handle as `0`, and an absent string or primitive as [`optional_value_binding`] describes.
+fn scalar_param_binding(p: &ParamDef, core_import: &str, api: &ApiSurface, failure_return: &str) -> FfiParamBinding {
     if p.optional
         && let Some(binding) = optional_value_binding(p, core_import)
     {

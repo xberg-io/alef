@@ -11,11 +11,12 @@ pub(crate) fn generate_body(adapter: &AdapterConfig, config: &ResolvedCrateConfi
         .map(|wasm| wasm.type_overrides.clone())
         .unwrap_or_default();
     let mapper = WasmMapper::new(overrides, config.wasm_type_prefix());
-    body_with_mapper(adapter, &mapper)
+    body_with_mapper(adapter, &mapper, &[])
 }
 
 pub(super) fn build_bodies(
     config: &ResolvedCrateConfig,
+    api: &crate::core::ir::ApiSurface,
     mapper: &WasmMapper,
 ) -> anyhow::Result<crate::adapters::AdapterBodies> {
     let mut bodies = crate::adapters::build_adapter_bodies(config, Language::Wasm)?;
@@ -30,7 +31,12 @@ pub(super) fn build_bodies(
             Some(owner) => format!("{owner}.{}", adapter.name),
             None => adapter.name.clone(),
         };
-        bodies.insert(key, body_with_mapper(adapter, mapper)?);
+        let owned = adapter
+            .owner_type
+            .as_deref()
+            .map(|owner| crate::adapters::owned_strings(api, owner, adapter))
+            .unwrap_or_default();
+        bodies.insert(key, body_with_mapper(adapter, mapper, &owned)?);
     }
     Ok(bodies)
 }
@@ -74,7 +80,7 @@ fn has_async_calls(api: &crate::core::ir::ApiSurface, config: &ResolvedCrateConf
             .any(|a| matches!(a.pattern, AdapterPattern::Streaming))
 }
 
-fn body_with_mapper(adapter: &AdapterConfig, mapper: &WasmMapper) -> anyhow::Result<String> {
+fn body_with_mapper(adapter: &AdapterConfig, mapper: &WasmMapper, owned: &[&str]) -> anyhow::Result<String> {
     let raw = adapter.returns.as_deref().unwrap_or("JsValue");
     let map_function = if raw == "bytes::Bytes" {
         Some("|result| result.to_vec()".to_string())
@@ -87,7 +93,12 @@ fn body_with_mapper(adapter: &AdapterConfig, mapper: &WasmMapper) -> anyhow::Res
         (convert_return("value", &ty, mapper) != "value").then(|| conversion_function(&ty, mapper))
     };
     let arguments = match adapter.pattern {
-        AdapterPattern::AsyncMethod => crate::adapters::async_method::call_args(adapter),
+        AdapterPattern::AsyncMethod => crate::adapters::async_method::pass_owned(
+            crate::adapters::async_method::call_args(adapter),
+            adapter,
+            owned,
+            "",
+        ),
         _ => crate::adapters::sync_function::call_args(adapter),
     }
     .join(", ");
@@ -128,5 +139,61 @@ fn conversion_function(ty: &TypeRef, mapper: &WasmMapper) -> String {
         format!("{mapped}::from")
     } else {
         format!("|value| {}", convert_return("value", ty, mapper))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::core::config::AdapterParam;
+    use crate::core::ir::{ApiSurface, MethodDef, ParamDef, TypeDef};
+
+    #[test]
+    fn an_async_adapter_passes_a_string_as_the_core_takes_it() {
+        for (is_ref, argument) in [(true, "peek(name.as_str())"), (false, "peek(name)")] {
+            let config = ResolvedCrateConfig {
+                adapters: vec![AdapterConfig {
+                    name: "peek".into(),
+                    pattern: AdapterPattern::AsyncMethod,
+                    core_path: "peek".into(),
+                    params: vec![AdapterParam {
+                        name: "name".into(),
+                        ty: "String".into(),
+                        optional: false,
+                    }],
+                    returns: None,
+                    error_type: Some("Error".into()),
+                    owner_type: Some("Source".into()),
+                    item_type: None,
+                    gil_release: false,
+                    trait_name: None,
+                    trait_method: None,
+                    detect_async: false,
+                    request_type: None,
+                    skip_languages: Vec::new(),
+                }],
+                ..ResolvedCrateConfig::default()
+            };
+            let mut api = ApiSurface::default();
+            api.types.push(TypeDef {
+                name: "Source".into(),
+                methods: vec![MethodDef {
+                    name: "peek".into(),
+                    params: vec![ParamDef {
+                        name: "name".into(),
+                        ty: TypeRef::String,
+                        is_ref,
+                        ..ParamDef::default()
+                    }],
+                    ..MethodDef::default()
+                }],
+                ..TypeDef::default()
+            });
+            let mapper = WasmMapper::new(Default::default(), "Wasm".to_string());
+
+            let bodies = build_bodies(&config, &api, &mapper).unwrap();
+
+            assert!(bodies["Source.peek"].contains(argument), "{}", bodies["Source.peek"]);
+        }
     }
 }

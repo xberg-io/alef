@@ -399,35 +399,29 @@ fn split_leading_ident(expr: &str) -> (&str, &str) {
     (&expr[..end], &expr[end..])
 }
 
-fn preserve_optional_constructor_defaults(assignments: &str, fields: &[FieldDef]) -> (String, bool) {
-    let mut rendered = assignments.to_string();
+/// Fill each omitted field of a `has_default` struct from the struct's own default, which converts
+/// the core `Default`. A field type's binding `Default` is another value: an empty tag, string or
+/// zero. The flag says whether the assignments read `defaults`.
+fn preserve_core_constructor_defaults(assignments: &str, fields: &[FieldDef]) -> (String, bool) {
     let mut use_defaults = false;
-    for field in fields
-        .iter()
-        .filter(|field| field.cfg.is_none() && (field.optional || matches!(field.ty, TypeRef::Optional(_))))
-    {
-        let direct = format!("{}: {}", field.name, field.name);
-        let preserved = format!("{}: {}.or(defaults.{})", field.name, field.name, field.name);
-        if rendered.contains(&direct) {
-            rendered = rendered.replace(&direct, &preserved);
-            use_defaults = true;
-        } else {
-            let mut replaced = false;
-            rendered = rendered
-                .split(", ")
-                .map(|assignment| {
-                    if assignment == field.name {
-                        replaced = true;
-                        preserved.as_str()
-                    } else {
-                        assignment
-                    }
-                })
-                .collect::<Vec<_>>()
-                .join(", ");
-            use_defaults |= replaced;
-        }
-    }
+    let rendered = assignments
+        .split(", ")
+        .map(|assignment| {
+            let preserved = fields.iter().filter(|field| field.cfg.is_none()).find_map(|field| {
+                let name = &field.name;
+                if field.optional || matches!(field.ty, TypeRef::Optional(_)) {
+                    (assignment == name.as_str() || assignment == format!("{name}: {name}"))
+                        .then(|| format!("{name}: {name}.or(defaults.{name})"))
+                } else {
+                    (assignment == format!("{name}: {name}.unwrap_or_default()"))
+                        .then(|| format!("{name}: {name}.unwrap_or(defaults.{name})"))
+                }
+            });
+            use_defaults |= preserved.is_some();
+            preserved.unwrap_or_else(|| assignment.to_string())
+        })
+        .collect::<Vec<_>>()
+        .join(", ");
     (rendered, use_defaults)
 }
 
@@ -495,7 +489,7 @@ fn gen_new_method(
     let param_list = rewrite_complex_newtype_constructor_params(&param_list, &filtered_fields, typ.has_default);
 
     let (assignments, use_defaults) = if typ.has_default {
-        preserve_optional_constructor_defaults(&assignments, &filtered_fields)
+        preserve_core_constructor_defaults(&assignments, &filtered_fields)
     } else {
         (assignments, false)
     };

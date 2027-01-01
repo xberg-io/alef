@@ -235,7 +235,7 @@ impl Backend for WasmBackend {
         opaque_names_vec.extend(bridge_type_aliases.iter().cloned());
         let opaque_names_set: AHashSet<String> = opaque_names_vec.iter().cloned().collect();
 
-        let mut adapter_bodies = adapters::build_bodies(config, &mapper)?;
+        let mut adapter_bodies = adapters::build_bodies(config, api, &mapper)?;
         let async_held = adapters::add_mutex_support(&mut builder, &mut adapter_bodies, api, config, &mutex_types)?;
 
         let streaming_item_types: ahash::AHashMap<String, String> = config

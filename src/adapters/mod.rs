@@ -78,8 +78,31 @@ pub(crate) fn finish_php_method_bodies(
     Ok(())
 }
 
+/// Build the async method adapters again that pass a string the core takes as an owned `String`,
+/// which the configuration alone does not say.
+pub(crate) fn finish_async_method_bodies(
+    bodies: &mut AdapterBodies,
+    config: &ResolvedCrateConfig,
+    api: &ApiSurface,
+    language: Language,
+) -> anyhow::Result<()> {
+    for adapter in &config.adapters {
+        let Some(owner) = adapter.owner_type.as_deref() else {
+            continue;
+        };
+        let owned = owned_strings(api, owner, adapter);
+        if !matches!(adapter.pattern, AdapterPattern::AsyncMethod) || owned.is_empty() {
+            continue;
+        }
+        if let Some(body) = bodies.get_mut(&format!("{owner}.{}", adapter.name)) {
+            *body = async_method::generate_body_with_owned(adapter, language, config, &owned)?;
+        }
+    }
+    Ok(())
+}
+
 /// The parameters of the adapted method that the core takes as an owned `String`.
-fn owned_strings<'a>(api: &'a ApiSurface, owner: &str, adapter: &AdapterConfig) -> Vec<&'a str> {
+pub(crate) fn owned_strings<'a>(api: &'a ApiSurface, owner: &str, adapter: &AdapterConfig) -> Vec<&'a str> {
     let method = adapter.core_path.rsplit("::").next().unwrap_or_default();
     api.types
         .iter()
@@ -252,5 +275,51 @@ mod tests {
             }
         }
         assert_eq!(checked, 4);
+    }
+
+    fn peek_api(is_ref: bool) -> (AdapterConfig, ApiSurface) {
+        let (configured, extracted) = name_param(is_ref);
+        let mut peek = adapter("peek", AdapterPattern::AsyncMethod, "peek");
+        peek.params = vec![configured];
+        peek.returns = None;
+        let mut api = ApiSurface::default();
+        api.types.push(TypeDef {
+            name: "Source".into(),
+            methods: vec![MethodDef {
+                name: "peek".into(),
+                params: vec![extracted],
+                ..MethodDef::default()
+            }],
+            ..TypeDef::default()
+        });
+        (peek, api)
+    }
+
+    #[test]
+    fn an_async_adapter_passes_a_string_as_the_core_takes_it_and_converts_only_a_configured_return() {
+        let mut checked = 0;
+        for (language, borrowed, owned) in [
+            (Language::Python, "peek(core_name.as_str())", "peek(core_name)"),
+            (Language::Node, "core_req = name.as_str();", "core_req = name;"),
+            (Language::Elixir, "peek(name.as_str())", "peek(name)"),
+            (Language::R, "peek(name.as_str())", "peek(name)"),
+        ] {
+            for (is_ref, argument) in [(true, borrowed), (false, owned)] {
+                let (peek, api) = peek_api(is_ref);
+                let config = ResolvedCrateConfig {
+                    adapters: vec![peek],
+                    ..ResolvedCrateConfig::default()
+                };
+                let mut bodies = build_adapter_bodies(&config, language).unwrap();
+
+                finish_async_method_bodies(&mut bodies, &config, &api, language).unwrap();
+
+                let body = &bodies["Source.peek"];
+                assert!(body.contains(argument), "{language}:\n{body}");
+                assert!(!body.contains("::from)"), "{language}:\n{body}");
+                checked += 1;
+            }
+        }
+        assert_eq!(checked, 8);
     }
 }

@@ -41,7 +41,10 @@ fn entrypoint_return_representable(ep: &crate::core::ir::EntrypointDef, api: &Ap
 /// Map a `TypeRef` to a Zig type string.
 fn typeref_to_zig_type(ty: &TypeRef) -> String {
     match ty {
-        TypeRef::String | TypeRef::Char => "[*:0]const u8".to_owned(),
+        // Text, a path, or the JSON text of a value, as the C ABI takes them.
+        TypeRef::String | TypeRef::Char | TypeRef::Path | TypeRef::Json | TypeRef::Vec(_) | TypeRef::Map(_, _) => {
+            "[*:0]const u8".to_owned()
+        }
         TypeRef::Primitive(p) => match p {
             PrimitiveType::Bool => "bool".to_owned(),
             PrimitiveType::U8 => "u8".to_owned(),
@@ -57,15 +60,11 @@ fn typeref_to_zig_type(ty: &TypeRef) -> String {
             PrimitiveType::Usize => "usize".to_owned(),
             PrimitiveType::Isize => "isize".to_owned(),
         },
-        TypeRef::Bytes => "[*:0]const u8".to_owned(),
+        TypeRef::Bytes => "[]const u8".to_owned(),
         TypeRef::Unit => "void".to_owned(),
         TypeRef::Named(n) => n.clone(),
-        TypeRef::Json => "[:0]const u8".to_owned(),
-        TypeRef::Path => "[:0]const u8".to_owned(),
         TypeRef::Duration => "u64".to_owned(),
         TypeRef::Optional(_) => "?*anyopaque".to_owned(),
-        TypeRef::Vec(_) => "[*]anyopaque".to_owned(),
-        TypeRef::Map(_, _) => "*anyopaque".to_owned(),
     }
 }
 
@@ -79,7 +78,8 @@ struct ServiceParams {
 }
 
 /// Lower `params` as the main module does: an opaque type by its handle, a serializable struct from
-/// its JSON text, an enum by its discriminant, and an optional bool as `?bool`.
+/// its JSON text, an enum by its discriminant, and an optional scalar, text or byte slice as a Zig
+/// optional.
 fn service_params<'a>(
     params: impl Iterator<Item = &'a ParamDef>,
     api: &ApiSurface,
@@ -119,6 +119,25 @@ fn service_params<'a>(
             TypeRef::Primitive(PrimitiveType::Bool) if param.optional => {
                 ("?bool".to_owned(), bool_c_arg(param).expect("a bool parameter"))
             }
+            // A byte slice crosses as a pointer and a length.
+            TypeRef::Bytes if param.optional => (
+                "?[]const u8".to_owned(),
+                format!("if ({name}) |v| v.ptr else null,\n            if ({name}) |v| v.len else 0"),
+            ),
+            TypeRef::Bytes => (
+                typeref_to_zig_type(&param.ty),
+                format!("{name}.ptr,\n            {name}.len"),
+            ),
+            // An absent number is the value the FFI glue reads as `None`.
+            ty @ (TypeRef::Primitive(_) | TypeRef::Duration) if param.optional => {
+                let zig_type = typeref_to_zig_type(ty);
+                let absent = match ty {
+                    TypeRef::Primitive(PrimitiveType::F32 | PrimitiveType::F64) => "std.math.nan",
+                    _ => "std.math.maxInt",
+                };
+                (format!("?{zig_type}"), format!("{name} orelse {absent}({zig_type})"))
+            }
+            ty if param.optional => (format!("?{}", typeref_to_zig_type(ty)), name.clone()),
             ty => (typeref_to_zig_type(ty), name.clone()),
         };
         let separator = if multiline { ",\n        " } else { ", " };

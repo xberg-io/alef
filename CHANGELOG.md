@@ -24,6 +24,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   the JSON name of a field such as `n_widgets` in a `rename_all = "camelCase"` struct from `n_widgets` to `nWidgets`,
   which is what serde reads.
 
+### Changed
+
+- **Breaking** (Zig): service registration, variant and entrypoint methods take optional string, number, duration,
+  path, byte slice and collection parameters as Zig optionals (`?[*:0]const u8`, `?u32`, `?[]const u8`), byte slices
+  as `[]const u8`, and paths, lists, maps and JSON values as `[*:0]const u8` text (#1527, #1524).
+
+### Fixed
+
+- A service configurator, registration, variant or entrypoint with a `Duration`, `char`, `Path`, byte, `Vec`, map or
+  JSON parameter, or a borrowed one such as `&str`, generates an FFI crate and a Zig service that compile. The C ABI
+  takes them as the free functions do: milliseconds, a one-character string, a path string, a pointer and a length,
+  and JSON text (#1524).
+- The WASM constructor of a struct with a `Default` fills an omitted field from that default, not from the binding
+  type's own: an enum or newtype field no longer becomes an empty tag, string or zero (#1538).
+- Python, Node, Elixir, R and WASM async method adapters pass a `String` the core takes by value instead of a `&str`,
+  and Node, Elixir and R adapters without `returns` no longer map the result through `()::from` (#1521).
+
 ## [1.6.0] - 2027-01-01
 
 ### Added
