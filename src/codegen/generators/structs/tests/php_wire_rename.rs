@@ -75,9 +75,11 @@ serde_json = "1"
 
 fn reads_or_converts_sample_call(block: &syn::ItemImpl) -> bool {
     let target = block.self_ty.to_token_stream().to_string();
-    let implemented = block.trait_.as_ref().map(|(path, _)| path.to_token_stream().to_string());
-    target == "SampleCall"
-        && implemented.is_some_and(|name| name.contains("Deserialize") || name.starts_with("From <"))
+    let implemented = block
+        .trait_
+        .as_ref()
+        .map(|(path, _)| path.to_token_stream().to_string());
+    target == "SampleCall" && implemented.is_some_and(|name| name.contains("Deserialize") || name.starts_with("From <"))
 }
 
 #[test]
