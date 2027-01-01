@@ -62,6 +62,32 @@ owner_type = "Source"
 params = [{ name = "name", type = "String" }]
 returns = "String"
 error_type = "fixture::Error"
+
+[[crates.adapters]]
+name = "tail"
+pattern = "streaming"
+core_path = "fixture::Source::tail"
+owner_type = "Source"
+item_type = "String"
+error_type = "fixture::Error"
+
+[[crates.adapters]]
+name = "fetch"
+pattern = "async_method"
+core_path = "fetch"
+owner_type = "Source"
+params = [{ name = "name", type = "String" }]
+returns = "String"
+error_type = "fixture::Error"
+
+[[crates.adapters]]
+name = "fetch_path"
+pattern = "async_method"
+core_path = "fixture::Source::fetch_path"
+owner_type = "Source"
+params = [{ name = "name", type = "String" }]
+returns = "String"
+error_type = "fixture::Error"
 "#;
 
 #[test]
@@ -238,16 +264,20 @@ fn build_extension(directory: &Path) -> PathBuf {
     std::fs::copy(fixtures.join("api.rs"), &source).unwrap();
     let mut api = alef::extract::extractor::extract(&[source.as_path()], "fixture", "1.0.0", None).unwrap();
     // The adapter supplies the body, and a stream is no type a method signature can name. ~keep
-    let events = api
+    let streams = api
         .types
         .iter_mut()
         .filter(|item| item.name == "Source")
         .flat_map(|item| &mut item.methods)
-        .find(|method| method.name == "events")
-        .unwrap();
-    events.return_type = alef::core::ir::TypeRef::Unit;
-    events.error_type = None;
-    events.sanitized = false;
+        .filter(|method| ["events", "tail"].contains(&method.name.as_str()));
+    let mut seen = 0;
+    for stream in streams {
+        stream.return_type = TypeRef::Unit;
+        stream.error_type = None;
+        stream.sanitized = false;
+        seen += 1;
+    }
+    assert_eq!(seen, 2, "both stream methods are extracted");
     let raw: NewAlefConfig = toml::from_str(CONFIG).unwrap();
     let mut config = raw.resolve().unwrap().remove(0);
     config.output_paths.insert("php".into(), extension.join("src"));

@@ -112,15 +112,8 @@ fn gen_php_body(adapter: &AdapterConfig, _config: &ResolvedCrateConfig) -> anyho
     php_method_body(adapter, "self.inner", "&self.inner")
 }
 
-/// [`gen_php_body`] for a method of a mutex-held owner, which a call reaches through its lock.
-/// A qualified path borrows the guard rather than the handle.
-pub(super) fn locked_php_method_body(adapter: &AdapterConfig) -> anyhow::Result<String> {
-    let guard = "self.inner.lock().unwrap_or_else(std::sync::PoisonError::into_inner)";
-    php_method_body(adapter, guard, &format!("&mut {guard}"))
-}
-
 /// Only a configured `error_type` says the core method returns a `Result`.
-fn php_method_body(adapter: &AdapterConfig, receiver: &str, borrowed: &str) -> anyhow::Result<String> {
+pub(super) fn php_method_body(adapter: &AdapterConfig, receiver: &str, borrowed: &str) -> anyhow::Result<String> {
     let returns = adapter.returns.as_deref();
     let args = call_args(adapter).join(", ");
     let call = super::rust_callable::receiver_call(&adapter.core_path, receiver, borrowed, &args)?;
@@ -395,7 +388,7 @@ mod tests {
             };
             let mut bodies = crate::adapters::build_adapter_bodies(&config, Language::Php).unwrap();
 
-            crate::adapters::lock_php_receivers(&mut bodies, &config.adapters, &owners).unwrap();
+            crate::adapters::lock_php_receivers(&mut bodies, &config, &owners).unwrap();
 
             assert_eq!(bodies.get("Source.peek"), Some(&call));
         }

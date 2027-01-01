@@ -10,6 +10,17 @@ use type_paths::source_type;
 
 use crate::core::config::{AdapterConfig, Language, ResolvedCrateConfig};
 
+/// The PHP method body of a stream, calling the core through `receiver`, or `borrowed` for a
+/// qualified path.
+pub(super) fn php_method_body(
+    adapter: &AdapterConfig,
+    config: &ResolvedCrateConfig,
+    receiver: &str,
+    borrowed: &str,
+) -> anyhow::Result<String> {
+    Ok(php::gen_php_body_through(adapter, config, receiver, borrowed)?.0)
+}
+
 /// Generate the method body and optionally a struct definition for a streaming adapter.
 ///
 /// Returns `(method_body, Option<struct_definition>)`.

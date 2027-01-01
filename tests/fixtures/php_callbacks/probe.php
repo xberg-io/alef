@@ -174,6 +174,9 @@ passed('nested pinned call');
 $source = Api::source();
 check($source->peek() === 2, 'sync adapter');
 check($source->describe('sample') === 'sample:describe', 'sync adapter with a result');
+check($source->fetch('sample') === 'sample:fetch', 'async adapter');
+check($source->fetchPath('sample') === 'sample:path', 'async adapter with a qualified path');
+check(iterator_count($source->tail()) === 2, 'stream with a qualified path');
 $chunks = [];
 foreach ($source->events() as $chunk) {
     $chunks[] = json_decode($chunk, true);

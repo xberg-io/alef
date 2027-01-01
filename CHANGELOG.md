@@ -66,6 +66,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - PHP: a `sync_function` adapter with an opaque `owner_type` calls the method on its handle, and converts a result only
   when `returns` or `error_type` configure it, instead of generating code that does not compile (#1513).
+- PHP: `async_method` and `streaming` adapters lock a mutex-held owner, including through a qualified `core_path`,
+  instead of generating code that does not compile.
 - Node: generation fails, naming the item, for a method of an opaque type that takes a DTO or a list of DTOs by `&mut`.
   Node and Python: the same for a free function, and Python for an opaque method, that takes a list of DTOs or an
   optional DTO by `&mut`. The generated binding did not compile.

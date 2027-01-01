@@ -265,12 +265,16 @@ fn php_bytes_map_expr(raw_returns: &str) -> Option<&'static str> {
 }
 
 fn gen_php_body(adapter: &AdapterConfig, _config: &ResolvedCrateConfig) -> anyhow::Result<String> {
+    php_method_body(adapter, "self.inner", "&self.inner")
+}
+
+/// A PHP method body calling the core through `receiver`, or `borrowed` for a qualified path.
+pub(super) fn php_method_body(adapter: &AdapterConfig, receiver: &str, borrowed: &str) -> anyhow::Result<String> {
     let raw_returns = adapter.returns.as_deref().unwrap_or("()");
 
     let args = call_args_cloned(adapter);
 
-    let inner_call =
-        super::rust_callable::receiver_call(&adapter.core_path, "self.inner", "&self.inner", &args.join(", "))?;
+    let inner_call = super::rust_callable::receiver_call(&adapter.core_path, receiver, borrowed, &args.join(", "))?;
 
     let map_expr = match php_bytes_map_expr(raw_returns) {
         Some(map_expr) => map_expr.to_string(),

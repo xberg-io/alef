@@ -194,6 +194,20 @@ impl Source {
             .boxed())
     }
 
+    /// [`events`](Self::events), bound through a qualified path.
+    pub async fn tail(&self) -> Result<futures_util::stream::BoxStream<'static, Result<String, Error>>, Error> {
+        self.events().await
+    }
+
+    /// Bound through async adapters, by a method name and by a qualified path.
+    pub async fn fetch(&self, name: &str) -> Result<String, Error> {
+        run_label(name, "fetch")
+    }
+
+    pub async fn fetch_path(&self, name: &str) -> Result<String, Error> {
+        run_label(name, "path")
+    }
+
     /// Bound through sync adapters, on a mutex-held handle.
     pub fn peek(&self) -> u32 {
         self.names

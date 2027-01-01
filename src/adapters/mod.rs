@@ -33,47 +33,36 @@ pub fn stream_adapter_body_key(method_name: &str) -> String {
     format!("{}.__stream_body__", method_name)
 }
 
-/// Make streaming bodies take the lock of an owner that is wrapped in a mutex for its `&mut self`
-/// methods: `from` is the receiver the body names and `to` the locked one. The guard only has to
-/// live until the core returns the `'static` stream.
-pub(crate) fn lock_stream_receivers(
-    bodies: &mut AdapterBodies,
-    adapters: &[AdapterConfig],
-    locked_owners: &AHashSet<String>,
-    from: &str,
-    to: &str,
-) {
-    for adapter in adapters {
-        let Some(owner) = adapter.owner_type.as_deref() else {
-            continue;
-        };
-        if !matches!(adapter.pattern, AdapterPattern::Streaming) || !locked_owners.contains(owner) {
-            continue;
-        }
-        if let Some(body) = bodies.get_mut(&format!("{owner}.{}", adapter.name)) {
-            *body = body.replace(from, to);
-        }
-    }
-}
-
-/// Take the lock of each mutex-held owner in the PHP method adapters.
+/// Take the lock of each mutex-held owner in the PHP method adapters, by building their bodies again
+/// around the guard: a qualified path borrows it, so no rewrite of `self.inner.` reaches every call.
+///
+/// The guard is a `std` one and lives to the end of the statement, so an async call holds it across
+/// `.await`. `block_on` polls that future on the one thread that took the lock, which the other
+/// generated async methods of such an owner rely on too.
 pub(crate) fn lock_php_receivers(
     bodies: &mut AdapterBodies,
-    adapters: &[AdapterConfig],
+    config: &ResolvedCrateConfig,
     locked_owners: &AHashSet<String>,
 ) -> anyhow::Result<()> {
-    let locked = "self.inner.lock().unwrap_or_else(|e| e.into_inner()).";
-    lock_stream_receivers(bodies, adapters, locked_owners, "self.inner.", locked);
-    for adapter in adapters {
+    let guard = "self.inner.lock().unwrap_or_else(std::sync::PoisonError::into_inner)";
+    let borrowed = format!("&mut {guard}");
+    for adapter in &config.adapters {
         let Some(owner) = adapter.owner_type.as_deref() else {
             continue;
         };
-        if matches!(adapter.pattern, AdapterPattern::SyncFunction) && locked_owners.contains(owner) {
-            bodies.insert(
-                format!("{owner}.{}", adapter.name),
-                sync_function::locked_php_method_body(adapter)?,
-            );
+        if !locked_owners.contains(owner) {
+            continue;
         }
+        // A skipped stream has no body to lock.
+        let Some(body) = bodies.get_mut(&format!("{owner}.{}", adapter.name)) else {
+            continue;
+        };
+        *body = match adapter.pattern {
+            AdapterPattern::SyncFunction => sync_function::php_method_body(adapter, guard, &borrowed)?,
+            AdapterPattern::AsyncMethod => async_method::php_method_body(adapter, guard, &borrowed)?,
+            AdapterPattern::Streaming => streaming::php_method_body(adapter, config, guard, &borrowed)?,
+            AdapterPattern::CallbackBridge => continue,
+        };
     }
     Ok(())
 }
@@ -121,4 +110,59 @@ pub fn build_adapter_bodies(config: &ResolvedCrateConfig, language: Language) ->
     }
 
     Ok(bodies)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn adapter(name: &str, pattern: AdapterPattern, core_path: &str) -> AdapterConfig {
+        AdapterConfig {
+            name: name.into(),
+            pattern,
+            core_path: core_path.into(),
+            params: Vec::new(),
+            returns: Some("String".into()),
+            error_type: Some("Error".into()),
+            owner_type: Some("Source".into()),
+            item_type: Some("String".into()),
+            gil_release: false,
+            trait_name: None,
+            trait_method: None,
+            detect_async: false,
+            request_type: None,
+            skip_languages: Vec::new(),
+        }
+    }
+
+    #[test]
+    fn every_php_method_adapter_locks_a_mutex_held_owner_for_either_spelling_of_its_path() {
+        let guard = "self.inner.lock().unwrap_or_else(std::sync::PoisonError::into_inner)";
+        let owners = ["Source".to_owned()].into_iter().collect();
+        let mut checked = 0;
+        for pattern in [
+            AdapterPattern::SyncFunction,
+            AdapterPattern::AsyncMethod,
+            AdapterPattern::Streaming,
+        ] {
+            for (core_path, call) in [
+                ("peek", format!("{guard}.peek()")),
+                ("sample::Source::peek", format!("sample::Source::peek(&mut {guard})")),
+            ] {
+                let config = ResolvedCrateConfig {
+                    adapters: vec![adapter("peek", pattern.clone(), core_path)],
+                    ..ResolvedCrateConfig::default()
+                };
+                let mut bodies = build_adapter_bodies(&config, Language::Php).unwrap();
+
+                lock_php_receivers(&mut bodies, &config, &owners).unwrap();
+
+                let body = &bodies["Source.peek"];
+                assert!(body.contains(&call), "{pattern:?} `{core_path}`:\n{body}");
+                assert_eq!(body.matches("self.inner").count(), 1, "{body}");
+                checked += 1;
+            }
+        }
+        assert_eq!(checked, 6);
+    }
 }
