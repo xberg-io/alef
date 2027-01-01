@@ -7,6 +7,7 @@ pub enum AlefNifError {
         message: String,
         status: u16,
         retry_after_ms: Option<u64>,
+        details: Vec<(&'static str, Box<dyn rustler::Encoder + Send + std::panic::RefUnwindSafe>)>,
     },
     Message(String),
 }
@@ -28,11 +29,11 @@ impl From<AlefNifError> for String {
 impl AlefNifError {
     /// Build the exception struct term. Fails only when the VM cannot make an atom.
     fn encode_typed<'a>(&self, env: rustler::Env<'a>) -> rustler::NifResult<rustler::Term<'a>> {
-        let AlefNifError::Typed { module, kind, message, status, retry_after_ms } = self else {
+        let AlefNifError::Typed { module, kind, message, status, retry_after_ms, details } = self else {
             return Err(rustler::Error::BadArg);
         };
         let atom = |name: &str| rustler::types::atom::Atom::from_str(env, name);
-        let keys = [
+        let mut keys = vec![
             atom("__struct__")?.encode(env),
             atom("__exception__")?.encode(env),
             atom("kind")?.encode(env),
@@ -40,7 +41,7 @@ impl AlefNifError {
             atom("status")?.encode(env),
             atom("retry_after_ms")?.encode(env),
         ];
-        let values = [
+        let mut values = vec![
             atom(module)?.encode(env),
             true.encode(env),
             atom(kind)?.encode(env),
@@ -48,6 +49,10 @@ impl AlefNifError {
             status.encode(env),
             retry_after_ms.encode(env),
         ];
+        for (name, value) in details {
+            keys.push(atom(name)?.encode(env));
+            values.push(value.encode(env));
+        }
         rustler::Term::map_from_arrays(env, &keys, &values)
     }
 }

@@ -13,5 +13,10 @@ fn {{ fn_name }}(e: {{ rust_path }}) -> AlefNifError {
         message: e.to_string(),
         status: {{ status }},
         retry_after_ms: {{ retry }},
+        details: vec![
+{% for field, value in details %}
+            ("{{ field }}", Box::new({{ value }})),
+{% endfor %}
+        ],
     }
 }

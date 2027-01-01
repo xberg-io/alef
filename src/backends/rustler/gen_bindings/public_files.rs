@@ -59,6 +59,11 @@ pub(super) fn append_error_exceptions(content: &mut String, api: &ApiSurface, ap
         let rendered = template_env::render(
             "elixir_error_exception.jinja",
             crate::alef_context! {
+                details => crate::codegen::error_gen::rustler_error_readers(error)
+                    .iter()
+                    .filter(|reader| !["status", "retry_after_ms"].contains(&reader.field.as_str()))
+                    .map(|reader| (reader.field.as_str(), reader.typespec))
+                    .collect::<Vec<_>>(),
                 exception_module => &exception_module,
                 error_name => &error.name,
             },

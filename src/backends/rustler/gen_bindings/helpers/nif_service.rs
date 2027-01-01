@@ -392,18 +392,6 @@ pub(in crate::backends::rustler::gen_bindings) fn gen_native_ex(
         }
     }
 
-    for error in &api.errors {
-        for method in error.methods.iter().filter(|m| !m.sanitized) {
-            let nif_fn_name = format!("{}_{}", error.name.to_lowercase(), method.name);
-            let params = vec!["_msg".to_string()];
-            if !out.is_empty() && !out.ends_with("\n\n") {
-                out.push('\n');
-            }
-            out.push_str("  @doc false\n");
-            let _ = write_nif_stub(&mut out, &nif_fn_name, &params, false);
-        }
-    }
-
     if !config.components.is_empty() {
         for (name, params) in [
             ("component_load", vec!["_component".to_string()]),

@@ -689,36 +689,25 @@ pub(super) fn generate_public_api(
         &native_mod,
     );
 
-    for error in &api.errors {
-        for method in error.methods.iter().filter(|m| !m.sanitized) {
-            let nif_fn_name = format!("{}_{}", error.name.to_lowercase(), method.name);
-            let return_spec =
-                elixir_return_typespec(&method.return_type, false, &opaque_types, &app_module, &public_types);
-            let fallback = format!("Returns the `{}` value for the given error message.", method.name);
-            emit_function_doc(&mut content, &method.doc, &method.version, &fallback);
+    let typed_errors = crate::codegen::error_gen::rustler_typed_errors(&api.errors);
+    for &error in &typed_errors {
+        let exception_module = format!(
+            "{app_module}.{}",
+            crate::codegen::error_gen::rustler_error_module_name(error, &app_module, &typed_errors)
+        );
+        for reader in crate::codegen::error_gen::rustler_error_readers(error) {
+            let fn_name = format!("{}_{}", error.name.to_lowercase(), reader.method.name);
+            let fallback = format!("Returns the `{}` value of the given error.", reader.method.name);
+            emit_function_doc(&mut content, &reader.method.doc, &reader.method.version, &fallback);
             content.push_str(&template_env::render(
-                "elixir_error_spec.ex.jinja",
+                "elixir_error_reader.ex.jinja",
                 crate::alef_context! {
-                    func_name => &nif_fn_name,
-                    return_spec => &return_spec,
+                    func_name => &fn_name,
+                    exception_module => &exception_module,
+                    field => &reader.field,
+                    return_spec => reader.typespec,
                 },
             ));
-            content.push_str(&template_env::render(
-                "elixir_def_simple.jinja",
-                crate::alef_context! {
-                    func_name => &nif_fn_name,
-                    params => "msg",
-                },
-            ));
-            content.push_str(&template_env::render(
-                "elixir_def_nif_call.jinja",
-                crate::alef_context! {
-                    native_mod => &native_mod,
-                    func_name => &nif_fn_name,
-                    args => "msg",
-                },
-            ));
-            content.push_str("  end\n\n");
         }
     }
 
