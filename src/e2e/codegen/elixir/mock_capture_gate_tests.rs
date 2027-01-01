@@ -72,13 +72,13 @@ fn a_mock_assertion_gets_both_its_call_and_the_helper_definition_in_one_file() {
 
     assert!(
         out.contains(
-            "assert alef_mock_request_count((System.get_env(\"MOCK_SERVER_URL\") || \"http://localhost:8080\"), \"/__alef/requests/total?prefix=\") == 1"
+            "assert alef_mock_request_count(System.fetch_env!(\"MOCK_SERVER_URL\"), \"/__alef/requests/total?prefix=\") == 1"
         ),
         "expected the total-count call, got:\n{out}"
     );
     assert!(
         out.contains(
-            "assert alef_mock_request_count((System.get_env(\"MOCK_SERVER_URL\") || \"http://localhost:8080\"), \"/__alef/requests/one?key=POST%20%2Fv1%2Fchat\") >= 1"
+            "assert alef_mock_request_count(System.fetch_env!(\"MOCK_SERVER_URL\"), \"/__alef/requests/one?key=POST%20%2Fv1%2Fchat\") >= 1"
         ),
         "expected the bracketed-key call, got:\n{out}"
     );

@@ -169,7 +169,7 @@ pub(super) fn generate(
     let needs_mock_server = groups
         .iter()
         .flat_map(|g| g.fixtures.iter())
-        .any(|f| f.needs_mock_server());
+        .any(|f| crate::e2e::codegen::fixture_uses_mock_server(f, e2e_config));
 
     // Generate build.gradle.kts for the host JVM project.
     let jni_lib_name = config.jni_lib_name();

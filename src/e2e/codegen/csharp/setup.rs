@@ -1,5 +1,6 @@
 //! C# argument setup rendering for generated e2e tests.
 
+use super::MOCK_SERVER_URL_EXPR;
 use crate::codegen::naming::{csharp_type_name, csharp_variant_name, to_csharp_name, wire_variant_value};
 use crate::core::config::ResolvedCrateConfig;
 use crate::core::ir::{EnumDef, TypeRef};
@@ -103,13 +104,13 @@ pub(super) fn build_args_and_setup(
                     name = arg.name,
                 ));
                 setup_lines.push(format!(
-                    "var {} = !string.IsNullOrEmpty(_pfUrl_{name}) ? _pfUrl_{name} : Environment.GetEnvironmentVariable(\"MOCK_SERVER_URL\") + \"/fixtures/{fixture_id}\";",
+                    "var {} = !string.IsNullOrEmpty(_pfUrl_{name}) ? _pfUrl_{name} : {MOCK_SERVER_URL_EXPR} + \"/fixtures/{fixture_id}\";",
                     arg.name,
                     name = arg.name,
                 ));
             } else {
                 setup_lines.push(format!(
-                    "var {} = Environment.GetEnvironmentVariable(\"MOCK_SERVER_URL\") + \"/fixtures/{fixture_id}\";",
+                    "var {} = {MOCK_SERVER_URL_EXPR} + \"/fixtures/{fixture_id}\";",
                     arg.name,
                 ));
             }
@@ -162,7 +163,7 @@ pub(super) fn build_args_and_setup(
                 "var _pfBase_{name} = Environment.GetEnvironmentVariable(\"{env_key}\");"
             ));
             setup_lines.push(format!(
-                "var _base_{name} = !string.IsNullOrEmpty(_pfBase_{name}) ? _pfBase_{name} : Environment.GetEnvironmentVariable(\"MOCK_SERVER_URL\") + \"/fixtures/{fixture_id}\";"
+                "var _base_{name} = !string.IsNullOrEmpty(_pfBase_{name}) ? _pfBase_{name} : {MOCK_SERVER_URL_EXPR} + \"/fixtures/{fixture_id}\";"
             ));
             setup_lines.push(format!(
                 "var {name} = new System.Collections.Generic.List<string>(new string[] {{ {paths_literal} }}.Select(p => p.StartsWith(\"http\") ? p : _base_{name} + p));"
@@ -391,7 +392,7 @@ pub(super) fn build_args_and_setup(
                             let base_var = format!("{}_MockBaseUrl", arg.name.to_upper_camel_case());
                             let json_var = format!("{}_Json", arg.name.to_upper_camel_case());
                             setup_lines.push(format!(
-                                "var {base_var} = Environment.GetEnvironmentVariable(\"{env_key}\") ?? Environment.GetEnvironmentVariable(\"MOCK_SERVER_URL\") + \"/fixtures/{fixture_id}\";"
+                                "var {base_var} = Environment.GetEnvironmentVariable(\"{env_key}\") ?? {MOCK_SERVER_URL_EXPR} + \"/fixtures/{fixture_id}\";"
                             ));
                             setup_lines.push(format!(
                                 "var {json_var} = \"{escaped}\".Replace(\"{}\", {base_var});",
@@ -419,7 +420,7 @@ pub(super) fn build_args_and_setup(
                             let element_type = arg.element_type.as_deref().unwrap_or("object");
                             let element_type = csharp_scalar_type(element_type).unwrap_or(element_type);
                             setup_lines.push(format!(
-                                "var {base_var} = Environment.GetEnvironmentVariable(\"{env_key}\") ?? Environment.GetEnvironmentVariable(\"MOCK_SERVER_URL\") + \"/fixtures/{fixture_id}\";"
+                                "var {base_var} = Environment.GetEnvironmentVariable(\"{env_key}\") ?? {MOCK_SERVER_URL_EXPR} + \"/fixtures/{fixture_id}\";"
                             ));
                             setup_lines.push(format!(
                                 "var {json_var} = \"{escaped}\".Replace(\"{}\", {base_var});",

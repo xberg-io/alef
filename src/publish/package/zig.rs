@@ -51,8 +51,15 @@ pub fn package_zig(
 
     // Packaging always ships a `--release` build -- nothing here is publishable in `debug`. ~keep
     let shared_lib = target.shared_lib_name(&lib_name);
-    let shared_src = super::find_built_artifact(workspace_root, target, &shared_lib, super::BuildProfile::Release)
-        .with_context(|| format!("locating built FFI artifact `{shared_lib}` for Zig package"))?;
+    let shared_src = crate::publish::package::find_binding_artifact(
+        config,
+        crate::core::config::extras::Language::Ffi,
+        workspace_root,
+        target,
+        &shared_lib,
+        crate::publish::package::BuildProfile::Release,
+    )
+    .with_context(|| format!("locating built FFI artifact `{shared_lib}` for Zig package"))?;
     let shared_dst = lib_dir.join(&shared_lib);
     fs::copy(&shared_src, &shared_dst).context("copying FFI .so into Zig package")?;
 

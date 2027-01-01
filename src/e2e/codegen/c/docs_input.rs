@@ -74,8 +74,9 @@ fn mock_server_json(variable: &str, value: &serde_json::Value, fixture_id: &str)
          snprintf({variable}_mock_url, sizeof({variable}_mock_url), \"%s\", {variable}_mock_server);\n    \
          }} else {{\n        \
          const char* {variable}_mock_base = getenv(\"MOCK_SERVER_URL\");\n        \
+         assert({variable}_mock_base != NULL && \"MOCK_SERVER_URL is not set: start the mock server or export its address\");\n        \
          snprintf({variable}_mock_url, sizeof({variable}_mock_url), \"%s/fixtures/{fixture_id}\", \
-         {variable}_mock_base != NULL ? {variable}_mock_base : \"http://localhost:8080\");\n    \
+         {variable}_mock_base);\n    \
          }}\n    \
          char {variable}_mock_json[{size}];\n    \
          snprintf({variable}_mock_json, sizeof({variable}_mock_json), \"{format}\"{arguments});\n"
@@ -119,7 +120,7 @@ mod tests {
         };
         let directory = tempfile::tempdir().expect("temporary directory");
         let source = format!(
-            "#include <stdio.h>\n#include <stdlib.h>\nint main(void) {{\n{setup}    fputs({expression}, stdout);\n    return 0;\n}}\n"
+            "#include <assert.h>\n#include <stdio.h>\n#include <stdlib.h>\nint main(void) {{\n{setup}    fputs({expression}, stdout);\n    return 0;\n}}\n"
         );
         std::fs::write(directory.path().join("main.c"), source).expect("write source");
         let binary = directory.path().join("main");
@@ -144,5 +145,14 @@ mod tests {
                 format!("{{\"a\":\"{expected}/v1\",\"b\":\"100% {expected}\"}}")
             );
         }
+        let output = std::process::Command::new(&binary)
+            .env_clear()
+            .output()
+            .expect("run program");
+        assert!(
+            !output.status.success(),
+            "the program must fail without a server address"
+        );
+        assert!(String::from_utf8_lossy(&output.stderr).contains("MOCK_SERVER_URL is not set"));
     }
 }

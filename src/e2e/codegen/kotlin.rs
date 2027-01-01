@@ -119,7 +119,7 @@ impl E2eCodegen for KotlinE2eCodegen {
         let has_http_fixtures = groups
             .iter()
             .flat_map(|g| g.fixtures.iter())
-            .any(|f| f.needs_mock_server());
+            .any(|f| crate::e2e::codegen::fixture_uses_mock_server(f, e2e_config));
 
         // Generate build.gradle.kts.
         files.push(GeneratedFile {

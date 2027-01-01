@@ -598,7 +598,7 @@ mod tests {
 
         let expected = concat!(
             "{:ok, client} = Sample.create_client(\"test-key\", base_url: ",
-            "(System.get_env(\"MOCK_SERVER_URL\") || \"\") <> \"/fixtures/rate_limit_429\")"
+            "System.fetch_env!(\"MOCK_SERVER_URL\") <> \"/fixtures/rate_limit_429\")"
         );
         assert!(rendered.contains(expected), "{rendered}");
         assert!(rendered.contains("Sample.chat(client)"), "{rendered}");

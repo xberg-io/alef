@@ -176,6 +176,37 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Node, PHP, Ruby and Elixir: a failed async runtime start, a poisoned handle lock, an unserializable value and a
   missing required argument reach the host as its error, or are recovered from, instead of a panic. Ruby methods with
   such an argument did not compile (#1444).
+- Generated suites start the mock server when its only use is a `mock_url` or `mock_url_list` argument, including one
+  in a follow-up call: Python, Elixir, Ruby, C#, C and Rust missed the argument, and Go, Java, Kotlin, Kotlin Android,
+  PHP, Node and WASM also missed follow-up calls (#1499).
+- Java: a `mock_url_list` argument no longer falls back to `http://localhost:8000` when `MOCK_SERVER_URL` is not set
+  (#1471).
+- `alef publish build` builds the FFI, PHP, Ruby and R binding crates by their manifest path, and `alef publish` and
+  the FFI staging of `alef build` and `alef test` look for their libraries in the crate's own target directory, so a
+  crate excluded from the workspace builds and packages (#1498).
+- `alef publish package` looks for the PHP and Ruby libraries under the names the scaffolded crates build,
+  `<core_crate_dir>_php` and `<core_crate_dir>_rb`, and the Ruby gem names its extension the same way. It reads the
+  gemspec the scaffold writes when `gem_name` has a hyphen.
+- `[crates.php] cargo_crate_name` names the scaffolded PHP binding crate, and `config.m4` and packaging look for its
+  library; `config.m4` also finds the crate when the core crate directory differs from the package name.
+- The remaining Elixir and Ruby lookups of `MOCK_SERVER_URL` fail when it is not set instead of building a relative
+  URL (#1499).
+- `alef build` builds the PHP, JNI, Ruby and R binding crates by their manifest path when no output path is
+  configured, so a crate excluded from the workspace builds, and R no longer asks for a package that does not exist
+  (#1498).
+- `alef build --lang dart` builds the bridge crate by its manifest path, so a crate excluded from the workspace builds,
+  and stages the native library from that crate's target directory (#1480).
+- `alef build --lang dart` runs flutter_rust_bridge_codegen and the other source-writing post-build steps before it
+  compiles the binding crate, so stale committed bridge sources no longer fail the build (#1473).
+- Java: an error variant without `#[alef(error_code = N)]` whose `#[error("...")]` message starts with literal text
+  throws its own exception class, as in C#, instead of `CoreErrorException`; catch the variant's class where you
+  caught that one (#1470).
+- Java and C#: a message prefix that two error variants of different names share identifies neither, so both reach
+  the base exception instead of the first variant's class, and generated tests no longer expect either class (#1470).
+- Generated C#, Zig, Gleam, Elixir, Python, Ruby and C tests that use the mock server fail when `MOCK_SERVER_URL` is
+  not set, instead of calling `http://localhost:8080` or, in C# and Zig, a relative URL (#1471).
+- Rust documentation snippets no longer fail on an unused dependency of the scratch crate when cargo's
+  `build.warnings` is `deny` (#1472).
 - Node: generation fails, naming the item, for a method of an opaque type that takes a DTO or a list of DTOs by `&mut`.
   Node and Python: the same for a free function, and Python for an opaque method, that takes a list of DTOs or an
   optional DTO by `&mut`. The generated binding did not compile.

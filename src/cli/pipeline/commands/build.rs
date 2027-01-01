@@ -2,7 +2,7 @@ use crate::cli::pipeline::helpers::{
     check_precondition, precondition_passes, run_before, run_command_captured_with_env, run_command_with_env,
 };
 use crate::cli::registry;
-use crate::core::backend::CompilePolicy;
+use crate::core::backend::{BuildConfig, CompilePolicy};
 use crate::core::config::{BuildCommandConfig, Language, ResolvedCrateConfig};
 use anyhow::Context as _;
 use rayon::prelude::*;
@@ -29,6 +29,8 @@ use run_command::{RUN_COMMAND_TIMEOUT_ENV, run_command_timeout, run_run_command,
 use build_command::{build_command_for, output_path_for, resolve_crate_dir};
 pub use staging_profile::StagingProfile;
 
+#[cfg(test)]
+mod build_command_crate_tests;
 #[cfg(test)]
 mod build_command_tests;
 #[cfg(all(test, unix))]
@@ -231,18 +233,22 @@ pub(crate) fn build_with_environment(
             failures.push(format!("{lang}: {err:#}"));
             continue;
         }
-        if bc.post_build_precedes_compile() {
+        let preceding = bc.take_steps_preceding_compile();
+        if !preceding.is_empty() {
             let failures_before = failures.len();
+            let source_steps = BuildConfig {
+                post_build: preceding,
+                ..bc.clone()
+            };
             record_post_build_outcome(
                 lang,
-                run_post_build(lang, &bc, config, &base_dir, just_built_profile),
+                run_post_build(lang, &source_steps, config, &base_dir, just_built_profile),
                 &mut failures,
                 &mut skipped_post_build_tools,
             );
             if failures.len() > failures_before {
                 continue;
             }
-            bc.post_build.clear();
         }
         independent_ready.push((lang, bc));
     }

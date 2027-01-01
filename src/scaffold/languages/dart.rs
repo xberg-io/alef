@@ -207,13 +207,12 @@ linter:
 
     let crate_name = &api.crate_name;
     let build_commands = match style {
-        DartStyle::Frb => format!(
-            r#"cargo build -p {crate_name}-dart
+        DartStyle::Frb => r#"cargo build --manifest-path rust/Cargo.toml
 flutter_rust_bridge_codegen generate
 dart pub get
 dart analyze
 dart test"#
-        ),
+            .to_string(),
         DartStyle::Ffi => r#"cargo build --release -p {crate_name}-ffi
 dart pub get
 dart analyze

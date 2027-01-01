@@ -1,3 +1,4 @@
+use crate::core::config::cargo_lints::CARGO_LINTS_BLOCK;
 use crate::snippets::cache::ValidationCache;
 use crate::snippets::error::Result;
 use crate::snippets::scratch::ScratchDir;
@@ -194,7 +195,7 @@ impl RustValidator {
             .unwrap_or_default();
         let declared = Self::declared_dependencies(snippets, session)?;
         Ok(format!(
-            "[workspace]\n\n[package]\nname = \"snippet-check\"\nversion = \"0.1.0\"\nedition = \"2024\"\n\n[dependencies]\n{dependency}{dependencies}{declared}"
+            "[workspace]\n\n[package]\nname = \"snippet-check\"\nversion = \"0.1.0\"\nedition = \"2024\"\n\n[dependencies]\n{dependency}{dependencies}{declared}\n{CARGO_LINTS_BLOCK}\n"
         ))
     }
 
@@ -558,6 +559,68 @@ mod tests {
             language: Language::Rust,
             title: None,
             code: "fn main() { assert_eq!(sample_binding::VALUE, 1); }".into(),
+            start_line: 1,
+            block_index: 0,
+            annotation: None,
+            metadata: SnippetMetadata::default(),
+            source_origin: SourceOrigin {
+                path: "snippet.rs".into(),
+                line: 1,
+                block_index: 0,
+            },
+        };
+
+        let (status, output) = RustValidator::validate_with_context(
+            &snippet,
+            ValidationLevel::TypeCheck,
+            TOOLCHAIN_TEST_TIMEOUT_SECS,
+            Some(&session),
+        )
+        .expect("validation runs");
+
+        assert_eq!(status, SnippetStatus::Pass, "{output:?}");
+    }
+
+    /// A snippet need not name every dependency of the scratch crate, and cargo's
+    /// `unused_dependencies` lint (Rust 1.100) fails such a build under `build.warnings = "deny"`. ~keep
+    #[test]
+    fn an_unused_scratch_dependency_passes_when_cargo_denies_warnings() {
+        if which::which("cargo").is_err() {
+            return;
+        }
+        let _cargo_guard = crate::test_support::RealCargoGuard::acquire();
+        let project = tempfile::tempdir().expect("project directory");
+        std::fs::create_dir_all(project.path().join("src")).expect("source directory");
+        std::fs::write(
+            project.path().join("Cargo.toml"),
+            "[workspace]\n\n[package]\nname = \"unused-binding\"\nversion = \"0.1.0\"\nedition = \"2024\"\n",
+        )
+        .expect("package manifest");
+        std::fs::write(project.path().join("src/lib.rs"), "").expect("package source");
+        let session = ValidationSession {
+            language: Language::Rust,
+            working_directory: project.path().to_path_buf(),
+            manifest: None,
+            fingerprint: "unused-dependency".into(),
+            env: BTreeMap::from([
+                ("CARGO_BUILD_WARNINGS".to_string(), "deny".to_string()),
+                (
+                    "CARGO_TARGET_DIR".to_string(),
+                    RustValidator::test_cargo_target_directory()
+                        .to_string_lossy()
+                        .into_owned(),
+                ),
+            ]),
+            include_paths: Vec::new(),
+            rust_features: Vec::new(),
+            rust_dependencies: BTreeMap::new(),
+        };
+        let snippet = Snippet {
+            id: None,
+            path: "snippet.rs".into(),
+            language: Language::Rust,
+            title: None,
+            code: "fn main() {}".into(),
             start_line: 1,
             block_index: 0,
             annotation: None,

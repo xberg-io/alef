@@ -7,7 +7,7 @@
 
    Emits ONE module-private top-level function using `gleam_httpc` against `MOCK_SERVER_URL`,
    matching this backend's existing `http.rs` idiom (`GleamTestClientRenderer::render_call` reads
-   the same env var the same way, falling back to "http://localhost:8080"). `gleam_httpc` /
+   the same env var the same way). `gleam_httpc` /
    `gleam_http` / `envoy` are already `gleam.toml` dependencies (see
    `project::render_gleam_toml`) -- this helper adds no new one. Callers build `path_and_query`
    from "{{ total_path }}?prefix=<p>" (mock.requests.total) or "{{ one_path }}?key=<k>"

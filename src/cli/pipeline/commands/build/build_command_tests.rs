@@ -956,3 +956,29 @@ sources = ["src/lib.rs"]
         "{rewritten}"
     );
 }
+
+/// The bridge crate is routinely excluded from the consumer's workspace, where `-p` cannot name
+/// it (alef #1480). ~keep
+#[test]
+fn dart_build_command_names_the_bridge_crate_by_manifest_path() {
+    let config = ResolvedCrateConfig {
+        name: "sample".to_string(),
+        ..ResolvedCrateConfig::default()
+    };
+    let build_config = BuildConfig {
+        tool: "cargo",
+        crate_suffix: "-dart",
+        build_dep: BuildDependency::None,
+        post_build: Vec::new(),
+    };
+
+    let command = build_command_for(Language::Dart, &build_config, &config, true);
+
+    assert_eq!(
+        command,
+        format!(
+            "cargo build --manifest-path {}/Cargo.toml --release",
+            quoted("packages/dart/rust")
+        )
+    );
+}

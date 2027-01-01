@@ -53,7 +53,9 @@ pub fn package_csharp(
     let package_id = csharp_package_id(config);
 
     // Packaging always ships a `--release` build -- nothing here is publishable in `debug`. ~keep
-    let lib_src = crate::publish::package::find_built_artifact(
+    let lib_src = crate::publish::package::find_binding_artifact(
+        config,
+        crate::core::config::extras::Language::Ffi,
         workspace_root,
         target,
         &shared_lib,

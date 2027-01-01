@@ -44,7 +44,7 @@ pub(crate) struct SnippetErrorBranch {
 /// cannot distinguish the named variant from any other variant of the same type.
 pub(crate) fn for_fixture(lang: &str, fixture: &Fixture, errors: &[ErrorDef]) -> Option<SnippetErrorBranch> {
     let (error, variant) = super::declared_error_variant::declared_variant(fixture, errors)?;
-    if !super::declared_error_variant::substantiates_variant_identity(lang, variant) {
+    if !super::declared_error_variant::substantiates_variant_identity(lang, variant, errors) {
         return None;
     }
     Some(SnippetErrorBranch {

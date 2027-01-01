@@ -5251,7 +5251,7 @@
         },
         "cargo_crate_name": {
           "default": null,
-          "description": "Cargo crate name for the PHP binding (e.g. `\"parser-core-core-php\"`).\nUsed to derive the shared library filename in the e2e test runner.\nWhen absent, the lib name is derived from `extension_name` by appending `_php`.",
+          "description": "Cargo crate name for the PHP binding (e.g. `\"parser-core-php\"`).\nThe scaffold writes it as the package name, and the shared library is named after it.\nWhen absent, it is `<core_crate_dir>-php`.",
           "type": [
             "string",
             "null"

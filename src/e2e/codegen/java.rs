@@ -163,7 +163,7 @@ impl E2eCodegen for JavaCodegen {
         let needs_mock_server = groups
             .iter()
             .flat_map(|g| g.fixtures.iter())
-            .any(|f| f.needs_mock_server());
+            .any(|f| crate::e2e::codegen::fixture_uses_mock_server(f, e2e_config));
 
         // Generate test files per category. Path mirrors the configured Java
         // package — `dev.myorg` becomes `dev/myorg`, etc. — so the package
