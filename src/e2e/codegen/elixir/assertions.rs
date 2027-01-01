@@ -249,17 +249,23 @@ pub(super) fn render_assertion(
             // fixture's value did not survive `as_u64()` / the string pattern, so the assertion
             // disappeared with no line for any funnel to count.
             let value_skip = || streaming_assertion_value_skip_line("      ", "#", f, &assertion.assertion_type);
+            // The event count is a number already; the other stream fields are lists.
+            let count = if f == "stream.event_count_min" {
+                expr.clone()
+            } else {
+                format!("length({expr})")
+            };
             match assertion.assertion_type.as_str() {
                 "count_min" => {
                     if let Some(n) = assertion.value.as_ref().and_then(|v| v.as_u64()) {
-                        let _ = writeln!(out, "      assert length({expr}) >= {n}");
+                        let _ = writeln!(out, "      assert {count} >= {n}");
                     } else {
                         let _ = writeln!(out, "{}", value_skip());
                     }
                 }
                 "count_equals" => {
                     if let Some(n) = assertion.value.as_ref().and_then(|v| v.as_u64()) {
-                        let _ = writeln!(out, "      assert length({expr}) == {n}");
+                        let _ = writeln!(out, "      assert {count} == {n}");
                     } else {
                         let _ = writeln!(out, "{}", value_skip());
                     }

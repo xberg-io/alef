@@ -198,19 +198,25 @@ pub(super) fn render_assertion(
         if let Some(expr) =
             crate::e2e::codegen::streaming_assertions::StreamingFieldResolver::accessor(f, "php", "chunks")
         {
+            // The event count is a number already; the other stream fields are lists.
+            let is_count = f == "stream.event_count_min";
             let line = match assertion.assertion_type.as_str() {
                 "count_min" => {
                     if let Some(n) = assertion.value.as_ref().and_then(|v| v.as_u64()) {
-                        format!(
-                            "        $this->assertGreaterThanOrEqual({n}, count({expr}), 'expected >= {n} chunks');\n"
-                        )
+                        let count = if is_count {
+                            expr.clone()
+                        } else {
+                            format!("count({expr})")
+                        };
+                        format!("        $this->assertGreaterThanOrEqual({n}, {count}, 'expected >= {n} chunks');\n")
                     } else {
                         streaming_assertion_value_skip_line("        ", "//", f, &assertion.assertion_type) + "\n"
                     }
                 }
                 "count_equals" => {
                     if let Some(n) = assertion.value.as_ref().and_then(|v| v.as_u64()) {
-                        format!("        $this->assertCount({n}, {expr});\n")
+                        let check = if is_count { "assertEquals" } else { "assertCount" };
+                        format!("        $this->{check}({n}, {expr});\n")
                     } else {
                         streaming_assertion_value_skip_line("        ", "//", f, &assertion.assertion_type) + "\n"
                     }
