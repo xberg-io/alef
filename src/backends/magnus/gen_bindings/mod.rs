@@ -6,6 +6,7 @@ pub(crate) use classes::is_native_payload_enum;
 mod cached_getters;
 mod components;
 pub mod functions;
+mod lock_helpers;
 mod method_result_wrap;
 mod required_params;
 pub mod service_api;
@@ -327,9 +328,7 @@ impl Backend for MagnusBackend {
             &mutex_types,
             false,
         )?;
-        if !mutex_types.is_empty() {
-            builder.add_item(&crate::codegen::handle_locks::each_lock_helpers());
-        }
+        lock_helpers::add_lock_helpers(&mut builder, has_shared_runtime, api, &mutex_types);
         if !opaque_types.is_empty() {
             builder.add_import("std::sync::Arc");
         }
@@ -454,6 +453,11 @@ impl Backend for MagnusBackend {
                         &core_import,
                         &streaming_method_names,
                         &classes::busy_types(api, &mutex_types),
+                        &crate::backends::magnus::trait_bridge::method_params::bridged_traits(
+                            api,
+                            &active_trait_bridges,
+                            &core_import,
+                        ),
                     ),
                 ));
                 let owner_streaming: Vec<&streaming::StreamingAdapter<'_>> =
@@ -576,14 +580,7 @@ impl Backend for MagnusBackend {
                         &default_types,
                         &core_import,
                     );
-                    let item = crate::codegen::handle_locks::lock_bridge_function(
-                        item,
-                        &crate::codegen::handle_locks::core_function_path(func, &core_import),
-                        func,
-                        param_idx,
-                        &mutex_types,
-                        &Default::default(),
-                    )?;
+                    let item = lock_helpers::lock_bridge(item, api, func, param_idx, &mutex_types, &core_import)?;
                     let item = prepend_cfg(func.cfg.as_deref(), item);
                     builder.add_item(&item);
                 } else if let Some((options_param_idx, bridge_cfg)) =
@@ -599,14 +596,7 @@ impl Backend for MagnusBackend {
                         &opaque_types,
                         &core_import,
                     );
-                    let item = crate::codegen::handle_locks::lock_bridge_function(
-                        item,
-                        &crate::codegen::handle_locks::core_function_path(func, &core_import),
-                        func,
-                        param_idx,
-                        &mutex_types,
-                        &Default::default(),
-                    )?;
+                    let item = lock_helpers::lock_bridge(item, api, func, param_idx, &mutex_types, &core_import)?;
                     let item = prepend_cfg(func.cfg.as_deref(), item);
                     builder.add_item(&item);
                 } else {

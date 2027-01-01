@@ -71,16 +71,49 @@ pub(crate) fn excluded_visitor_type_names(
         .collect()
 }
 
-pub(crate) fn without_excluded_visitor_types(
+/// The surface PHP can bind, or `None` when that is all of `api`.
+///
+/// Drops the types of an opted-out visitor, and every method taking a trait object: a PHP value is
+/// request-bound and cannot sit behind the `Send + Sync` trait the core method keeps.
+pub(crate) fn bindable_api(
     api: &crate::core::ir::ApiSurface,
     config: &crate::core::config::ResolvedCrateConfig,
 ) -> Option<crate::core::ir::ApiSurface> {
     let excluded = excluded_visitor_type_names(config);
-    if excluded.is_empty() {
+    let traits: std::collections::HashSet<&str> = api
+        .types
+        .iter()
+        .filter(|item| item.is_trait)
+        .map(|item| item.name.as_str())
+        .collect();
+    let takes_trait = |method: &crate::core::ir::MethodDef| {
+        method
+            .params
+            .iter()
+            .any(|param| traits.iter().any(|name| param.ty.references_named(name)))
+    };
+    let drops_method = api
+        .types
+        .iter()
+        .any(|item| !item.is_trait && item.methods.iter().any(takes_trait));
+    if excluded.is_empty() && !drops_method {
         return None;
     }
 
     let mut filtered = api.clone();
     filtered.types.retain(|item| !excluded.contains(item.name.as_str()));
+    for item in filtered.types.iter_mut().filter(|item| !item.is_trait) {
+        item.methods.retain(|method| {
+            let drop = takes_trait(method);
+            if drop {
+                tracing::warn!(
+                    r#type = %item.name,
+                    method = %method.name,
+                    "PHP cannot pass a trait object to a method; omitting it"
+                );
+            }
+            !drop
+        });
+    }
     Some(filtered)
 }

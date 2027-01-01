@@ -3,7 +3,7 @@ use crate::codegen::naming::{PublicIdentifierKind, public_host_identifier};
 use crate::core::config::Language;
 use crate::core::ir::{FieldDef, TypeRef};
 
-pub(super) const JSON_TEXT_EXPR: &str = "serde_json::to_value(v).ok().and_then(|json| match json { serde_json::Value::String(text) => Some(text), other => serde_json::to_string(&other).ok() })";
+pub(crate) const JSON_TEXT_EXPR: &str = "serde_json::to_value(v).ok().and_then(|json| match json { serde_json::Value::String(text) => Some(text), other => serde_json::to_string(&other).ok() })";
 
 /// The `(return type, body)` of a byte payload's getter, or `None` for every other field.
 ///

@@ -179,9 +179,11 @@ pub(in crate::backends::magnus::gen_bindings) fn gen_function(
         };
         let plain_call = format!("{core_fn_path}({call_args})");
         // An async call records its locks and locks inside its future.
+        let mut refusable_future = false;
         let core_call = if func.is_async {
-            crate::codegen::handle_locks::held_await(&plain_call, &func.params, mutex_types, None)
-                .map_or(plain_call, |locked| format!("async move {{ {locked} }}"))
+            let locked = crate::codegen::handle_locks::held_await(&plain_call, &func.params, mutex_types, None);
+            refusable_future = locked.is_some();
+            locked.map_or(plain_call, |locked| format!("async move {{ {locked} }}"))
         } else {
             crate::codegen::handle_locks::locked_call_refusing(
                 plain_call,
@@ -197,7 +199,9 @@ pub(in crate::backends::magnus::gen_bindings) fn gen_function(
         // ABIs (such as `extern "C" fn`) still compile, with `#[allow(clippy::redundant_closure)]`
         // emitted on the wrapper function below. ~keep
         // A refused lock ends the closure with `None`, so it raises with the GVL held again.
-        let core_call = if func.is_async || func.returns_ref || func.returns_cow {
+        let core_call = if func.is_async {
+            core_call
+        } else if func.returns_ref || func.returns_cow {
             crate::codegen::handle_locks::raise_busy_ruby(&core_call)
         } else if refuses_busy {
             format!("alef_magnus_run_without_gvl(move || Some({core_call})).ok_or_else(alef_magnus_busy)?")
@@ -225,6 +229,7 @@ pub(in crate::backends::magnus::gen_bindings) fn gen_function(
                         core_call => &core_call,
                         wrap => &wrap,
                         has_error => true,
+                        refusable => refusable_future,
                     },
                 )
             } else {
@@ -234,6 +239,7 @@ pub(in crate::backends::magnus::gen_bindings) fn gen_function(
                         core_call => &core_call,
                         wrap => &wrap,
                         has_error => false,
+                        refusable => refusable_future,
                     },
                 )
             }

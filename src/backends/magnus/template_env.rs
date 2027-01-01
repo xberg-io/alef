@@ -127,6 +127,10 @@ static TEMPLATES: &[(&str, &str)] = &[
     ),
     ("cached_value.rs.jinja", include_str!("templates/cached_value.rs.jinja")),
     (
+        "magnus_lock_helper.rs.jinja",
+        include_str!("templates/magnus_lock_helper.rs.jinja"),
+    ),
+    (
         "magnus_runtime_helper.rs.jinja",
         include_str!("templates/magnus_runtime_helper.rs.jinja"),
     ),

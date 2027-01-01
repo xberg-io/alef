@@ -102,16 +102,13 @@ fn ruby_async_methods_lock_inside_the_detached_closure_and_wrap_infallible_resul
     let start = source.find("fn refresh_async(").expect("async method");
     let body = &source[start..start + source[start..].find("fn try_refresh_async(").expect("next method")];
     let detached = body.find("alef_magnus_block_on(move ||").expect("detached call");
-    let locked = body.find("alef_magnus_hold(&inner)").expect("lock");
+    let locked = body.find("alef_magnus_lock(&inner)").expect("lock");
     assert!(
         detached < locked,
         "the lock must not be taken with the GVL held: {body}"
     );
     assert!(body.contains("Ok(result)"), "{body}");
-    assert!(
-        source.contains("inner.lock().unwrap_or_else(std::sync::PoisonError::into_inner).events("),
-        "{source}"
-    );
+    assert!(source.contains("alef_magnus_lock(&inner)?.events("), "{source}");
 }
 
 #[test]

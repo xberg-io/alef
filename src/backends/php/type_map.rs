@@ -1,5 +1,5 @@
 use crate::codegen::type_mapper::TypeMapper;
-use crate::core::ir::PrimitiveType;
+use crate::core::ir::{PrimitiveType, TypeRef};
 use ahash::AHashSet;
 use std::borrow::Cow;
 
@@ -27,6 +27,20 @@ pub struct PhpMapper {
     /// Enums a function returning one directly formats with `Debug`: all but plain unit enums and
     /// data enums with serde, whose serde wire value needs no `Debug`.
     pub debug_enum_names: AHashSet<String>,
+}
+
+impl PhpMapper {
+    /// The Rust type a function or method returns. `serde_json::Value`, which an untagged enum
+    /// also maps to, has no `IntoZval`, so those cross as their JSON text.
+    pub(crate) fn return_type(&self, ty: &TypeRef) -> String {
+        match ty {
+            TypeRef::Json => "String".to_string(),
+            TypeRef::Named(name) if self.untagged_data_enum_names.contains(name) => "String".to_string(),
+            TypeRef::Optional(inner) => format!("Option<{}>", self.return_type(inner)),
+            TypeRef::Vec(inner) => format!("Vec<{}>", self.return_type(inner)),
+            _ => self.map_type(ty),
+        }
+    }
 }
 
 impl TypeMapper for PhpMapper {

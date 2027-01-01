@@ -184,3 +184,13 @@ pub(super) fn enum_aware_php_phpdoc_type(ty: &TypeRef, enum_names: &AHashSet<Str
         _ => enum_aware_php_type(ty, enum_names),
     }
 }
+
+/// A returned type as PHP receives it: an untagged enum crosses as its JSON text, like `Json`.
+pub(super) fn json_text_return(ty: &TypeRef, untagged_data_enum_names: &AHashSet<String>) -> TypeRef {
+    match ty {
+        TypeRef::Named(name) if untagged_data_enum_names.contains(name) => TypeRef::Json,
+        TypeRef::Optional(inner) => TypeRef::Optional(Box::new(json_text_return(inner, untagged_data_enum_names))),
+        TypeRef::Vec(inner) => TypeRef::Vec(Box::new(json_text_return(inner, untagged_data_enum_names))),
+        other => other.clone(),
+    }
+}

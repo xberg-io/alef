@@ -103,6 +103,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Go: a unit variant of an externally tagged data enum is marshalled as its name instead of `{"Variant":{}}`, which
   serde rejects, and `Unmarshal{Enum}` decodes that form (#1511).
 - Go: the service API frees the C copy of a required `String` parameter (#1512).
+- PHP and Ruby bindings compile for an `Arc<Mutex<T>>` field of a struct (#1504, #1505).
+- Ruby: a method taking `Arc<dyn Trait>` of a bridged trait accepts a Ruby object; an options-field bridge compiles
+  when the options value is the only argument, is taken by value, or has no serde (#1505).
+- PHP: maps with a unit enum key or value compile, and an entry naming no variant raises. A function or method
+  returning `serde_json::Value` or an untagged enum returns its JSON text, as does the getter of such a data-enum
+  variant field. A method taking a trait object is left out with a warning (#1504).
+- Ruby: a trait-bridge callback that calls back into the object running it raises `RuntimeError` instead of
+  deadlocking, and so does a callback served on the bridge's dispatcher thread that needs a locked object. A call of
+  another thread waits with the GVL released, including while an async call holds the object, which used to raise
+  (#1505).
+- PHP and Ruby bindings compile for an `Arc<Mutex<T>>` field holding a number, path, list or map, and PHP bindings for
+  a unit-enum-keyed map whose values need converting, such as lists, numbers or paths (#1504, #1505).
 - **Breaking** (Elixir): the error introspection functions, such as `error_status_code` and `error_is_transient`,
   return the values of the Rust error. They ignored their argument and returned `0`, `false` or `""` (#1533). They now
   take the exception struct instead of a message string, their NIFs are removed, and the exception struct gains a field

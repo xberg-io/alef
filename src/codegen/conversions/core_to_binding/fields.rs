@@ -1,5 +1,6 @@
 use crate::codegen::conversions::ConversionConfig;
 use crate::codegen::conversions::config::WasmCamelRecasedEnum;
+use crate::codegen::conversions::enum_string_maps;
 use crate::codegen::conversions::field_conversion_to_core;
 use crate::codegen::conversions::helpers::{
     binding_prim_str, f32_map_conversion, is_f32_vec, is_vec_of_named, map_holds_named, needs_f64_cast, needs_i32_cast,
@@ -388,6 +389,9 @@ pub fn field_conversion_from_core_cfg(
     opaque_types: &AHashSet<String>,
     config: &ConversionConfig,
 ) -> String {
+    if let Some(conversion) = enum_string_maps::from_core(name, ty, optional, sanitized, opaque_types, config) {
+        return conversion;
+    }
     if sanitized {
         if config.map_uses_jsvalue {
             if let TypeRef::Map(k, v) = ty

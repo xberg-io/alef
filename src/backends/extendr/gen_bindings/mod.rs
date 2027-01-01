@@ -649,6 +649,7 @@ impl Backend for ExtendrBackend {
                     param_idx,
                     &mutex_types,
                     &Default::default(),
+                    None,
                 )?;
                 let item = prepend_cfg(func.cfg.as_deref(), item);
                 builder.add_item(&item);

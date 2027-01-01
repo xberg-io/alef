@@ -226,7 +226,7 @@ fn ruby_busy_check_needs_an_async_instance_method() {
         .expect("generates");
     let lib = files.iter().find(|f| f.path.ends_with("lib.rs")).expect("lib.rs");
 
-    assert!(!lib.content.contains("alef_magnus_lock_now"), "{}", lib.content);
+    assert!(!lib.content.contains("alef_magnus_lock"), "{}", lib.content);
     assert!(!lib.content.contains("alef_magnus_busy"), "{}", lib.content);
 }
 

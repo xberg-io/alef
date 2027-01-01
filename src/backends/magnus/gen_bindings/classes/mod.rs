@@ -9,6 +9,7 @@ use crate::core::ir::{FieldDef, MethodDef, ReceiverKind, TypeDef, TypeRef};
 use ahash::AHashSet;
 
 use crate::backends::magnus::gen_bindings::required_params::require_promoted;
+use crate::backends::magnus::trait_bridge::method_params::BridgedTraits;
 use crate::backends::magnus::type_map::MagnusMapper;
 
 use super::functions::{ASYNC_RETURN_IS_FALLIBLE, gen_magnus_unimplemented_body};
@@ -59,16 +60,18 @@ pub(super) fn gen_opaque_struct(typ: &TypeDef, core_import: &str, module_name: &
     )
 }
 
-/// The mutex-held types an async method keeps locked across its host callbacks, so that a
-/// synchronous export must refuse them instead of waiting.
+/// The mutex-held types a call can keep locked across its host callbacks, so that a synchronous
+/// export must refuse them instead of waiting: every one when the core declares a trait a host may
+/// implement, otherwise those with an async method.
 pub(in crate::backends::magnus::gen_bindings) fn busy_types(
     api: &crate::core::ir::ApiSurface,
     mutex_types: &AHashSet<String>,
 ) -> AHashSet<String> {
+    let host_traits = api.types.iter().any(|typ| typ.is_trait);
     api.types
         .iter()
         .filter(|typ| mutex_types.contains(&typ.name))
-        .filter(|typ| typ.methods.iter().any(|m| m.is_async && !m.is_static))
+        .filter(|typ| host_traits || typ.methods.iter().any(|m| m.is_async && !m.is_static))
         .map(|typ| typ.name.clone())
         .collect()
 }
@@ -79,6 +82,7 @@ pub(in crate::backends::magnus::gen_bindings) fn busy_types(
 /// should be skipped — the streaming module emits a dedicated, hand-rolled
 /// implementation for those methods (yielding to a Ruby block / returning an
 /// Enumerator) and registers it separately.
+#[allow(clippy::too_many_arguments)]
 pub(super) fn gen_opaque_struct_methods(
     typ: &TypeDef,
     mapper: &MagnusMapper,
@@ -87,6 +91,7 @@ pub(super) fn gen_opaque_struct_methods(
     core_import: &str,
     streaming_method_names: &AHashSet<String>,
     busy_types: &AHashSet<String>,
+    traits: &BridgedTraits,
 ) -> String {
     let mut impl_builder = ImplBuilder::new(&typ.name);
 
@@ -107,6 +112,7 @@ pub(super) fn gen_opaque_struct_methods(
                     mutex_types,
                     core_import,
                     needs_mutex,
+                    traits,
                 ));
             } else {
                 impl_builder.add_method(&gen_opaque_instance_method(
@@ -119,6 +125,7 @@ pub(super) fn gen_opaque_struct_methods(
                     core_import,
                     needs_mutex,
                     busy_types,
+                    traits,
                 ));
             }
         }

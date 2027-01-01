@@ -1,8 +1,9 @@
 //! Instance methods of opaque Magnus classes, split out of the class generators.
 
-use super::{build_method_preamble, magnus_param_signature_type};
+use super::build_method_preamble;
 use crate::backends::magnus::gen_bindings::functions::{ASYNC_RETURN_IS_FALLIBLE, gen_magnus_unimplemented_body};
 use crate::backends::magnus::gen_bindings::required_params::require_promoted;
+use crate::backends::magnus::trait_bridge::method_params::{self, BridgedTraits};
 use crate::backends::magnus::type_map::MagnusMapper;
 use crate::codegen::generators;
 use crate::codegen::shared::function_params;
@@ -22,14 +23,23 @@ pub(super) fn gen_opaque_instance_method(
     core_import: &str,
     needs_mutex: bool,
     busy_types: &AHashSet<String>,
+    traits: &BridgedTraits,
 ) -> String {
     use crate::codegen::shared;
-    let params = function_params(&method.params, &|ty| magnus_param_signature_type(ty, mapper));
+    let params = function_params(&method.params, &|ty| method_params::param_type(ty, traits));
+    let wrapped = method_params::wrap_params(method, traits);
+    let bridgeable = wrapped.is_some();
+    let (call_params, bridges) = wrapped.unwrap_or_else(|| (method.params.clone(), String::new()));
+    let method = &MethodDef {
+        params: call_params,
+        ..method.clone()
+    };
     let return_type = crate::backends::magnus::type_map::exposed_type(&method.return_type);
     let mut return_annotation = mapper.wrap_return(&return_type, method.error_type.is_some());
 
     let is_ref_mut_receiver = matches!(method.receiver, Some(crate::core::ir::ReceiverKind::RefMut));
-    let can_delegate = !method.sanitized
+    let can_delegate = bridgeable
+        && !method.sanitized
         && (!is_ref_mut_receiver || needs_mutex)
         && method
             .params
@@ -74,13 +84,13 @@ pub(super) fn gen_opaque_instance_method(
         } else {
             ("let inner = std::sync::Arc::clone(&self.inner);\n        ", "inner")
         };
-        // An async call keeps the lock across its host callbacks, so a synchronous method raises
-        // instead of waiting for it: waiting inside such a callback never ends. ~keep
-        let raises_when_busy = has_mut_methods && typ.methods.iter().any(|m| m.is_async && !m.is_static);
+        // A call keeps the lock across its host callbacks, so a synchronous method called from one
+        // raises instead of waiting: waiting there never ends. ~keep
+        let raises_when_busy = has_mut_methods && busy_types.contains(&typ.name);
         let inner_access = if raises_when_busy && is_owned_receiver {
-            "alef_magnus_lock_now(&inner)?.clone()"
+            "alef_magnus_lock(&inner)?.clone()"
         } else if raises_when_busy {
-            "alef_magnus_lock_now(&inner)?"
+            "alef_magnus_lock(&inner)?"
         } else {
             inner_access
         };
@@ -115,7 +125,7 @@ pub(super) fn gen_opaque_instance_method(
         } else {
             format!("alef_magnus_run_without_gvl(move || {core_call})")
         };
-        let preamble = format!("{refs_preamble}{receiver_setup}");
+        let preamble = format!("{bridges}{refs_preamble}{receiver_setup}");
         if method.error_type.is_some() {
             if matches!(method.return_type, TypeRef::Unit) {
                 format!("{preamble}{core_call}.map_err(alef_magnus_err)?;\n        Ok(())")
@@ -160,14 +170,15 @@ pub(super) fn gen_opaque_instance_method(
     } else {
         gen_magnus_unimplemented_body(&method.return_type, &method.name, method.error_type.is_some())
     };
-    // A body that borrows through `?` or refuses its arguments must return a `Result` even when the
+    // A body that borrows through `?`, refuses its arguments or builds a bridge must return a `Result` even when the
     // core call cannot fail.
     let require = if can_delegate {
         require_promoted(&method.params, |_| false)
     } else {
         String::new()
     };
-    let refuses = body.contains("alef_magnus_busy") || !same_object.is_empty() || !require.is_empty();
+    let refuses =
+        body.contains("alef_magnus_busy") || !same_object.is_empty() || !require.is_empty() || !bridges.is_empty();
     let body = if refuses && method.error_type.is_none() {
         return_annotation = mapper.wrap_return(&return_type, true);
         format!("{require}{same_object}Ok({{\n        {body}\n        }})")
@@ -203,14 +214,23 @@ pub(super) fn gen_opaque_async_instance_method(
     mutex_types: &AHashSet<String>,
     core_import: &str,
     needs_mutex: bool,
+    traits: &BridgedTraits,
 ) -> String {
     use crate::codegen::shared;
-    let params = function_params(&method.params, &|ty| magnus_param_signature_type(ty, mapper));
+    let params = function_params(&method.params, &|ty| method_params::param_type(ty, traits));
+    let wrapped = method_params::wrap_params(method, traits);
+    let bridgeable = wrapped.is_some();
+    let (call_params, bridges) = wrapped.unwrap_or_else(|| (method.params.clone(), String::new()));
+    let method = &MethodDef {
+        params: call_params,
+        ..method.clone()
+    };
     let return_type = crate::backends::magnus::type_map::exposed_type(&method.return_type);
     let return_annotation = mapper.wrap_return(&return_type, ASYNC_RETURN_IS_FALLIBLE);
 
     let is_ref_mut_receiver = matches!(method.receiver, Some(crate::core::ir::ReceiverKind::RefMut));
-    let can_delegate = !method.sanitized
+    let can_delegate = bridgeable
+        && !method.sanitized
         && (!is_ref_mut_receiver || needs_mutex)
         && method
             .params
@@ -240,11 +260,7 @@ pub(super) fn gen_opaque_async_instance_method(
         let (inner_setup, lock) = if has_mut_methods {
             (
                 "let inner = std::sync::Arc::clone(&self.inner);\n        ",
-                if typ.methods.iter().any(|m| m.is_async) {
-                    "#[allow(unused_mut)]\n            let mut inner = alef_magnus_hold(&inner);\n            "
-                } else {
-                    "#[allow(unused_mut)]\n            let mut inner = inner.lock().unwrap_or_else(std::sync::PoisonError::into_inner);\n            "
-                },
+                "#[allow(unused_mut)]\n            let mut inner = alef_magnus_lock(&inner)?;\n            ",
             )
         } else {
             ("let inner = self.inner.clone();\n        ", "")
@@ -277,6 +293,7 @@ pub(super) fn gen_opaque_async_instance_method(
             needs_mutex.then_some((type_name, is_ref_mut_receiver)),
         );
         // The receiver is then locked with the arguments, in the one order both are taken in. ~keep
+        let refusable = locked.is_some() || !lock.is_empty();
         let (lock, awaited) = match locked {
             Some(locked) => ("", locked),
             None => (lock, format!("{core_call}.await")),
@@ -297,10 +314,21 @@ pub(super) fn gen_opaque_async_instance_method(
         } else {
             String::new()
         };
-        let drive = format!("{lock}alef_runtime.block_on(async {{ {awaited} }})");
+        let drive = format!("alef_runtime.block_on(async {{ {awaited} }})");
+        // A refused lock ends the closure with `None`, so it raises with the GVL held again.
+        let drive = if lock.is_empty() {
+            drive
+        } else {
+            format!("{lock}Some({drive})")
+        };
+        let refusal = if refusable {
+            ".ok_or_else(alef_magnus_busy)?"
+        } else {
+            ""
+        };
         let result = format!(
             "let alef_runtime = alef_magnus_runtime()?;\n        \
-             let result = alef_magnus_block_on(move || {{\n            {drive}\n        }})?;\n        "
+             let result = alef_magnus_block_on(move || {{\n            {drive}\n        }})?{refusal};\n        "
         );
         let unwrap_error = if method.error_type.is_some() {
             "let result = result.map_err(alef_magnus_err)?;\n        "
@@ -308,7 +336,7 @@ pub(super) fn gen_opaque_async_instance_method(
             ""
         };
         let require = require_promoted(&method.params, |_| false);
-        format!("{require}{same_object}{refs_preamble}{inner_setup}{result}{unwrap_error}Ok({result_wrap})")
+        format!("{require}{same_object}{bridges}{refs_preamble}{inner_setup}{result}{unwrap_error}Ok({result_wrap})")
     } else {
         gen_magnus_unimplemented_body(
             &method.return_type,

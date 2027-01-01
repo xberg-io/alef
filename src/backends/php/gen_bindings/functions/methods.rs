@@ -41,7 +41,7 @@ pub(crate) fn gen_instance_method(
     let json_string_enum_names = &mapper.json_string_enum_names;
     let empty_bridges = AHashSet::new();
     let params = gen_php_function_params(&method.params, mapper, opaque_types, &empty_bridges);
-    let return_type = mapper.map_type(&method.return_type);
+    let return_type = mapper.return_type(&method.return_type);
     let adapter_key = format!("{type_name}.{}", method.name);
     // A `Json` parameter is decoded in the call arguments with `?`, so the wrapper returns a result.
     let json_wrap =
@@ -332,7 +332,7 @@ pub(crate) fn gen_instance_method_non_opaque(
     let string_enum_names = &mapper.enum_names;
     let json_string_enum_names = &mapper.json_string_enum_names;
     let params = gen_php_function_params(&method.params, mapper, opaque_types, bridge_type_aliases);
-    let return_type = mapper.map_type(&method.return_type);
+    let return_type = mapper.return_type(&method.return_type);
     let json_wrap = method.error_type.is_none() && has_json_param(&method.params);
     let mut return_annotation = mapper.wrap_return(&return_type, method.error_type.is_some() || json_wrap);
     if is_php_bytes_return(&method.return_type) {
@@ -515,7 +515,7 @@ pub(crate) fn gen_static_method(
     let json_string_enum_names = &mapper.json_string_enum_names;
     let empty_bridges = AHashSet::new();
     let params = gen_php_function_params(&method.params, mapper, opaque_types, &empty_bridges);
-    let return_type = mapper.map_type(&method.return_type);
+    let return_type = mapper.return_type(&method.return_type);
     let json_wrap = method.error_type.is_none() && has_json_param(&method.params);
     let mut return_annotation = mapper.wrap_return(&return_type, method.error_type.is_some() || json_wrap);
     if is_php_bytes_return(&method.return_type) {
@@ -665,7 +665,7 @@ pub(crate) fn gen_function_as_static_method(
     } else {
         None
     };
-    let return_type = mapper.map_type(writeback_return_type.as_ref().unwrap_or(&func.return_type));
+    let return_type = mapper.return_type(writeback_return_type.as_ref().unwrap_or(&func.return_type));
     let has_fallible_param = func
         .params
         .iter()

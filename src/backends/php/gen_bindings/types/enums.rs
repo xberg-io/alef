@@ -756,13 +756,22 @@ pub(crate) fn gen_flat_data_enum_methods(
                 // A byte payload is surfaced as a zend string: `Vec<u8>` would become a PHP
                 // array of integers through ext-php-rs's generic sequence conversion. ~keep
                 let is_bytes = matches!(field.ty, TypeRef::Bytes);
+                let is_json = super::structs::ty_is_or_wraps_json(&field.ty)
+                    || ty_references_untagged_data_enum(&field.ty, &mapper.untagged_data_enum_names);
                 let field_ty = if is_bytes {
                     "Option<ext_php_rs::binary::Binary<u8>>".to_string()
+                } else if is_json {
+                    "Option<String>".to_string()
                 } else {
                     format!("Option<{mapped}>")
                 };
                 let body_expr = if is_bytes {
                     format!("self.{flat_name}.clone().map(ext_php_rs::binary::Binary::new)")
+                } else if is_json {
+                    format!(
+                        "self.{flat_name}.as_ref().and_then(|v| {})",
+                        super::structs::JSON_TEXT_EXPR
+                    )
                 } else if is_php_copy_type(&field.ty) {
                     format!("self.{flat_name}")
                 } else {

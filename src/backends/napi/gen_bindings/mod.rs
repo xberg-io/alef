@@ -524,6 +524,7 @@ impl Backend for NapiBackend {
                     param_idx,
                     &mutex_types,
                     &Default::default(),
+                    None,
                 )?;
                 let item = support::prepend_cfg(func.cfg.as_deref(), item);
                 builder.add_item(&item);
@@ -546,6 +547,7 @@ impl Backend for NapiBackend {
                     param_idx,
                     &mutex_types,
                     &Default::default(),
+                    None,
                 )?;
                 let item = support::prepend_cfg(func.cfg.as_deref(), item);
                 builder.add_item(&item);

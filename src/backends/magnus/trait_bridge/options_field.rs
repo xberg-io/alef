@@ -33,6 +33,18 @@ pub fn find_options_field_binding<'a>(
     None
 }
 
+/// The core argument for the options value, matching how the core declares the parameter.
+fn options_call_arg(param: &crate::core::ir::ParamDef) -> String {
+    let name = &param.name;
+    let optional = param.optional || matches!(param.ty, crate::core::ir::TypeRef::Optional(_));
+    match (optional, param.is_ref, param.is_mut) {
+        (true, true, _) => format!("Some(&{name}_core)"),
+        (true, false, _) => format!("Some({name}_core)"),
+        (false, true, false) => format!("&{name}_core"),
+        _ => format!("{name}_core"),
+    }
+}
+
 /// Generate an options_field visitor bridge function for Magnus.
 ///
 /// This function accepts the configured bridge object as an optional argument separate from options.
@@ -100,6 +112,8 @@ pub fn gen_options_field_bridge_function(
     }) else {
         return String::new();
     };
+    // A core options type without serde is read from a Hash through its binding mirror. ~keep
+    let core_has_serde = api.types.iter().any(|t| t.name == options_type && t.has_serde);
     let visitor_extract = crate::backends::magnus::template_env::render(
         "options_field_extract.rs.jinja",
         crate::alef_context! {
@@ -110,6 +124,7 @@ pub fn gen_options_field_bridge_function(
             options_type => options_type,
             options_field => options_field,
             bridge_param_name => bridge_param_name,
+            core_has_serde => core_has_serde,
         },
     );
 
@@ -144,7 +159,7 @@ pub fn gen_options_field_bridge_function(
             }
             _ => p.name.clone(),
         })
-        .chain(std::iter::once(format!("Some({options_name}_core)")))
+        .chain(std::iter::once(options_call_arg(&func.params[options_param_idx])))
         .collect::<Vec<_>>()
         .join(", ");
 
@@ -209,14 +224,10 @@ pub fn gen_options_field_bridge_function(
     }
     out.push_str("), (Option<magnus::Value>,), (), (), (), ()\n");
     out.push_str("    >(args)?;\n");
-    out.push_str("    let (");
-    for (i, (_, p)) in non_option_params.iter().enumerate() {
-        if i > 0 {
-            out.push_str(", ");
-        }
-        out.push_str(&p.name);
+    if !non_option_params.is_empty() {
+        let names: Vec<&str> = non_option_params.iter().map(|(_, p)| p.name.as_str()).collect();
+        out.push_str(&format!("    let ({},) = args.required;\n", names.join(", ")));
     }
-    out.push_str(",) = args.required;\n");
     out.push_str("    let (");
     out.push_str(bridge_param_name);
     out.push_str(",) = args.optional;\n");

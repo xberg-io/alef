@@ -362,6 +362,9 @@ fn map_of_bytes_jsvalue_shape(ty: &TypeRef, optional: bool) -> Option<bool> {
 
 /// Binding→core field conversion with backend-specific config (i64 casts, etc.).
 pub fn field_conversion_to_core_cfg(name: &str, ty: &TypeRef, optional: bool, config: &ConversionConfig) -> String {
+    if let Some(conversion) = crate::codegen::conversions::enum_string_maps::to_core(name, ty, optional, config) {
+        return conversion;
+    }
     if optional && matches!(ty, TypeRef::Optional(_)) {
         let inner_expr = field_conversion_to_core_cfg(name, ty, false, config);
         if let Some(expr) = inner_expr.strip_prefix(&format!("{name}: ")) {

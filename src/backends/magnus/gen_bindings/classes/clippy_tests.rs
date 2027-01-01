@@ -30,6 +30,7 @@ fn opaque_sync_method_releases_the_gvl_around_the_core_call() {
         "sample_core",
         false,
         &AHashSet::default(),
+        &Default::default(),
     );
     assert!(
         code.contains("alef_magnus_run_without_gvl(move || inner.fetch())"),
@@ -104,6 +105,7 @@ fn opaque_async_method_runs_block_on_without_the_gvl() {
         &AHashSet::default(),
         "sample_core",
         false,
+        &Default::default(),
     );
     assert!(
         code.contains("alef_magnus_block_on(move ||") && code.contains("alef_runtime.block_on("),

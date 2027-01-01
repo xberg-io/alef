@@ -909,6 +909,7 @@ impl Backend for ConfiguredPyo3Backend {
                     param_idx,
                     &mutex_types,
                     &tokio_mutex_types,
+                    None,
                 )?);
             } else if let Some(ref bm) = bridge_field {
                 let item = crate::backends::pyo3::trait_bridge::gen_bridge_field_function(
@@ -929,6 +930,7 @@ impl Backend for ConfiguredPyo3Backend {
                     bm.param_index,
                     &mutex_types,
                     &tokio_mutex_types,
+                    None,
                 )?);
             } else if !capsule_types.is_empty() && capsule::function_involves_capsule(f, &capsule_types) {
                 builder.add_item(&gen_capsule_function(
