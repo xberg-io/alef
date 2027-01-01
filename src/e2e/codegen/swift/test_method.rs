@@ -856,6 +856,24 @@ mod error_catch_block_tests {
         assert!(out.contains("if case .some(.authentication) = (error as? "), "{out}");
         assert!(out.contains("XCTFail(\"expected Authentication"), "{out}");
     }
+
+    /// Two errors may declare one variant name, and the fixture does not say which is thrown.
+    #[test]
+    fn a_variant_name_shared_by_two_errors_matches_either_enum() {
+        let fixture = fixture_with_declared_error("Authentication");
+        let mut other = coded_error_def("Authentication");
+        other.name = "OtherError".to_string();
+        let errors = vec![coded_error_def("Authentication"), other];
+        let mut out = String::new();
+        render_error_catch_block(&mut out, &fixture, &errors, "Sample");
+        assert!(
+            out.contains(
+                "if case .some(.authentication) = (error as? ApiError) {} else if case .some(.authentication) = \
+                 (error as? OtherError) {} else { XCTFail("
+            ),
+            "{out}"
+        );
+    }
 }
 
 #[cfg(test)]

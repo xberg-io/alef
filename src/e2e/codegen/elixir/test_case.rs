@@ -597,11 +597,7 @@ fn render_call(
                     let _ = writeln!(out, "          :ok");
                 }
                 DeclaredErrorAssertion::Assert(value) => {
-                    let escaped = escape_elixir(value);
-                    let _ = writeln!(
-                        out,
-                        "          assert String.contains?(inspect(__reason), \"{escaped}\")"
-                    );
+                    let _ = writeln!(out, "          {}", declared_error_check(value, fixture, errors));
                 }
                 DeclaredErrorAssertion::Unsubstantiable(variant) => {
                     let _ = writeln!(out, "          {}", skip_line("", "#", variant, &fixture.id, "elixir"));

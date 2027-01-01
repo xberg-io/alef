@@ -68,6 +68,15 @@ fn a_stream_event_predicate_renders_an_assertion() {
     assert!(field_verdicts(&out).is_empty(), "{out}");
 }
 
+/// The event count is already a number, so a count assertion compares it without counting again.
+#[test]
+fn a_stream_event_count_is_not_counted_twice() {
+    for (assertion, comparison) in [("count_min", ">="), ("count_equals", "==")] {
+        let out = render_streaming(assertion, "stream.event_count_min", Some(serde_json::json!(2)));
+        assert_eq!(out.trim(), format!("assert length(result) {comparison} 2"));
+    }
+}
+
 /// This arm used to `panic!`, aborting the whole run rather than one backend — and a generator
 /// gap must never fail a consumer's build at all. It is counted instead. ~keep
 #[test]
