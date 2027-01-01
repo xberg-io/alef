@@ -67,12 +67,10 @@ pub(super) fn emit_capsule_free_function_forwarder(
         emit_doc_comment(&func.doc, "", out);
     }
 
-    // A capsule return crosses as a raw pointer with a 0 error sentinel, so the synchronous
-    // bridge shim is `usize` and non-throwing even when the core function returns a `Result`:
-    // the error arrives through the sentinel, not as a Swift throw. Only a rejectable argument
-    // forces the shim into a `Result` shape. Wrapping the call in `try` when the shim cannot
+    // The shim is `Result`-shaped when the core function returns a `Result` or an argument can be
+    // rejected, and a bare `usize` otherwise. Wrapping the call in `try` when the shim cannot
     // throw is a Swift compile error ("no calls to throwing functions occur within 'try'"). ~keep
-    let bridge_throws = rejects_arguments(func, types.enums);
+    let bridge_throws = func.error_type.is_some() || rejects_arguments(func, types.enums);
     let mut sig_params: Vec<String> = Vec::new();
     let mut conversion_lines = String::new();
     let mut c_args: Vec<String> = Vec::new();

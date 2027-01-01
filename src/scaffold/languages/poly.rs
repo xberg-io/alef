@@ -17,7 +17,7 @@
 //! (line_length 120, lf, final_newline, trim_trailing_whitespace).
 
 use crate::core::backend::GeneratedFile;
-use crate::core::config::{Language, ResolvedCrateConfig};
+use crate::core::config::{FileSafetyJobConfig, Language, ResolvedCrateConfig};
 use std::path::PathBuf;
 
 /// Anchoring behavior for an emitted poly exclude pattern.
@@ -469,6 +469,44 @@ fn toml_array<S: AsRef<str>>(entries: &[S]) -> String {
     format!("[\n{inner}\n]")
 }
 
+/// The `, jobs = [...]` part of the `file_safety` builtin, or nothing without configured jobs.
+fn file_safety_jobs(jobs: &[FileSafetyJobConfig]) -> String {
+    if jobs.is_empty() {
+        return String::new();
+    }
+    let string = |value: &str| toml::Value::String(value.to_string()).to_string();
+    let array = |values: &[String]| {
+        let items: Vec<String> = values.iter().map(|value| string(value)).collect();
+        format!("[{}]", items.join(", "))
+    };
+    let entries: String = jobs
+        .iter()
+        .map(|job| {
+            let mut keys = Vec::new();
+            if let Some(name) = &job.name {
+                keys.push(format!("name = {}", string(name)));
+            }
+            if !job.stages.is_empty() {
+                keys.push(format!("stages = {}", array(&job.stages)));
+            }
+            if !job.checks.is_empty() {
+                keys.push(format!("checks = {}", array(&job.checks)));
+            }
+            if let Some(files) = &job.files {
+                keys.push(format!("files = {}", array(files)));
+            }
+            if let Some(exclude) = &job.exclude {
+                keys.push(format!("exclude = {}", array(exclude)));
+            }
+            if let Some(priority) = job.priority {
+                keys.push(format!("priority = {priority}"));
+            }
+            format!("  {{ {} }},\n", keys.join(", "))
+        })
+        .collect();
+    format!(", jobs = [\n{entries}]")
+}
+
 /// Force forward slashes in a directory value about to be embedded in generated `poly.toml`
 /// text.
 ///
@@ -696,7 +734,10 @@ pub(crate) fn scaffold_poly_config(config: &ResolvedCrateConfig, languages: &[La
     );
     out.push_str(&format!("lint = {{ exclude = {hooks_excludes_toml} }}\n"));
     out.push_str(&format!("fmt = {{ exclude = {hooks_excludes_toml} }}\n"));
-    out.push_str(&format!("file_safety = {{ exclude = {file_safety_excludes} }}\n"));
+    out.push_str(&format!(
+        "file_safety = {{ exclude = {file_safety_excludes}{jobs} }}\n",
+        jobs = file_safety_jobs(&config.poly.file_safety_jobs)
+    ));
     out.push_str("cargo = true\n");
     out.push_str("commit = { stages = [\"commit-msg\"] }\n");
 

@@ -411,7 +411,7 @@ fn render_test_file(
                 errors,
             );
         };
-        let helpers = crate::e2e::codegen::follow_up::render_steps(fixture, |step, position| {
+        let helpers = crate::e2e::codegen::follow_up::render_sequence(fixture, |step, position| {
             let (mut helper, mut class_decls) = (String::new(), Vec::new());
             render(&mut helper, &mut class_decls, step);
             let helper = follow_up::into_helper(&helper, &mut class_decls, step, position);
@@ -581,7 +581,12 @@ fn render_test_method(
         let mut name = cs_overrides
             .and_then(|o| o.function.as_ref())
             .cloned()
-            .unwrap_or_else(|| call_config.function.to_upper_camel_case());
+            .unwrap_or_else(|| {
+                call_config
+                    .effective_function("csharp")
+                    .and_then(|function| unregister_facade_name(config, function))
+                    .unwrap_or_else(|| call_config.function.to_upper_camel_case())
+            });
         if call_config.r#async && !name.ends_with("Async") {
             name.push_str("Async");
         }
@@ -908,8 +913,22 @@ fn render_test_method(
         format!("{}({})", effective_function_name, final_args)
     };
 
+    // ~keep The registration expression names its own namespace-level bridge class, so neither the
+    // facade prefix nor `await` belongs on it.
+    let invocation = if is_trait_bridge_registration {
+        call_expr.clone()
+    } else {
+        format!("{call_target}.{call_expr}")
+    };
+    let sync_registration = is_trait_bridge_registration && expects_error;
+    let (return_type, await_kw) = if sync_registration {
+        ("void", "")
+    } else {
+        (return_type, await_kw)
+    };
+
     setup_lines.extend(std::iter::repeat_n(
-        format!("{await_kw}{call_target}.{call_expr};"),
+        format!("{await_kw}{invocation};"),
         fixture.repeated_calls(),
     ));
 
@@ -1001,6 +1020,14 @@ fn render_test_method(
         }
     }
 
+    // ~keep The bridge's `Register` throws a plain `InvalidOperationException` carrying the native
+    // message (`trait_bridge_class.jinja`): no variant class and no status code reach the caller.
+    let errors = if is_trait_bridge_registration { &[] } else { errors };
+    let exception_class = if is_trait_bridge_registration {
+        "InvalidOperationException"
+    } else {
+        exception_class
+    };
     let declared_error_check = declared_error_value_check(fixture, errors);
     // ~keep The `expects_error` branch of `csharp/test_method.jinja` renders the throws-assertion
     // and nothing else, so every other assertion on an error fixture — most often an `equals`
@@ -1023,6 +1050,7 @@ fn render_test_method(
         call_target => call_target,
         setup_lines => setup_lines.clone(),
         call_expr => call_expr,
+        invocation => invocation,
         exception_class => exception_class,
         declared_error_check => declared_error_check,
         binds_thrown => declared_error_check.is_some() || !error_field_checks.is_empty(),
@@ -1049,6 +1077,16 @@ fn render_test_method(
         }
         out.push('\n');
     }
+}
+
+/// The facade method of a trait bridge's `unregister_fn`, which is named for the trait rather
+/// than for the Rust function.
+fn unregister_facade_name(config: &ResolvedCrateConfig, function: &str) -> Option<String> {
+    let bridge = config
+        .trait_bridges_for(Language::Csharp)
+        .find(|bridge| bridge.unregister_fn.as_deref() == Some(function))?;
+    let trait_name = crate::codegen::naming::csharp_type_name(&bridge.trait_name);
+    Some(format!("Unregister{trait_name}"))
 }
 
 mod assertion_mock_capture;

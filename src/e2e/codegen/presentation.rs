@@ -262,7 +262,10 @@ fn resolver_anchored_at_element(resolver: &FieldResolver, path: &str) -> FieldRe
     let Some(element_type) = resolver.collection_element_type(path) else {
         return resolver.clone();
     };
-    resolver.clone().with_ir_root(Some(element_type))
+    resolver
+        .clone()
+        .with_ir_root(Some(element_type.clone()))
+        .with_swift_root(element_type)
 }
 
 /// [`resolve`], but against a caller-supplied [`FieldResolver`].

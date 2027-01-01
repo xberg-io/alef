@@ -54,6 +54,7 @@ fn render_kotlin(assertions: Vec<Assertion>) -> String {
         &[],
         &[],
         &[],
+        &[],
     )
     .expect("kotlin render_test_file succeeds")
 }
@@ -77,6 +78,7 @@ fn render_kotlin_android(assertions: Vec<Assertion>) -> String {
         &e2e_config,
         &HashMap::new(),
         &ResolvedCrateConfig::default(),
+        &[],
         &[],
         &[],
         &[],

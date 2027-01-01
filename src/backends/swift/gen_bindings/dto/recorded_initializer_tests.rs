@@ -177,3 +177,42 @@ fn without_a_container_default_the_required_duration_field_keeps_the_alias() {
         }
     });
 }
+
+/// #1566: the recorded signature equals the typed fields, but the canonical initializer also takes
+/// the untyped one, so a released function reference needs its own overload.
+#[test]
+fn a_recorded_signature_without_the_untyped_field_gets_its_own_initializer() {
+    let optional = |name: &str, ty: TypeRef| FieldDef {
+        optional: true,
+        ..named_field(name, ty)
+    };
+    let mut ty = serde_struct(
+        "BatchResult",
+        vec![
+            named_field("url", TypeRef::String),
+            optional("result", TypeRef::Duration),
+            optional("error", TypeRef::String),
+        ],
+    );
+    ty.has_default = true;
+    ty.serde_container_default = true;
+    ty.version.constructor_history = vec![vec!["url".into(), "error".into()]];
+    let api = ApiSurface {
+        crate_name: "test-lib".to_string(),
+        version: "0.1.0".to_string(),
+        types: vec![ty],
+        ..Default::default()
+    };
+
+    let module = generated_swift_module(&api, "public struct BatchResult");
+
+    assert!(module.contains("result: JSONValue? = nil"), "{module}");
+    assert!(
+        module.contains("    public init(url: String, error: String? = nil) {"),
+        "{module}"
+    );
+    assert!(
+        module.contains("self.init(url: url, result: nil, error: error)"),
+        "{module}"
+    );
+}

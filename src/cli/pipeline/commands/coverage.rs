@@ -320,17 +320,29 @@ pub fn markdown(rows: &[LanguageCoverage]) -> String {
     out
 }
 
-/// Fail when any language is under `minimum` percent, or there is nothing to check.
-pub fn enforce_minimum(rows: &[LanguageCoverage], minimum: f64) -> anyhow::Result<()> {
-    anyhow::ensure!(!rows.is_empty(), "no coverage data under {COVERAGE_DIR}");
-    let short: Vec<&str> = rows
-        .iter()
-        .filter(|row| row.percent().is_none_or(|percent| percent < minimum))
-        .map(|row| row.language.as_str())
-        .collect();
+/// Fail when a language is under its target or has no data for it. A language without a target in
+/// `targets` is held to `minimum`, and not checked when there is none. Fails too when nothing is
+/// checked.
+pub fn enforce_minimum(
+    rows: &[LanguageCoverage],
+    targets: &BTreeMap<String, u8>,
+    minimum: Option<f64>,
+) -> anyhow::Result<()> {
+    let mut checked = 0;
+    let mut short = Vec::new();
+    for row in rows {
+        let Some(target) = targets.get(&row.language).map(|target| f64::from(*target)).or(minimum) else {
+            continue;
+        };
+        checked += 1;
+        if row.percent().is_none_or(|percent| percent < target) {
+            short.push(format!("{} (target {target}%)", row.language));
+        }
+    }
+    anyhow::ensure!(checked > 0, "no coverage data under {COVERAGE_DIR}");
     anyhow::ensure!(
         short.is_empty(),
-        "coverage below {minimum}% (or missing) for: {}",
+        "coverage below target (or missing) for: {}",
         short.join(", ")
     );
     Ok(())
@@ -417,13 +429,28 @@ function = "run"
         assert!(!lcov.contains("alef_wrapper"), "{lcov}");
         assert!(markdown(&rows).contains("| go | 3 / 4 | 75.0% |"));
         assert!(markdown(&rows).contains("| python | 0 / 0 | no data |"));
-        assert!(enforce_minimum(&rows[..1], 75.0).is_ok());
-        assert!(enforce_minimum(&rows[..1], 75.1).is_err());
+        let none = BTreeMap::new();
+        assert!(enforce_minimum(&rows[..1], &none, Some(75.0)).is_ok());
+        assert!(enforce_minimum(&rows[..1], &none, Some(75.1)).is_err());
         assert!(
-            enforce_minimum(&rows, 0.0).is_err(),
+            enforce_minimum(&rows, &none, Some(0.0)).is_err(),
             "a language without data must not pass"
         );
-        assert!(enforce_minimum(&[], 0.0).is_err());
+        assert!(enforce_minimum(&[], &none, Some(0.0)).is_err());
+        let targets = |pairs: &[(&str, u8)]| {
+            pairs
+                .iter()
+                .map(|(language, target)| ((*language).to_string(), *target))
+                .collect::<BTreeMap<_, _>>()
+        };
+        assert!(
+            enforce_minimum(&rows, &targets(&[("go", 75)]), None).is_ok(),
+            "a language without a target is not checked"
+        );
+        let error = enforce_minimum(&rows[..1], &targets(&[("go", 76)]), Some(10.0))
+            .expect_err("a target takes precedence over --min");
+        assert!(error.to_string().contains("go (target 76%)"), "{error}");
+        assert!(enforce_minimum(&rows, &targets(&[("python", 0)]), None).is_err());
     }
 
     #[test]

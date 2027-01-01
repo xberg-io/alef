@@ -61,7 +61,7 @@ fn capsule_function_returns_usize() {
 }
 
 #[test]
-fn fallible_capsule_function_returns_usize() {
+fn fallible_capsule_function_returns_a_result_of_usize() {
     let mut capsule_types = HashMap::new();
     capsule_types.insert("Language".to_string(), language_capsule());
 
@@ -89,8 +89,8 @@ fn fallible_capsule_function_returns_usize() {
     .expect("emit_extern_block_for_functions");
 
     assert!(
-        block.contains("fn get_language() -> usize"),
-        "fallible capsule function must return usize, got:\n{block}"
+        block.contains("fn get_language() -> Result<usize, AlefBridgeError>"),
+        "the core error must cross the bridge, got:\n{block}"
     );
 }
 

@@ -169,7 +169,7 @@ pub(crate) fn substantiates_variant_identity(lang: &str, variant: &ErrorVariant,
         // `"typescript"` here was dead: it never matched what the backend actually threads
         // through, so the wiring silently fell through to the `true` default below. ~keep
         "node" | "wasm" => true,
-        "php" | "swift" | "elixir" | "gleam" | "r" => false,
+        "php" | "swift" | "elixir" | "gleam" | "r" | "kotlin_android" => false,
         _ => true,
     }
 }

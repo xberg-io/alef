@@ -182,6 +182,7 @@ fn render(
         type_defs,
         enums,
         functions,
+        &[],
     )
     .expect("render_test_method succeeds");
     out
@@ -318,6 +319,7 @@ fn render_android(
         type_defs,
         enums,
         functions,
+        &[],
     )
     .expect("render_test_method succeeds");
     out

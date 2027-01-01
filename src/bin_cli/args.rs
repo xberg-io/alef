@@ -213,7 +213,8 @@ pub(crate) enum Commands {
     /// Run `alef test --e2e --coverage` first. Go profiles are merged into `target/coverage/<crate>/go.lcov`;
     /// every other suite writes `target/coverage/<crate>/<language>.lcov` itself.
     Coverage {
-        /// Fail when any language is below this line-coverage percentage, or has no data.
+        /// Fail when a language without a `coverage_min` of its own is below this line-coverage
+        /// percentage, or has no data.
         #[arg(long)]
         min: Option<f64>,
     },

@@ -103,6 +103,7 @@ fn render(assertions: Vec<Assertion>) -> String {
         &sample_lib_type_defs(),
         &[],
         &sample_lib_functions(),
+        &[],
     )
     .expect("render_test_method succeeds");
     out

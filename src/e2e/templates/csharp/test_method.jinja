@@ -57,7 +57,7 @@
 {% if is_streaming %}
             await foreach (var item in {{ call_target }}.{{ call_expr }}) { }
 {% else %}
-            await {{ call_target }}.{{ call_expr }};
+            await {{ invocation }};
 {% endif %}
         });
 {% if declared_error_check %}
@@ -76,7 +76,7 @@
 {% for line in setup_lines %}
             {{ line }}
 {% endfor %}
-            {{ call_target }}.{{ call_expr }};
+            {{ invocation }};
         });
 {% if declared_error_check %}
 {{ declared_error_check }}
@@ -93,7 +93,11 @@
         finally
         {
 {% for line in teardown_lines %}
+{% if is_trait_bridge %}
+            try { {{ line }} } catch (InvalidOperationException) { /* the registration was rejected */ }
+{% else %}
             {{ line }}
+{% endif %}
 {% endfor %}
         }
 {% endif %}

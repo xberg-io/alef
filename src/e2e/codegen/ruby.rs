@@ -259,6 +259,7 @@ mod http;
 #[cfg(test)]
 mod inert_void_example_tests;
 mod project;
+mod setup_calls;
 mod snippet;
 mod spec_file;
 mod streaming_assertion;

@@ -66,6 +66,57 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Python, Node, Elixir, R and WASM async method adapters pass a `String` the core takes by value instead of a `&str`,
   and Node, Elixir and R adapters without `returns` no longer map the result through `()::from` (#1521).
 
+### Added
+
+- `[[workspace.poly.file-safety-jobs]]` scopes poly's `file_safety` checks in the generated `poly.toml`, so a file can
+  be exempt from one check and keep the others (#1514).
+- `[crates.test.<lang>] coverage_min` sets a line-coverage target per language for `alef coverage` (#1297).
+
+### Added
+
+- **Breaking** (Rust API): `SetupCall` gains the public field `cleanup` (#1554).
+- Rust, C# and Go e2e suites run a fixture's `setup` calls, and the new `cleanup` call of each `setup` entry also
+  when a call or an assertion fails. Other targets leave such a fixture out with a reason; Ruby keeps running `setup`
+  without `cleanup` (#1554).
+
+### Fixed
+
+- A Ruby e2e example of a non-streaming call runs the fixture's `setup` calls; it dropped them and passed without
+  them (#1554).
+- Kotlin and Kotlin Android error tests assert the declared message (#1547).
+- A C# e2e call of a trait bridge's `unregister_fn` uses the facade's `Unregister<Trait>` method.
+- A C# trait bridge registration error test compiles: it calls `<Trait>Bridge.Register` without the facade prefix and
+  expects `InvalidOperationException` (#1549).
+
+### Changed
+
+- **Breaking (Swift):** error cases carry the values of the Rust introspection methods. A variant without a matching
+  field gains `status`, `isTransient`, `errorType` or `retryAfter` associated values, so `case` patterns and direct
+  case construction must list them (#1539).
+- **Breaking (Swift):** a synchronous capsule function with a core error type returns a `Result` from the raw
+  `RustBridge` call, and throws the typed core error (#1536).
+- **Breaking (Kotlin Android):** the bridge exception constructor the native layer calls takes `isTransient` and
+  `errorType` too; the four-argument form shipped in 1.6.0 is gone. Regenerate the JNI crate and the Kotlin sources
+  together (#1539).
+- **Breaking (Swift):** client-class methods that take an enum, map or list argument, or return an enum, are `throws`
+  (#1528).
+
+### Added
+
+- Kotlin Android: the thrown bridge exception carries `isTransient` and `errorType` (#1539).
+
+### Fixed
+
+- Swift `isTransient`, `errorType`, `retryAfter` and `statusCode` return the core error's values instead of `false`,
+  `""`, `nil` and `0` (#1539).
+- Swift capsule functions no longer replace the core error message with "Capsule function returned null" (#1536).
+- The Swift package compiles for map parameters, `Option` and `Vec` enum returns (including inside a `Result`), and
+  client-class methods with enum, map or list parameters or enum returns (#1528).
+- Swift `constructor_history` emits the recorded initializer when the only field it leaves out is held as
+  `JSONValue?` (#1566).
+- Swift snippets read the fields of owned DTO elements as properties, and show a fieldless enum with `rawValue`
+  (#1519).
+
 ## [1.6.0] - 2027-01-01
 
 ### Added

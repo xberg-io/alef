@@ -6,6 +6,7 @@
    - expects_error: bool
    - raise_error_clause: the `raise_error(...)` matcher expression, fully rendered
      (canonical variant class, or a family/native fallback with optional message check)
+   - setup_call_lines: the fixture's `setup` calls, made before anything the example expects
    - setup_lines: list of setup line strings
    - call_expr: the function call expression
    - result_var: variable to store result
@@ -51,6 +52,9 @@
     client = {{ call_receiver }}.{{ client_factory }}('test-key')
 {% endif %}
 {% endif %}
+{% for line in setup_call_lines %}
+    {{ line }}
+{% endfor %}
 {% if expects_error %}
     expect {
 {% for line in setup_lines %}

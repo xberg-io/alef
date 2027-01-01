@@ -1,0 +1,38 @@
+import Foundation
+
+struct BridgeString {
+    let value: String
+    func toString() -> String { value }
+}
+enum RustBridge {
+    struct AlefBridgeError: Error {
+        let variant: String
+        let httpStatus: Int32
+        let delay: Int64
+        let values: String
+        func message() -> BridgeString { BridgeString(value: "failed") }
+        func kind() -> BridgeString { BridgeString(value: variant) }
+        func status() -> Int32 { httpStatus }
+        func retryAfterMs() -> Int64 { delay }
+        func payload() -> BridgeString { BridgeString(value: values) }
+        func errorType() -> BridgeString { BridgeString(value: "SampleError") }
+    }
+}
+
+{{ declaration }}
+
+let methodValues = #"{"@is_transient":"true","@error_type":"\"busy\""}"#
+for (variant, extra) in [("Unit", ""), ("Limited", #","limit":"7""#), ("Flagged", #","is_transient":"false""#)] {
+    let payload = String(methodValues.dropLast()) + extra + "}"
+    let bridged = RustBridge.AlefBridgeError(variant: variant, httpStatus: 503, delay: 1500, values: payload)
+    guard let error = SampleError(bridgeError: bridged) else {
+        fatalError("no typed error for \(variant)")
+    }
+    precondition(error.statusCode == 503, "statusCode of \(variant)")
+    precondition(error.isTransient, "isTransient of \(variant)")
+    precondition(error.errorType == "busy", "errorType of \(variant)")
+    precondition(error.retryAfter == Duration.milliseconds(1500), "retryAfter of \(variant)")
+}
+let local = SampleError.validation(message: "bad", source: "local")
+precondition(!local.isTransient && local.statusCode == 0 && local.retryAfter == nil)
+print("verified")

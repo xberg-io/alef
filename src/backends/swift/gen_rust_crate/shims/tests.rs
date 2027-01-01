@@ -959,4 +959,17 @@ fn async_capsule_shim_preserves_core_errors_and_wraps_infallible_success() {
         "a fallible async capsule must preserve the core error in the bridge Result, got:\n{fallible_shim}"
     );
     assert!(!fallible_shim.contains("unwrap_or(0)"), "{fallible_shim}");
+
+    let mut synchronous = function(vec![]);
+    synchronous.return_type = TypeRef::Named("Language".to_string());
+    synchronous.is_async = false;
+    let synchronous_shim = emit_function_shim(&synchronous, &context).expect("emit sync capsule shim");
+    assert!(
+        synchronous_shim.contains("-> Result<usize, AlefBridgeError>")
+            && synchronous_shim.contains(
+                "sample_crawler::interact().map_err(alef_bridge_error).map(|__cap| __cap.into_raw() as usize)"
+            ),
+        "a fallible sync capsule must preserve the core error in the bridge Result, got:\n{synchronous_shim}"
+    );
+    assert!(!synchronous_shim.contains("unwrap_or(0)"), "{synchronous_shim}");
 }

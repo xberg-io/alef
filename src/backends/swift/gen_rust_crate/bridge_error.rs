@@ -49,6 +49,7 @@ struct ErrorContext {
     rust_path: String,
     variants: Vec<VariantContext>,
     has_payload_fields: bool,
+    methods: Vec<PayloadMethod>,
     status_expr: String,
     retry_after_expr: String,
 }
@@ -58,6 +59,32 @@ struct VariantContext {
     name: String,
     pattern: String,
     fields: Vec<PayloadField>,
+}
+
+#[derive(serde::Serialize)]
+struct PayloadMethod {
+    key: String,
+    name: String,
+}
+
+/// The introspection methods whose values travel in the payload. `status_code` and `retry_after`
+/// have their own accessors; another delay method is not carried.
+fn payload_methods(error: &ErrorDef) -> Vec<PayloadMethod> {
+    error
+        .methods
+        .iter()
+        .filter(|method| method.name != "status_code")
+        .filter(|method| {
+            !matches!(
+                crate::codegen::error_gen::last_error_field_kind(method),
+                None | Some(crate::codegen::error_gen::LastErrorFieldKind::DurationMillis)
+            )
+        })
+        .map(|method| PayloadMethod {
+            key: format!("\"@{}\"", method.name),
+            name: crate::codegen::naming::internal_rust_identifier(&method.name),
+        })
+        .collect()
 }
 
 #[derive(serde::Serialize)]
@@ -179,7 +206,9 @@ fn error_contexts(api: &ApiSurface, source_crate: &str) -> Vec<ErrorContext> {
                         fields: payload_fields(variant),
                     })
                     .collect(),
-                has_payload_fields: error.variants.iter().any(|variant| !payload_fields(variant).is_empty()),
+                has_payload_fields: !payload_methods(error).is_empty()
+                    || error.variants.iter().any(|variant| !payload_fields(variant).is_empty()),
+                methods: payload_methods(error),
                 status_expr: status_expr(error),
                 retry_after_expr: retry_after_expr(error),
                 rust_path,

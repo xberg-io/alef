@@ -47,6 +47,7 @@ fn render(kotlin_android_style: bool, assertions: Vec<Assertion>) -> String {
         &[],
         &[],
         &[],
+        &[],
     )
     .expect("render_test_method succeeds");
     out
