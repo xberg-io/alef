@@ -267,6 +267,7 @@ impl E2eCodegen for ElixirCodegen {
 mod args;
 mod assertion_mock_capture;
 mod assertions;
+mod call_shape;
 mod client_options;
 mod http;
 mod project;
@@ -283,6 +284,8 @@ pub use stubs::emit_test_backend;
 mod args_tests;
 #[cfg(test)]
 mod assertion_wildcard_element_tests;
+#[cfg(test)]
+mod call_shape_tests;
 #[cfg(test)]
 mod enum_field_classification_tests;
 #[cfg(test)]

@@ -1,11 +1,13 @@
 use crate::codegen::naming::field_is_flattened_json_map;
-use crate::core::ir::{MethodDef, TypeDef, TypeRef};
+use crate::core::ir::{MethodDef, PrimitiveType, TypeDef, TypeRef};
 use std::collections::BTreeSet;
 
 use super::types::{escape_kotlin_string, fits_single_line, kotlin_field_default, kotlin_type_with_string_imports};
 use crate::backends::kotlin::gen_bindings::helpers::emit_kdoc_for_item;
 use crate::backends::kotlin::gen_bindings::shared::{ValueMethodBridge, kotlin_field_name, to_lower_camel};
-use crate::core::jni::{bridge_method_name, bridgeable_value_methods, is_functional_ref_mut_value_method};
+use crate::core::jni::{
+    bridge_method_name, bridgeable_value_methods, is_functional_ref_mut_value_method, value_method_return_type,
+};
 
 /// File-private Jackson mapper used to marshal `this` and the parameter object
 /// across the JNI boundary for value-type instance methods.
@@ -37,6 +39,26 @@ pub(super) fn kotlin_property_name_defeats_bean_introspection(camel_name: &str) 
         (Some(first), Some(second)) => first.is_ascii_lowercase() && second.is_ascii_uppercase(),
         _ => false,
     }
+}
+
+/// The Jackson property a value method would be read as, when its shape is a bean getter's:
+/// `getX()`, or a boolean `isX()`. Serializing the receiver would call such a method, and the
+/// method serializes the receiver again.
+fn bean_getter_property(ty: &TypeDef, method: &MethodDef) -> Option<String> {
+    if !method.params.is_empty() {
+        return None;
+    }
+    let return_type = value_method_return_type(&ty.name, method);
+    let name = to_lower_camel(&method.name);
+    let is_boolean = match &return_type {
+        TypeRef::Optional(inner) => matches!(**inner, TypeRef::Primitive(PrimitiveType::Bool)),
+        other => matches!(other, TypeRef::Primitive(PrimitiveType::Bool)),
+    };
+    let property = match name.strip_prefix("get") {
+        Some(rest) if !matches!(return_type, TypeRef::Unit) => rest,
+        _ => name.strip_prefix("is").filter(|_| is_boolean)?,
+    };
+    (!property.is_empty()).then(|| property.to_string())
 }
 
 pub(crate) fn emit_type_with_imports(
@@ -127,6 +149,19 @@ pub(crate) fn emit_type_with_imports(
         .unwrap_or_default();
     let has_instance_methods = !bridged_methods.is_empty();
 
+    // `@JsonIgnore` on a getter drops its whole property, a field included, unless the field names
+    // itself explicitly. ~keep
+    let ignored_properties: Vec<String> = bridged_methods
+        .iter()
+        .filter_map(|method| bean_getter_property(ty, method))
+        .collect();
+    let shares_ignored_property = |name: &str| {
+        let stripped = name.strip_prefix("is").unwrap_or(name);
+        ignored_properties
+            .iter()
+            .any(|property| property.eq_ignore_ascii_case(name) || property.eq_ignore_ascii_case(stripped))
+    };
+
     let prefix = format!("data class {}", ty.name);
     let use_single_line = !has_field_docs
         && !has_field_annotations
@@ -183,7 +218,10 @@ pub(crate) fn emit_type_with_imports(
             let wire_name = field
                 .serde_rename
                 .clone()
-                .or_else(|| kotlin_property_name_defeats_bean_introspection(name).then(|| field.name.clone()))
+                .or_else(|| {
+                    (kotlin_property_name_defeats_bean_introspection(name) || shares_ignored_property(name))
+                        .then(|| field.name.clone())
+                })
                 .filter(|_| !is_flattened_map);
             if let Some(wire_name) = &wire_name {
                 out.push_str(&crate::backends::kotlin::template_env::render(
@@ -263,6 +301,9 @@ fn emit_value_method(
 
     out.push('\n');
     emit_kdoc_for_item(out, &method.doc, &method.version, "    ");
+    if bean_getter_property(ty, method).is_some() {
+        out.push_str("    @com.fasterxml.jackson.annotation.JsonIgnore\n");
+    }
     out.push_str("    fun ");
     out.push_str(&method_name);
     out.push('(');

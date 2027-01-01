@@ -189,3 +189,70 @@ fn error_union_style_call_keeps_using_try() {
         "the out_error return-code check must not apply to an error-union call, got:\n{rendered}"
     );
 }
+
+/// The call config a consumer writes: no zig `returns_result` override. The bridge's `register_*`
+/// wrapper returns `i32` whatever the config says, with or without an IR function of that name.
+#[test]
+fn a_bridge_register_call_needs_no_zig_override() {
+    let fixture = register_fixture();
+    let (e2e, config, type_defs) = base_e2e_config("register_test_trait", CallOverride::default());
+    let core_function = [crate::core::ir::FunctionDef {
+        name: "register_test_trait".to_string(),
+        error_type: Some("SampleError".to_string()),
+        ..Default::default()
+    }];
+
+    for functions in [&[][..], &core_function[..]] {
+        let rendered = render_test_file(
+            "plugin_api",
+            &[&fixture],
+            &e2e,
+            "register_test_trait",
+            "result",
+            &[],
+            "sample",
+            "sample",
+            &config,
+            &type_defs,
+            &[],
+            crate::e2e::codegen::call_ir::CallIr {
+                functions,
+                ..Default::default()
+            },
+            &[],
+        );
+
+        assert!(!rendered.contains("try sample.register_test_trait("), "{rendered}");
+        assert!(
+            rendered.contains("const _rc = sample.register_test_trait("),
+            "{rendered}"
+        );
+    }
+}
+
+/// `@panic` is `noreturn`: zig rejects `return @panic(...)` as unreachable code.
+#[test]
+fn a_stub_with_no_trivial_default_panics_without_returning() {
+    let fixture = register_fixture();
+    let (e2e, config, mut type_defs) = base_e2e_config("register_test_trait", CallOverride::default());
+    type_defs[0].methods[0].return_type = TypeRef::Named("Page".to_string());
+
+    let rendered = render_test_file(
+        "plugin_api",
+        &[&fixture],
+        &e2e,
+        "register_test_trait",
+        "result",
+        &[],
+        "sample",
+        "sample",
+        &config,
+        &type_defs,
+        &[],
+        crate::e2e::codegen::call_ir::CallIr::default(),
+        &[],
+    );
+
+    assert!(rendered.contains("{ @panic(\""), "{rendered}");
+    assert!(!rendered.contains("return @panic"), "{rendered}");
+}

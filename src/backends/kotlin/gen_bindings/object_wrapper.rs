@@ -32,3 +32,6 @@ pub(crate) use enums::{emit_enum, enum_uses_declarative_polymorphism};
 pub(crate) use errors::emit_error_type_with_imports;
 pub(crate) use methods::{emit_function, format_param_with_imports};
 pub(crate) use types::{default_constructible_type_names, kotlin_field_default, kotlin_type_with_string_imports};
+
+#[cfg(test)]
+mod value_method_getter_tests;

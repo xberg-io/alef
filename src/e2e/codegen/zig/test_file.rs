@@ -407,17 +407,23 @@ fn render_test_fn(
     //
     // This is safer than guessing wrong and producing un-compilable Zig.
     //
-    // A free function the IR names needs no opt-out: the backend's own signature rule answers. ~keep
+    // A free function the IR names needs no opt-out: the backend's own signature rule answers. A
+    // trait bridge's lifecycle wrapper replaces the IR function of the same name, so it answers
+    // first. ~keep
+    let bridge_returns_error_union = client_factory
+        .is_none()
+        .then(|| crate::backends::zig::zig_trait_bridge_wrapper_returns_error_union(&function_name, config))
+        .flatten();
     let ir_function = ir
         .functions
         .iter()
         .find(|function| client_factory.is_none() && function.name == function_name);
-    let call_returns_error_union = match ir_function {
+    let call_returns_error_union = bridge_returns_error_union.unwrap_or_else(|| match ir_function {
         Some(function) => crate::backends::zig::zig_wrapper_returns_error_union(function, type_defs, enums),
         None => {
             function_name.starts_with("unregister_") || call_overrides.and_then(|o| o.returns_result) != Some(false)
         }
-    };
+    });
 
     let test_name = fixture.id.to_snake_case();
     let description = &fixture.description;

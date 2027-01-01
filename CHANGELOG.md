@@ -7,6 +7,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- Kotlin Android value methods shaped like bean getters (`isX(): Boolean`, `getX()`) carry `@JsonIgnore`, so
+  serializing the receiver no longer calls them again until the stack overflows (#1559).
+- Zig e2e tests no longer use `try` on a trait bridge's `register_*` call, which returns `i32`, and no longer need a
+  Zig `returns_result = false` override for it (#1557).
+- Zig e2e trait stubs with no default return value call `@panic` without `return`, which zig rejected as unreachable
+  code (#1558).
+- Elixir e2e tests and snippets apply the default call's `keyword_args` only to calls of the same function, and match
+  `{:ok, value}` according to the Rust function's signature instead of the call's `returns_result`; an Elixir override
+  of `returns_result` still wins (#1563).
+
 ## [1.6.0] - 2027-01-01
 
 ### Added
