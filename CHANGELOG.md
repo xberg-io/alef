@@ -19,7 +19,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Java service parameters of type `Duration` are `long` milliseconds, matching the C ABI (#1572).
 - C# e2e projects select and copy native libraries only for the runtime identifiers the package ships: those
   `[targets]` enables, narrowed by the new `[crates.csharp] runtime_identifiers` (#1573).
-- C e2e tests call free functions by their exported, prefixed symbol, and check `min_length` on a byte result (#1582).
+- C e2e tests, visitor tests and snippets included, call free functions by their exported, prefixed symbol, and check `min_length` on a byte result (#1582).
 - Web WASM snippets load bytes with `fetch`, `atob` and `Uint8Array` instead of `node:fs/promises` and `Buffer`. A
   snippet for a package that Node also resolves still reads files with `node:fs/promises` (#1568).
 - A `build.zig.zon` that alef generated before 1.6.0 gains the licence and notice files in `.paths`, so the package
