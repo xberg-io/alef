@@ -384,8 +384,29 @@ pub(in crate::backends::pyo3::gen_bindings) fn gen_options_py(
         ));
         out.push('\n');
 
-        let native_delegation_py =
-            render_native_delegation_methods(typ, api, has_serde, module_name, &options_types, core_import);
+        // A member named after a builtin type shadows it inside the class body, so an annotation
+        // naming that builtin resolves to the member itself (pyrefly: circular reference). ~keep
+        let delegated_names: Vec<String> = native_methods::delegated_method_names(typ, api);
+        let shadowed_builtins: Vec<&str> = SHADOWABLE_BUILTIN_TYPES
+            .iter()
+            .copied()
+            .filter(|builtin| {
+                delegated_names.iter().any(|name| name == builtin)
+                    || ordered_fields
+                        .iter()
+                        .any(|f| crate::core::keywords::python_ident(&f.name) == *builtin)
+            })
+            .collect();
+        let native_delegation_py = render_native_delegation_methods(
+            typ,
+            api,
+            has_serde,
+            module_name,
+            &options_types,
+            core_import,
+            &shadowed_builtins,
+        );
+        uses_builtins_import |= native_delegation_py.contains("builtins.");
 
         if ordered_fields.is_empty() {
             out.push_str(&native_delegation_py);
@@ -399,17 +420,6 @@ pub(in crate::backends::pyo3::gen_bindings) fn gen_options_py(
             .then(|| bridge.resolved_options_field())
             .flatten()
         });
-        // A field named after a builtin type shadows it inside the class body, so an annotation
-        // naming that builtin resolves to the field itself (pyrefly: circular reference). ~keep
-        let shadowed_builtins: Vec<&str> = SHADOWABLE_BUILTIN_TYPES
-            .iter()
-            .copied()
-            .filter(|builtin| {
-                ordered_fields
-                    .iter()
-                    .any(|f| crate::core::keywords::python_ident(&f.name) == *builtin)
-            })
-            .collect();
         for field in ordered_fields.iter().copied() {
             let type_hint = if bridge_field == Some(field.name.as_str()) {
                 "object | None".to_string()

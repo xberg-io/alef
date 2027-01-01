@@ -180,10 +180,13 @@ fn load_routes_recursive(
                     // For fixtures with origin-root routes, also build a per-fixture table
                     // where routes are mounted at their original (un-namespaced) paths.
                     if has_host_root {
-                        per_fixture
-                            .entry(fixture.id.clone())
-                            .or_default()
-                            .insert(resolved.original_path.clone(), mock_route);
+                        let routes = per_fixture.entry(fixture.id.clone()).or_default();
+                        // A single-response fixture names no path, and a client that takes the
+                        // listener's URL requests its root.
+                        if resolved.original_path == format!("/fixtures/{}", fixture.id) {
+                            routes.entry("/".to_string()).or_insert_with(|| mock_route.clone());
+                        }
+                        routes.insert(resolved.original_path.clone(), mock_route);
                     }
                 }
             }

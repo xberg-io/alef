@@ -304,14 +304,9 @@ impl StreamingFieldResolver {
             // returns a language-native boolean expression that is `true` iff
             // any chunk in the collected list matches the named variant.
             //
-            // When `item_type` is `None` the helper returns `None` so the
-            // assertion is silently skipped — callers must supply the type name
-            // to emit working code.
-            //
-            // PHP and WASM intentionally return `None`: PHP's crawl-stream is
-            // exposed as eager JSON (see `chunks_var` collect_snippet) and WASM
-            // does not support streaming on `wasm32` targets.
-            "stream.has_page_event" => item_type.and_then(|ty| {
+            // A language whose predicate names the item type returns `None`
+            // without one. WASM returns `None`: no streaming on `wasm32`.
+            "stream.has_page_event" => event_item_type(lang, item_type).and_then(|ty| {
                 has_event_variant_accessor(
                     lang,
                     chunks_var,
@@ -321,7 +316,7 @@ impl StreamingFieldResolver {
                     typeddict_map,
                 )
             }),
-            "stream.has_error_event" => item_type.and_then(|ty| {
+            "stream.has_error_event" => event_item_type(lang, item_type).and_then(|ty| {
                 has_event_variant_accessor(
                     lang,
                     chunks_var,
@@ -331,7 +326,7 @@ impl StreamingFieldResolver {
                     typeddict_map,
                 )
             }),
-            "stream.has_complete_event" => item_type.and_then(|ty| {
+            "stream.has_complete_event" => event_item_type(lang, item_type).and_then(|ty| {
                 has_event_variant_accessor(
                     lang,
                     chunks_var,
@@ -617,6 +612,14 @@ impl EventVariant {
     }
 }
 
+/// The item type the event predicate of `lang` is built from: `Some("")` where it names none.
+fn event_item_type<'a>(lang: &str, item_type: Option<&'a str>) -> Option<&'a str> {
+    match lang {
+        "elixir" | "php" | "ruby" | "swift" => Some(""),
+        _ => item_type,
+    }
+}
+
 /// Emit a language-native boolean expression that is `true` iff any chunk in
 /// `chunks_var` matches the given streaming-union variant.
 ///
@@ -625,8 +628,8 @@ impl EventVariant {
 /// module/namespace prefix required by Rust and C# to form a fully-qualified
 /// type path.
 ///
-/// Returns `None` for languages where typed streaming-union matching is not
-/// expressible (PHP — eager-JSON, WASM — no streaming on wasm32).
+/// Returns `None` for a language without such a predicate (WASM: no streaming on
+/// wasm32).
 fn has_event_variant_accessor(
     lang: &str,
     chunks_var: &str,
@@ -647,8 +650,11 @@ fn has_event_variant_accessor(
         // Node / TypeScript: deserialized union objects expose a `type`
         // discriminator field with the lower-case wire tag.
         "node" | "typescript" => Some(format!("{chunks_var}.some((e) => e?.type === \"{tag}\")")),
-        // Ruby: each variant class exposes `<tag>?` predicates.
-        "ruby" => Some(format!("{chunks_var}.any? {{ |e| e.{tag}? }}")),
+        // Ruby: a variant object answers `<tag>?`; a variant without a class of its own arrives
+        // as the Hash serde writes. ~keep
+        "ruby" => Some(format!(
+            "{chunks_var}.any? {{ |e| e.respond_to?(:{tag}?) ? e.{tag}? : (e[:type] || e['type']).to_s == '{tag}' }}"
+        )),
         // Go: variants are concrete struct types ({item_type}{Camel}) that
         // implement the {item_type} interface.  Use a type switch via an
         // anonymous IIFE so the accessor remains an expression.
@@ -662,14 +668,10 @@ fn has_event_variant_accessor(
         // C#: abstract record {item_type} with nested sealed records.
         // The qualifier is the project's C# namespace (e.g. `DemoCrawler`).
         "csharp" => module_qualifier.map(|ns| format!("{chunks_var}.Any(e => e is global::{ns}.{item_type}.{camel})")),
-        // Swift: the swift-bridge `to_string()` impl on the bridge enum returns the
-        // serde-serialized variant name (i.e. the same wire tag the JSON discriminator
-        // uses). Match on `tag` (e.g. "page", "error", "complete") rather than the raw
-        // Rust identifier so the comparison aligns with whatever `rename_all` the source
-        // enum declares. `to_string()` returns `RustString`; convert via `.toString()`
-        // before calling `.contains()`.
+        // Swift: a serde data enum is a native Swift enum, matched by its case.
         "swift" => Some(format!(
-            "{chunks_var}.contains(where: {{ e in e.to_string().toString().contains(\"{tag}\") }})"
+            "{chunks_var}.contains(where: {{ e -> Bool in if case .{case} = e {{ return true }}; return false }})",
+            case = crate::backends::swift::gen_bindings::enums::swift_variant_case(camel)
         )),
         // Elixir: each event is a map with a `:type` key whose value is a string (from JSON).
         "elixir" => Some(format!(
@@ -694,10 +696,12 @@ fn has_event_variant_accessor(
         "rust" => module_qualifier.map(|crate_name| {
             format!("{chunks_var}.iter().any(|e| matches!(e, {crate_name}::{item_type}::{camel} {{ .. }}))")
         }),
-        // PHP: crawl-stream is delivered as eager JSON (see PHP collect_snippet)
-        // and the PHP binding does not expose typed union objects.
+        // PHP: each collected chunk is the decoded JSON object (see the PHP collect snippet).
+        "php" => Some(format!(
+            "count(array_filter(${chunks_var}, fn($e) => ($e->type ?? null) === '{tag}')) > 0"
+        )),
         // WASM: streaming is unavailable on wasm32 targets.
-        "php" | "wasm" => None,
+        "wasm" => None,
         _ => None,
     }
 }

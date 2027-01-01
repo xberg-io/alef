@@ -87,6 +87,13 @@ fn check_follow_up(fixture: &Fixture, e2e_config: &E2eConfig, errors: &mut Vec<V
     let mut problems: Vec<String> = unknown
         .map(|step| format!("`follow_up` references unknown call '{}'", step.call))
         .collect();
+    let setup_calls = fixture.setup_fixtures().map(|step| ("setup", step.call));
+    let cleanup_calls = fixture.cleanup_fixtures().map(|step| ("cleanup", step.call));
+    for (key, call) in setup_calls.chain(cleanup_calls) {
+        if let Some(call) = call.filter(|call| !e2e_config.calls.contains_key(call)) {
+            problems.push(format!("`{key}` references unknown call '{call}'"));
+        }
+    }
     if !fixture.follow_up.is_empty() && fixture.assertions.iter().any(|a| a.assertion_type == "error") {
         problems.push("`follow_up` cannot follow a call that asserts an `error`".to_string());
     }

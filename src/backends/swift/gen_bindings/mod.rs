@@ -22,7 +22,7 @@ mod components;
 mod constructors;
 mod decoder_gate;
 pub(crate) mod dto;
-mod enums;
+pub(crate) mod enums;
 pub(crate) mod errors;
 mod forwarders;
 pub(crate) use forwarders::swift_trait_forwarder_name;
@@ -500,6 +500,15 @@ impl Backend for SwiftBackend {
         .map(|input| input.name)
         .collect();
         let handle_types = crate::backends::swift::gen_rust_crate::type_bridge::compute_handle_returned_types(api);
+        let all_enum_names: std::collections::HashSet<String> = unit_serde_enum_names
+            .iter()
+            .chain(untagged_enum_names.iter())
+            .cloned()
+            .collect();
+        let client_enums = forwarders::EnumParamTypes {
+            all: &all_enum_names,
+            unit: &unit_serde_enum_names,
+        };
         let mut sendable_emitted: std::collections::HashSet<String> = std::collections::HashSet::new();
         for ty in api.types.iter().filter(|t| {
             !t.is_trait
@@ -514,7 +523,8 @@ impl Backend for SwiftBackend {
                 &mapper,
                 config,
                 client::ClientReturnTypes::new(&first_class_types, &client_class_names)
-                    .with_cloned_inputs(&cloned_inputs, &handle_types),
+                    .with_cloned_inputs(&cloned_inputs, &handle_types)
+                    .with_bridge_types(client_enums, &handle_types),
                 &mut body,
             );
             body.push('\n');
@@ -562,11 +572,6 @@ impl Backend for SwiftBackend {
             }
         }
 
-        let all_enum_names: std::collections::HashSet<String> = unit_serde_enum_names
-            .iter()
-            .chain(untagged_enum_names.iter())
-            .cloned()
-            .collect();
         client::emit_convenience_wrappers(
             api,
             &exclude_types,

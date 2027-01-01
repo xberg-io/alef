@@ -578,8 +578,8 @@ fn ruby_typed_object_array_replaces_mock_url() {
     assert!(
         test_file
             .content
-            .contains("JSON.parse('{\"kind\":\"uri\",\"uri\":\"$mock_url\"}'.gsub('$mock_url', inputs_mock_base_url))"),
-        "Ruby object-array items must replace $mock_url before parsing:\n{}",
+            .contains("{ 'kind' => 'uri', 'uri' => '$mock_url'.gsub('$mock_url', inputs_mock_base_url) }"),
+        "Ruby object-array items must replace $mock_url:\n{}",
         test_file.content
     );
 }

@@ -6,12 +6,14 @@ mod manifest;
 mod members;
 mod text;
 mod verify;
+mod zig_zon;
 
 #[cfg(test)]
 mod tests;
 
 pub(crate) use manifest::{add_to_array, to_r_license};
 pub(crate) use verify::verify_license;
+pub(crate) use zig_zon::migrate_zig_zon_license_paths;
 
 use crate::core::backend::GeneratedFile;
 use crate::core::config::{Language, ResolvedCrateConfig};
@@ -240,7 +242,14 @@ fn package_directories(
         }
         directories.extend(publishable_members(config));
     }
-    directories.retain(|directory| !directory.as_os_str().is_empty() && directory != Path::new("."));
+    // A core crate beside or above the workspace root keeps its own copies: alef writes nothing there.
+    directories.retain(|directory| {
+        !directory.as_os_str().is_empty()
+            && directory != Path::new(".")
+            && directory
+                .components()
+                .all(|part| part != std::path::Component::ParentDir)
+    });
     directories
 }
 

@@ -132,6 +132,8 @@ pub(crate) fn constructor_param_type(field: &FieldDef) -> String {
 /// return `u64`/`f64` directly with no `Result` wrapper and generate cleanly). ~keep
 pub(crate) fn result_ok_needs_json_bridge_with_handles(ty: &TypeRef, handle_types: &HashSet<String>) -> bool {
     needs_json_bridge_with_handles(ty, handle_types)
+        // swift-bridge-ir panics on `Result<Option<_>, _>` for a handle type too. ~keep
+        || matches!(ty, TypeRef::Optional(_))
         || matches!(
             ty,
             TypeRef::Primitive(PrimitiveType::U64) | TypeRef::Primitive(PrimitiveType::I64)

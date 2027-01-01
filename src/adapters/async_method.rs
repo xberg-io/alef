@@ -8,18 +8,28 @@ pub fn generate_body(
     language: Language,
     config: &ResolvedCrateConfig,
 ) -> anyhow::Result<String> {
+    generate_body_with_owned(adapter, language, config, &[])
+}
+
+/// [`generate_body`], moving the parameters named in `owned` into the core call.
+pub(super) fn generate_body_with_owned(
+    adapter: &AdapterConfig,
+    language: Language,
+    config: &ResolvedCrateConfig,
+    owned: &[&str],
+) -> anyhow::Result<String> {
     let body = match language {
-        Language::Python => gen_python_body(adapter, config)?,
-        Language::Node => gen_node_body(adapter, config)?,
+        Language::Python => gen_python_body(adapter, config, owned)?,
+        Language::Node => gen_node_body(adapter, config, owned)?,
         Language::Ruby => gen_ruby_body(adapter, config)?,
         Language::Php => gen_php_body(adapter, config)?,
-        Language::Elixir => gen_elixir_body(adapter, config)?,
+        Language::Elixir => gen_elixir_body(adapter, config, owned)?,
         Language::Wasm => gen_wasm_body(adapter, config)?,
         Language::Ffi => gen_ffi_body(adapter, config)?,
         Language::Go => gen_go_body(adapter, config),
         Language::Java => gen_java_body(adapter, config),
         Language::Csharp => gen_csharp_body(adapter, config),
-        Language::R => gen_r_body(adapter, config)?,
+        Language::R => gen_r_body(adapter, config, owned)?,
         Language::Rust | Language::C | Language::Jni => {
             anyhow::bail!("Rust/C/JNI do not need generated binding adapters")
         }
@@ -75,6 +85,22 @@ pub(crate) fn call_args(adapter: &AdapterConfig) -> Vec<String> {
                 format!("{}.map(Into::into)", p.name)
             } else {
                 format!("{}.into()", p.name)
+            }
+        })
+        .collect()
+}
+
+/// Replace the argument of each parameter named in `owned` with its value, `prefix`ed.
+pub(crate) fn pass_owned(args: Vec<String>, adapter: &AdapterConfig, owned: &[&str], prefix: &str) -> Vec<String> {
+    adapter
+        .params
+        .iter()
+        .zip(args)
+        .map(|(param, argument)| {
+            if owned.contains(&param.name.as_str()) {
+                format!("{prefix}{}", param.name)
+            } else {
+                argument
             }
         })
         .collect()
@@ -148,12 +174,12 @@ fn core_call_args(adapter: &AdapterConfig) -> Vec<String> {
         .collect()
 }
 
-fn gen_python_body(adapter: &AdapterConfig, config: &ResolvedCrateConfig) -> anyhow::Result<String> {
+fn gen_python_body(adapter: &AdapterConfig, config: &ResolvedCrateConfig, owned: &[&str]) -> anyhow::Result<String> {
     let raw_returns = adapter.returns.as_deref().unwrap_or("()");
     let core_import = config.core_import_name();
 
     let let_bindings = core_let_bindings(adapter, &core_import);
-    let core_args = core_call_args(adapter);
+    let core_args = pass_owned(core_call_args(adapter), adapter, owned, "core_");
     let core_call = super::rust_callable::receiver_call(&adapter.core_path, "inner", "&inner", &core_args.join(", "))?;
 
     let is_unit = raw_returns == "()";
@@ -184,20 +210,20 @@ fn gen_python_body(adapter: &AdapterConfig, config: &ResolvedCrateConfig) -> any
     .to_owned())
 }
 
-fn gen_node_body(adapter: &AdapterConfig, config: &ResolvedCrateConfig) -> anyhow::Result<String> {
+fn gen_node_body(adapter: &AdapterConfig, config: &ResolvedCrateConfig, owned: &[&str]) -> anyhow::Result<String> {
     let prefix = config.node_type_prefix();
     let raw_returns = adapter.returns.as_deref().unwrap_or("()");
 
     let is_bytes = raw_returns == "bytes::Bytes";
     let map_expr = if raw_returns == "()" {
-        format!(".map({raw_returns}::from)")
+        String::new()
     } else if is_bytes {
         ".map(|b| napi::bindgen_prelude::Buffer::from(b.to_vec()))".to_string()
     } else {
         format!(".map({prefix}{raw_returns}::from)")
     };
 
-    let args = call_args(adapter);
+    let args = pass_owned(call_args(adapter), adapter, owned, "");
 
     if args.is_empty() {
         let core_call = super::rust_callable::receiver_call(&adapter.core_path, "self.inner", "&self.inner", "")?;
@@ -221,12 +247,10 @@ fn gen_node_body(adapter: &AdapterConfig, config: &ResolvedCrateConfig) -> anyho
 }
 
 fn gen_ruby_body(adapter: &AdapterConfig, _config: &ResolvedCrateConfig) -> anyhow::Result<String> {
-    let raw_returns = adapter.returns.as_deref().unwrap_or("()");
-
-    let map_expr = if raw_returns == "bytes::Bytes" {
-        ".map(|b| b.to_vec())".to_string()
-    } else {
-        format!(".map({raw_returns}::from)")
+    let map_expr = match adapter.returns.as_deref() {
+        None => String::new(),
+        Some("bytes::Bytes") => ".map(|b| b.to_vec())".to_string(),
+        Some(returns) => format!(".map({returns}::from)"),
     };
 
     let args = call_args(adapter);
@@ -305,16 +329,14 @@ pub(super) fn php_method_body(
     .to_owned())
 }
 
-fn gen_elixir_body(adapter: &AdapterConfig, _config: &ResolvedCrateConfig) -> anyhow::Result<String> {
-    let raw_returns = adapter.returns.as_deref().unwrap_or("()");
-
-    let map_expr = if raw_returns == "bytes::Bytes" {
-        ".map(|b| b.to_vec())".to_string()
-    } else {
-        format!(".map({raw_returns}::from)")
+fn gen_elixir_body(adapter: &AdapterConfig, _config: &ResolvedCrateConfig, owned: &[&str]) -> anyhow::Result<String> {
+    let map_expr = match adapter.returns.as_deref() {
+        None => String::new(),
+        Some("bytes::Bytes") => ".map(|b| b.to_vec())".to_string(),
+        Some(returns) => format!(".map({returns}::from)"),
     };
 
-    let args = call_args(adapter);
+    let args = pass_owned(call_args(adapter), adapter, owned, "");
     let core_call = super::rust_callable::receiver_call(
         &adapter.core_path,
         "resource.inner",
@@ -495,16 +517,14 @@ fn gen_csharp_body(adapter: &AdapterConfig, config: &ResolvedCrateConfig) -> Str
     )
 }
 
-fn gen_r_body(adapter: &AdapterConfig, _config: &ResolvedCrateConfig) -> anyhow::Result<String> {
-    let raw_returns = adapter.returns.as_deref().unwrap_or("Robj");
-
-    let map_expr = if raw_returns == "bytes::Bytes" {
-        ".map(|b| b.to_vec())".to_string()
-    } else {
-        format!(".map({raw_returns}::from)")
+fn gen_r_body(adapter: &AdapterConfig, _config: &ResolvedCrateConfig, owned: &[&str]) -> anyhow::Result<String> {
+    let map_expr = match adapter.returns.as_deref() {
+        None => String::new(),
+        Some("bytes::Bytes") => ".map(|b| b.to_vec())".to_string(),
+        Some(returns) => format!(".map({returns}::from)"),
     };
 
-    let args = call_args(adapter);
+    let args = pass_owned(call_args(adapter), adapter, owned, "");
     let core_call = super::rust_callable::receiver_call(&adapter.core_path, "inner", "&inner", &args.join(", "))?;
 
     Ok(crate::codegen::template_env::render(

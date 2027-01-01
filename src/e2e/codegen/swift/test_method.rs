@@ -427,7 +427,7 @@ pub(super) fn render_test_method(
                 let _ = writeln!(out, "            _ = {call_expr}");
             }
             let _ = writeln!(out, "            XCTFail(\"expected to throw\")");
-            render_error_catch_block(out, fixture, errors);
+            render_error_catch_block(out, fixture, errors, module_name);
         } else {
             // Synchronous: emit setup outside (it's expected to succeed) and
             // wrap only the throwing call in XCTAssertThrowsError. If setup
@@ -444,7 +444,7 @@ pub(super) fn render_test_method(
             }
             let _ = writeln!(out, "            _ = {call_expr}");
             let _ = writeln!(out, "            XCTFail(\"expected to throw\")");
-            render_error_catch_block(out, fixture, errors);
+            render_error_catch_block(out, fixture, errors, module_name);
         }
         crate::e2e::codegen::error_path_assertions::emit_runtime_with_errors(
             out,
@@ -830,7 +830,7 @@ mod error_catch_block_tests {
             ..Fixture::default()
         };
         let mut out = String::new();
-        render_error_catch_block(&mut out, &fixture, &[]);
+        render_error_catch_block(&mut out, &fixture, &[], "Sample");
         assert_eq!(out, "        } catch {\n            // success\n        }\n");
     }
 
@@ -840,30 +840,38 @@ mod error_catch_block_tests {
     fn message_style_value_renders_the_message_or_type_assertion() {
         let fixture = fixture_with_declared_error("BadRequest");
         let mut out = String::new();
-        render_error_catch_block(&mut out, &fixture, &[]);
+        render_error_catch_block(&mut out, &fixture, &[], "Sample");
         assert!(
             out.contains("_errorMessage.contains(\"BadRequest\") || _errorType.contains(\"BadRequest\")"),
             "got: {out}"
         );
     }
 
-    /// The defect this fix closes: a declared value that names a real `ErrorVariant` —
-    /// swift-bridge's per-variant enum is never constructed for a real business-call failure —
-    /// must render the registered skip, not an `XCTAssertTrue` that can never pass.
     #[test]
-    fn declared_value_naming_a_known_variant_renders_the_registered_skip() {
+    fn declared_value_naming_a_known_variant_matches_the_enum_case() {
         let fixture = fixture_with_declared_error("Authentication");
         let errors = vec![coded_error_def("Authentication")];
         let mut out = String::new();
-        render_error_catch_block(&mut out, &fixture, &errors);
-        assert_eq!(
-            out,
-            "        } catch {\n            // skipped: declared error variant 'Authentication' not yet preserved \
-             as a distinct identity by this backend's generator\n        }\n"
-        );
+        render_error_catch_block(&mut out, &fixture, &errors, "Sample");
+        assert!(out.contains("if case .some(.authentication) = (error as? "), "{out}");
+        assert!(out.contains("XCTFail(\"expected Authentication"), "{out}");
+    }
+
+    /// Two errors may declare one variant name, and the fixture does not say which is thrown.
+    #[test]
+    fn a_variant_name_shared_by_two_errors_matches_either_enum() {
+        let fixture = fixture_with_declared_error("Authentication");
+        let mut other = coded_error_def("Authentication");
+        other.name = "OtherError".to_string();
+        let errors = vec![coded_error_def("Authentication"), other];
+        let mut out = String::new();
+        render_error_catch_block(&mut out, &fixture, &errors, "Sample");
         assert!(
-            !out.contains("XCTAssertTrue"),
-            "must not render an assertion that can never pass, got: {out}"
+            out.contains(
+                "if case .some(.authentication) = (error as? ApiError) {} else if case .some(.authentication) = \
+                 (error as? OtherError) {} else { XCTFail("
+            ),
+            "{out}"
         );
     }
 }

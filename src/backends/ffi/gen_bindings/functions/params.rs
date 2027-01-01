@@ -1,10 +1,11 @@
 use crate::backends::ffi::type_map::is_void_return;
-use crate::core::ir::{NewtypeContainer, NewtypeConversion, ParamDef, TypeRef};
+use crate::core::ir::{CoreWrapper, NewtypeContainer, NewtypeConversion, ParamDef, TypeRef};
 use ahash::{AHashMap, AHashSet};
 
 use super::super::helpers::ffi_null_return_value;
 use super::orchestration::releases_handle;
 use super::signatures::c_symbol_component;
+use crate::codegen::generators::core_bytes_from_owned;
 
 fn type_ref_to_rust_type(ty: &TypeRef, core_import: &str) -> String {
     match ty {
@@ -256,6 +257,94 @@ pub(in crate::backends::ffi::gen_bindings) fn map_call_arg(param: &ParamDef, rs:
     }
 }
 
+/// The argument the core call receives for `param`, whose decoded value is `rs`.
+pub(in crate::backends::ffi::gen_bindings) fn free_param_call_arg(p: &ParamDef, rs: &str) -> String {
+    match &p.ty {
+        TypeRef::Path if !p.optional => {
+            if p.is_ref {
+                format!("{rs}.as_path()")
+            } else {
+                rs.to_owned()
+            }
+        }
+        TypeRef::String | TypeRef::Char if !p.optional => {
+            if p.is_ref {
+                format!("&{rs}")
+            } else if p.core_wrapper == CoreWrapper::Cow {
+                format!("{rs}.into()")
+            } else {
+                rs.to_owned()
+            }
+        }
+        // A borrowed byte param is bound as `&[u8]` already; re-borrowing it would
+        // reintroduce the indirection the conversion just avoided. ~keep
+        TypeRef::Bytes if p.core_wrapper == CoreWrapper::Bytes => core_bytes_from_owned(rs, p.optional, p.is_ref),
+        TypeRef::Bytes if !p.optional => rs.to_owned(),
+        TypeRef::Named(_) if !p.optional => {
+            if p.is_mut || !p.is_ref {
+                rs.to_owned()
+            } else {
+                format!("&{rs}")
+            }
+        }
+        TypeRef::Bytes if p.optional => rs.to_owned(),
+        TypeRef::String | TypeRef::Char if p.optional => {
+            if p.is_ref {
+                optional_borrowed_param_call_arg(p, rs)
+            } else if p.core_wrapper == CoreWrapper::Cow {
+                format!("{rs}.map(std::borrow::Cow::Owned)")
+            } else {
+                rs.to_owned()
+            }
+        }
+        TypeRef::Path if p.optional => {
+            if p.is_ref {
+                format!("{rs}.as_ref().map(|s| std::path::Path::new(s.as_str()))")
+            } else {
+                rs.to_owned()
+            }
+        }
+        TypeRef::Json if !p.optional => {
+            if p.is_ref {
+                format!("&{rs}")
+            } else {
+                rs.to_owned()
+            }
+        }
+        TypeRef::Json if p.optional => {
+            if p.is_ref {
+                format!("{rs}.as_ref()")
+            } else {
+                rs.to_owned()
+            }
+        }
+        TypeRef::Vec(_inner) if !p.optional => {
+            if p.is_mut {
+                format!("&mut {rs}")
+            } else if p.is_ref && p.vec_inner_is_ref {
+                format!("&{rs}.iter().map(|s| s.as_str()).collect::<Vec<&str>>()")
+            } else if p.is_ref {
+                format!("&{rs}")
+            } else {
+                rs.to_owned()
+            }
+        }
+        TypeRef::Duration if p.is_ref && p.optional => format!("{rs}.as_ref()"),
+        TypeRef::Duration if p.is_ref => format!("&{rs}"),
+        TypeRef::Map(_, _) => map_call_arg(p, rs, param_has_explicit_newtype(p)),
+        TypeRef::Vec(_) if p.optional => {
+            if p.is_mut {
+                format!("{rs}.as_deref_mut()")
+            } else if p.is_ref {
+                format!("{rs}.as_deref()")
+            } else {
+                rs.to_owned()
+            }
+        }
+        _ => rs.to_owned(),
+    }
+}
+
 pub(in crate::backends::ffi::gen_bindings) fn gen_param_conversion_with_enums(
     param: &ParamDef,
     conversion: &ParamConversionContext<'_>,
@@ -265,28 +354,37 @@ pub(in crate::backends::ffi::gen_bindings) fn gen_param_conversion_with_enums(
         is_bytes_result,
         return_type,
         ffi_return_type,
+        ..
+    } = conversion;
+    let fail_ret = if *is_bytes_result || (*has_error && is_void_return(return_type)) {
+        "return -1;".to_owned()
+    } else if is_void_return(return_type) {
+        "return;".to_owned()
+    } else {
+        match ffi_null_return_value(return_type, *ffi_return_type) {
+            "()" => "return;".to_owned(),
+            value => format!("return {value};"),
+        }
+    };
+    gen_param_conversion_returning(param, conversion, &fail_ret)
+}
+
+/// [`gen_param_conversion_with_enums`] for a caller whose wrapper leaves with `fail_ret`.
+pub(in crate::backends::ffi::gen_bindings) fn gen_param_conversion_returning(
+    param: &ParamDef,
+    conversion: &ParamConversionContext<'_>,
+    fail_ret: &str,
+) -> String {
+    let ParamConversionContext {
         core_import,
         path_map,
         enum_names,
         clone_types,
+        ..
     } = conversion;
     let name = &param.name;
     let rs_name = format!("{name}_rs");
     let mut out = String::with_capacity(2048);
-
-    let fail_ret = if *is_bytes_result || (*has_error && is_void_return(return_type)) {
-        "return -1;"
-    } else if is_void_return(return_type) {
-        "return;"
-    } else {
-        match ffi_null_return_value(return_type, *ffi_return_type) {
-            "()" => "return;",
-            v => {
-                let ret = format!("return {};", v);
-                Box::leak(ret.into_boxed_str()) as &str
-            }
-        }
-    };
 
     if param.optional {
         match &param.ty {
@@ -296,7 +394,7 @@ pub(in crate::backends::ffi::gen_bindings) fn gen_param_conversion_with_enums(
                     crate::alef_context! {
                         rs_name => rs_name.clone(),
                         name => name.clone(),
-                        fail_ret => fail_ret.to_string(),
+                        fail_ret => fail_ret.to_owned(),
                     },
                 ));
             }
@@ -308,7 +406,7 @@ pub(in crate::backends::ffi::gen_bindings) fn gen_param_conversion_with_enums(
                         rs_name => rs_name.clone(),
                         name => name.clone(),
                         is_ref => param.is_ref,
-                        fail_ret => fail_ret.to_string(),
+                        fail_ret => fail_ret.to_owned(),
                     },
                 ));
             }
@@ -318,7 +416,7 @@ pub(in crate::backends::ffi::gen_bindings) fn gen_param_conversion_with_enums(
                     crate::alef_context! {
                         rs_name => rs_name.clone(),
                         name => name.clone(),
-                        fail_ret => fail_ret.to_string(),
+                        fail_ret => fail_ret.to_owned(),
                         turbofish => String::new(),
                     },
                 ));
@@ -347,7 +445,7 @@ pub(in crate::backends::ffi::gen_bindings) fn gen_param_conversion_with_enums(
                         is_mut => param.is_mut,
                         release => releases_handle(param, clone_types),
                         qualified => path_map.get(type_name).filter(|path| !path.is_empty()).cloned().unwrap_or_else(|| format!("{core_import}::{type_name}")),
-                        fail_ret => fail_ret.to_string(),
+                        fail_ret => fail_ret.to_owned(),
                     },
                 ));
             }
@@ -364,7 +462,7 @@ pub(in crate::backends::ffi::gen_bindings) fn gen_param_conversion_with_enums(
                         is_mut => param.is_mut,
                         release => releases_handle(param, clone_types),
                         qualified => path_map.get(type_name).filter(|path| !path.is_empty()).cloned().unwrap_or_else(|| format!("{core_import}::{type_name}")),
-                        fail_ret => fail_ret.to_string(),
+                        fail_ret => fail_ret.to_owned(),
                     },
                 ));
             }
@@ -417,7 +515,7 @@ pub(in crate::backends::ffi::gen_bindings) fn gen_param_conversion_with_enums(
                         rs_name => rs_name.clone(),
                         name => name.clone(),
                         turbofish => type_hint,
-                        fail_ret => fail_ret.to_string(),
+                        fail_ret => fail_ret.to_owned(),
                     },
                 ));
             }
@@ -428,7 +526,7 @@ pub(in crate::backends::ffi::gen_bindings) fn gen_param_conversion_with_enums(
                         rs_name => rs_name.clone(),
                         name => name.clone(),
                         is_ref => param.is_ref && param.core_wrapper != crate::core::ir::CoreWrapper::Bytes,
-                        fail_ret => fail_ret.to_string(),
+                        fail_ret => fail_ret.to_owned(),
                     },
                 ));
             }
@@ -438,7 +536,7 @@ pub(in crate::backends::ffi::gen_bindings) fn gen_param_conversion_with_enums(
                     crate::alef_context! {
                         rs_name => rs_name.clone(),
                         name => name.clone(),
-                        fail_ret => fail_ret.to_string(),
+                        fail_ret => fail_ret.to_owned(),
                     },
                 ));
             }
@@ -450,7 +548,7 @@ pub(in crate::backends::ffi::gen_bindings) fn gen_param_conversion_with_enums(
                     "param_non_optional_string_conversion.jinja",
                     crate::alef_context! {
                         name => name.clone(),
-                        fail_ret => fail_ret.to_string(),
+                        fail_ret => fail_ret.to_owned(),
                         rs_name => rs_name.clone(),
                     },
                 ));
@@ -461,7 +559,7 @@ pub(in crate::backends::ffi::gen_bindings) fn gen_param_conversion_with_enums(
                     crate::alef_context! {
                         rs_name => rs_name.clone(),
                         name => name.clone(),
-                        fail_ret => fail_ret.to_string(),
+                        fail_ret => fail_ret.to_owned(),
                     },
                 ));
             }
@@ -472,7 +570,7 @@ pub(in crate::backends::ffi::gen_bindings) fn gen_param_conversion_with_enums(
                     "param_non_optional_json_conversion.jinja",
                     crate::alef_context! {
                         name => name.clone(),
-                        fail_ret => fail_ret.to_string(),
+                        fail_ret => fail_ret.to_owned(),
                         rs_name => rs_name.clone(),
                         turbofish => turbofish,
                         mut_keyword => mut_keyword,
@@ -520,7 +618,7 @@ pub(in crate::backends::ffi::gen_bindings) fn gen_param_conversion_with_enums(
                     crate::alef_context! {
                         rs_name => rs_name.clone(),
                         name => name.clone(),
-                        fail_ret => fail_ret.to_string(),
+                        fail_ret => fail_ret.to_owned(),
                         is_ref => param.is_ref,
                         release => releases_handle(param, clone_types),
                         is_mut => param.is_mut,
@@ -535,7 +633,7 @@ pub(in crate::backends::ffi::gen_bindings) fn gen_param_conversion_with_enums(
                         rs_name => rs_name.clone(),
                         name => name.clone(),
                         is_ref => param.is_ref && param.core_wrapper != crate::core::ir::CoreWrapper::Bytes,
-                        fail_ret => fail_ret.to_string(),
+                        fail_ret => fail_ret.to_owned(),
                     },
                 ));
             }
@@ -552,7 +650,7 @@ pub(in crate::backends::ffi::gen_bindings) fn gen_param_conversion_with_enums(
                     "param_non_optional_json_conversion.jinja",
                     crate::alef_context! {
                         name => name.clone(),
-                        fail_ret => fail_ret.to_string(),
+                        fail_ret => fail_ret.to_owned(),
                         rs_name => rs_name.clone(),
                         turbofish => type_hint,
                         mut_keyword => mut_keyword,

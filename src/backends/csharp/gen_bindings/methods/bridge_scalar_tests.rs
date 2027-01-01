@@ -103,6 +103,7 @@ sealed class VisitorBridge(object visitor) : IDisposable {
     internal static readonly Dictionary<int, VisitorBridge> _bridgeRegistry = new();
     internal readonly int _bridgeId = 1;
     internal readonly object _vtable = visitor;
+    internal System.Runtime.ExceptionServices.ExceptionDispatchInfo? VisitorError => null;
     public void Dispose() { }
 }
 static class NativeMethods {

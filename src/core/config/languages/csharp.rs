@@ -45,6 +45,11 @@ pub struct CSharpConfig {
     /// lint/build/test commands target this file instead of the output directory.
     #[serde(default)]
     pub project_file: Option<String>,
+    /// Runtime identifiers the C# package ships, e.g. `["win-x64", "linux-x64"]`. Applies to the
+    /// package projects and the generated C# e2e projects, within what `[targets]` enables.
+    /// Unset ships every RID `[targets]` enables.
+    #[serde(default)]
+    pub runtime_identifiers: Option<Vec<String>>,
     /// Split-byte DTOs whose Bytes and Uri variants describe mutually exclusive sources.
     /// Managed extraction honors the source discriminator when both payload fields are populated.
     #[serde(default)]

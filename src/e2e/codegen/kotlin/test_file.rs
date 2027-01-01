@@ -133,6 +133,7 @@ pub(crate) fn render_test_file(
     type_defs: &[crate::core::ir::TypeDef],
     enums: &[crate::core::ir::EnumDef],
     functions: &[crate::core::ir::FunctionDef],
+    errors: &[crate::core::ir::ErrorDef],
 ) -> anyhow::Result<String> {
     render_test_file_inner(
         category,
@@ -151,6 +152,7 @@ pub(crate) fn render_test_file(
         type_defs,
         enums,
         functions,
+        errors,
     )
 }
 
@@ -185,6 +187,7 @@ pub(crate) fn render_test_file_android(
     type_defs: &[crate::core::ir::TypeDef],
     enums: &[crate::core::ir::EnumDef],
     functions: &[crate::core::ir::FunctionDef],
+    errors: &[crate::core::ir::ErrorDef],
 ) -> anyhow::Result<String> {
     render_test_file_inner(
         category,
@@ -203,6 +206,7 @@ pub(crate) fn render_test_file_android(
         type_defs,
         enums,
         functions,
+        errors,
     )
 }
 
@@ -224,6 +228,7 @@ pub(super) fn render_test_file_inner(
     type_defs: &[crate::core::ir::TypeDef],
     enums: &[crate::core::ir::EnumDef],
     functions: &[crate::core::ir::FunctionDef],
+    errors: &[crate::core::ir::ErrorDef],
 ) -> anyhow::Result<String> {
     // Imports, the mapper and helpers cover every call the file makes, `follow_up` ones included;
     // only `rendered` get a test method of their own. ~keep
@@ -770,6 +775,7 @@ pub(super) fn render_test_file_inner(
             type_defs,
             enums,
             functions,
+            errors,
         )?;
         let _ = writeln!(out);
     }

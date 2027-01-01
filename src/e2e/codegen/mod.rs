@@ -56,8 +56,10 @@ pub(crate) mod field_skip;
 mod file_inputs;
 pub(crate) mod fixture_refusal;
 pub(crate) mod follow_up;
+mod setup_cleanup;
 mod stub_returns;
 pub(crate) use follow_up::{declares_assertions, with_follow_up_steps};
+pub(crate) mod code_reference;
 #[cfg(test)]
 mod free_function_call_tests;
 #[cfg(test)]
@@ -70,6 +72,7 @@ pub mod java;
 mod java_mvnw;
 pub mod kotlin;
 pub mod kotlin_android;
+pub(crate) mod literal_splice;
 pub(crate) mod loop_binding;
 pub(crate) mod mock_assertions;
 mod mock_url;
@@ -228,6 +231,9 @@ pub fn fixture_inclusion(fixture: &Fixture, language: &str, e2e_config: &E2eConf
         return InclusionDecision::Exclude("`repeat` is not rendered for this language");
     }
     if let Some(reason) = follow_up::exclusion(fixture, language, e2e_config) {
+        return InclusionDecision::Exclude(reason);
+    }
+    if let Some(reason) = setup_cleanup::exclusion(fixture, language, e2e_config) {
         return InclusionDecision::Exclude(reason);
     }
     if let Some(reason) = sequence_exclusion(fixture, language, e2e_config) {

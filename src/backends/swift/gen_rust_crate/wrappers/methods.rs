@@ -12,13 +12,13 @@ use crate::backends::swift::gen_rust_crate::json_params::{bind_decoded, is_json_
 use crate::backends::swift::gen_rust_crate::type_bridge::{
     apply_return_newtype, bridge_result_ok_type_with_handles, enum_from_string_fn_name,
     forces_fallible_argument_bridge, method_bridge_param_type, needs_json_bridge, needs_json_bridge_with_handles,
-    swift_bridge_rust_type,
+    result_ok_needs_json_bridge_with_handles, swift_bridge_rust_type,
 };
 use crate::codegen::conversions::helpers::{
     apply_param_newtype_to_core, is_explicit_newtype, is_legacy_scalar_newtype, is_legacy_text_newtype,
 };
 use crate::codegen::generators::core_bytes_from_owned;
-use crate::core::ir::{CoreWrapper, ParamDef, PrimitiveType, ReceiverKind, TypeDef, TypeRef};
+use crate::core::ir::{CoreWrapper, ParamDef, ReceiverKind, TypeDef, TypeRef};
 use crate::core::keywords::swift_ident;
 use heck::ToSnakeCase;
 use std::collections::{HashMap, HashSet};
@@ -311,12 +311,19 @@ return format!("{bound}.{}()", p.optional_borrow());
         // `Result<_, String>` (matching the `ok_ty` computation above) -- a bare, non-`Result`
         // `u64`/`i64` getter never reaches swift-bridge-ir's panicking path. ~keep
         let is_result_return = method.error_type.is_some() || forced_fallible;
-        let json_wrap_ok = needs_json_bridge_with_handles(&method.return_type, handle_returned_types)
-            || (is_result_return
-                && matches!(
-                    &method.return_type,
-                    TypeRef::Primitive(PrimitiveType::U64) | TypeRef::Primitive(PrimitiveType::I64)
-                ));
+        let json_wrap_ok = if is_result_return {
+            result_ok_needs_json_bridge_with_handles(&method.return_type, handle_returned_types)
+        } else {
+            needs_json_bridge_with_handles(&method.return_type, handle_returned_types)
+        };
+        // An enum wrapper is built with `From`; only a struct wrapper is the tuple struct `T(inner)`. ~keep
+        let wrap_named = |t: &str| -> String {
+            if enum_names.contains(t) {
+                format!("{t}::from")
+            } else {
+                t.to_string()
+            }
+        };
         let wrap_return = |source: String| -> String {
             if method.return_newtype_wrapper.is_some() {
                 let converted = apply_return_newtype(&source, &method.return_newtype_wrapper, &method.return_type);
@@ -330,13 +337,13 @@ return format!("{bound}.{}()", p.optional_borrow());
                 return format!("serde_json::to_string(&({source})).expect(\"serializable return\")");
             }
             match &method.return_type {
-                TypeRef::Named(t) => format!("{t}({source})"),
+                TypeRef::Named(t) => format!("{}({source})", wrap_named(t)),
                 TypeRef::Optional(inner) => {
                     if let TypeRef::Named(t) = inner.as_ref() {
                         if method.returns_ref {
-                            format!("({source}).map(|v| {t}(v.clone()))")
+                            format!("({source}).map(|v| {}(v.clone()))", wrap_named(t))
                         } else {
-                            format!("({source}).map({t})")
+                            format!("({source}).map({})", wrap_named(t))
                         }
                     } else {
                         source
@@ -348,9 +355,9 @@ return format!("{bound}.{}()", p.optional_borrow());
                 TypeRef::Vec(inner) => {
                     if let TypeRef::Named(t) = inner.as_ref() {
                         if method.returns_ref {
-                            format!("({source}).iter().map(|v| {t}(v.clone())).collect()")
+                            format!("({source}).iter().map(|v| {}(v.clone())).collect()", wrap_named(t))
                         } else {
-                            format!("({source}).into_iter().map({t}).collect()")
+                            format!("({source}).into_iter().map({}).collect()", wrap_named(t))
                         }
                     } else {
                         source
@@ -375,10 +382,10 @@ return format!("{bound}.{}()", p.optional_borrow());
                     ".map(|v| serde_json::to_string(&v).expect(\"serializable return\"))".to_string()
                 } else {
                     match &method.return_type {
-                        TypeRef::Named(t) => format!(".map({t})"),
+                        TypeRef::Named(t) => format!(".map({})", wrap_named(t)),
                         TypeRef::Vec(inner) if matches!(inner.as_ref(), TypeRef::Named(_)) => {
                             if let TypeRef::Named(t) = inner.as_ref() {
-                                format!(".map(|vec| vec.into_iter().map({t}).collect())")
+                                format!(".map(|vec| vec.into_iter().map({}).collect())", wrap_named(t))
                             } else {
                                 String::new()
                             }
@@ -420,10 +427,10 @@ return format!("{bound}.{}()", p.optional_borrow());
                 ".map(|v| serde_json::to_string(&v).expect(\"serializable return\"))".to_string()
             } else {
                 match &method.return_type {
-                    TypeRef::Named(t) => format!(".map({t})"),
+                    TypeRef::Named(t) => format!(".map({})", wrap_named(t)),
                     TypeRef::Vec(inner) if matches!(inner.as_ref(), TypeRef::Named(_)) => {
                         if let TypeRef::Named(t) = inner.as_ref() {
-                            format!(".map(|vec| vec.into_iter().map({t}).collect())")
+                            format!(".map(|vec| vec.into_iter().map({}).collect())", wrap_named(t))
                         } else {
                             String::new()
                         }

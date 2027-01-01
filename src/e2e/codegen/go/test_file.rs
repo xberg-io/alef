@@ -1,26 +1,12 @@
 //! Go e2e test file rendering.
 
 use crate::core::hash::{self, CommentStyle};
+use crate::e2e::codegen::code_reference::code_references;
 use crate::e2e::fixture::Fixture;
 use std::fmt::Write as FmtWrite;
 
 use super::test_function::{GoTestFunctionContext, fixture_has_go_callable, render_test_function_with_facts};
 use super::visitors::{emit_go_visitor_struct, resolve_go_visitor_binding, visitor_struct_name};
-
-fn deduplicate_shared_package_declaration(body: &mut String, declaration: &str) {
-    let mut seen = false;
-    *body = body
-        .split_inclusive('\n')
-        .filter(|line| {
-            if line.trim_end() != declaration {
-                return true;
-            }
-            let keep = !seen;
-            seen = true;
-            keep
-        })
-        .collect();
-}
 
 pub(super) struct GoTestFileContext<'a> {
     pub(super) go_module_path: &'a str,
@@ -139,8 +125,6 @@ pub(super) fn render_test_file(category: &str, fixtures: &[&Fixture], context: G
             || crate::e2e::codegen::client_factory::client_options_json_call(f, e2e_config, call, "go").is_some()
     });
 
-    let needs_base64 = false;
-
     let needs_fmt = fixtures.iter().any(|f| {
         f.visitor.as_ref().is_some_and(|v| {
             v.callbacks.values().any(|action| {
@@ -210,13 +194,14 @@ pub(super) fn render_test_file(category: &str, fixtures: &[&Fixture], context: G
         functions,
     };
     for (i, fixture) in rendered_fixtures.iter().enumerate() {
-        let helpers = crate::e2e::codegen::follow_up::render_steps(fixture, |step, position| {
+        let helpers = crate::e2e::codegen::follow_up::render_sequence(fixture, |step, position| {
             let mut helper = String::new();
             render_test_function_with_facts(&mut helper, step, context(), crate_facts);
             super::test_function::into_follow_up_helper(&helper, step, position)
         });
         let mut main = String::new();
         render_test_function_with_facts(&mut main, fixture, context(), crate_facts);
+        main = super::test_function::bracket_with_setup_and_cleanup(&main, fixture);
         if crate::e2e::codegen::registry_isolation::clears_a_registry(
             fixture,
             e2e_config,
@@ -235,7 +220,11 @@ pub(super) fn render_test_file(category: &str, fixtures: &[&Fixture], context: G
             let _ = writeln!(body);
         }
     }
-    deduplicate_shared_package_declaration(&mut body, super::setup::GO_PTR_HELPER);
+    // Every test renders the helpers it calls, and the test files share one package, so the
+    // declarations live in `helpers_test.go`. ~keep
+    for helper in [super::setup::GO_PTR_HELPER, &super::setup::read_file_helper()] {
+        body = body.replace(&format!("{helper}\n\n"), "");
+    }
 
     // Emit the `mock.*` once-per-suite request-count helper (alef issue #443) iff this file's
     // rendered bodies actually call it -- mirrors the identical `body.contains(...)` gate the
@@ -256,38 +245,38 @@ pub(super) fn render_test_file(category: &str, fixtures: &[&Fixture], context: G
         mock_helper_emitted = true;
     }
 
-    let needs_assert = body.contains("assert.");
+    let needs_assert = code_references(&body, "assert.");
     // ~keep A fixture-level heuristic here previously predicted `os.` usage from is_http_test,
     // client_factory overrides, and mock_url/bytes-as-path args, then narrowed it with
     // `body.contains("os.")` to dodge Go's unused-import error. It missed a declared
     // `fixture.env.api_key_var` (emits `os.Getenv` outside every predicted shape), which
     // produced the opposite failure: `os.` referenced but not imported. Matches
     // `needs_strings` below — the rendered body is the only sound and complete authority.
-    let needs_os = body.contains("os.");
+    let needs_os = code_references(&body, "os.");
     // #448: every streaming fixture's call now passes `context.Background()` as the streaming
     // start method's required first argument. Read from the rendered body, same as the other
     // `needs_*` flags on this file, rather than re-deriving "is this fixture streaming" here.
-    let needs_context = body.contains("context.");
+    let needs_context = code_references(&body, "context.");
     // ~keep `strings.` is emitted from several independent sites (equality/contains/prefix/
     // suffix assertions, declared-error-value checks, HTTP header/body assertions, mock URL
     // list setup) that drift out of sync with any hand-maintained enumeration — a prior
     // heuristic here missed the declared-error-value path and dropped the import for
     // `error_test.go`. The rendered body is the only sound and complete authority, so this
     // reads it directly instead of re-deriving which assertion kinds need the package.
-    let needs_strings = body.contains("strings.");
-    let needs_pkg = needs_pkg && body.contains(&format!("{import_alias}."));
+    let needs_strings = code_references(&body, "strings.");
+    let needs_pkg = needs_pkg && code_references(&body, &format!("{import_alias}."));
     // Even when a fixture *could* need fmt (a CustomTemplate), it might be
     // emitted as a panic stub instead. Require the body to actually reference
     // the package before importing it. The mock-request-count helper (alef issue #443) is a
     // second, independent source of `fmt.` usage the upfront `needs_fmt` prediction never
     // accounts for, so it is OR'd in directly rather than folded into that prediction.
-    let needs_fmt = (needs_fmt && body.contains("fmt.")) || mock_helper_emitted;
+    let needs_fmt = (needs_fmt && code_references(&body, "fmt.")) || mock_helper_emitted;
     // `net/http`/`io` have no prediction to narrow -- `has_http_fixtures` is already exact for
     // the pre-existing HTTP-test caller, so the mock helper's own need is a plain OR.
     let needs_http = needs_http || mock_helper_emitted;
     let needs_io = needs_io || mock_helper_emitted;
     // `strconv` has exactly one caller in this backend: the mock-request-count helper.
-    let needs_strconv = mock_helper_emitted || body.contains("big.Rat");
+    let needs_strconv = mock_helper_emitted || code_references(&body, "big.Rat");
 
     let _ = writeln!(out, "// E2e tests for category: {category}");
     let _ = writeln!(out, "package e2e_test");
@@ -296,17 +285,17 @@ pub(super) fn render_test_file(category: &str, fixtures: &[&Fixture], context: G
     if needs_context {
         let _ = writeln!(out, "\t\"context\"");
     }
-    if needs_base64 {
+    if code_references(&body, "base64.") {
         let _ = writeln!(out, "\t\"encoding/base64\"");
     }
-    let needs_json = needs_json || body.contains("json.");
+    let needs_json = needs_json || code_references(&body, "json.");
     if needs_json || needs_reflect {
         let _ = writeln!(out, "\t\"encoding/json\"");
     }
-    if body.contains("errors.As(") {
+    if code_references(&body, "errors.As(") {
         let _ = writeln!(out, "\t\"errors\"");
     }
-    if body.contains("big.Rat") {
+    if code_references(&body, "big.Rat") {
         out.push_str("\t\"math/big\"\n");
     }
     if needs_fmt {
@@ -321,11 +310,11 @@ pub(super) fn render_test_file(category: &str, fixtures: &[&Fixture], context: G
     if needs_os {
         let _ = writeln!(out, "\t\"os\"");
     }
-    if body.contains("exec.Command(self") {
+    if code_references(&body, "exec.Command(self") {
         let _ = writeln!(out, "\t\"os/exec\"");
     }
     let _ = needs_filepath;
-    if needs_reflect || body.contains("big.Rat") {
+    if needs_reflect || code_references(&body, "big.Rat") {
         let _ = writeln!(out, "\t\"reflect\"");
     }
     if needs_strconv {
@@ -334,7 +323,7 @@ pub(super) fn render_test_file(category: &str, fixtures: &[&Fixture], context: G
     if needs_strings {
         let _ = writeln!(out, "\t\"strings\"");
     }
-    if body.contains("slices.Contains(") {
+    if code_references(&body, "slices.Contains(") {
         let _ = writeln!(out, "\t\"slices\"");
     }
     let _ = writeln!(out, "\t\"testing\"");
@@ -480,7 +469,7 @@ mod shared_helper_tests {
     }
 
     #[test]
-    fn ptr_helper_is_emitted_once_for_multiple_fixtures_in_one_file() {
+    fn a_test_file_leaves_the_ptr_helper_to_the_package_helpers_file() {
         let e2e_config = E2eConfig {
             call: CallConfig {
                 function: "inspect".to_string(),
@@ -526,7 +515,7 @@ mod shared_helper_tests {
             },
         );
 
-        assert_eq!(rendered.matches("func ptr[T any](value T) *T").count(), 1, "{rendered}");
+        assert!(!rendered.contains("func ptr["), "{rendered}");
         assert!(rendered.contains("ptr(uint32(1))"), "{rendered}");
         assert!(rendered.contains("ptr(uint32(2))"), "{rendered}");
     }

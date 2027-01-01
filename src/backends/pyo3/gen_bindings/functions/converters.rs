@@ -497,6 +497,15 @@ pub(super) fn emit_converters(
         // Include fields that are in the pyo3 `#[new]` constructor: all non-binding-excluded fields
         // #[serde(skip)] does NOT affect this — it only affects serialization, not construction.
         for field in binding_fields(&typ.fields).filter(|f| f.cfg.as_deref().is_none_or(cfg_present_for_pyo3)) {
+            // The keyword the generated `#[new]` declares, which a serde rename, a configured alias or a
+            // Python keyword makes differ from the field name. Every branch below passes it (#1583). ~keep
+            let keyword = crate::backends::pyo3::gen_bindings::constructors::resolve_param_ident(
+                &field.name,
+                field.serde_rename.as_ref(),
+                config_renames_ref,
+            );
+            let keyword = keyword.strip_prefix("r#").map(str::to_owned).unwrap_or(keyword);
+
             let inner_named = match &field.ty {
                 TypeRef::Named(n) => Some(n.as_str()),
                 TypeRef::Optional(inner) => {
@@ -516,7 +525,7 @@ pub(super) fn emit_converters(
                     out.push_str(&crate::backends::pyo3::template_env::render(
                         "converters/field_accessor.jinja",
                         crate::alef_context! {
-                            field_name => &field.name,
+                            field_name => &keyword,
                             accessor => format!("_to_rust_{nested_snake}({accessor})"),
                         },
                     ));
@@ -531,7 +540,7 @@ pub(super) fn emit_converters(
                             out.push_str(&crate::backends::pyo3::template_env::render(
                                 "data_enum_dict_coerce_guard.jinja",
                                 crate::alef_context! {
-                                    name => &field.name,
+                                    name => &keyword,
                                     accessor => &accessor,
                                     enum_name => nested_name,
                                 },
@@ -543,7 +552,7 @@ pub(super) fn emit_converters(
                                 out.push_str(&crate::backends::pyo3::template_env::render(
                                     "data_enum_dict_coerce_optional_default.jinja",
                                     crate::alef_context! {
-                                        name => &field.name,
+                                        name => &keyword,
                                         accessor => &accessor,
                                         enum_name => nested_name,
                                     },
@@ -552,7 +561,7 @@ pub(super) fn emit_converters(
                                 out.push_str(&crate::backends::pyo3::template_env::render(
                                     "data_enum_dict_coerce_no_guard.jinja",
                                     crate::alef_context! {
-                                        name => &field.name,
+                                        name => &keyword,
                                         accessor => &accessor,
                                         enum_name => nested_name,
                                     },
@@ -592,29 +601,23 @@ pub(super) fn emit_converters(
                             out.push_str(&crate::backends::pyo3::template_env::render(
                                 "simple_enum_dict_coerce_guard.jinja",
                                 crate::alef_context! {
-                                    name => &field.name,
+                                    name => &keyword,
                                     enum_name => nested_name,
                                     accessor => &accessor,
                                 },
                             ));
                         } else if defers_to_rust_default(field) && field_defaults.admits_none(field) {
-                            let parameter_name = crate::backends::pyo3::gen_bindings::constructors::resolve_param_ident(
-                                &field.name,
-                                field.serde_rename.as_ref(),
-                                config_renames_ref,
-                            );
-                            let parameter_name = parameter_name.strip_prefix("r#").unwrap_or(&parameter_name);
                             let helper_name = emit_optional_kwarg_helper(
                                 &mut optional_kwarg_helpers,
                                 type_name,
                                 &snake,
                                 field,
-                                parameter_name,
+                                &keyword,
                             );
                             out.push_str(&crate::backends::pyo3::template_env::render(
                                 "simple_enum_dict_coerce_optional_default.jinja",
                                 crate::alef_context! {
-                                    name => &field.name,
+                                    name => &keyword,
                                     enum_name => nested_name,
                                     accessor => &accessor,
                                     helper_name => helper_name,
@@ -624,7 +627,7 @@ pub(super) fn emit_converters(
                             out.push_str(&crate::backends::pyo3::template_env::render(
                                 "simple_enum_dict_coerce.jinja",
                                 crate::alef_context! {
-                                    name => &field.name,
+                                    name => &keyword,
                                     enum_name => nested_name,
                                     accessor => &accessor,
                                 },
@@ -652,7 +655,7 @@ pub(super) fn emit_converters(
                     out.push_str(&crate::backends::pyo3::template_env::render(
                         "data_enum_vec_coerce.jinja",
                         crate::alef_context! {
-                            name => &field.name,
+                            name => &keyword,
                             enum_name => enum_name.as_str(),
                             accessor => &accessor,
                             optional => is_optional,
@@ -662,7 +665,7 @@ pub(super) fn emit_converters(
                     out.push_str(&crate::backends::pyo3::template_env::render(
                         "simple_enum_vec_coerce.jinja",
                         crate::alef_context! {
-                            name => &field.name,
+                            name => &keyword,
                             enum_name => enum_name.as_str(),
                             accessor => &accessor,
                             optional => is_optional,
@@ -680,7 +683,7 @@ pub(super) fn emit_converters(
                 out.push_str(&crate::backends::pyo3::template_env::render(
                     "struct_vec_coerce.jinja",
                     crate::alef_context! {
-                        name => &field.name,
+                        name => &keyword,
                         struct_snake => &struct_snake,
                         accessor => &accessor,
                         optional => is_optional,
@@ -699,7 +702,7 @@ pub(super) fn emit_converters(
                 out.push_str(&crate::backends::pyo3::template_env::render(
                     "struct_vec_vec_coerce.jinja",
                     crate::alef_context! {
-                        name => &field.name,
+                        name => &keyword,
                         struct_snake => &struct_snake,
                         accessor => &accessor,
                         optional => is_optional,
@@ -714,11 +717,10 @@ pub(super) fn emit_converters(
                 out.push_str(&crate::backends::pyo3::template_env::render(
                     "visitor_override_param.jinja",
                     crate::alef_context! {
-                        field_name => field_name,
+                        field_name => kwarg_name,
                         accessor => field_access(field_name),
                     },
                 ));
-                let _ = kwarg_name;
                 continue;
             }
             let accessor = field_access(&field.name);
@@ -807,33 +809,6 @@ pub(super) fn emit_converters(
                 final_accessor
             };
 
-            // This is the keyword-argument name in the emitted `_rust.{Type}(...)` call, so it must
-            // be exactly what the generated `#[new]` accepts. Calling `resolve_param_ident`
-            // directly -- the same function `gen_stubs/classes.rs` calls for the `.pyi` `__init__`
-            // stub, and the same function `constructors.rs` calls to build the real `#[new]`
-            // signature -- makes this an ASK of the single source of truth instead of a
-            // re-derivation that can silently drift from it. The re-derivation that used to live
-            // here (`python_ident` applied straight to the wire name) agreed with
-            // `resolve_param_ident` for a Python keyword that is not ALSO a Rust keyword (`global`
-            // -> `global_` either way), but diverged for a name that is a keyword in BOTH
-            // languages (`type`, a `#[serde(rename = "type")]` wire name): `resolve_param_ident`
-            // takes the Rust `r#type` escape (which PyO3 exposes to Python as bare `type`, not
-            // `type_`), so the two spellings disagreed exactly there -- `_rust.T(type_=...)` here
-            // vs `_rust.T(type=...)` (and the `.pyi` stub) is what pyrefly's
-            // `[unexpected-keyword]` was catching. `resolve_param_ident` can return an `r#`-escaped
-            // Rust identifier; PyO3 strips that prefix from the Python-visible name, so it must be
-            // stripped here too before use as a Python keyword argument (mirrors
-            // `gen_stubs/classes.rs`'s stub emission). ~keep
-            let pyo3_param_name = crate::backends::pyo3::gen_bindings::constructors::resolve_param_ident(
-                &field.name,
-                field.serde_rename.as_ref(),
-                config_renames_ref,
-            );
-            let pyo3_param_name = pyo3_param_name
-                .strip_prefix("r#")
-                .map(str::to_owned)
-                .unwrap_or(pyo3_param_name);
-
             let is_optional = matches!(field.ty, TypeRef::Optional(_)) || field.optional;
 
             // Which `TypeRef` shape the field has is irrelevant to whether the omission is
@@ -863,11 +838,11 @@ pub(super) fn emit_converters(
             if parameter_has_native_default && !is_optional && field_defaults.admits_none(field) {
                 let raw_field_accessor = field_access(&field.name);
                 let helper_name =
-                    emit_optional_kwarg_helper(&mut optional_kwarg_helpers, type_name, &snake, field, &pyo3_param_name);
+                    emit_optional_kwarg_helper(&mut optional_kwarg_helpers, type_name, &snake, field, &keyword);
                 out.push_str(&crate::backends::pyo3::template_env::render(
                     "field_kwarg_optional_default.jinja",
                     crate::alef_context! {
-                        name => &pyo3_param_name,
+                        name => &keyword,
                         raw_accessor => &raw_field_accessor,
                         final_accessor => &call_arg_accessor,
                         helper_name => helper_name,
@@ -877,7 +852,7 @@ pub(super) fn emit_converters(
                 out.push_str(&crate::backends::pyo3::template_env::render(
                     "field_kwarg.jinja",
                     crate::alef_context! {
-                        name => &pyo3_param_name,
+                        name => &keyword,
                         accessor => &final_accessor,
                     },
                 ));

@@ -28,6 +28,145 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Ruby: a free function borrowing an opaque type that implements `Default` compiles (#1551).
 - Ruby: a method or function returning a reference while it locks a handle compiles, as does a fallible method
   returning a reference (#1552).
+- Go methods on a value type that return only an error report it, instead of always returning `nil`: the error is read
+  before the receiver is read back. Free functions that write a `&mut` argument back had the same defect (#1586).
+- C# visitor callbacks that throw no longer continue silently: the first exception is rethrown by the call the visitor
+  was passed to, as in Java (#1587).
+- C# `*Stream` methods throw when a stream fails, instead of ending it as if it were complete (#1591).
+- Elixir modules for flat data enums declare the struct the NIF returns, and document the discriminator as a string
+  instead of an atom (#1588).
+- Java service parameters of type `Duration` are `long` milliseconds, matching the C ABI (#1572).
+- C# e2e projects select and copy native libraries only for the runtime identifiers the package ships: those
+  `[targets]` enables, narrowed by the new `[crates.csharp] runtime_identifiers`. Packaging packs only those, and
+  fails for a target outside a configured list (#1573).
+- C e2e tests, visitor tests and snippets included, call free functions by their exported, prefixed symbol, and check `min_length` on a byte result (#1582).
+- Web WASM snippets load bytes with `fetch`, `atob` and `Uint8Array` instead of `node:fs/promises` and `Buffer`. A
+  snippet for a package that Node also resolves still reads files with `node:fs/promises` (#1568).
+- A `build.zig.zon` that alef generated before 1.6.0 gains the licence and notice files in `.paths`, so the package
+  passes the licence check (#1569).
+- Kotlin error classes interpolate named placeholders such as `{provider}` into their messages instead of keeping the
+  text, and the Kotlin Android reference names the `<Crate>BridgeException` the library throws, not the sealed class it
+  does not (#1589).
+- The Python `api.py` converters pass a native constructor the keyword it declares for a field with a serde rename,
+  a configured alias or a Python keyword name, such as `type`. Enum, nested struct, list and visitor arguments, and
+  the streaming request built from its first field, passed the Rust field name and raised `TypeError` (#1583).
+- A class with a member named `object`, `bool`, `int`, `str` or `tuple` spells the builtin as `builtins.<name>` in the
+  annotations of its comparison methods, delegated methods, `from_json` and visitor parameter, in `options.py` and the
+  `.pyi` stub (#1584).
+- Java `NativeLib.lastErrorException` wraps the variants that share an error code, and long constructor argument lists,
+  one per line, so they pass the generated `checkstyle.xml` line length (#1585).
+- Kotlin Android value methods shaped like bean getters (`isX(): Boolean`, `getX()`) carry `@JsonIgnore`, so
+  serializing the receiver no longer calls them again until the stack overflows (#1559).
+- Zig e2e tests no longer use `try` on a trait bridge's `register_*` call, which returns `i32`, and no longer need a
+  Zig `returns_result = false` override for it (#1557).
+- Zig e2e trait stubs with no default return value call `@panic` without `return`, which zig rejected as unreachable
+  code (#1558).
+- Elixir e2e tests and snippets apply the default call's `keyword_args` only to calls of the same function, and match
+  `{:ok, value}` according to the Rust function's signature instead of the call's `returns_result`. A trait bridge's
+  register, unregister and clear calls are bound bare, since their NIFs return `:ok | :error`, and a function in
+  `[crates.elixir] exclude_functions` keeps the call's `returns_result`. An Elixir override of `returns_result` still
+  wins (#1563).
+- Kotlin Android data classes name an explicit `@JsonProperty` by the container's `serde(rename_all)`. This changes
+  the JSON name of a field such as `n_widgets` in a `rename_all = "camelCase"` struct from `n_widgets` to `nWidgets`,
+  which is what serde reads.
+
+### Changed
+
+- **Breaking** (Zig): a stream's `next()` returns `?std.json.Parsed(T)` instead of `?T`. Read the item from `value` and
+  call `deinit()` on the result; the items were leaked before (#1590).
+- **Breaking** (Zig): service registration, variant and entrypoint methods take optional string, number, duration,
+  path, byte slice and collection parameters as Zig optionals (`?[*:0]const u8`, `?u32`, `?[]const u8`), byte slices
+  as `[]const u8`, and paths, lists, maps and JSON values as `[*:0]const u8` text (#1527, #1524).
+
+### Fixed
+
+- A service configurator, registration, variant or entrypoint with a `Duration`, `char`, `Path`, byte, `Vec`, map or
+  JSON parameter, or a borrowed one such as `&str`, generates an FFI crate and a Zig service that compile. The C ABI
+  takes them as the free functions do: milliseconds, a one-character string, a path string, a pointer and a length,
+  and JSON text (#1524).
+- The WASM constructor of a struct with a `Default` fills an omitted field from that default, not from the binding
+  type's own: an enum or newtype field no longer becomes an empty tag, string or zero (#1538).
+- Python, Node, Elixir, R and WASM async method adapters pass a `String` the core takes by value instead of a `&str`,
+  and Node, Elixir and R adapters without `returns` no longer map the result through `()::from` (#1521).
+
+### Added
+
+- `[[workspace.poly.file-safety-jobs]]` scopes poly's `file_safety` checks in the generated `poly.toml`, so a file can
+  be exempt from one check and keep the others (#1514).
+- `[crates.test.<lang>] coverage_min` sets a line-coverage target per language for `alef coverage` (#1297).
+
+### Added
+
+- **Breaking** (Rust API): `SetupCall` gains the public field `cleanup` (#1554).
+- Rust, C# and Go e2e suites run a fixture's `setup` calls, and the new `cleanup` call of each `setup` entry also
+  when a call or an assertion fails. Other targets leave such a fixture out with a reason; Ruby keeps running `setup`
+  without `cleanup` (#1554).
+
+### Fixed
+
+- A Ruby e2e example of a non-streaming call runs the fixture's `setup` calls; it dropped them and passed without
+  them (#1554).
+- PHP, Swift and Elixir error tests check a declared error variant (the exception class, the enum case, the `kind`
+  atom) instead of skipping it, and Kotlin Android tests assert `error.status_code` (#1592).
+- The generated mock server serves a single-response fixture that has its own listener at `/` too (#1594).
+- Elixir and PHP count assertions on `stream.event_count_min` no longer count the count, an Elixir validation test
+  that fails while creating the handle checks the variant's `kind`, and a Swift test of a variant name that two errors
+  declare accepts either enum.
+- C#, Dart, Elixir, PHP, Ruby and Swift e2e suites assert the `stream.has_*_event` and `stream.event_count_min` fields
+  (#1593).
+- Kotlin and Kotlin Android error tests assert the declared message (#1547).
+- A C# e2e call of a trait bridge's `unregister_fn` uses the facade's `Unregister<Trait>` method.
+- A C# trait bridge registration error test compiles: it calls `<Trait>Bridge.Register` without the facade prefix and
+  expects `InvalidOperationException` (#1549).
+
+### Changed
+
+- **Breaking (Swift):** error cases carry the values of the Rust introspection methods. A variant without a matching
+  field gains `status`, `isTransient`, `errorType` or `retryAfter` associated values, so `case` patterns and direct
+  case construction must list them (#1539).
+- **Breaking (Swift):** a synchronous capsule function with a core error type returns a `Result` from the raw
+  `RustBridge` call, and throws the typed core error (#1536).
+- **Breaking (Kotlin Android):** the bridge exception constructor the native layer calls takes `isTransient` and
+  `errorType` too; the four-argument form shipped in 1.6.0 is gone. Regenerate the JNI crate and the Kotlin sources
+  together (#1539).
+- **Breaking (Swift):** client-class methods that take an enum, map or list argument, or return an enum, are `throws`
+  (#1528).
+
+### Added
+
+- Kotlin Android: the thrown bridge exception carries `isTransient` and `errorType` (#1539).
+
+### Fixed
+
+- Swift `isTransient`, `errorType`, `retryAfter` and `statusCode` return the core error's values instead of `false`,
+  `""`, `nil` and `0` (#1539).
+- Swift capsule functions no longer replace the core error message with "Capsule function returned null" (#1536).
+- The Swift package compiles for map parameters, `Option` and `Vec` enum returns (including inside a `Result`), and
+  client-class methods with enum, map or list parameters or enum returns (#1528).
+- Swift `constructor_history` emits `init()` again for a signature recorded as empty.
+- Swift `constructor_history` emits the recorded initializer when the only field it leaves out is held as
+  `JSONValue?` (#1566).
+- Swift snippets read the fields of owned DTO elements as properties, and show a fieldless enum with `rawValue`
+  (#1519).
+- Generated e2e tests substitute the mock server address for `$mock_url` wherever a fixture value is rendered, including
+  JSON documents, typed objects and list items (C#, Dart, Elixir, Go, Java, Kotlin, Node, PHP, Ruby, Swift) (#1553,
+  #1562).
+- Snippets read `docs.presentation.files` entries inside arrays and nested objects instead of emitting the path string
+  (C#, Dart, Elixir, Go, Java, Kotlin, PHP, R, Ruby, Swift) (#1556).
+- C# e2e tests run from the fixture documents directory again under xunit v3, which resets the working directory after
+  module initializers (#1561).
+- WASM and PHP e2e tests that clear a plugin registry run in a process of their own (#1560).
+- PHP DTOs with fields and no static `new` method expose `from_json` whenever serde is available, and the stubs declare
+  it (#1564).
+- `alef generate` works when `alef.toml` sits in a subdirectory of the core crate: licence files are no longer copied
+  outside the project root (#1555).
+- Go e2e packages declare the `ptr` and `mustReadFile` helpers once, in `helpers_test.go`, and import
+  `encoding/base64` where a test uses it.
+- Dart e2e tests import `dart:convert` and `dart:io` when a test body reads or encodes a documented file.
+- PHP DTOs with a `from_json` of their own keep the generated `from_json` that e2e tests, snippets and stubs call;
+  the hand-written method is `fromJson`.
+- Go e2e tests and snippets and Dart e2e tests do not import a package that only a string, comment or longer name
+  mentions.
 
 ## [1.6.0] - 2027-01-01
 

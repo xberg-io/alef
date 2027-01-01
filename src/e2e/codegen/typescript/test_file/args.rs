@@ -160,7 +160,10 @@ pub(in crate::e2e::codegen::typescript::test_file) fn build_args_and_setup(
         })
     }
 
+    let mut starts: Vec<(usize, usize, usize)> = Vec::new();
+
     for (idx, arg) in args.iter().enumerate() {
+        starts.push((idx, setup_lines.len(), parts.len()));
         if arg.arg_type == "mock_url" {
             let value = fixture.resolve_field(&arg.field);
             let url_expr =
@@ -734,7 +737,47 @@ pub(in crate::e2e::codegen::typescript::test_file) fn build_args_and_setup(
         }
     }
 
+    splice_remaining_mock_urls(args, &starts, fixture_id, &mut setup_lines, &mut parts);
+
     (setup_lines, parts.join(", "))
+}
+
+/// Substitute the mock server's address wherever an argument still spells its placeholder in a
+/// string literal: a plain object or list is lowered without a builder to splice into.
+fn splice_remaining_mock_urls(
+    args: &[crate::e2e::config::ArgMapping],
+    starts: &[(usize, usize, usize)],
+    fixture_id: &str,
+    setup_lines: &mut Vec<String>,
+    parts: &mut [String],
+) {
+    let mut setup_end = setup_lines.len();
+    let mut part_end = parts.len();
+    for &(arg, setup_start, part_start) in starts.iter().rev() {
+        let base_var = format!("{}MockBaseUrl", sanitize_ident(&args[arg].name));
+        let mut used = false;
+        for text in setup_lines[setup_start..setup_end]
+            .iter_mut()
+            .chain(parts[part_start..part_end].iter_mut())
+        {
+            if text.contains(crate::e2e::codegen::MOCK_URL_PLACEHOLDER) {
+                let spliced = splice_mock_url_into_builder_code(text, &base_var);
+                used |= spliced != *text;
+                *text = spliced;
+            }
+        }
+        if used {
+            let env_key = crate::e2e::codegen::mock_url_env_key(fixture_id);
+            let declaration = format!(
+                "const {base_var} = process.env.{env_key} ?? `${{process.env.MOCK_SERVER_URL}}/fixtures/{fixture_id}`;"
+            );
+            if !setup_lines.contains(&declaration) {
+                setup_lines.insert(setup_start, declaration);
+            }
+        }
+        setup_end = setup_start;
+        part_end = part_start;
+    }
 }
 
 #[cfg(test)]

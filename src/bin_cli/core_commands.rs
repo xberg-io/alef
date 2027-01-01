@@ -412,12 +412,22 @@ pub(crate) fn handle(command: Commands, context: &DispatchContext) -> Result<Opt
                     .languages
                     .iter()
                     .copied()
-                    .filter(|lang| resolved_cfg.test_config_for_language(*lang).e2e.is_some())
+                    .filter(|lang| {
+                        let test = resolved_cfg.test_config_for_language(*lang);
+                        test.e2e.is_some() || test.coverage_min.is_some()
+                    })
                     .collect();
                 let rows = pipeline::collect_coverage(resolved_cfg, &base_dir, &expected)?;
                 crate::bin_cli::output::payload(pipeline::coverage_markdown(&rows));
-                if let Some(minimum) = min {
-                    pipeline::enforce_minimum(&rows, minimum)?;
+                let targets: std::collections::BTreeMap<_, _> = expected
+                    .iter()
+                    .filter_map(|lang| {
+                        let target = resolved_cfg.test_config_for_language(*lang).coverage_min?;
+                        Some((lang.to_string(), target))
+                    })
+                    .collect();
+                if min.is_some() || !targets.is_empty() {
+                    pipeline::enforce_minimum(&rows, &targets, min)?;
                 }
             }
             Ok(None)

@@ -23,7 +23,7 @@ pub(crate) fn clears_a_registry(
 ) -> bool {
     let shares_registrations = matches!(language, Language::Dart | Language::Go);
     std::iter::once(fixture.clone())
-        .chain(fixture.follow_up_fixtures())
+        .chain(fixture.sequence_fixtures())
         .any(|step| {
             let call = e2e_config.resolve_call_for_fixture(
                 step.call.as_deref(),
@@ -56,6 +56,17 @@ fn open_with(rendered: &str, signature: &str, guard: &str) -> String {
         return rendered.to_string();
     };
     format!("{}{guard}{}", &rendered[..body], &rendered[body..])
+}
+
+/// Make a PHPUnit test re-run itself alone in a child PHPUnit process. PHPUnit's own process
+/// isolation does not pass the `-d extension=` flag of the generated runner on to its child, so the
+/// runner exports its flags in `ALEF_PHP_CONFIG_ARGS`.
+pub(crate) fn isolate_php_test(rendered: &str) -> String {
+    let guard = crate::e2e::template_env::render(
+        "php/isolated_test_guard.php.jinja",
+        crate::alef_context! { variable => ISOLATED_TEST_ENV },
+    );
+    open_with(rendered, "public function test_", &guard)
 }
 
 /// Make a Go test re-run itself alone in a child copy of the test binary.

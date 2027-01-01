@@ -355,3 +355,37 @@ fn nested_wildcard_should_emit_a_visible_skip_rather_than_an_index_zero_check() 
         "got:\n{out}"
     );
 }
+
+/// The event count is already a number, so a count assertion compares it without counting again.
+#[test]
+fn a_stream_event_count_is_not_counted_twice() {
+    let getter_map = PhpGetterMap::default();
+    let lowering = super::super::enum_variant_access::PhpEnumLowering::from_enums(&[]);
+    for (assertion_type, expected) in [
+        (
+            "count_min",
+            "assertGreaterThanOrEqual(2, count($chunks), 'expected >= 2 chunks');",
+        ),
+        ("count_equals", "assertEquals(2, count($chunks));"),
+    ] {
+        let assertion = Assertion {
+            assertion_type: assertion_type.to_string(),
+            field: Some("stream.event_count_min".to_string()),
+            value: Some(serde_json::json!(2)),
+            ..Assertion::default()
+        };
+        let mut out = String::new();
+        render_assertion(
+            &mut out,
+            &assertion,
+            "result",
+            &empty_resolver(),
+            false,
+            false,
+            &BTreeMap::new(),
+            true,
+            &super::super::enum_variant_access::PhpVariantAccess::new(&getter_map, &lowering),
+        );
+        assert_eq!(out.trim(), format!("$this->{expected}"));
+    }
+}

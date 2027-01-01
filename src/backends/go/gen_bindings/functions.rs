@@ -394,6 +394,12 @@ fn gen_function_wrapper_impl(
                 c_call => &c_call,
             },
         ));
+        // `_to_json` clears the FFI last error, so read it first. ~keep
+        if func.error_type.is_some() {
+            out.push_str(&format!(
+                "\tif err := {last_error_call}; err != nil {{\n\t\treturn nil, err\n\t}}\n"
+            ));
+        }
         out.push_str(&crate::backends::go::template_env::render(
             "mut_writeback_return.jinja",
             crate::alef_context! {

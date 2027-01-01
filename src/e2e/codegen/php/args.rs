@@ -1,6 +1,7 @@
 //! PHP e2e argument/rendering helpers.
 
 use crate::core::config::ResolvedCrateConfig;
+use crate::e2e::codegen::literal_splice::{ArgStart, PHP, mark_docs_files, splice};
 use crate::e2e::codegen::scalar_element::scalar_element;
 use crate::e2e::escape::escape_php;
 use heck::ToUpperCamelCase;
@@ -76,7 +77,14 @@ pub(super) fn build_args_and_setup(
     };
     let any_later_has_emission = |from_idx: usize| -> bool { args[from_idx..].iter().any(arg_has_emission) };
 
+    let mut starts: Vec<ArgStart> = Vec::new();
+
     for (idx, arg) in args.iter().enumerate() {
+        starts.push(ArgStart {
+            arg: idx,
+            setup: setup_lines.len(),
+            part: parts.len(),
+        });
         if arg.arg_type == "mock_url" {
             let value = fixture.resolve_field(&arg.field);
             if let Some(url) = crate::e2e::codegen::preserved_url_literal(fixture.preserve_input_urls, value) {
@@ -176,7 +184,8 @@ pub(super) fn build_args_and_setup(
                 // Drop `""` only where it cannot deserialize — an enum-typed field with no empty
                 // variant. On a `String`/`Option<String>` field `""` is the value the fixture is
                 // testing, and dropping it makes PHP the one backend that never sends it. ~keep
-                let config_value = super::payload::complete_or_panic(config_type, config_value, type_defs, fixture);
+                let config_value = mark_docs_files(config_value, &fixture.docs_files_for_arg(&arg.field), "");
+                let config_value = super::payload::complete_or_panic(config_type, &config_value, type_defs, fixture);
                 let filtered_config =
                     super::values::filter_empty_enum_strings_with_types(&config_value, Some(config_type), type_defs);
                 setup_lines.push(format!(
@@ -338,6 +347,9 @@ pub(super) fn build_args_and_setup(
                 parts.push(default_val);
             }
             Some(v) => {
+                // `render_native_php_dto` reads each file field itself; every other spelling carries
+                // the value as JSON text or as literals.
+                let marked = mark_docs_files(v, &fixture.docs_files_for_arg(&arg.field), "");
                 if arg.arg_type == "json_object" && !v.is_null() {
                     let json_object_type =
                         crate::e2e::codegen::recipe::json_object_constructor_type(arg, options_type, v);
@@ -357,26 +369,15 @@ pub(super) fn build_args_and_setup(
                         // accepts class instances; raw assoc arrays produce "Failed to convert
                         // array element to {Type}". Every alef-emitted has_default/has_serde
                         // struct gets a `from_json` static method, so this is the portable path.
-                        if let Some(items) = v.as_array() {
+                        if let Some(items) = marked.as_array() {
                             let items = items
                                 .iter()
                                 .map(|item| super::payload::complete_or_panic(elem_type, item, type_defs, fixture))
                                 .collect();
-                            let v = &serde_json::Value::Array(items);
-                            if crate::e2e::codegen::value_contains_mock_url_placeholder(v) {
-                                let env_key = crate::e2e::codegen::mock_url_env_key(fixture_id);
-                                let base_var = format!("{}MockBaseUrl", arg.name);
-                                setup_lines.push(format!(
-                                        "${base_var} = getenv('{env_key}') ?: getenv('MOCK_SERVER_URL') . '/fixtures/{fixture_id}';"
-                                    ));
-                                parts.push(super::values::emit_php_object_array_with_mock_base(
-                                    v,
-                                    elem_type,
-                                    Some(&base_var),
-                                ));
-                            } else {
-                                parts.push(super::values::emit_php_object_array(v, elem_type));
-                            }
+                            parts.push(super::values::emit_php_object_array(
+                                &serde_json::Value::Array(items),
+                                elem_type,
+                            ));
                             continue;
                         }
                     }
@@ -385,8 +386,11 @@ pub(super) fn build_args_and_setup(
                             // Pass as JSON string via json_encode(); the Rust method accepts Option<String>.
                             // Type-aware so `""` survives on a `String`/`Option<String>` field and is
                             // dropped only where it would fail enum deserialization. ~keep
-                            let filtered_v =
-                                super::values::filter_empty_enum_strings_with_types(v, json_object_type, type_defs);
+                            let filtered_v = super::values::filter_empty_enum_strings_with_types(
+                                &marked,
+                                json_object_type,
+                                type_defs,
+                            );
 
                             // If the config is empty after filtering, pass null instead.
                             if let serde_json::Value::Object(obj) = &filtered_v
@@ -440,8 +444,11 @@ pub(super) fn build_args_and_setup(
                                 // but preserve empty strings on genuine String fields (e.g. an explicit
                                 // empty `mime_type` that must reach the core to trigger the empty-MIME
                                 // error path) — type-aware so only enum-typed `""` are dropped.
-                                let filtered_v =
-                                    super::values::filter_empty_enum_strings_with_types(v, Some(type_name), type_defs);
+                                let filtered_v = super::values::filter_empty_enum_strings_with_types(
+                                    &marked,
+                                    Some(type_name),
+                                    type_defs,
+                                );
 
                                 let filtered_v =
                                     super::payload::complete_or_panic(type_name, &filtered_v, type_defs, fixture);
@@ -473,40 +480,27 @@ pub(super) fn build_args_and_setup(
                                     type_rename_all,
                                     type_defs,
                                 );
-                                if crate::e2e::codegen::value_contains_mock_url_placeholder(&filtered_v) {
-                                    let env_key = crate::e2e::codegen::mock_url_env_key(fixture_id);
-                                    let base_var = format!("${}MockBaseUrl", arg.name);
-                                    let json_var = format!("${}Json", arg.name);
-                                    setup_lines.push(format!(
-                                        "{base_var} = getenv(\"{env_key}\") ?: (getenv(\"MOCK_SERVER_URL\") . \"/fixtures/{fixture_id}\");"
-                                    ));
-                                    setup_lines.push(format!(
-                                        "{json_var} = str_replace(\"{}\", {base_var}, json_encode({php_value}));",
-                                        escape_php(crate::e2e::codegen::MOCK_URL_PLACEHOLDER)
-                                    ));
-                                    setup_lines.push(format!(
-                                        "{arg_var} = \\{namespace}\\{type_name}::from_json({json_var});"
-                                    ));
-                                } else {
-                                    setup_lines.push(format!(
-                                        "{arg_var} = \\{namespace}\\{type_name}::from_json(json_encode({php_value}));"
-                                    ));
-                                }
+                                setup_lines.push(format!(
+                                    "{arg_var} = \\{namespace}\\{type_name}::from_json(json_encode({php_value}));"
+                                ));
                                 parts.push(arg_var);
                                 continue;
                             }
                             // Fallback when no options_type is configured: pass the fixture object literally.
                             if v.as_object().is_some() {
-                                parts.push(super::values::json_to_php(v));
+                                parts.push(super::values::json_to_php(&marked));
                                 continue;
                             }
                         }
                     }
                 }
-                parts.push(super::values::json_to_php(v));
+                parts.push(super::values::json_to_php(&marked));
             }
         }
     }
+
+    let mut texts: Vec<&mut String> = parts.iter_mut().collect();
+    splice(&PHP, fixture, args, &starts, &mut setup_lines, &mut texts, |_| true);
 
     (setup_lines, parts.join(", "), teardown_block)
 }

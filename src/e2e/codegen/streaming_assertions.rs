@@ -60,3 +60,6 @@ mod usage_accessor_tests;
 
 #[cfg(test)]
 pub(crate) mod probe_support;
+
+#[cfg(test)]
+mod event_predicate_tests;

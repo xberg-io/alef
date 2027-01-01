@@ -1,5 +1,6 @@
 use crate::core::config::ResolvedCrateConfig;
 use crate::core::hash::{self, CommentStyle};
+use crate::e2e::codegen::registry_isolation::{clears_a_registry, isolate_php_test};
 use crate::e2e::codegen::scalar_element::scalar_element;
 use crate::e2e::config::E2eConfig;
 use crate::e2e::fixture::Fixture;
@@ -128,7 +129,12 @@ pub(super) fn render_test_file(
                 render(&mut helper, step);
                 test_method::into_follow_up_helper(&helper, step, position)
             });
-            render(&mut fixtures_body, fixture);
+            let mut main = String::new();
+            render(&mut main, fixture);
+            if clears_a_registry(fixture, e2e_config, config, crate::core::config::Language::Php, "php") {
+                main = isolate_php_test(&main);
+            }
+            fixtures_body.push_str(&main);
             for helper in helpers {
                 fixtures_body.push('\n');
                 fixtures_body.push_str(&helper);

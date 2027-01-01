@@ -109,12 +109,7 @@ pub(super) fn render_in_session(
             enums,
             config,
             type_defs,
-            force_keyword_args: override_config.is_some_and(|value| value.keyword_args)
-                || e2e_config
-                    .call
-                    .overrides
-                    .get(lang)
-                    .is_some_and(|value| value.keyword_args),
+            force_keyword_args: super::call_shape::keyword_args(e2e_config, call, lang),
         },
     );
     if let Some(visitor) = &fixture.visitor {
@@ -140,9 +135,15 @@ pub(super) fn render_in_session(
         .iter()
         .any(|assertion| assertion.assertion_type == "error");
     let presentation = session.resolve(fixture, e2e_config, lang);
-    let returns_result = override_config
-        .and_then(|value| value.returns_result)
-        .unwrap_or(call.returns_result || has_client_factory);
+    let returns_result = super::call_shape::result_shape(
+        call,
+        override_config,
+        &function,
+        has_client_factory,
+        config,
+        session.functions(),
+    )
+    .returns_result;
     // The same `{:ok, _}` handling the executable fixture applies to a tagged result. ~keep
     let tagged_result = returns_result && !expects_error;
     let tagged_error = returns_result && expects_error;

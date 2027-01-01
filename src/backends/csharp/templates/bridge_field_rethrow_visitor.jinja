@@ -1,0 +1,7 @@
+                    if (bridge.VisitorError is { } visitorError)
+                    {
+{% if release %}
+                        if (nativeResult != {{ zero }}) NativeMethods.{{ release }}(nativeResult);
+{% endif %}
+                        visitorError.Throw();
+                    }

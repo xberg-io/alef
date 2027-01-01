@@ -355,7 +355,8 @@ fn gen_type_init_stub(
     // the PyO3 `#[new]` constructor accepts an additional `{kwarg_name}: {trait_name} = None`
     if let Some((kwarg_name, type_alias, trait_name)) = options_field_bridges.get(typ.name.as_str()) {
         let visitor_type = trait_name.or(*type_alias).unwrap_or("object");
-        params.push(format!("{kwarg_name}: {visitor_type} | object | None = None"));
+        let annotation = qualify_shadowed_builtin_types(&format!("{visitor_type} | object | None"), &shadowed);
+        params.push(format!("{kwarg_name}: {annotation} = None"));
     }
 
     // append `# noqa: A002` on those lines. The noqa suppression is not valid on a single-line

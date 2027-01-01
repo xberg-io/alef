@@ -373,7 +373,8 @@ pub(super) fn generate_bindings(api: &ApiSurface, config: &ResolvedCrateConfig) 
         ));
     }
 
-    let adapter_bodies = crate::adapters::build_adapter_bodies(config, Language::Elixir)?;
+    let mut adapter_bodies = crate::adapters::build_adapter_bodies(config, Language::Elixir)?;
+    crate::adapters::finish_async_method_bodies(&mut adapter_bodies, config, api, Language::Elixir)?;
 
     let streaming_method_keys: AHashSet<String> = config
         .adapters

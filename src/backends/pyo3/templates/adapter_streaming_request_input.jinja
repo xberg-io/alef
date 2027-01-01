@@ -1,5 +1,5 @@
     if isinstance({{ field_name }}, {{ runtime_type }}):
-        req = _rust.{{ request_name }}({{ field_name }}={{ field_name }})
+        req = _rust.{{ request_name }}({{ keyword }}={{ field_name }})
     elif isinstance({{ field_name }}, _rust.{{ request_name }}):
         req = {{ field_name }}
 {% if has_public_dto %}

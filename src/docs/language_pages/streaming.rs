@@ -491,7 +491,7 @@ fn streaming_example(
             streaming_c_example(adapter, method, type_name_str, item_type, ffi_prefix)
         }
         Language::Zig => format!(
-            "var stream = try instance.{method_name}(\"{{}}\");\ndefer stream.deinit();\nwhile (try stream.next()) |chunk| {{\n    _ = chunk;\n}}"
+            "var stream = try instance.{method_name}(\"{{}}\");\ndefer stream.deinit();\nwhile (try stream.next()) |chunk| {{\n    defer chunk.deinit();\n    _ = chunk.value;\n}}"
         ),
         // ~keep #456: mirrors the `Language::R` arm of `streaming_return_type` -- the real
         // adapter (`gen_r_body`) collects the whole stream and hands back one JSON-encoded

@@ -1,6 +1,7 @@
 //! Elixir e2e argument and setup rendering.
 
 use crate::core::config::ResolvedCrateConfig;
+use crate::e2e::codegen::literal_splice::{ArgOutput, ELIXIR, mark_docs_files, splice_arg};
 use crate::e2e::escape::escape_elixir;
 use heck::ToSnakeCase;
 use std::collections::HashMap;
@@ -301,13 +302,22 @@ fn push_handle_arg(
     } else {
         // Serialize the config map to a JSON string with Jason so that Rust can
         // deserialize it with serde_json and apply field defaults for missing keys.
-        let json_str = serde_json::to_string(config_value).unwrap_or_else(|_| "{}".to_string());
+        let marked = mark_docs_files(config_value, &ctx.fixture.docs_files_for_arg(&arg.field), "");
+        let json_str = serde_json::to_string(&marked).unwrap_or_else(|_| "{}".to_string());
         let escaped = escape_elixir(&json_str);
+        let setup_start = setup_lines.len();
         setup_lines.push(format!("{name}_config = \"{escaped}\""));
         setup_lines.push(format!(
             "{{:ok, {name}}} = {}.{constructor_name}({name}_config)",
             ctx.module_path
         ));
+        let setup = setup_start..setup_lines.len();
+        let output = ArgOutput {
+            setup_lines,
+            setup,
+            parts: &mut [],
+        };
+        splice_arg(&ELIXIR, ctx.fixture, arg, output, true);
     }
     parts.push(arg.name.clone());
 }
@@ -600,9 +610,24 @@ fn try_push_json_object_value(
     // positional args after keyword args. Otherwise, stay positional for
     // compatibility with positional-default style facades.
     if !v.is_null() {
-        let json_str = serde_json::to_string(v).unwrap_or_else(|_| "{}".to_string());
+        let marked = mark_docs_files(v, &ctx.fixture.docs_files_for_arg(&arg.field), "");
+        let json_str = serde_json::to_string(&marked).unwrap_or_else(|_| "{}".to_string());
         let escaped = escape_elixir(&json_str);
-        let formatted = format!("\"{escaped}\"");
+        let mut formatted = format!("\"{escaped}\"");
+        let literal = formatted.clone();
+        let setup = setup_lines.len()..setup_lines.len();
+        let output = ArgOutput {
+            setup_lines,
+            setup,
+            parts: &mut [&mut formatted],
+        };
+        splice_arg(&ELIXIR, ctx.fixture, arg, output, true);
+        // A call around the literal can hold `: `, which reads as a keyword argument.
+        if formatted != literal {
+            let variable = format!("{}_json", arg.name);
+            setup_lines.push(format!("{variable} = {formatted}"));
+            formatted = variable;
+        }
         push_arg_value(
             &arg.name,
             formatted,
@@ -622,6 +647,7 @@ fn push_options_via_default_fn(
     setup_lines: &mut Vec<String>,
     parts: &mut Vec<String>,
 ) {
+    let setup_start = setup_lines.len();
     // Add setup line to initialize options from default function.
     let options_var = format!("{}_value", arg.name);
     setup_lines.push(format!("{options_var} = {}.{}()", ctx.module_path, target.options_fn));
@@ -647,6 +673,14 @@ fn push_options_via_default_fn(
             "{options_var} = %{{{options_var} | {snake_key}: {elixir_val}}}"
         ));
     }
+
+    let setup = setup_start..setup_lines.len();
+    let output = ArgOutput {
+        setup_lines,
+        setup,
+        parts: &mut [],
+    };
+    splice_arg(&ELIXIR, ctx.fixture, arg, output, true);
 
     // Push the variable name as the argument.
     // Optional args (with `\\ []` or `\\ nil`) always use keyword form
@@ -724,6 +758,9 @@ fn try_push_element_type_array(
     // When element_type is set to a simple type (e.g. Vec<String>).
     // The NIF accepts an Elixir list directly - emit one.
     if v.is_array() {
+        let setup_start = setup_lines.len();
+        let marked = mark_docs_files(v, &ctx.fixture.docs_files_for_arg(&arg.field), "");
+        let v = &marked;
         let fixture_id = &ctx.fixture.id;
         if crate::e2e::codegen::value_contains_mock_url_placeholder(v) {
             let env_key = crate::e2e::codegen::mock_url_env_key(fixture_id);
@@ -740,9 +777,23 @@ fn try_push_element_type_array(
             ));
             setup_lines.push(format!("{value_var} = Jason.decode!({json_var})"));
             push_arg_value(&arg.name, value_var, arg.optional, parts);
+            let setup = setup_start..setup_lines.len();
+            let output = ArgOutput {
+                setup_lines,
+                setup,
+                parts: &mut [],
+            };
+            splice_arg(&ELIXIR, ctx.fixture, arg, output, false);
             return true;
         }
-        let formatted = json_to_elixir(v);
+        let mut formatted = json_to_elixir(v);
+        let setup = setup_start..setup_start;
+        let output = ArgOutput {
+            setup_lines,
+            setup,
+            parts: &mut [&mut formatted],
+        };
+        splice_arg(&ELIXIR, ctx.fixture, arg, output, false);
         push_arg_value(&arg.name, formatted, arg.optional, parts);
         return true;
     }

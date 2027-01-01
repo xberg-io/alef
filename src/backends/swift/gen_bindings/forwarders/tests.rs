@@ -272,14 +272,36 @@ fn capsule_forwarder_uses_each_parameters_declared_swift_type() {
     );
 }
 
-/// A fallible core function does not make the synchronous capsule bridge call throwing: the
-/// pointer's 0 sentinel carries the error, and the generated `RustBridge.getLanguage` is a plain
-/// `-> UInt`. A `try` on it is rejected by `swift build` ("no calls to throwing functions occur
-/// within 'try'"), so the forwarder must not emit one.
+/// A fallible core function makes the synchronous capsule shim `Result`-shaped, so the core error
+/// reaches Swift as the typed error instead of a null pointer.
 #[test]
-fn capsule_forwarder_does_not_try_a_bridge_call_that_cannot_throw() {
+fn capsule_forwarder_tries_the_bridge_call_of_a_fallible_core_function() {
     let mut func = make_capsule_fn();
     func.error_type = Some("SampleError".to_string());
+    let out = capsule_forwarder(&func);
+    assert!(
+        out.contains("public func getLanguage(name: String) throws -> MyLib.Language"),
+        "the facade must throw, got:\n{out}"
+    );
+    assert!(
+        out.contains("let addr = try alefBridgedCall { try RustBridge.getLanguage(_rb_name) }"),
+        "the core error must be thrown by the bridge call:\n{out}"
+    );
+}
+
+/// Without a core error or a rejectable argument the generated `RustBridge.getLanguage` is a plain
+/// `-> UInt`, and `swift build` rejects a `try` on it.
+#[test]
+fn capsule_forwarder_does_not_try_a_bridge_call_that_cannot_throw() {
+    let out = capsule_forwarder(&make_capsule_fn());
+    assert!(
+        out.contains("let addr = RustBridge.getLanguage(_rb_name)"),
+        "the capsule bridge call must stay plain when it cannot throw:\n{out}"
+    );
+    assert!(!out.contains("alefBridgedCall"), "{out}");
+}
+
+fn capsule_forwarder(func: &FunctionDef) -> String {
     let cfg = crate::core::config::HostCapsuleTypeConfig {
         host_type: "MyLib.Language".to_string(),
         construct_expr: "MyLib.Language({ptr})".to_string(),
@@ -287,7 +309,7 @@ fn capsule_forwarder_does_not_try_a_bridge_call_that_cannot_throw() {
     };
     let mut out = String::new();
     capsule::emit_capsule_free_function_forwarder(
-        &func,
+        func,
         "getLanguage",
         &cfg,
         ForwarderParamTypes {
@@ -297,18 +319,7 @@ fn capsule_forwarder_does_not_try_a_bridge_call_that_cannot_throw() {
         },
         &mut out,
     );
-    assert!(
-        out.contains("public func getLanguage(name: String) throws -> MyLib.Language"),
-        "a zero pointer must still throw, got:\n{out}"
-    );
-    assert!(
-        out.contains("let addr = RustBridge.getLanguage(_rb_name)"),
-        "the capsule bridge call must stay plain when it cannot throw:\n{out}"
-    );
-    assert!(
-        !out.contains("alefBridgedCall"),
-        "wrapping a non-throwing capsule bridge call in `try` is a Swift compile error:\n{out}"
-    );
+    out
 }
 
 /// The one capsule shape whose bridge shim really is a `Result` is a unit-enum parameter, which
@@ -992,14 +1003,14 @@ fn infallible_async_json_result_payloads_agree_across_all_generated_surfaces() {
 }
 
 #[test]
-fn async_optional_handle_result_remains_native_in_all_generated_surfaces() {
+fn async_optional_handle_result_crosses_the_bridge_as_json() {
     let mut func = make_function(
         "optionalHandle",
         vec![],
-        TypeRef::Optional(Box::new(TypeRef::Named("OpaqueThing".to_string()))),
+        TypeRef::Optional(Box::new(TypeRef::Named("Shape".to_string()))),
     );
     func.is_async = true;
-    let handle_returned_types = HashSet::from(["OpaqueThing".to_string()]);
+    let handle_returned_types = HashSet::from(["Shape".to_string()]);
     let enum_names: HashSet<String> = HashSet::new();
     let extern_block = crate::backends::swift::gen_rust_crate::extern_block::emit_extern_block_for_functions(
         std::slice::from_ref(&func),
@@ -1045,17 +1056,17 @@ fn async_optional_handle_result_remains_native_in_all_generated_surfaces() {
         &mut swift,
     );
 
+    // swift-bridge cannot name `Result<Option<_>, _>`, handle or not, and panics while building. ~keep
     assert!(
-        extern_block.contains("-> Result<Option<OpaqueThing>, AlefBridgeError>"),
+        extern_block.contains("-> Result<String, AlefBridgeError>"),
         "{extern_block}"
     );
-    assert!(!shim.contains("serde_json::to_string"), "{shim}");
+    assert!(shim.contains("serde_json::to_string"), "{shim}");
     assert!(
-        swift.contains("try await alefBridgedCallAsync { try await RustBridge.optionalHandle() }"),
+        swift.contains("try await alefBridgedCallAsync { try await RustBridge.optionalHandle() }.toString()")
+            && swift.contains("JSONDecoder().decode(Shape?.self"),
         "{swift}"
     );
-    assert!(!swift.contains("JSONDecoder"), "{swift}");
-    assert!(!swift.contains(".toString()"), "{swift}");
 }
 
 fn forwarder_of(func: &FunctionDef, data_enum: &str, unit_enum: &str) -> String {
@@ -1124,4 +1135,51 @@ fn an_optional_data_enum_argument_tries_the_encoding_inside_the_closure() {
         swift.contains("try engine.map { RustString(try String(data: JSONEncoder().encode($0)"),
         "{swift}"
     );
+}
+
+fn data_enum_forwarder(func: &FunctionDef, data_enum: &str) -> String {
+    let known: HashSet<String> = HashSet::from([data_enum.to_string()]);
+    let unit = HashSet::new();
+    let mut out = String::new();
+    emit_single_free_function_forwarder(
+        func,
+        "probe",
+        &known,
+        EnumParamTypes {
+            all: &known,
+            unit: &unit,
+        },
+        FreeFunctionForwarderContext {
+            handle_returned_types: &known,
+            error_type_name: "SampleError",
+            client_class_names: &HashSet::new(),
+            owned_vector_types: &HashSet::new(),
+        },
+        &mut out,
+    );
+    out
+}
+
+#[test]
+fn a_map_parameter_crosses_the_bridge_as_json_text() {
+    let map = TypeRef::Map(Box::new(TypeRef::String), Box::new(TypeRef::String));
+    let func = make_function("probe", vec![("labels", map)], TypeRef::Unit);
+    let out = data_enum_forwarder(&func, "Shape");
+    assert!(
+        out.contains("let _rb_labels = RustString(String(decoding: try JSONEncoder().encode(labels), as: UTF8.self))")
+            && out.contains("RustBridge.probe(_rb_labels)"),
+        "{out}"
+    );
+}
+
+#[test]
+fn optional_and_list_data_enum_returns_are_decoded_from_the_bridge_handles() {
+    let shape = Box::new(TypeRef::Named("Shape".to_string()));
+    for ty in [TypeRef::Optional(shape.clone()), TypeRef::Vec(shape)] {
+        let out = data_enum_forwarder(&make_function("probe", vec![], ty), "Shape");
+        assert!(
+            out.contains(".map { try JSONDecoder().decode(Shape.self, from: Data($0.to_string().toString().utf8)) }"),
+            "{out}"
+        );
+    }
 }

@@ -48,4 +48,18 @@ impl FieldResolver {
         self.ir_result_field_map.root_type = root;
         self
     }
+
+    /// Anchor Swift's property-or-method walk at `root`, the IR type of the value it reads.
+    pub(crate) fn with_swift_root(mut self, root: String) -> Self {
+        self.swift_first_class_map.root_type = Some(root);
+        self
+    }
+
+    /// Whether `path` reads a stored property that is a fieldless enum, which Swift declares with
+    /// `String` raw values.
+    pub(crate) fn swift_leaf_is_unit_enum(&self, path: &str) -> bool {
+        !self.is_array(path)
+            && crate::e2e::field_access::ir_enum::enum_type_at_path(&self.ir_enum_map, path)
+                .is_some_and(|name| !self.ir_enum_map.data_carrying_enum_names.contains(&name))
+    }
 }

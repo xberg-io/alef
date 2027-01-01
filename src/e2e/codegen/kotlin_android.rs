@@ -45,9 +45,9 @@ impl E2eCodegen for KotlinAndroidE2eCodegen {
         type_defs: &[crate::core::ir::TypeDef],
         enums: &[crate::core::ir::EnumDef],
         functions: &[crate::core::ir::FunctionDef],
-        _errors: &[crate::core::ir::ErrorDef],
+        errors: &[crate::core::ir::ErrorDef],
     ) -> Result<Vec<GeneratedFile>> {
-        project::generate(groups, e2e_config, config, type_defs, enums, functions)
+        project::generate(groups, e2e_config, config, type_defs, enums, functions, errors)
     }
 
     fn render_snippet_body(

@@ -1,5 +1,5 @@
 use crate::core::backend::{Backend, BuildConfig, BuildDependency, Capabilities, EmittedSignature, GeneratedFile};
-use crate::core::config::{AdapterPattern, Language, ResolvedCrateConfig, resolve_output_dir};
+use crate::core::config::{AdapterPattern, BridgeBinding, Language, ResolvedCrateConfig, resolve_output_dir};
 use crate::core::ir::{ApiSurface, TypeRef};
 use std::path::PathBuf;
 
@@ -241,6 +241,24 @@ fn zig_trait_bridge_fn_names(api: &ApiSurface, config: &ResolvedCrateConfig) -> 
             names
         })
         .collect()
+}
+
+/// Whether the wrapper `emit_trait_bridge` emits under `name` returns an error union. `register_*`
+/// hands back the raw `i32` status; `unregister_*` and the clear function are fallible. `None`
+/// when no bridge emits `name`. ~keep
+pub(crate) fn zig_trait_bridge_wrapper_returns_error_union(name: &str, config: &ResolvedCrateConfig) -> Option<bool> {
+    config
+        .trait_bridges_for(Language::Zig)
+        .filter(|b| !b.exclude_languages.iter().any(|lang| lang == "zig"))
+        .filter(|b| matches!(b.bind_via, BridgeBinding::FunctionParam))
+        .find_map(|b| {
+            let snake = heck::AsSnakeCase(&b.trait_name).to_string();
+            if name == format!("register_{snake}") {
+                Some(false)
+            } else {
+                (name == format!("unregister_{snake}") || b.clear_fn.as_deref() == Some(name)).then_some(true)
+            }
+        })
 }
 
 impl Backend for ZigBackend {

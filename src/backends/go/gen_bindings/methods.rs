@@ -373,7 +373,12 @@ fn gen_method_wrapper_impl(
                         c_call => &c_call,
                     },
                 ));
-                if !method.is_static && !typ.is_opaque {
+                let updates_receiver = !method.is_static && !typ.is_opaque;
+                // `_to_json` clears the FFI last error, so read it before the receiver. ~keep
+                if updates_receiver && method.error_type.is_some() {
+                    out.push_str(&format!("\tcallErr := {last_error_call}\n"));
+                }
+                if updates_receiver {
                     out.push_str(&crate::backends::go::template_env::render(
                         "method_update_from_json.jinja",
                         crate::alef_context! {
@@ -384,10 +389,12 @@ fn gen_method_wrapper_impl(
                         },
                     ));
                 }
-                if method.error_type.is_some() {
-                    out.push_str(&format!("\treturn {last_error_call}\n"));
-                } else {
+                if method.error_type.is_none() {
                     out.push_str("\treturn nil\n");
+                } else if updates_receiver {
+                    out.push_str("\treturn callErr\n");
+                } else {
+                    out.push_str(&format!("\treturn {last_error_call}\n"));
                 }
             } else {
                 out.push_str(&crate::backends::go::template_env::render(

@@ -943,3 +943,18 @@ fn every_emitted_java_service_file_carries_a_hash_line_after_finalize() {
         assert_pipeline_stamps(file);
     }
 }
+
+/// alef#1572: the C ABI takes a `Duration` as `u64` milliseconds, not as an address.
+#[test]
+fn a_duration_service_parameter_is_a_long_in_both_the_signature_and_the_descriptor() {
+    let param = ParamDef {
+        name: "timeout".to_owned(),
+        ty: TypeRef::Duration,
+        ..ParamDef::default()
+    };
+
+    assert_eq!(java_type_for_metadata(&param.ty, &make_fixture_surface()), "long");
+    assert_eq!(java_layout_for_metadata(&param.ty), "ValueLayout.JAVA_LONG");
+    assert_eq!(metadata_setup(&param), "");
+    assert_eq!(metadata_arg_expr(&param, &make_fixture_surface()), "timeout");
+}

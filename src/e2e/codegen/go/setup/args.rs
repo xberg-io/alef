@@ -5,6 +5,7 @@
 //! conditions, same emitted strings, same ordering -- so moving code here changes nothing about
 //! the generated Go test files. ~keep
 
+use crate::e2e::codegen::literal_splice::{ArgStart, GO, mark_docs_files, splice};
 use crate::e2e::escape::go_string_literal;
 
 use crate::e2e::codegen::go::json_values::{convert_json_for_go, element_type_to_go_slice, json_to_go};
@@ -159,7 +160,8 @@ pub(super) fn render_handle_arg(
             name = arg.name,
         ));
     } else {
-        let json_str = serde_json::to_string(config_value).unwrap_or_default();
+        let marked = mark_docs_files(config_value, &fixture.docs_files_for_arg(&arg.field), "");
+        let json_str = serde_json::to_string(&marked).unwrap_or_default();
         let go_literal = go_string_literal(&json_str);
         let name = &arg.name;
         if let Some(config_type) = resolve_handle_config_type(arg, options_type, type_defs) {
@@ -422,7 +424,7 @@ fn render_json_object_array_argument(
     };
 
     let is_sum_type = element_type_name.is_some_and(|et| data_enum_names.contains(et));
-    let converted_v = convert_json_for_go(v.clone());
+    let converted_v = convert_json_for_go(mark_docs_files(v, render_ctx.value_context.files, ""));
     let var_name = &arg.name;
     let json_str = serde_json::to_string(&converted_v).unwrap_or_default();
     let go_literal = go_string_literal(&json_str);
@@ -475,10 +477,11 @@ fn render_json_object_typed_argument(
     } = context;
     let GoArgRenderContext { fixture_id, .. } = render_ctx;
 
+    let marked = mark_docs_files(v, render_ctx.value_context.files, "");
     let remapped_v = if Some(opts_type) == options_type && options_ptr {
-        convert_json_for_go(v.clone())
+        convert_json_for_go(marked)
     } else {
-        v.clone()
+        marked
     };
     let json_str = serde_json::to_string(&remapped_v).unwrap_or_default();
     let go_literal = go_string_literal(&json_str);
@@ -663,6 +666,25 @@ impl UppercaseFirst for str {
             Some(first) => first.to_uppercase().collect::<String>() + chars.as_str(),
             None => String::new(),
         }
+    }
+}
+
+/// Splice the runtime values into the rendered arguments and declare the helpers they call.
+pub(super) fn splice_arguments(
+    fixture: &crate::e2e::fixture::Fixture,
+    args: &[crate::e2e::config::ArgMapping],
+    starts: &[ArgStart],
+    package_decls: &mut Vec<String>,
+    setup_lines: &mut Vec<String>,
+    parts: &mut [String],
+) {
+    let mut texts: Vec<&mut String> = parts.iter_mut().collect();
+    // Only a handle's configuration still spells the placeholder: every other argument replaced it.
+    splice(&GO, fixture, args, starts, setup_lines, &mut texts, |arg| {
+        arg.arg_type == "handle"
+    });
+    for line in setup_lines.iter() {
+        super::ensure_value_helpers(package_decls, line);
     }
 }
 

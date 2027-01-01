@@ -132,19 +132,15 @@ pub(crate) fn declared_variant<'a>(
 ///   (`trait_register_facade.jinja`, `trait_unregister_facade.jinja`,
 ///   `service_class_header.jinja`'s `ResolveLastError`); no fixture in the measured census
 ///   exercises those paths, but they are a known residual gap.
-/// - `php`: exactly one exception class exists for the whole extension
-///   (`backends/php/gen_bindings/type_stubs.rs`, `class_name = extension_name.to_pascal_case()`),
-///   even though ext-php-rs supports defining as many PHP exception classes as alef wants.
-///   Never substantiable today.
-/// - `swift`: swift-bridge generates a full per-variant `enum`
-///   (`backends/swift/gen_bindings/errors.rs`), but no real business-call failure ever
-///   constructs a case of it — real throw sites use generic `ServiceError` cases or a
-///   `Result<T, String>` shim instead. The capability exists and is simply unused.
+/// - `php`: every variant has its own exception class (`codegen/error_gen/php.rs`), and the
+///   generated test checks the class. Always substantiable. ~keep
+/// - `swift`: the bridge error is converted to the variant's case of the generated `enum`, and
+///   the test matches the case. Not substantiable for a variant whose values the bridge cannot
+///   transport, which is never constructed.
 /// - `ruby`: Magnus registers a class per variant using the shared exception naming policy. ~keep
-/// - `elixir`, `gleam`: the Rustler NIF boundary both ride on collapses every error to a string
-///   via `.map_err(|e| e.to_string())`; a dedicated error-converter exists in the generator but is
-///   dead code that also stringifies. Gleam's nominally-typed external signature does not change
-///   this — it is backed by the same NIF glue.
+/// - `elixir`: a typed error reaches Elixir as an exception struct whose `kind` atom names the
+///   variant. Always substantiable.
+/// - `gleam`: the external signature returns the error as a string.
 /// - `r`: no error-conversion code exists in the R backend at all; extendr's default panic
 ///   handling surfaces a generic `simpleError`.
 /// - `typescript` (NAPI): every thrown error carries `kind`, `statusCode` and `retryAfter` as
@@ -169,7 +165,12 @@ pub(crate) fn substantiates_variant_identity(lang: &str, variant: &ErrorVariant,
         // `"typescript"` here was dead: it never matched what the backend actually threads
         // through, so the wiring silently fell through to the `true` default below. ~keep
         "node" | "wasm" => true,
-        "php" | "swift" | "elixir" | "gleam" | "r" => false,
+        "php" | "elixir" => true,
+        "swift" => errors.iter().any(|error| {
+            error.variants.iter().any(|candidate| candidate.name == variant.name)
+                && crate::backends::swift::gen_bindings::errors::bridge_constructs(error, &variant.name)
+        }),
+        "gleam" | "r" | "kotlin_android" => false,
         _ => true,
     }
 }
@@ -389,13 +390,15 @@ mod tests {
     }
 
     #[test]
-    fn php_never_substantiates_a_known_variant() {
-        let fixture = fixture_with("Authentication");
-        let errors = vec![error_def(vec![coded_variant("Authentication", Some(100))])];
-        assert_eq!(
-            classify("php", &fixture, &errors),
-            DeclaredErrorAssertion::Unsubstantiable("Authentication")
-        );
+    fn php_swift_and_elixir_substantiate_a_known_variant() {
+        let errors = vec![error_def(vec![coded_variant("Authentication", None)])];
+        for lang in ["php", "swift", "elixir"] {
+            assert_eq!(
+                classify(lang, &fixture_with("Authentication"), &errors),
+                DeclaredErrorAssertion::Assert("Authentication"),
+                "{lang} carries the variant"
+            );
+        }
     }
 
     /// Go/Java/Zig are conditional: a coded variant is still assertable, an uncoded one is not.
@@ -419,10 +422,10 @@ mod tests {
     }
 
     #[test]
-    fn swift_elixir_gleam_r_never_substantiate_a_known_variant() {
+    fn gleam_and_r_never_substantiate_a_known_variant() {
         let fixture = fixture_with("BadRequest");
         let errors = vec![error_def(vec![coded_variant("BadRequest", Some(200))])];
-        for lang in ["swift", "elixir", "gleam", "r"] {
+        for lang in ["gleam", "r"] {
             assert_eq!(
                 classify(lang, &fixture, &errors),
                 DeclaredErrorAssertion::Unsubstantiable("BadRequest"),

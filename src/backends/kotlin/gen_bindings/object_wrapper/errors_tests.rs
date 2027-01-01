@@ -231,3 +231,30 @@ fn error_variant_with_only_excluded_fields_emits_an_object() {
         "Kotlin rejects a data class with no primary-constructor property: {out}"
     );
 }
+
+/// alef#1589: a named placeholder reached Kotlin as literal text.
+#[test]
+fn a_named_placeholder_is_interpolated_with_the_property_name() {
+    let mut error = error_with(
+        "{provider} does not support {end_point:?}: {{literal}} {unknown}",
+        vec![field("provider", false), field("end_point", false)],
+    );
+    error.variants[0].is_tuple = false;
+    let mut out = String::new();
+    emit_error_type_with_imports(&error, &mut out, &mut BTreeSet::new());
+
+    assert!(
+        out.contains("\"$provider does not support $endPoint: {literal} {unknown}\""),
+        "{out}"
+    );
+}
+
+#[test]
+fn a_sensitive_named_field_is_redacted_in_the_exception_message() {
+    let mut error = error_with("bad key {key}", vec![field("key", true)]);
+    error.variants[0].is_tuple = false;
+    let mut out = String::new();
+    emit_error_type_with_imports(&error, &mut out, &mut BTreeSet::new());
+
+    assert!(out.contains("\"bad key <redacted>\""), "{out}");
+}

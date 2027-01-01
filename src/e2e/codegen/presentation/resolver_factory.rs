@@ -244,11 +244,18 @@ impl<'a> ResolverFactory<'a> {
         } else {
             resolver
         };
+        let root = self.call_facts(call, language).root;
+        let resolver = match &root {
+            // The IR return type decides property or method syntax. The config-derived root is
+            // unknown for a call without a `result_type` override or `result_fields`. ~keep
+            Some(root) if language == "swift" => resolver.with_swift_root(root.clone()),
+            _ => resolver,
+        };
         resolver.with_shared_ir_maps(
             Arc::clone(&facts.enums),
             Arc::clone(&facts.collections),
             Arc::clone(result),
-            self.call_facts(call, language).root,
+            root,
         )
     }
 }

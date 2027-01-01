@@ -170,7 +170,7 @@ fn the_swift_error_is_built_from_the_bridge_error_with_status_and_retry_delay() 
         "{swift}"
     );
     assert!(
-        swift.contains("self = .authentication(message: try alefBridgeErrorField(error, \"message\", as: (String).self), status: UInt16(clamping: status))"),
+        swift.contains("self = .authentication(message: try alefBridgeErrorField(error, \"message\", as: (String).self), status: UInt16(clamping: status), retryAfter: retryAfterMs < 0 ? nil : Duration.milliseconds(retryAfterMs))"),
         "a variant with a status field gets the status of the bridge error: {swift}"
     );
     assert!(
@@ -180,7 +180,7 @@ fn the_swift_error_is_built_from_the_bridge_error_with_status_and_retry_delay() 
         "a variant with a retry delay gets it, and a variant without a status field gets one: {swift}"
     );
     assert!(
-        swift.contains("self = .timeout(message: message, status: UInt16(clamping: status))"),
+        swift.contains("self = .timeout(message: message, status: UInt16(clamping: status), retryAfter: retryAfterMs < 0 ? nil : Duration.milliseconds(retryAfterMs))"),
         "a unit variant keeps its case and gains the message and status: {swift}"
     );
     assert!(

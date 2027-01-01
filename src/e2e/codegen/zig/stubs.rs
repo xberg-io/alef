@@ -419,9 +419,15 @@ fn emit_test_backend_inner(
         if matches!(method.return_type, TypeRef::Unit) && writeback.is_none() {
             let _ = writeln!(setup, "    pub fn {method_snake}({param_list}) {ret_sig} {{}}");
         } else {
+            // `@panic` is `noreturn`, so returning it is unreachable code, which zig rejects. ~keep
+            let keyword = if default_val.starts_with("@panic(") {
+                ""
+            } else {
+                "return "
+            };
             let _ = writeln!(
                 setup,
-                "    pub fn {method_snake}({param_list}) {ret_sig} {{ return {default_val}; }}"
+                "    pub fn {method_snake}({param_list}) {ret_sig} {{ {keyword}{default_val}; }}"
             );
         }
     }

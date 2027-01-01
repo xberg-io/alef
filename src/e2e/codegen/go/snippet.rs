@@ -3,6 +3,7 @@ use crate::codegen::naming::{go_error_type_name, go_free_function_name, go_type_
 use crate::core::config::ResolvedCrateConfig;
 #[cfg(test)]
 use crate::core::ir::{EnumDef, FunctionDef, TypeDef};
+use crate::e2e::codegen::code_reference::code_references;
 use crate::e2e::{config::E2eConfig, fixture::Fixture};
 use anyhow::{Result, bail};
 
@@ -269,16 +270,19 @@ pub(super) fn render_in_session(
     let setup_lines: Vec<String> = setup_lines.into_iter().map(snippet_setup_line).collect();
     let joined_setup = setup_lines.join("\n");
     let joined_declarations = package_decls.join("\n");
-    if joined_setup.contains("os.") || joined_declarations.contains("os.") {
+    if code_references(&joined_setup, "os.") || code_references(&joined_declarations, "os.") {
         standard_imports.insert("os");
     }
-    if joined_setup.contains("json.") {
+    if code_references(&joined_setup, "base64.") {
+        standard_imports.insert("encoding/base64");
+    }
+    if code_references(&joined_setup, "json.") {
         standard_imports.insert("encoding/json");
     }
-    if joined_setup.contains("strings.") {
+    if code_references(&joined_setup, "strings.") {
         standard_imports.insert("strings");
     }
-    if !call.returns_void || expects_error || joined_setup.contains("fmt.") {
+    if !call.returns_void || expects_error || code_references(&joined_setup, "fmt.") {
         standard_imports.insert("fmt");
     }
     if expects_error {

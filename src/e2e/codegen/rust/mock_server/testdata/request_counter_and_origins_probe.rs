@@ -42,6 +42,23 @@ mod request_counter_and_origins_probe {
     // The standalone binary's server: request counter.
     // -----------------------------------------------------------------------
 
+    #[test]
+    fn a_single_response_fixture_is_served_at_the_root_of_its_own_listener() {
+        let directory = std::env::temp_dir().join(format!("alef-root-route-{}", std::process::id()));
+        std::fs::create_dir_all(&directory).expect("create fixture directory");
+        std::fs::write(
+            directory.join("redirect.json"),
+            r#"{"id": "redirect", "mock_response": {"status": 302, "body": "",
+                "headers": {"location": "{{mock_origin}}/"}}}"#,
+        )
+        .expect("write fixture");
+        let loaded = load_routes(&directory);
+        std::fs::remove_dir_all(&directory).expect("remove fixture directory");
+        let routes = &loaded.per_fixture["redirect"];
+        assert!(routes.contains_key("/"), "{:?}", routes.keys().collect::<Vec<_>>());
+        assert!(routes.contains_key("/fixtures/redirect"));
+    }
+
     fn binary_route(body: &str) -> MockRoute {
         MockRoute {
             status: 200,

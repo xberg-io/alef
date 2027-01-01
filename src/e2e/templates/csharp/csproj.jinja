@@ -11,11 +11,21 @@
     <GenerateAssemblyInfo>false</GenerateAssemblyInfo>
     <!-- Enable native asset resolution for P/Invoke. Detect platform + arch at build time. -->
     <UseRuntimeIdentifier>true</UseRuntimeIdentifier>
+{% if "osx-arm64" in runtime_identifiers %}
     <RuntimeIdentifier Condition="$([System.Runtime.InteropServices.RuntimeInformation]::IsOSPlatform($([System.Runtime.InteropServices.OSPlatform]::OSX))) And '$([System.Runtime.InteropServices.RuntimeInformation]::OSArchitecture)' == 'Arm64'">osx-arm64</RuntimeIdentifier>
+{% endif %}
+{% if "linux-x64" in runtime_identifiers %}
     <RuntimeIdentifier Condition="$([System.Runtime.InteropServices.RuntimeInformation]::IsOSPlatform($([System.Runtime.InteropServices.OSPlatform]::Linux))) And '$([System.Runtime.InteropServices.RuntimeInformation]::OSArchitecture)' == 'X64'">linux-x64</RuntimeIdentifier>
+{% endif %}
+{% if "linux-arm64" in runtime_identifiers %}
     <RuntimeIdentifier Condition="$([System.Runtime.InteropServices.RuntimeInformation]::IsOSPlatform($([System.Runtime.InteropServices.OSPlatform]::Linux))) And '$([System.Runtime.InteropServices.RuntimeInformation]::OSArchitecture)' == 'Arm64'">linux-arm64</RuntimeIdentifier>
+{% endif %}
+{% if "win-x64" in runtime_identifiers %}
     <RuntimeIdentifier Condition="$([System.Runtime.InteropServices.RuntimeInformation]::IsOSPlatform($([System.Runtime.InteropServices.OSPlatform]::Windows))) And '$([System.Runtime.InteropServices.RuntimeInformation]::OSArchitecture)' == 'X64'">win-x64</RuntimeIdentifier>
+{% endif %}
+{% if "win-arm64" in runtime_identifiers %}
     <RuntimeIdentifier Condition="$([System.Runtime.InteropServices.RuntimeInformation]::IsOSPlatform($([System.Runtime.InteropServices.OSPlatform]::Windows))) And '$([System.Runtime.InteropServices.RuntimeInformation]::OSArchitecture)' == 'Arm64'">win-arm64</RuntimeIdentifier>
+{% endif %}
   </PropertyGroup>
 
   <ItemGroup>
@@ -35,25 +45,35 @@
   </ItemGroup>
 
   <ItemGroup>
+{% if "osx-arm64" in runtime_identifiers %}
     <None Include="{{ native_dir }}/runtimes/osx-arm64/native/*"
           Condition="$([System.Runtime.InteropServices.RuntimeInformation]::IsOSPlatform($([System.Runtime.InteropServices.OSPlatform]::OSX))) And '$([System.Runtime.InteropServices.RuntimeInformation]::OSArchitecture)' == 'Arm64'"
           CopyToOutputDirectory="PreserveNewest"
           Link="%(Filename)%(Extension)" />
+{% endif %}
+{% if "linux-x64" in runtime_identifiers %}
     <None Include="{{ native_dir }}/runtimes/linux-x64/native/*"
           Condition="$([System.Runtime.InteropServices.RuntimeInformation]::IsOSPlatform($([System.Runtime.InteropServices.OSPlatform]::Linux))) And '$([System.Runtime.InteropServices.RuntimeInformation]::OSArchitecture)' == 'X64'"
           CopyToOutputDirectory="PreserveNewest"
           Link="%(Filename)%(Extension)" />
+{% endif %}
+{% if "linux-arm64" in runtime_identifiers %}
     <None Include="{{ native_dir }}/runtimes/linux-arm64/native/*"
           Condition="$([System.Runtime.InteropServices.RuntimeInformation]::IsOSPlatform($([System.Runtime.InteropServices.OSPlatform]::Linux))) And '$([System.Runtime.InteropServices.RuntimeInformation]::OSArchitecture)' == 'Arm64'"
           CopyToOutputDirectory="PreserveNewest"
           Link="%(Filename)%(Extension)" />
+{% endif %}
+{% if "win-x64" in runtime_identifiers %}
     <None Include="{{ native_dir }}/runtimes/win-x64/native/*"
           Condition="$([System.Runtime.InteropServices.RuntimeInformation]::IsOSPlatform($([System.Runtime.InteropServices.OSPlatform]::Windows))) And '$([System.Runtime.InteropServices.RuntimeInformation]::OSArchitecture)' == 'X64'"
           CopyToOutputDirectory="PreserveNewest"
           Link="%(Filename)%(Extension)" />
+{% endif %}
+{% if "win-arm64" in runtime_identifiers %}
     <None Include="{{ native_dir }}/runtimes/win-arm64/native/*"
           Condition="$([System.Runtime.InteropServices.RuntimeInformation]::IsOSPlatform($([System.Runtime.InteropServices.OSPlatform]::Windows))) And '$([System.Runtime.InteropServices.RuntimeInformation]::OSArchitecture)' == 'Arm64'"
           CopyToOutputDirectory="PreserveNewest"
           Link="%(Filename)%(Extension)" />
+{% endif %}
   </ItemGroup>
 </Project>

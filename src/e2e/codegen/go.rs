@@ -294,6 +294,8 @@ impl E2eCodegen for GoCodegen {
             });
         }
 
+        declare_shared_helpers(&mut files);
+
         let testify = Testify::of(&files);
         files.insert(
             go_mod_position,
@@ -736,6 +738,22 @@ fn render_main_test_go(
     let _ = writeln!(out, "\treturn code");
     let _ = writeln!(out, "}}");
     out
+}
+
+/// Declare in `helpers_test.go`, once for the package, the helpers that any test file calls.
+fn declare_shared_helpers(files: &mut [GeneratedFile]) {
+    let calls = |name: &str| files.iter().any(|file| file.content.contains(name));
+    let (reads_files, takes_pointers) = (calls("mustReadFile("), calls("ptr("));
+    let Some(helpers) = files.iter_mut().find(|file| file.path.ends_with("helpers_test.go")) else {
+        return;
+    };
+    if reads_files {
+        helpers.content = helpers.content.replacen("\t\"testing\"", "\t\"os\"\n\t\"testing\"", 1);
+        let _ = writeln!(helpers.content, "\n{}", setup::read_file_helper());
+    }
+    if takes_pointers {
+        let _ = writeln!(helpers.content, "\n{}", setup::GO_PTR_HELPER);
+    }
 }
 
 /// Generate `helpers_test.go` with the jsonString helper function.

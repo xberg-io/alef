@@ -40,7 +40,7 @@ pub fn render_test_file(
 
     // A follow-up call is rendered inside its fixture's test, but its imports, helpers and
     // `mod` declarations are decided here like any other call's. ~keep
-    let follow_ups: Vec<Fixture> = fixtures.iter().flat_map(|f| f.follow_up_fixtures()).collect();
+    let follow_ups: Vec<Fixture> = fixtures.iter().flat_map(|f| f.sequence_fixtures()).collect();
     let rendered_fixtures = fixtures;
     let fixtures: Vec<&Fixture> = fixtures.iter().copied().chain(&follow_ups).collect();
     let fixtures = fixtures.as_slice();

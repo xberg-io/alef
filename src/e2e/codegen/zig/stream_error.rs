@@ -15,7 +15,7 @@ pub(super) fn render(out: &mut String, adapter: &ZigStreamingAdapterMetadata, ar
         defer _stream.deinit();
         while (true) {{
             const _chunk = _stream.next() catch |_next_err| break :stream_result _next_err;
-            if (_chunk == null) break :stream_result {{}};
+            if (_chunk) |_item| _item.deinit() else break :stream_result {{}};
         }}
     }};
     if (_stream_result) |_| {{"#

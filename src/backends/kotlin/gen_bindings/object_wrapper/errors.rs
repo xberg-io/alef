@@ -1,4 +1,4 @@
-use crate::core::ir::ErrorDef;
+use crate::core::ir::{ErrorDef, FieldDef};
 use std::collections::BTreeSet;
 
 use super::types::{fits_single_line, kotlin_type_with_string_imports, kotlin_zero_value};
@@ -7,50 +7,53 @@ use crate::backends::kotlin::gen_bindings::shared::{kotlin_field_name, to_lower_
 
 /// Interpolate an `#[error("...")]` template into a Kotlin string expression.
 ///
-/// `redacted` holds the sensitive field indices (`{n}` → `<redacted>`). `hidden` holds
-/// `binding_excluded` field indices: the variant class no longer declares those properties, so a
-/// `$field{n}` reference to one would not compile. Hidden wins over `redacted` and always renders
-/// the same `<unavailable>` placeholder, so the outcome never depends on whether the hidden field
-/// also happens to be sensitive. Only declared properties are ever referenced.
-fn interpolate_error_message_template(template: &str, redacted: &[usize], hidden: &[usize]) -> String {
+/// A placeholder names a field by index (`{0}`) or by name (`{provider}`, `{provider:?}`). A
+/// sensitive field renders `<redacted>`. A `binding_excluded` field is not declared on the variant
+/// class, so it renders `<unavailable>`, whether or not it is also sensitive. A placeholder that
+/// names no field stays as written.
+fn interpolate_error_message_template(template: &str, fields: &[FieldDef]) -> String {
     let mut out = String::with_capacity(template.len());
     let mut remaining = template;
-    while let Some(open) = remaining.find('{') {
-        let after_open = &remaining[open + 1..];
-        if let Some(close) = after_open.find('}') {
-            let token = &after_open[..close];
-            if token.chars().all(|c| c.is_ascii_digit()) && !token.is_empty() {
-                out.push_str(&remaining[..open]);
-                let index = token.parse::<usize>().ok();
-                if index.is_some_and(|index| hidden.contains(&index)) {
-                    out.push_str("<unavailable>");
-                    remaining = &after_open[close + 1..];
-                    continue;
-                }
-                if index.is_some_and(|index| redacted.contains(&index)) {
-                    out.push_str("<redacted>");
-                    remaining = &after_open[close + 1..];
-                    continue;
-                }
-                let after_close = &after_open[close + 1..];
-                let next_is_ident_cont = after_close
-                    .chars()
-                    .next()
-                    .is_some_and(|c| c.is_ascii_alphanumeric() || c == '_');
-                if next_is_ident_cont {
-                    out.push_str("${field");
-                    out.push_str(token);
-                    out.push('}');
+    while let Some(brace) = remaining.find(['{', '}']) {
+        out.push_str(&remaining[..brace]);
+        let open = &remaining[brace..];
+        if open.starts_with("{{") || open.starts_with("}}") {
+            out.push_str(&open[..1]);
+            remaining = &open[2..];
+            continue;
+        }
+        let placeholder = open.strip_prefix('{').and_then(|inner| inner.split_once('}'));
+        let resolved = placeholder.and_then(|(token, rest)| {
+            let name = token.split(':').next().unwrap_or(token);
+            let index = match name.parse::<usize>() {
+                Ok(index) => index,
+                Err(_) => fields.iter().position(|field| field.name == name)?,
+            };
+            Some((index, rest))
+        });
+        let Some((index, rest)) = resolved else {
+            out.push_str(&open[..1]);
+            remaining = &open[1..];
+            continue;
+        };
+        match fields.get(index) {
+            Some(field) if field.binding_excluded => out.push_str("<unavailable>"),
+            Some(field) if field.sensitive => out.push_str("<redacted>"),
+            field => {
+                let name = field.map_or_else(
+                    || format!("field{index}"),
+                    |field| kotlin_field_name(&field.name, index),
+                );
+                let needs_braces =
+                    name.starts_with('`') || rest.starts_with(|next: char| next.is_ascii_alphanumeric() || next == '_');
+                if needs_braces {
+                    out.push_str(&format!("${{{name}}}"));
                 } else {
-                    out.push_str("$field");
-                    out.push_str(token);
+                    out.push_str(&format!("${name}"));
                 }
-                remaining = &remaining[open + 1 + close + 1..];
-                continue;
             }
         }
-        out.push_str(&remaining[..open + 1]);
-        remaining = &remaining[open + 1..];
+        remaining = rest;
     }
     out.push_str(remaining);
     out
@@ -101,26 +104,11 @@ fn emit_error_variant(
 ) {
     let raw_msg = variant.message_template.as_deref().unwrap_or(&variant.name);
     if variant.is_unit {
-        let message = interpolate_error_message_template(raw_msg, &[], &[]);
+        let message = interpolate_error_message_template(raw_msg, &[]);
         emit_object_variant(error, variant, &message, out);
         return;
     }
-    let redacted: Vec<usize> = variant
-        .fields
-        .iter()
-        .enumerate()
-        .filter_map(|(idx, f)| f.sensitive.then_some(idx))
-        .collect();
-    // A hidden field is not a constructor parameter, so its `{n}` placeholder must not
-    // become `$field{n}`. Computed from the same original indices as `redacted`; the
-    // interpolator gives hidden precedence so the result does not depend on sensitivity.
-    let hidden: Vec<usize> = variant
-        .fields
-        .iter()
-        .enumerate()
-        .filter_map(|(idx, f)| f.binding_excluded.then_some(idx))
-        .collect();
-    let message = interpolate_error_message_template(raw_msg, &redacted, &hidden);
+    let message = interpolate_error_message_template(raw_msg, &variant.fields);
 
     let err_field_strings = error_variant_fields(variant, open_properties, imports);
     if err_field_strings.is_empty() {

@@ -19,8 +19,8 @@ pub mod origin_tokens;
 mod protocol;
 pub use loader::load_fixtures;
 pub use metadata::{
-    FixtureDocs, FixtureDocsClient, FixtureDocsFileInput, FixtureDocsOperation, FixtureDocsPresentation, FixtureEnv,
-    SetupCall, SideEffectClass, SnippetCoverageException, TemplateReturnForm,
+    CleanupCall, FixtureDocs, FixtureDocsClient, FixtureDocsFileInput, FixtureDocsOperation, FixtureDocsPresentation,
+    FixtureEnv, SetupCall, SideEffectClass, SnippetCoverageException, TemplateReturnForm,
 };
 pub use protocol::{
     AsyncApiFixture, WebSocketFixture, WebSocketFrameType, WebSocketHandler, WebSocketMessage,
@@ -140,8 +140,10 @@ pub struct Fixture {
     /// Environment variable requirements (used by smoke/live tests).
     #[serde(default)]
     pub env: Option<FixtureEnv>,
-    /// Setup calls executed before the main call (used to register backends, etc).
-    #[serde(default)]
+    /// Calls made before the main call, in order, each with the call that undoes it; for example
+    /// to register the backend a read-only call lists. A generator without support excludes the
+    /// fixture.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub setup: Vec<SetupCall>,
     /// How many times the test makes the call, passing the same input and config objects each
     /// time. Assertions apply to the last result. A generator without support excludes the fixture.
@@ -257,6 +259,40 @@ impl Fixture {
             }),
             ..self.clone()
         })
+    }
+
+    /// Each `setup` call as a fixture of its own.
+    pub(crate) fn setup_fixtures(&self) -> impl Iterator<Item = Fixture> + '_ {
+        self.setup.iter().map(|step| self.bare_step(&step.call, &step.input))
+    }
+
+    /// Each `cleanup` call of a `setup` entry as a fixture of its own, the last entry's first.
+    pub(crate) fn cleanup_fixtures(&self) -> impl Iterator<Item = Fixture> + '_ {
+        let cleanups = self.setup.iter().rev().filter_map(|step| step.cleanup.as_ref());
+        cleanups.map(|step| self.bare_step(&step.call, &step.input))
+    }
+
+    /// Every call besides the main one, in the order the test makes them.
+    pub(crate) fn sequence_fixtures(&self) -> impl Iterator<Item = Fixture> + '_ {
+        self.setup_fixtures()
+            .chain(self.follow_up_fixtures())
+            .chain(self.cleanup_fixtures())
+    }
+
+    /// A call without assertions, otherwise like a follow-up step.
+    fn bare_step(&self, call: &str, input: &serde_json::Value) -> Fixture {
+        let bare = FollowUpCall {
+            call: call.to_string(),
+            input: input.clone(),
+            config: None,
+            assertions: Vec::new(),
+        };
+        let owner = Fixture {
+            follow_up: vec![bare],
+            assertions: Vec::new(),
+            ..self.clone()
+        };
+        owner.follow_up_fixtures().next().expect("one step")
     }
 
     /// The calls made before the one the assertions read.

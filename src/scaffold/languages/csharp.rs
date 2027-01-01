@@ -82,6 +82,18 @@ pub const PUBLISHED_RUNTIME_IDENTIFIERS: &[(&str, &str)] = &[
     ("osx-arm64", "aarch64-apple-darwin"),
 ];
 
+/// The RIDs the C# package ships: those `[targets]` enables, narrowed to
+/// `[crates.csharp] runtime_identifiers` when set.
+pub fn csharp_runtime_identifiers(config: &ResolvedCrateConfig) -> Vec<&'static str> {
+    let configured = config.csharp.as_ref().and_then(|c| c.runtime_identifiers.as_ref());
+    PUBLISHED_RUNTIME_IDENTIFIERS
+        .iter()
+        .filter(|(_, triple)| config.target_enabled(triple))
+        .map(|(rid, _)| *rid)
+        .filter(|rid| configured.is_none_or(|configured| configured.iter().any(|entry| entry == rid)))
+        .collect()
+}
+
 /// Render just the `.csproj` XML content for the given config and version string.
 ///
 /// The produced csproj is designed to live at
@@ -123,12 +135,7 @@ pub fn render_csharp_csproj(config: &ResolvedCrateConfig, version: &str) -> Stri
     let (readme_property, readme_item) = csharp_readme_blocks(config);
 
     let assembly_version = to_dotnet_assembly_version(version);
-    let runtime_identifiers = PUBLISHED_RUNTIME_IDENTIFIERS
-        .iter()
-        .filter(|(_, triple)| config.target_enabled(triple))
-        .map(|(rid, _)| *rid)
-        .collect::<Vec<_>>()
-        .join(";");
+    let runtime_identifiers = csharp_runtime_identifiers(config).join(";");
 
     format!(
         r#"<Project Sdk="Microsoft.NET.Sdk">
@@ -243,11 +250,7 @@ pub fn render_csharp_runtime_json_template(config: &ResolvedCrateConfig) -> Stri
     use serde_json::{Map, Value};
 
     let package_id = csharp_package_id(config);
-    let enabled: Vec<&str> = PUBLISHED_RUNTIME_IDENTIFIERS
-        .iter()
-        .filter(|(_, triple)| config.target_enabled(triple))
-        .map(|(rid, _)| *rid)
-        .collect();
+    let enabled = csharp_runtime_identifiers(config);
 
     let mut runtimes = Map::new();
     for rid in &enabled {
@@ -315,10 +318,9 @@ pub fn render_csharp_runtime_csproj(config: &ResolvedCrateConfig, version: &str)
     // Default RID so a bare `dotnet pack` (no -p:PublishedRID) still evaluates the
     // PackageId and native glob; CI always overrides it per enabled RID. Pick the
     // first enabled published RID so the default resolves to a real target.
-    let default_rid = PUBLISHED_RUNTIME_IDENTIFIERS
-        .iter()
-        .find(|(_, triple)| config.target_enabled(triple))
-        .map(|(rid, _)| *rid)
+    let default_rid = csharp_runtime_identifiers(config)
+        .first()
+        .copied()
         .unwrap_or("linux-x64");
 
     format!(
