@@ -24,8 +24,8 @@ use std::collections::BTreeSet;
 use std::path::Path;
 
 use crate::backends::kotlin::{
-    ValueMethodBridge, default_constructible_type_names, emit_enum_pub, emit_jni_bridge_object, emit_jni_client_class,
-    emit_type_pub_with_defaults_sealed_and_constructible,
+    ValueMethodBridge, default_constructible_type_names, emit_enum_pub, emit_error_type_pub, emit_jni_bridge_object,
+    emit_jni_client_class, emit_type_pub_with_defaults_sealed_and_constructible,
 };
 use crate::backends::kotlin_android::naming;
 use crate::backends::kotlin_android::naming::kotlin_package;
@@ -209,6 +209,21 @@ pub fn emit(api: &ApiSurface, config: &ResolvedCrateConfig, kotlin_source_dir: &
         let content = assemble_kt_content(&package, &BTreeSet::new(), &body);
         files.push(GeneratedFile {
             path: kotlin_source_dir.join(format!("{}.kt", en.name)),
+            content,
+            generated_header: false,
+        });
+    }
+
+    for error in &api.errors {
+        let mut imports: BTreeSet<String> = BTreeSet::new();
+        let mut body = String::new();
+        emit_error_type_pub(error, &mut body, &mut imports);
+        if body.trim().is_empty() {
+            continue;
+        }
+        let content = assemble_kt_content(&package, &imports, &body);
+        files.push(GeneratedFile {
+            path: kotlin_source_dir.join(format!("{}.kt", error.name)),
             content,
             generated_header: false,
         });

@@ -305,10 +305,8 @@ fn module_free_function_facade_carries_kdoc() {
     );
 }
 
-/// alef#1589: the JNI shim throws `<Crate>BridgeException` only, so a per-error class is never
-/// constructed and `catch` on it never matches.
 #[test]
-fn no_error_class_is_emitted_because_the_bridge_throws_one_exception() {
+fn error_type_with_methods_emits_abstract_properties() {
     let api = ApiSurface {
         docs_only: Default::default(),
         unresolved_modules: Vec::new(),
@@ -411,8 +409,21 @@ fn no_error_class_is_emitted_because_the_bridge_throws_one_exception() {
         unsupported_public_items: Vec::new(),
     };
     let files = render(api);
+    let error_kt = files
+        .iter()
+        .find(|(p, _)| p.ends_with("DemoError.kt"))
+        .expect("DemoError.kt must be emitted");
+    let body = &error_kt.1;
     assert!(
-        !files.iter().any(|(path, _)| path.ends_with("DemoError.kt")),
-        "no error class may be emitted"
+        body.contains("open val statusCode: Short = 0"),
+        "missing statusCode open property: {body}"
+    );
+    assert!(
+        body.contains("open val isTransient: Boolean = false"),
+        "missing isTransient open property: {body}"
+    );
+    assert!(
+        body.contains("open val errorType: String = \"\""),
+        "missing errorType open property: {body}"
     );
 }
