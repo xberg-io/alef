@@ -23,10 +23,12 @@ pub struct Guarded {
     pub policy: Policy,
     #[serde(default = "Guarded::level")]
     pub level: Level,
-    #[serde(default = "crate::sample_core::core::spare_policy")]
+    #[serde(default = "spares::spare_policy")]
     pub spare: Policy,
     #[serde(default = "Guarded::hidden")]
     pub hidden_policy: Policy,
+    #[serde(default = "private::spare_policy")]
+    pub unreachable_policy: Policy,
 }
 
 impl Guarded {
@@ -43,8 +45,25 @@ impl Guarded {
     }
 }
 
+pub mod spares {
+    use super::Policy;
+
+    pub fn spare_policy() -> Policy {
+        Policy { depth: 3 }
+    }
+}
+
+mod private {
+    use super::Policy;
+
+    pub fn spare_policy() -> Policy {
+        Policy { depth: 1 }
+    }
+}
+
+/// Only shares its name with the functions the fields default to.
 pub fn spare_policy() -> Policy {
-    Policy { depth: 3 }
+    Policy { depth: 99 }
 }
 "#;
 
@@ -61,6 +80,10 @@ fn a_default_function_outside_the_field_type_is_called_where_it_is_declared() {
     assert!(
         !module.contains("hidden"),
         "a private function cannot be called: {module}"
+    );
+    assert!(
+        !module.contains("unreachable_policy"),
+        "a private module's function is not the public one of the same name: {module}"
     );
     let program = format!(
         "mod sample_core {{ pub mod core {{ {CORE} }} pub use self::core::*; }}

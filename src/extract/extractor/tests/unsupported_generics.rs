@@ -396,3 +396,23 @@ fn a_function_with_only_lifetime_parameters_is_extracted() {
         surface.unsupported_public_items
     );
 }
+
+#[test]
+fn a_trait_method_with_only_lifetime_parameters_is_extracted() {
+    let source = r#"
+        pub trait Named { fn label<'a>(&'a self) -> &'a str; }
+    "#;
+
+    let surface = extract_from_source(source);
+
+    let named = surface.types.iter().find(|t| t.name == "Named").expect("Named");
+    assert_eq!(
+        named.methods.iter().map(|m| m.name.as_str()).collect::<Vec<_>>(),
+        ["label"]
+    );
+    assert!(
+        surface.unsupported_public_items.is_empty(),
+        "{:?}",
+        surface.unsupported_public_items
+    );
+}

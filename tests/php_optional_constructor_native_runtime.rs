@@ -623,6 +623,12 @@ pub struct Schedule {
     #[serde(default)] pub maybe: Option<Vec<Duration>>,
     #[serde(default)] pub named: std::collections::HashMap<String, Duration>,
 }
+impl Schedule {
+    pub fn total(&self) -> u64 {
+        let all = self.delays.iter().chain(self.maybe.iter().flatten()).chain(self.named.values());
+        all.map(|d| d.as_millis() as u64).sum()
+    }
+}
 pub fn describe_schedule(v: Schedule) -> String {
     let millis = |list: &[Duration]| list.iter().map(|d| d.as_millis().to_string()).collect::<Vec<_>>().join(",");
     let named: Vec<String> = v.named.iter().map(|(k, d)| format!("{k}={}", d.as_millis())).collect();
@@ -634,6 +640,7 @@ const DURATIONS_PROBE: &str = r#"
 $value = Fixture\Schedule::from_json('{"delays":[5,{"secs":1,"nanos":0}],"maybe":[7],"named":{"a":3}}');
 $actual = Fixture\FixtureApi::describeSchedule($value);
 if ($actual !== '5,1000 Some("7") a=3') { echo $actual, "\n"; exit(1); }
+if ($value->total() !== 1015) { echo $value->total(), "\n"; exit(1); }
 echo "omitted keys passed\n";
 "#;
 

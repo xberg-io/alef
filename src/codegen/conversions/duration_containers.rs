@@ -1,6 +1,161 @@
 //! Lists and maps of `Duration`, which a binding holds as integer milliseconds.
 
+use super::ConversionConfig;
+use super::helpers::core_prim_str;
 use crate::core::ir::TypeRef;
+
+/// [`conversion`] to the core type, decoding first where `config` holds the container as a
+/// `JsValue` or as JSON text. `None` also for a map held as `Debug` text, which has its own arm.
+pub(super) fn to_core(
+    name: &str,
+    ty: &TypeRef,
+    optional: bool,
+    leaf: &str,
+    config: &ConversionConfig,
+) -> Option<String> {
+    let converted = conversion(name, ty, optional, leaf)?;
+    let value = format!("val.{name}");
+    if config.map_uses_jsvalue && held_as_jsvalue(ty) {
+        let decode = format!("serde_wasm_bindgen::from_value::<{}>", repr(ty));
+        let body = |ty: &TypeRef| mapped("v", ty, leaf);
+        return Some(match ty {
+            _ if optional => format!(
+                "{name}: {value}.as_ref().and_then(|v| {decode}(v.clone()).ok()).map(|v| {})",
+                body(ty)
+            ),
+            TypeRef::Optional(inner) => format!(
+                "{name}: {value}.as_ref().and_then(|v| serde_wasm_bindgen::from_value::<{}>(v.clone()).ok()).map(|v| {})",
+                repr(inner),
+                body(inner)
+            ),
+            _ => format!(
+                "{name}: {decode}({value}.clone()).map(|v| {}).unwrap_or_default()",
+                body(ty)
+            ),
+        });
+    }
+    if holds_map(ty) && config.map_flatten_to_string {
+        let decode = |value: &str, map: &TypeRef| {
+            let TypeRef::Map(_, inner) = map else {
+                return value.to_string();
+            };
+            let text = format!("serde_json::from_str::<{}>(&{value}).unwrap_or_default()", repr(map));
+            format!(
+                "{text}.into_iter().map(|(k, v)| (k.into(), {})).collect()",
+                mapped("v", inner, leaf)
+            )
+        };
+        return Some(field(name, ty, optional, |value, ty| {
+            through_maps(value, ty, leaf, &decode)
+        }));
+    }
+    (!(holds_map(ty) && config.map_as_string)).then_some(converted)
+}
+
+/// [`conversion`] from the core type, encoding afterwards where `config` holds the container as a
+/// `JsValue` or as JSON text.
+pub(super) fn from_core(
+    name: &str,
+    ty: &TypeRef,
+    optional: bool,
+    leaf: &str,
+    config: &ConversionConfig,
+) -> Option<String> {
+    let converted = conversion(name, ty, optional, leaf)?;
+    if config.map_uses_jsvalue && held_as_jsvalue(ty) {
+        let value = format!("val.{name}");
+        let encode = |value: &str, ty: &TypeRef| {
+            format!(
+                "{{ let v: {} = {}; serde_json::to_string(&v).ok().and_then(|s| js_sys::JSON::parse(&s).ok()) }}",
+                repr(ty),
+                mapped(value, ty, leaf)
+            )
+        };
+        return Some(match ty {
+            _ if optional => format!("{name}: {value}.and_then(|v| {})", encode("v", ty)),
+            TypeRef::Optional(inner) => format!("{name}: {value}.and_then(|v| {})", encode("v", inner)),
+            _ => {
+                let encoded = encode(&value, ty);
+                let encoded = encoded.strip_suffix(" }").unwrap_or(&encoded);
+                format!("{name}: {encoded}.unwrap_or(JsValue::NULL) }}")
+            }
+        });
+    }
+    if holds_map(ty) && config.map_flatten_to_string {
+        let encode = |value: &str, map: &TypeRef| {
+            format!(
+                "{{ let v: {} = {}; serde_json::to_string(&v).unwrap_or_default() }}",
+                repr(map),
+                mapped(value, map, leaf)
+            )
+        };
+        return Some(field(name, ty, optional, |value, ty| {
+            through_maps(value, ty, leaf, &encode)
+        }));
+    }
+    (!(holds_map(ty) && config.map_as_string)).then_some(converted)
+}
+
+fn field(name: &str, ty: &TypeRef, optional: bool, render: impl Fn(&str, &TypeRef) -> String) -> String {
+    let value = format!("val.{name}");
+    if optional {
+        format!("{name}: {value}.map(|v| {})", render("v", ty))
+    } else {
+        format!("{name}: {}", render(&value, ty))
+    }
+}
+
+/// [`mapped`] with each outermost map handed to `map` whole.
+fn through_maps(value: &str, ty: &TypeRef, leaf: &str, map: &dyn Fn(&str, &TypeRef) -> String) -> String {
+    match ty {
+        TypeRef::Map(_, _) => map(value, ty),
+        TypeRef::Vec(inner) => format!(
+            "{value}.into_iter().map(|v| {}).collect()",
+            through_maps("v", inner, leaf, map)
+        ),
+        TypeRef::Optional(inner) => format!("{value}.map(|v| {})", through_maps("v", inner, leaf, map)),
+        _ => mapped(value, ty, leaf),
+    }
+}
+
+/// The shapes wasm-bindgen has no ABI for: a map, and a list of lists, maps or options.
+fn held_as_jsvalue(ty: &TypeRef) -> bool {
+    match ty {
+        TypeRef::Map(_, _) => true,
+        TypeRef::Vec(inner) => matches!(
+            inner.as_ref(),
+            TypeRef::Vec(_) | TypeRef::Map(_, _) | TypeRef::Optional(_)
+        ),
+        TypeRef::Optional(inner) => held_as_jsvalue(inner),
+        _ => false,
+    }
+}
+
+fn holds_map(ty: &TypeRef) -> bool {
+    match ty {
+        TypeRef::Map(_, _) => true,
+        TypeRef::Optional(inner) | TypeRef::Vec(inner) => holds_map(inner),
+        _ => false,
+    }
+}
+
+/// `ty` with milliseconds for its durations, as the other side of the binding writes it.
+fn repr(ty: &TypeRef) -> String {
+    match ty {
+        TypeRef::Duration => "u64".to_string(),
+        TypeRef::Vec(inner) => format!("Vec<{}>", repr(inner)),
+        TypeRef::Optional(inner) => format!("Option<{}>", repr(inner)),
+        TypeRef::Map(key, value) => {
+            let key = match key.as_ref() {
+                TypeRef::String | TypeRef::Char | TypeRef::Path => "String".to_string(),
+                TypeRef::Primitive(primitive) => core_prim_str(primitive).to_string(),
+                _ => "_".to_string(),
+            };
+            format!("std::collections::HashMap<{key}, {}>", repr(value))
+        }
+        _ => "_".to_string(),
+    }
+}
 
 /// The field initializer for a container of durations, `leaf` converting the element `v`.
 pub(super) fn conversion(name: &str, ty: &TypeRef, optional: bool, leaf: &str) -> Option<String> {
@@ -17,6 +172,19 @@ pub(super) fn conversion(name: &str, ty: &TypeRef, optional: bool, leaf: &str) -
     } else {
         format!("{name}: {}", mapped(&value, ty, leaf))
     })
+}
+
+/// [`conversion`] for a method receiver, which reads the field off a borrowed `self`.
+pub(crate) fn from_self(name: &str, ty: &TypeRef, optional: bool, leaf: &str) -> Option<String> {
+    let value = format!("self.{name}.clone()");
+    // The binding holds one `Option` where an optionalized core field has two. ~keep
+    if optional && let TypeRef::Optional(inner) = ty {
+        return from_self(name, &TypeRef::Optional(inner.clone()), false, leaf)
+            .map(|expr| format!("({expr}).map(Some)"));
+    }
+    let converted = conversion(name, ty, optional, leaf)?;
+    let converted = converted.strip_prefix(&format!("{name}: "))?;
+    Some(converted.replacen(&format!("val.{name}"), &value, 1))
 }
 
 pub(crate) fn holds_duration(ty: &TypeRef) -> bool {
@@ -44,7 +212,82 @@ pub(crate) fn mapped(value: &str, ty: &TypeRef, leaf: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::conversion;
+    use crate::codegen::conversions::{ConversionConfig, field_conversion_from_core_cfg, field_conversion_to_core_cfg};
     use crate::core::ir::TypeRef;
+
+    fn durations_map() -> TypeRef {
+        TypeRef::Map(Box::new(TypeRef::String), Box::new(TypeRef::Duration))
+    }
+
+    fn nested_durations() -> TypeRef {
+        TypeRef::Vec(Box::new(TypeRef::Vec(Box::new(TypeRef::Duration))))
+    }
+
+    fn from_core(ty: &TypeRef, optional: bool, config: &ConversionConfig) -> String {
+        field_conversion_from_core_cfg("x", ty, optional, false, &ahash::AHashSet::new(), config)
+    }
+
+    #[test]
+    fn a_jsvalue_container_of_durations_is_decoded_before_it_is_converted() {
+        let wasm = ConversionConfig {
+            map_uses_jsvalue: true,
+            ..Default::default()
+        };
+
+        assert_eq!(
+            field_conversion_to_core_cfg("x", &durations_map(), false, &wasm),
+            "x: serde_wasm_bindgen::from_value::<std::collections::HashMap<String, u64>>(val.x.clone())\
+             .map(|v| v.into_iter().map(|(k, v)| (k.into(), std::time::Duration::from_millis(v))).collect())\
+             .unwrap_or_default()"
+        );
+        assert_eq!(
+            field_conversion_to_core_cfg("x", &nested_durations(), true, &wasm),
+            "x: val.x.as_ref().and_then(|v| serde_wasm_bindgen::from_value::<Vec<Vec<u64>>>(v.clone()).ok())\
+             .map(|v| v.into_iter().map(|v| v.into_iter().map(|v| std::time::Duration::from_millis(v)).collect())\
+             .collect())"
+        );
+        assert_eq!(
+            from_core(&durations_map(), false, &wasm),
+            "x: { let v: std::collections::HashMap<String, u64> = \
+             val.x.into_iter().map(|(k, v)| (k.into(), v.as_millis() as u64)).collect(); \
+             serde_json::to_string(&v).ok().and_then(|s| js_sys::JSON::parse(&s).ok()).unwrap_or(JsValue::NULL) }"
+        );
+        assert!(
+            from_core(&nested_durations(), true, &wasm).starts_with("x: val.x.and_then(|v| { let v: Vec<Vec<u64>> = "),
+            "{}",
+            from_core(&nested_durations(), true, &wasm)
+        );
+    }
+
+    #[test]
+    fn a_duration_map_held_as_json_text_round_trips_through_it() {
+        let magnus = ConversionConfig {
+            map_flatten_to_string: true,
+            ..Default::default()
+        };
+
+        assert_eq!(
+            field_conversion_to_core_cfg("x", &durations_map(), false, &magnus),
+            "x: serde_json::from_str::<std::collections::HashMap<String, u64>>(&val.x).unwrap_or_default()\
+             .into_iter().map(|(k, v)| (k.into(), std::time::Duration::from_millis(v))).collect()"
+        );
+        assert_eq!(
+            from_core(&durations_map(), true, &magnus),
+            "x: val.x.map(|v| { let v: std::collections::HashMap<String, u64> = \
+             v.into_iter().map(|(k, v)| (k.into(), v.as_millis() as u64)).collect(); \
+             serde_json::to_string(&v).unwrap_or_default() })"
+        );
+    }
+
+    #[test]
+    fn an_optionalized_optional_list_of_durations_is_wrapped_once_more() {
+        let ty = TypeRef::Optional(Box::new(TypeRef::Vec(Box::new(TypeRef::Duration))));
+
+        assert_eq!(
+            field_conversion_to_core_cfg("x", &ty, true, &ConversionConfig::default()),
+            "x: (val.x.map(|v| v.into_iter().map(|v| std::time::Duration::from_millis(v)).collect())).map(Some)"
+        );
+    }
 
     #[test]
     fn a_list_or_map_of_durations_converts_each_element() {
@@ -62,5 +305,156 @@ mod tests {
             )
         );
         assert_eq!(conversion("wait", &TypeRef::Duration, false, "f(v)"), None);
+    }
+
+    /// The text assertions above cannot see a type the compiler cannot infer, so each conversion is
+    /// built and run, both ways, against stand-ins for the two JS crates.
+    #[test]
+    fn held_containers_of_durations_compile_and_round_trip() {
+        use crate::test_support::cargo_artifacts::{add_dependency_search_paths, dependency_rlibs};
+
+        let map = durations_map();
+        let lists = TypeRef::Vec(Box::new(map.clone()));
+        let optional_map = TypeRef::Optional(Box::new(map.clone()));
+        let std_map = "std::collections::HashMap<String, Duration>";
+        let wasm = ConversionConfig {
+            map_uses_jsvalue: true,
+            ..Default::default()
+        };
+        let magnus = ConversionConfig {
+            map_flatten_to_string: true,
+            ..Default::default()
+        };
+        let text = |held: &str| format!("JsValue({held:?}.to_string())");
+        let cases = [
+            (&wasm, &map, false, "JsValue", std_map.to_string(), text(r#"{"a":3}"#)),
+            (
+                &wasm,
+                &map,
+                true,
+                "Option<JsValue>",
+                format!("Option<{std_map}>"),
+                format!("Some({})", text(r#"{"a":3}"#)),
+            ),
+            (
+                &wasm,
+                &optional_map,
+                false,
+                "Option<JsValue>",
+                format!("Option<{std_map}>"),
+                format!("Some({})", text(r#"{"a":3}"#)),
+            ),
+            (
+                &wasm,
+                &nested_durations(),
+                false,
+                "JsValue",
+                "Vec<Vec<Duration>>".to_string(),
+                text("[[3]]"),
+            ),
+            (
+                &wasm,
+                &lists,
+                false,
+                "JsValue",
+                format!("Vec<{std_map}>"),
+                text(r#"[{"a":3}]"#),
+            ),
+            (
+                &magnus,
+                &map,
+                false,
+                "String",
+                std_map.to_string(),
+                r##"r#"{"a":3}"#.to_string()"##.to_string(),
+            ),
+            (
+                &magnus,
+                &map,
+                true,
+                "Option<String>",
+                format!("Option<{std_map}>"),
+                r##"Some(r#"{"a":3}"#.to_string())"##.to_string(),
+            ),
+            (
+                &magnus,
+                &optional_map,
+                false,
+                "Option<String>",
+                format!("Option<{std_map}>"),
+                r##"Some(r#"{"a":3}"#.to_string())"##.to_string(),
+            ),
+            (
+                &magnus,
+                &lists,
+                false,
+                "Vec<String>",
+                format!("Vec<{std_map}>"),
+                r##"vec![r#"{"a":3}"#.to_string()]"##.to_string(),
+            ),
+        ];
+        let checks: String = cases
+            .iter()
+            .enumerate()
+            .map(|(index, (config, ty, optional, held, core, value))| {
+                let into_core = field_conversion_to_core_cfg("x", ty, *optional, config);
+                let from = from_core(ty, *optional, config);
+                format!(
+                    "fn case_{index}() {{
+                        struct Binding {{ x: {held} }}
+                        struct Core {{ x: {core} }}
+                        let val = Binding {{ x: {value} }};
+                        let core = Core {{ {into_core} }};
+                        let seen = format!(\"{{:?}}\", core.x);
+                        assert!(seen.contains('3'), \"case {index}: {{seen}}\");
+                        let val = core;
+                        let back = Binding {{ {from} }};
+                        let val = back;
+                        let again = Core {{ {into_core} }};
+                        assert_eq!(format!(\"{{:?}}\", again.x), seen, \"case {index}\");
+                    }}\n"
+                )
+            })
+            .collect();
+        let calls: String = (0..cases.len()).map(|index| format!("case_{index}();")).collect();
+        let program = format!(
+            "#![allow(non_snake_case, unused)]
+             use std::time::Duration;
+             #[derive(Clone)]
+             pub struct JsValue(String);
+             impl JsValue {{ pub const NULL: JsValue = JsValue(String::new()); }}
+             mod serde_wasm_bindgen {{
+                 pub fn from_value<T: serde::de::DeserializeOwned>(value: super::JsValue) -> Result<T, ()> {{
+                     serde_json::from_str(&value.0).map_err(|_| ())
+                 }}
+             }}
+             mod js_sys {{
+                 pub mod JSON {{
+                     pub fn parse(text: &str) -> Result<crate::JsValue, ()> {{ Ok(crate::JsValue(text.to_string())) }}
+                 }}
+             }}
+             {checks}
+             fn main() {{ {calls} }}"
+        );
+        let root = tempfile::tempdir().unwrap();
+        let source = root.path().join("probe.rs");
+        let binary = root.path().join(if cfg!(windows) { "probe.exe" } else { "probe" });
+        std::fs::write(&source, &program).unwrap();
+        let mut command = std::process::Command::new("rustc");
+        command.arg("--edition=2024").arg(&source).arg("-o").arg(&binary);
+        for name in ["serde", "serde_json"] {
+            let library = dependency_rlibs(name).into_iter().next().expect("compiled dependency");
+            command.arg("--extern").arg(format!("{name}={}", library.display()));
+        }
+        let built = add_dependency_search_paths(&mut command).output().unwrap();
+        assert!(
+            built.status.success(),
+            "{}\n{program}",
+            String::from_utf8_lossy(&built.stderr)
+        );
+        assert!(
+            std::process::Command::new(binary).status().unwrap().success(),
+            "{program}"
+        );
     }
 }
