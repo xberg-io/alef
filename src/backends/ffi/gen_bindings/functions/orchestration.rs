@@ -685,7 +685,7 @@ fn gen_method_wrapper_impl(
                     out.push_str("    let result = *result;\n");
                 }
                 TypeRef::Vec(_) => {
-                    out.push_str("    let result = result.to_vec();\n");
+                    out.push_str("    let result = Vec::from_iter(result.iter().cloned());\n");
                 }
                 TypeRef::Map(_, _) => {
                     out.push_str("    let result = result.clone();\n");
@@ -697,9 +697,9 @@ fn gen_method_wrapper_impl(
                     TypeRef::String => {
                         out.push_str("    let result = result.map(str::to_owned);\n");
                     }
-                    // The core may lend a slice, which only `to_vec` can copy. ~keep
+                    // The core may lend a slice or a set. ~keep
                     TypeRef::Vec(_) => {
-                        out.push_str("    let result = result.map(|v| v.to_vec());\n");
+                        out.push_str("    let result = result.map(|v| Vec::from_iter(v.iter().cloned()));\n");
                     }
                     TypeRef::Named(_) | TypeRef::Char | TypeRef::Map(_, _) => {
                         out.push_str("    let result = result.cloned();\n");

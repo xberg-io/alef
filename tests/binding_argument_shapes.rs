@@ -181,8 +181,8 @@ fn a_bad_element_is_an_error_of_the_host_and_not_a_panic() {
         assert_contains(
             language,
             &[
-                "alef_require_chars(\"c\", &c)",
-                "alef_require_json(\"values\", &values)",
+                "alef_require_chars(\"c\", std::iter::once(&c))",
+                "alef_require_json(\"values\", std::iter::once(&values)",
             ],
         );
     }
@@ -192,7 +192,7 @@ fn a_bad_element_is_an_error_of_the_host_and_not_a_panic() {
 #[test]
 fn invalid_json_for_a_borrowed_value_is_rejected() {
     for language in [Language::Python, Language::Ruby] {
-        assert_contains(language, &["alef_require_json(\"value\", &value)"]);
+        assert_contains(language, &["alef_require_json(\"value\", std::iter::once(&value))"]);
     }
     assert_contains(Language::Dart, &["value is not valid JSON"]);
 }
@@ -200,14 +200,14 @@ fn invalid_json_for_a_borrowed_value_is_rejected() {
 #[test]
 fn a_returned_list_of_numbers_is_copied_from_a_slice_and_checked_for_r() {
     for language in [Language::Python, Language::Ruby, Language::Node, Language::Php] {
-        assert_contains(language, &["totals().to_vec()"]);
+        assert_contains(language, &["totals().iter().copied().collect::<Vec<_>>()"]);
     }
     assert_contains(Language::R, &["i32::try_from(v)", "f64::MANTISSA_DIGITS"]);
 }
 
 #[test]
 fn c_copies_an_optional_returned_slice() {
-    assert_contains(Language::Ffi, &["result.map(|v| v.to_vec())"]);
+    assert_contains(Language::Ffi, &["result.map(|v| Vec::from_iter(v.iter().cloned()))"]);
 }
 
 #[test]
@@ -219,8 +219,11 @@ fn a_dart_handle_method_converts_a_character_and_rejects_invalid_json() {
 
 #[test]
 fn a_free_function_returning_a_borrowed_slice_of_numbers_copies_it() {
-    assert_contains(Language::Python, &["detach(sample_core::free_slice).to_vec()"]);
+    assert_contains(
+        Language::Python,
+        &["detach(sample_core::free_slice).iter().copied().collect::<Vec<_>>()"],
+    );
     for language in [Language::Node, Language::Wasm, Language::Elixir] {
-        assert_contains(language, &["free_slice().to_vec()"]);
+        assert_contains(language, &["free_slice().iter().copied().collect::<Vec<_>>()"]);
     }
 }

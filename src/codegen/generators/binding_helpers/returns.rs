@@ -57,21 +57,34 @@ pub fn host_list_suffix(primitive: &crate::core::ir::PrimitiveType, target: &str
     }
 }
 
-/// The owned copy of a returned slice of numbers, as every binding declares the return as a vector.
-pub fn owned_number_slice(expr: &str, return_type: &TypeRef) -> Option<String> {
-    let numbers =
-        |ty: &TypeRef| matches!(ty, TypeRef::Vec(element) if matches!(element.as_ref(), TypeRef::Primitive(_)));
-    match return_type {
-        TypeRef::Optional(inner) if numbers(inner) => Some(format!("{expr}.map(|v| v.to_vec())")),
-        _ if numbers(return_type) => Some(format!("{expr}.to_vec()")),
-        _ => None,
-    }
+/// The owned copy of a lent list, as every binding declares the return as a vector. The IR names a
+/// slice and a set alike, and `to_vec` is a method of the slice only.
+///
+/// Covers numbers, and an optional list of text, which no binding converts by itself.
+pub fn owned_lent_list(expr: &str, return_type: &TypeRef) -> Option<String> {
+    let (list, optional) = match return_type {
+        TypeRef::Optional(inner) => (inner.as_ref(), true),
+        other => (other, false),
+    };
+    let TypeRef::Vec(element) = list else {
+        return None;
+    };
+    let copy = match element.as_ref() {
+        TypeRef::Primitive(_) => "iter().copied()",
+        TypeRef::String if optional => "iter().map(ToString::to_string)",
+        _ => return None,
+    };
+    Some(if optional {
+        format!("{expr}.map(|v| v.{copy}.collect::<Vec<_>>())")
+    } else {
+        format!("{expr}.{copy}.collect::<Vec<_>>()")
+    })
 }
 
 /// `expr`, copied when it is a slice of numbers that the core lends.
 pub fn copy_lent_numbers<'a>(expr: &'a str, return_type: &TypeRef, returns_ref: bool) -> std::borrow::Cow<'a, str> {
     returns_ref
-        .then(|| owned_number_slice(expr, return_type))
+        .then(|| owned_lent_list(expr, return_type))
         .flatten()
         .map_or(expr.into(), Into::into)
 }
@@ -153,7 +166,7 @@ pub fn wrap_return_with_mutex_mapped(
     returns_cow: bool,
     mapper: &dyn TypeMapper,
 ) -> String {
-    if returns_ref && let Some(owned) = owned_number_slice(expr, return_type) {
+    if returns_ref && let Some(owned) = owned_lent_list(expr, return_type) {
         return owned;
     }
     let self_arc = arc_wrap("", type_name, mutex_types);

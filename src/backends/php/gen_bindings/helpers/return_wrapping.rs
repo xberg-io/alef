@@ -68,9 +68,19 @@ pub(crate) fn php_wrap_return(
     string_enum_names: &ahash::AHashSet<String>,
 ) -> String {
     // A slice is copied first, so that the conversions below take its numbers by value. ~keep
-    let owned = returns_ref
-        .then(|| crate::codegen::generators::binding_helpers::owned_number_slice(expr, return_type))
+    let mut owned = returns_ref
+        .then(|| crate::codegen::generators::binding_helpers::owned_lent_list(expr, return_type))
         .flatten();
+    // No conversion below reaches the numbers of an optional list. ~keep
+    if let TypeRef::Optional(inner) = return_type
+        && let TypeRef::Vec(element) = inner.as_ref()
+        && let TypeRef::Primitive(primitive) = element.as_ref()
+        && needs_i64_cast(primitive)
+    {
+        let mut numbers = owned.take().unwrap_or_else(|| expr.to_string());
+        numbers.push_str(".map(|v| v.into_iter().map(|n| n as i64).collect::<Vec<_>>())");
+        return numbers;
+    }
     let (expr, returns_ref) = match &owned {
         Some(owned) => (owned.as_str(), false),
         None => (expr, returns_ref),

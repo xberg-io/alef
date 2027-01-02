@@ -3,7 +3,7 @@
 
 use crate::codegen::checked_int::checked_r_number_expr;
 use crate::codegen::conversions::helpers::{map_holds_named, needs_f64_cast, needs_i32_cast};
-use crate::codegen::element_errors::{NOT_JSON, NOT_ONE_CHARACTER};
+use crate::codegen::element_errors::{AT, NOT_JSON, NOT_ONE_CHARACTER};
 use crate::core::ir::{CoreWrapper, ParamDef, TypeRef};
 
 #[derive(Clone, Copy, Default)]
@@ -51,13 +51,15 @@ pub(crate) fn element_argument(p: &ParamDef, promoted: bool, numbers: HostNumber
     } else {
         p.name.clone()
     };
+    // The binding holds the value in an `Option`, which a check of its texts has to enter. ~keep
+    let at = if optional || promoted { "i" } else { "" };
     let convert = |value: &str| match ty {
-        TypeRef::Char => element(ty, value, &p.name, numbers),
-        TypeRef::Duration if numbers.large_ints_to_f64 => element(ty, value, &p.name, numbers),
+        TypeRef::Char => element(ty, value, &p.name, numbers, at),
+        TypeRef::Duration if numbers.large_ints_to_f64 => element(ty, value, &p.name, numbers, at),
         // A list of structs or enums and a map of them are bound and converted elsewhere. ~keep
         TypeRef::Vec(inner) if matches!(inner.as_ref(), TypeRef::Named(_)) => None,
         TypeRef::Map(_, _) if map_holds_named(ty) => None,
-        TypeRef::Vec(_) | TypeRef::Map(_, _) => element(ty, value, &p.name, numbers),
+        TypeRef::Vec(_) | TypeRef::Map(_, _) => element(ty, value, &p.name, numbers, at),
         _ => None,
     };
     let converted = if optional {
@@ -74,11 +76,13 @@ pub(crate) fn element_argument(p: &ParamDef, promoted: bool, numbers: HostNumber
 }
 
 /// `value`, of the binding's type for `ty`, converted to the core's. `None` when they are the same.
-fn element(ty: &TypeRef, value: &str, name: &str, numbers: HostNumbers) -> Option<String> {
+///
+/// `at` is the way from the parameter to `value`, as [`crate::codegen::element_errors`] reads it.
+fn element(ty: &TypeRef, value: &str, name: &str, numbers: HostNumbers, at: &str) -> Option<String> {
     match ty {
         TypeRef::Char => Some(format!(
             "{{ let text = {value}; let mut chars = text.chars(); match (chars.next(), chars.next()) \
-             {{ (Some(c), None) => c, _ => panic!(\"`{name}` {NOT_ONE_CHARACTER}\") }} }}"
+             {{ (Some(c), None) => c, _ => panic!({AT}{at}*/ \"`{name}` {NOT_ONE_CHARACTER}\") }} }}"
         )),
         TypeRef::Path => Some(format!("std::path::PathBuf::from({value})")),
         TypeRef::Duration if numbers.large_ints_to_f64 => Some(format!(
@@ -87,27 +91,27 @@ fn element(ty: &TypeRef, value: &str, name: &str, numbers: HostNumbers) -> Optio
         )),
         TypeRef::Duration => Some(format!("std::time::Duration::from_millis({value})")),
         TypeRef::Json => Some(format!(
-            "serde_json::from_str::<serde_json::Value>(&{value}).unwrap_or_else(|error| panic!(\"`{name}` {NOT_JSON}: {{error}}\"))"
+            "serde_json::from_str::<serde_json::Value>(&{value}).unwrap_or_else(|error| panic!({AT}{at}*/ \"`{name}` {NOT_JSON}: {{error}}\"))"
         )),
         TypeRef::Primitive(primitive) if numbers.recasts(primitive) => {
             Some(checked_r_number_expr(value, primitive, name))
         }
         TypeRef::Named(_) => None,
         TypeRef::Vec(inner) => {
-            let item = element_or_into(inner, "item", name, numbers)?;
+            let item = element_or_into(inner, "item", name, numbers, &format!("{at}i"))?;
             Some(format!("{value}.into_iter().map(|item| {item}).collect::<Vec<_>>()"))
         }
         TypeRef::Optional(inner) => {
-            let item = element_or_into(inner, "item", name, numbers)?;
+            let item = element_or_into(inner, "item", name, numbers, &format!("{at}i"))?;
             Some(format!("{value}.map(|item| {item})"))
         }
         TypeRef::Map(key, item) => {
             // A binding map keeps the core's number as its key. ~keep
             let converted_key = match key.as_ref() {
                 TypeRef::Primitive(_) => None,
-                other => element(other, "key", name, numbers),
+                other => element(other, "key", name, numbers, &format!("{at}k")),
             };
-            let converted_item = element(item, "item", name, numbers);
+            let converted_item = element(item, "item", name, numbers, &format!("{at}v"));
             if converted_key.is_none() && converted_item.is_none() {
                 return None;
             }
@@ -122,10 +126,10 @@ fn element(ty: &TypeRef, value: &str, name: &str, numbers: HostNumbers) -> Optio
 }
 
 /// [`element`], converting a struct or enum nested in a list through its `From` impl.
-fn element_or_into(ty: &TypeRef, value: &str, name: &str, numbers: HostNumbers) -> Option<String> {
+fn element_or_into(ty: &TypeRef, value: &str, name: &str, numbers: HostNumbers, at: &str) -> Option<String> {
     match ty {
         TypeRef::Named(_) => Some(format!("{value}.into()")),
-        other => element(other, value, name, numbers),
+        other => element(other, value, name, numbers, at),
     }
 }
 
@@ -144,9 +148,10 @@ pub(crate) fn opaque_optional_arg(name: &str, p: &ParamDef) -> String {
 pub(super) fn json_argument(p: &ParamDef, unwrap_suffix: &str, promoted: bool) -> String {
     let name = &p.name;
     // A borrowed value is decoded here and nowhere else, so invalid JSON must not become null. ~keep
+    let at = if p.optional || promoted { "i" } else { "" };
     let decoded = |text: &str| {
         format!(
-            "serde_json::from_str::<serde_json::Value>({text}).unwrap_or_else(|error| panic!(\"`{name}` {NOT_JSON}: {{error}}\"))"
+            "serde_json::from_str::<serde_json::Value>({text}).unwrap_or_else(|error| panic!({AT}{at}*/ \"`{name}` {NOT_JSON}: {{error}}\"))"
         )
     };
     if p.optional && p.is_ref {

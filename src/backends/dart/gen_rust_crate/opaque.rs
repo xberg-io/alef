@@ -691,6 +691,9 @@ fn build_opaque_return_wrap(ty: &TypeRef, returns_ref: bool) -> String {
     if let Some(suffix) = conversions::widened_return_suffix(ty, returns_ref) {
         return format!("|v| v{suffix}");
     }
+    if returns_ref && let Some(copied) = crate::codegen::generators::binding_helpers::owned_lent_list("v", ty) {
+        return format!("|v| {copied}");
+    }
     match ty {
         TypeRef::Named(mirror_name) => {
             if returns_ref {

@@ -98,7 +98,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   argument still reads the first character of each text (#1645).
 - Invalid JSON for a borrowed `serde_json::Value` argument is rejected instead of becoming `null` in Python,
   Ruby and R, and in Dart when the function returns `Result` (#1645).
-- A function or method returning a borrowed slice of numbers compiles, as does an optional one in the C FFI.
+- A function or method returning a borrowed slice or set of numbers, or an optional borrowed list of text,
+  compiles.
   A Dart handle method taking a `char` compiles. **Breaking** (R): a returned list holding a number R
   cannot represent exactly raises an error instead of being truncated (#1647).
 - Python, Ruby, PHP and WASM functions and methods returning `Duration` or `char`, Node functions returning

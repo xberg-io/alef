@@ -21,6 +21,8 @@ const LIST_METHODS: &str = include_str!("fixtures/binding_gaps/list_methods.rs")
 const MAP_METHODS: &str = include_str!("fixtures/binding_gaps/map_methods.rs");
 const INTEGER_MAPS: &str = include_str!("fixtures/binding_gaps/integer_maps.rs");
 const OWN_NAME: &str = include_str!("fixtures/binding_gaps/own_name.rs");
+const LENT_COLLECTIONS: &str = include_str!("fixtures/binding_gaps/lent_collections.rs");
+const TEXT_KEYED_MAPS: &str = include_str!("fixtures/binding_gaps/text_keyed_maps.rs");
 
 macro_rules! compile_tests {
     ($module:ident, $core:expr $(, $extra:ident: $extra_language:ident, $extra_backend:expr, $extra_needs:literal)?) => {
@@ -59,6 +61,33 @@ compile_tests!(list_methods, LIST_METHODS);
 compile_tests!(map_methods, MAP_METHODS, r: R, ExtendrBackend, "requires R with development headers");
 compile_tests!(integer_maps, INTEGER_MAPS, r: R, ExtendrBackend, "requires R with development headers");
 compile_tests!(own_name, OWN_NAME, r: R, ExtendrBackend, "requires R with development headers");
+
+compile_tests!(lent_collections, LENT_COLLECTIONS);
+
+// Dart, Elixir, JNI, Node and PHP do not yet convert a map of characters.
+mod text_keyed_maps {
+    use super::*;
+
+    macro_rules! text_keyed_tests {
+        ($($name:ident: $language:ident, $backend:expr, $target:expr, $needs:literal;)*) => {
+            $(
+                #[test]
+                #[ignore = $needs]
+                fn $name() {
+                    binding_compile::compile(Language::$language, &$backend, TEXT_KEYED_MAPS, $target);
+                }
+            )*
+        };
+    }
+
+    text_keyed_tests! {
+        python: Python, Pyo3Backend, None, "requires Cargo PyO3 dependencies and Python";
+        ruby: Ruby, MagnusBackend, None, "requires Ruby with development headers";
+        wasm: Wasm, WasmBackend, Some("wasm32-unknown-unknown"), "requires the wasm32 target";
+        c: Ffi, FfiBackend, None, "requires Cargo FFI dependencies";
+        swift: Swift, SwiftBackend, None, "requires Cargo swift-bridge dependencies";
+    }
+}
 
 const KEYED_VALUES: &str = include_str!("fixtures/binding_gaps/keyed_values.rs");
 const SHARED_MAP: &str = include_str!("fixtures/newtype_containers/shared_map.rs");

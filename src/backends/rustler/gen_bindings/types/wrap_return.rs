@@ -13,7 +13,7 @@ pub(in crate::backends::rustler::gen_bindings) fn gen_rustler_wrap_return(
 ) -> String {
     // A slice is copied first, as every binding declares the return as a vector. ~keep
     let owned = returns_ref
-        .then(|| crate::codegen::generators::binding_helpers::owned_number_slice(expr, return_type))
+        .then(|| crate::codegen::generators::binding_helpers::owned_lent_list(expr, return_type))
         .flatten();
     let (expr, returns_ref) = match &owned {
         Some(owned) => (owned.as_str(), false),

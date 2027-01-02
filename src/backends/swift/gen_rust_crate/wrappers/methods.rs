@@ -338,6 +338,12 @@ return format!("{bound}.{}()", p.optional_borrow());
             if json_wrap_ok {
                 return format!("serde_json::to_string(&({source})).expect(\"serializable return\")");
             }
+            if method.returns_ref
+                && let Some(copied) =
+                    crate::codegen::generators::binding_helpers::owned_lent_list(&source, &method.return_type)
+            {
+                return copied;
+            }
             match &method.return_type {
                 TypeRef::Named(t) => format!("{}({source})", wrap_named(t)),
                 TypeRef::Optional(inner) => {

@@ -802,6 +802,11 @@ pub(crate) fn emit_function_shim(f: &FunctionDef, context: &FunctionShimContext<
         if json_wrap_ok {
             return format!("serde_json::to_string(&({source})).expect(\"serializable return\")");
         }
+        if f.returns_ref
+            && let Some(copied) = crate::codegen::generators::binding_helpers::owned_lent_list(&source, &f.return_type)
+        {
+            return copied;
+        }
         match &wrap_shape {
             Some(WrapShape::Direct(t)) => wrap_named_direct(t, &source),
             Some(WrapShape::OptMap(t)) => format!("({source}).map({})", wrap_named(t)),

@@ -13,6 +13,10 @@ pub(crate) const NOT_ONE_CHARACTER: &str = "must be a single character";
 /// The panic message of a JSON conversion, after the parameter name.
 pub(crate) const NOT_JSON: &str = "is not valid JSON";
 
+/// Opens the comment inside a conversion's `panic!(..)` naming the way from the parameter to the
+/// text: `i` into an option or a list, `k` into the keys of a map and `v` into its values.
+pub(crate) const AT: &str = "/*alef:";
+
 /// The host whose error a generated function returns.
 #[derive(Clone, Copy)]
 pub(crate) enum Host {
@@ -22,42 +26,9 @@ pub(crate) enum Host {
     Wasm,
 }
 
-const TEXTS: &str = r#"
-/// The texts a parameter holds.
-trait AlefText {
-    fn alef_texts<'a>(&'a self, texts: &mut Vec<&'a str>);
-}
-
-impl AlefText for String {
-    fn alef_texts<'a>(&'a self, texts: &mut Vec<&'a str>) {
-        texts.push(self);
-    }
-}
-
-impl<T: AlefText> AlefText for Option<T> {
-    fn alef_texts<'a>(&'a self, texts: &mut Vec<&'a str>) {
-        self.iter().for_each(|value| value.alef_texts(texts));
-    }
-}
-
-impl<T: AlefText> AlefText for Vec<T> {
-    fn alef_texts<'a>(&'a self, texts: &mut Vec<&'a str>) {
-        self.iter().for_each(|value| value.alef_texts(texts));
-    }
-}
-
-impl<K, V: AlefText, S> AlefText for std::collections::HashMap<K, V, S> {
-    fn alef_texts<'a>(&'a self, texts: &mut Vec<&'a str>) {
-        self.values().for_each(|value| value.alef_texts(texts));
-    }
-}
-"#;
-
 const REQUIRE_CHARS: &str = r#"
-fn alef_require_chars(name: &str, value: &impl AlefText) -> Result<(), String> {
-    let mut texts = Vec::new();
-    value.alef_texts(&mut texts);
-    if texts.iter().all(|text| text.chars().count() == 1) {
+fn alef_require_chars<'a>(name: &str, texts: impl IntoIterator<Item = &'a String>) -> Result<(), String> {
+    if texts.into_iter().all(|text| text.chars().count() == 1) {
         Ok(())
     } else {
         Err(format!("`{name}` must be a single character"))
@@ -66,10 +37,8 @@ fn alef_require_chars(name: &str, value: &impl AlefText) -> Result<(), String> {
 "#;
 
 const REQUIRE_JSON: &str = r#"
-fn alef_require_json(name: &str, value: &impl AlefText) -> Result<(), String> {
-    let mut texts = Vec::new();
-    value.alef_texts(&mut texts);
-    texts.iter().try_for_each(|text| {
+fn alef_require_json<'a>(name: &str, texts: impl IntoIterator<Item = &'a String>) -> Result<(), String> {
+    texts.into_iter().try_for_each(|text| {
         serde_json::from_str::<serde_json::Value>(text)
             .map(drop)
             .map_err(|error| format!("`{name}` is not valid JSON: {error}"))
@@ -86,6 +55,8 @@ enum Kind {
 struct Failure {
     name: String,
     kind: Kind,
+    /// The way from the parameter to the text, see [`AT`].
+    at: String,
     /// The whole `panic!(..)` and the tokens between its parentheses.
     panic: Range<usize>,
     arguments: Range<usize>,
@@ -93,13 +64,13 @@ struct Failure {
     statement: usize,
 }
 
-#[derive(Default)]
-struct Panics {
+struct Panics<'a> {
+    content: &'a str,
     found: Vec<Failure>,
     statement: usize,
 }
 
-impl<'ast> Visit<'ast> for Panics {
+impl<'ast> Visit<'ast> for Panics<'_> {
     fn visit_macro(&mut self, node: &'ast syn::Macro) {
         if node.path.is_ident("panic")
             && let Some(TokenTree::Literal(literal)) = node.tokens.clone().into_iter().next()
@@ -111,11 +82,17 @@ impl<'ast> Visit<'ast> for Panics {
                 syn::MacroDelimiter::Bracket(bracket) => bracket.span,
             };
             let path_start = node.path.segments[0].ident.span().byte_range().start;
+            let arguments = delimiter.open().byte_range().end..delimiter.close().byte_range().start;
+            let at = self.content[arguments.clone()]
+                .strip_prefix(AT)
+                .and_then(|rest| rest.split_once("*/"))
+                .map_or_else(String::new, |(at, _)| at.to_string());
             self.found.push(Failure {
+                at,
                 name,
                 kind,
                 panic: path_start..delimiter.close().byte_range().end,
-                arguments: delimiter.open().byte_range().end..delimiter.close().byte_range().start,
+                arguments,
                 statement: self.statement,
             });
         }
@@ -146,6 +123,7 @@ struct Functions {
 }
 
 struct Rewrite<'a> {
+    content: &'a str,
     host: Host,
     functions: &'a mut Functions,
 }
@@ -162,7 +140,11 @@ impl<'ast> Visit<'ast> for Rewrite<'_> {
 
 impl Rewrite<'_> {
     fn rewrite(&mut self, signature: &syn::Signature, block: &syn::Block) {
-        let mut panics = Panics::default();
+        let mut panics = Panics {
+            content: self.content,
+            found: Vec::new(),
+            statement: 0,
+        };
         for (index, statement) in block.stmts.iter().enumerate() {
             panics.statement = index;
             panics.visit_stmt(statement);
@@ -230,30 +212,37 @@ impl Rewrite<'_> {
             }
         }
 
-        let mut checks: Vec<(String, Kind, usize)> = Vec::new();
+        let mut checks: Vec<&Failure> = Vec::new();
         for failure in &panics.found {
-            if !checks
-                .iter()
-                .any(|(name, kind, _)| *name == failure.name && *kind == failure.kind)
-            {
-                checks.push((failure.name.clone(), failure.kind, failure.statement));
+            let same =
+                |check: &&Failure| check.name == failure.name && check.kind == failure.kind && check.at == failure.at;
+            if !checks.iter().any(same) {
+                checks.push(failure);
             }
         }
         let mut at_start = String::new();
         if !returns_result {
             at_start.push_str("Ok({");
         }
-        for (name, kind, statement) in checks {
+        for &Failure {
+            ref name,
+            kind,
+            ref at,
+            statement,
+            ..
+        } in checks
+        {
             let require = match kind {
                 Kind::Character => "alef_require_chars",
                 Kind::Json => "alef_require_json",
             };
-            let check = format!("\n    {require}(\"{name}\", &{name}).map_err({error})?;\n    ");
+            let texts = texts_at(name, at);
+            let check = format!("\n    {require}(\"{name}\", {texts}).map_err({error})?;\n    ");
             if !self.functions.kinds.contains(&kind) {
                 self.functions.kinds.push(kind);
             }
             // A local the body declares is only in scope from its own statement on. ~keep
-            if parameters.contains(&name) || statement == 0 {
+            if parameters.contains(name) || statement == 0 {
                 at_start.push_str(&check);
             } else {
                 let start = statement_start(&block.stmts[statement]);
@@ -265,6 +254,19 @@ impl Rewrite<'_> {
             self.functions.host_edits.push((body_end..body_end, "})\n".to_string()));
         }
     }
+}
+
+/// The texts of the parameter `name` reached by the way `at`.
+fn texts_at(name: &str, at: &str) -> String {
+    let steps: String = at
+        .chars()
+        .map(|step| match step {
+            'k' => ".flat_map(|value| value.keys())",
+            'v' => ".flat_map(|value| value.values())",
+            _ => ".flat_map(|value| value.iter())",
+        })
+        .collect();
+    format!("std::iter::once(&{name}){steps}")
 }
 
 fn tokens_range(tokens: TokenStream) -> Range<usize> {
@@ -291,6 +293,7 @@ pub(crate) fn report_to_host(content: &mut String, host: Host) -> anyhow::Result
         syn::parse_file(content).map_err(|error| anyhow::anyhow!("generated binding does not parse: {error}"))?;
     let mut functions = Functions::default();
     Rewrite {
+        content,
         host,
         functions: &mut functions,
     }
@@ -304,7 +307,6 @@ pub(crate) fn report_to_host(content: &mut String, host: Host) -> anyhow::Result
     if functions.kinds.is_empty() {
         return Ok(());
     }
-    content.push_str(TEXTS);
     if functions.kinds.contains(&Kind::Character) {
         content.push_str(REQUIRE_CHARS);
     }

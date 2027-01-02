@@ -475,7 +475,7 @@ pub fn gen_method(
                 TypeRef::Primitive(_) => primitive_cast(),
                 TypeRef::Optional(inner) if matches!(inner.as_ref(), TypeRef::Primitive(_)) => primitive_cast(),
                 TypeRef::Vec(inner) if matches!(inner.as_ref(), TypeRef::Primitive(_)) => match primitive_cast() {
-                    cast if cast.is_empty() && method.returns_ref => ".to_vec()".to_string(),
+                    cast if cast.is_empty() && method.returns_ref => ".iter().copied().collect::<Vec<_>>()".to_string(),
                     cast => cast,
                 },
                 TypeRef::Optional(inner) => match inner.as_ref() {
@@ -507,7 +507,7 @@ pub fn gen_method(
                                     crate::codegen::generators::binding_helpers::host_list_suffix(p, "f64")
                                 )
                             }
-                            _ => ".map(|v| v.to_vec())".to_string(),
+                            _ => ".map(|v| v.iter().copied().collect::<Vec<_>>())".to_string(),
                         }
                     }
                     _ => String::new(),

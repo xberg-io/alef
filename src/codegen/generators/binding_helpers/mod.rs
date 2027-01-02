@@ -36,7 +36,7 @@ pub use let_bindings::{
 };
 pub use lossy_fields::{gen_lossy_binding_to_core_fields, gen_lossy_binding_to_core_fields_mut};
 pub use returns::{
-    apply_return_newtype_unwrap, copy_lent_numbers, host_list_suffix, owned_number_slice, primitive_return_cast_suffix,
+    apply_return_newtype_unwrap, copy_lent_numbers, host_list_suffix, owned_lent_list, primitive_return_cast_suffix,
     wrap_return, wrap_return_with_mutex, wrap_return_with_mutex_mapped,
 };
 pub use unimplemented::gen_unimplemented_body;
