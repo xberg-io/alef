@@ -1,1 +1,6 @@
-    {% if is_override %}override{% else %}open{% endif %} val {{ prop_name }}: {{ ty }} {{ initializer }}
+{% if assigned %}
+    var {{ prop_name }}: {{ ty }} {{ initializer }}
+        internal set
+{% else %}
+    {{ "override" if is_override else "open" }} val {{ prop_name }}: {{ ty }} {{ initializer }}
+{% endif %}

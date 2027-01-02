@@ -59,6 +59,39 @@ pub(crate) fn bridge_call_can_fail(
         })
 }
 
+/// Whether the Swift method of the client class `type_name` is `throws`, or `None` when the type has
+/// no generated client class.
+pub(crate) fn client_method_throws(
+    api: &crate::core::ir::ApiSurface,
+    config: &ResolvedCrateConfig,
+    type_name: &str,
+    method: &MethodDef,
+) -> Option<bool> {
+    let has_client_class = config
+        .swift
+        .as_ref()
+        .is_some_and(|swift| swift.client_constructor_body.contains_key(type_name))
+        && api
+            .types
+            .iter()
+            .any(|ty| ty.name == type_name && !ty.is_trait && (ty.is_opaque || !ty.has_serde));
+    if !has_client_class || method.is_static {
+        return None;
+    }
+    let serde_enums = || api.enums.iter().filter(|item| item.has_serde);
+    let all: std::collections::HashSet<String> = serde_enums().map(|item| item.name.clone()).collect();
+    let unit: std::collections::HashSet<String> = serde_enums()
+        .filter(|item| item.variants.iter().all(|variant| variant.fields.is_empty()))
+        .map(|item| item.name.clone())
+        .collect();
+    let dto_names = super::throwing_dto_names(api);
+    let class_names = std::collections::HashSet::new();
+    let handle_types = crate::backends::swift::gen_rust_crate::type_bridge::compute_handle_returned_types(api);
+    let enums = EnumParamTypes { all: &all, unit: &unit };
+    let return_types = ClientReturnTypes::new(&dto_names, &class_names).with_bridge_types(enums, &handle_types);
+    Some(return_types.method_throws(method))
+}
+
 pub(super) fn first_param_is(func_def: &FunctionDef, ty: &TypeRef) -> bool {
     func_def.params.first().map(|p| &p.ty == ty).unwrap_or(false)
 }
@@ -293,6 +326,18 @@ impl<'a> ClientReturnTypes<'a> {
     }
 
     /// The argument expression for a parameter that is not a DTO.
+    /// Whether the Swift method declared for `method` is `throws`: its bridge call can fail, or
+    /// converting an argument or the returned value can.
+    fn method_throws(&self, method: &MethodDef) -> bool {
+        let fallible = self.is_fallible(method);
+        let dto = |ty: &TypeRef| matches!(ty, TypeRef::Named(name) if self.dto_names.contains(name));
+        fallible
+            || method.params.iter().any(|param| dto(&param.ty))
+            || dto(&method.return_type)
+            || self.decoded_return(method, "", fallible).is_some()
+            || super::forwarders::return_value_conversion_throws(&method.return_type, self.dto_names)
+    }
+
     fn argument(&self, method: &MethodDef, param: &crate::core::ir::ParamDef, swift_name: String) -> String {
         let Some((cloned, handle_types)) = self.cloned_inputs else {
             return swift_name;
@@ -362,10 +407,6 @@ pub(super) fn emit_client_class(
             }))
             .collect();
         let fallible = return_types.is_fallible(method);
-        let has_dto_param = method
-            .params
-            .iter()
-            .any(|p| matches!(&p.ty, TypeRef::Named(n) if first_class_types.contains(n)));
         let args: Vec<String> = method
             .params
             .iter()
@@ -397,13 +438,7 @@ pub(super) fn emit_client_class(
         // An async bridge function is always `async throws`: the Rust shim is forced fallible so a
         // spawned task's `JoinError` surfaces as an error instead of leaving the continuation
         // unresumed. ~keep
-        // Probe the return conversion once to learn whether it can throw. ~keep
-        let decodes = return_types.decoded_return(method, "", fallible).is_some();
-        let needs_throws = fallible
-            || has_dto_param
-            || needs_return_init
-            || decodes
-            || super::forwarders::return_value_conversion_throws(&method.return_type, first_class_types);
+        let needs_throws = return_types.method_throws(method);
         let throws_clause = if needs_throws { " throws" } else { "" };
         let async_clause = if method.is_async { " async" } else { "" };
         let return_clause = if matches!(method.return_type, TypeRef::Unit) {

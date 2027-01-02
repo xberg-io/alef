@@ -58,7 +58,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   mean in Rust, including `#[serde(default)]` values, flattened fields and tagged enums. It rejects a missing
   required field and other values the Rust type rejects. camelCase keys and a `Duration` as integer milliseconds are
   still accepted, including camelCase keys of struct-variant fields; a field with `deserialize_with` receives its
-  value unchanged. Structs holding an opaque or sanitized field that serde reads keep the previous decoding (#1540).
+  value unchanged. Only a struct the binding cannot build from the Rust value keeps the previous decoding (#1540).
 - **Breaking** (Kotlin Android): the error classes changed shape so that the native layer can throw them. A variant
   without fields is a `class`, not an `object`. A `message` field whose `#[error]` text is not just `{message}` is
   `messageValue`, and `message` is the whole error text. A field that clashes with a bridge exception member, or with a
@@ -70,6 +70,31 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Swift decoders fill an omitted key with what serde gives it: the `#[serde(default = "path")]` value where alef can
+  read it, and the field type's default under a bare `#[serde(default)]`, instead of the value of the struct's
+  `Default`. An omitted `#[serde(default)]` `serde_json::Value` no longer throws. A key stays required where the
+  default function cannot be read and the struct has no `Default`, and for a struct type Swift cannot construct
+  without arguments (#1616).
+- Kotlin JVM in `jni` mode emits the typed sealed error classes the native layer throws, and its scaffolded
+  `build.gradle.kts` declares `jackson-module-kotlin` (#1641).
+- **Breaking** (Kotlin `jni` mode): generation leaves an existing `build.gradle.kts` as it is, and the generated
+  `<Crate>Json.kt` now needs Jackson's Kotlin module. Add
+  `implementation("com.fasterxml.jackson.module:jackson-module-kotlin:2.23.1")` to its dependencies (#1641).
+- Kotlin error messages escape quotes, backslashes and `$` from the Rust `#[error]` text. A variant field named
+  `cause` is declared as `causeValue`, and Kotlin/Native messages name a renamed field by its new name; the classes
+  did not compile otherwise (#1539).
+- Kotlin Android: error properties of methods beyond `statusCode`, `isTransient`, `errorType` and `retryAfter`
+  return the core error's values instead of zero, and a non-null `Duration` property no longer defaults to `null`,
+  which did not compile (#1539).
+- Kotlin/Native and Multiplatform error classes compile again, and interpolate placeholders such as `{provider}` into
+  their messages. An error class whose Rust type has introspection methods carries their values on a thrown unit
+  variant, which is then a `class` instead of an `object` (#1642, #1539).
+- Docs: a Swift client method that is `throws` only because its returned value is decoded is documented so, and
+  Swift examples write `try` for DTO conversions and `try await` for async calls (#1640).
+- JNI: a `u64` map key above `Long.MAX_VALUE` in a typed error field no longer merges with another one or breaks
+  decoding. It keeps its 64 bits and reads as a negative `Long` (`toULong()` gives the Rust value), also inside named
+  structs and newtype keys, and text keys stay as written. The JNI manifest declares `serde` when a field needs it
+  (#1639).
 - The Swift package compiles for a client class with a static method (left out, as the bridge has no function for
   it), for a method that mixes a string with an enum, map or string list parameter, for a string list or optional map
   parameter, and for a unit enum in a crate without an error type (#1528).

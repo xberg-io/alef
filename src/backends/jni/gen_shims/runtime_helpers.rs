@@ -16,6 +16,8 @@ struct JniErrorContext {
     error_type_expr: String,
     name: String,
     field_arms: Vec<JniErrorFieldArm>,
+    /// Statements that add the values of the methods the exception constructor does not take.
+    method_inserts: Vec<String>,
 }
 
 #[derive(serde::Serialize)]
@@ -100,6 +102,20 @@ fn jni_error_rust_path(error: &crate::core::ir::ErrorDef, core_import: &str) -> 
     }
 }
 
+fn writes_long_values(errors: &[JniErrorContext]) -> bool {
+    errors
+        .iter()
+        .flat_map(|error| &error.field_arms)
+        .flat_map(|arm| &arm.inserts)
+        .any(|insert| insert.contains("jni_long_value("))
+}
+
+/// Whether the shims serialize an error field through `serde`, which the JNI manifest then has
+/// to declare.
+pub(crate) fn jni_errors_need_serde(api: &ApiSurface, config: &ResolvedCrateConfig) -> bool {
+    writes_long_values(&jni_error_contexts(api, &core_use_path(config)))
+}
+
 /// The crate identifiers the generated shims name core error types through, so the JNI
 /// manifest can declare each one as a direct dependency.
 pub(crate) fn jni_error_source_crates(
@@ -139,6 +155,7 @@ fn jni_error_contexts(api: &ApiSurface, core_import: &str) -> Vec<JniErrorContex
                 is_transient_expr: jni_error_is_transient_expr(error),
                 error_type_expr: jni_error_type_expr(error),
                 name: error.name.clone(),
+                method_inserts: jni_error_method_inserts(error),
                 field_arms: error
                     .variants
                     .iter()
@@ -161,16 +178,30 @@ fn is_wider_than_long(ty: &TypeRef) -> bool {
     }
 }
 
-/// Whether `ty` holds a map whose keys can exceed a Kotlin `Long`. JSON keys are strings, so they
-/// are clamped only where they stand for numbers.
-fn has_wide_map_key(ty: &TypeRef) -> bool {
-    match ty {
-        TypeRef::Optional(inner) | TypeRef::Vec(inner) => has_wide_map_key(inner),
-        TypeRef::Map(key, value) => {
-            matches!(**key, TypeRef::Primitive(PrimitiveType::U64 | PrimitiveType::Usize)) || has_wide_map_key(value)
-        }
-        _ => false,
-    }
+/// The statement per extra method that writes its value under `@<name>`, which no field is named.
+fn jni_error_method_inserts(error: &crate::core::ir::ErrorDef) -> Vec<String> {
+    use crate::codegen::error_gen::LastErrorFieldKind;
+
+    crate::codegen::error_gen::jni_extra_error_methods(error)
+        .into_iter()
+        .map(|(method, kind)| {
+            let call = format!("e.{}()", crate::core::keywords::rust_raw_ident(&method.name));
+            let millis = "u64::try_from(d.as_millis()).unwrap_or(u64::MAX).min(i64::MAX as u64)";
+            let value = match kind {
+                LastErrorFieldKind::Scalar(PrimitiveType::U64) => format!("{call}.min(i64::MAX as u64)"),
+                LastErrorFieldKind::Scalar(_) => call,
+                LastErrorFieldKind::Text => format!("{call}.to_string()"),
+                LastErrorFieldKind::DurationMillis if matches!(method.return_type, TypeRef::Optional(_)) => {
+                    format!("{call}.map(|d| {millis})")
+                }
+                LastErrorFieldKind::DurationMillis => format!("{{ let d = {call}; {millis} }}"),
+            };
+            format!(
+                "fields.insert(\"@{}\".to_string(), serde_json::Value::from({value}));",
+                method.name
+            )
+        })
+        .collect()
 }
 
 /// The `match` arm that writes the fields of `variant` the Kotlin error class takes, or `None`
@@ -238,14 +269,18 @@ fn jni_error_field_arm(
                 };
                 // A Kotlin `Long` stops at `i64::MAX`, and a larger number would lose the typed
                 // class. ~keep
-                let (binding, clamp) = if is_wider_than_long(&field.ty) {
-                    let keys = has_wide_map_key(&field.ty);
-                    ("mut value", format!("jni_clamp_to_long(&mut value, {keys}); "))
+                let to_value = if is_wider_than_long(&field.ty) {
+                    "jni_long_value"
                 } else {
-                    ("value", String::new())
+                    "serde_json::to_value"
+                };
+                let borrow = if is_wider_than_long(&field.ty) && !value.starts_with('&') {
+                    "&"
+                } else {
+                    ""
                 };
                 format!(
-                    "if let Ok({binding}) = serde_json::to_value({value}) {{ {clamp}fields.insert({key:?}.to_string(), value); }}"
+                    "if let Ok(value) = {to_value}({borrow}{value}) {{ fields.insert({key:?}.to_string(), value); }}"
                 )
             }
         });
@@ -272,15 +307,11 @@ fn emit_runtime_helpers(out: &mut String, api: &ApiSurface, config: &ResolvedCra
     } else {
         std::collections::BTreeSet::new()
     };
-    let clamps_wide_values = errors
-        .iter()
-        .flat_map(|error| &error.field_arms)
-        .flat_map(|arm| &arm.inserts)
-        .any(|insert| insert.contains("jni_clamp_to_long("));
+    let long_value = writes_long_values(&errors).then_some(include_str!("../templates/long_value.rs"));
     out.push_str(&template_env::render(
         "runtime_helpers.rs.jinja",
         crate::alef_context! {
-            clamps_wide_values => clamps_wide_values,
+            long_value => long_value,
             errors => errors,
             preserve_exceptions => preserve_exceptions,
             source_error_paths => source_error_paths,

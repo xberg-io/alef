@@ -622,9 +622,19 @@ pub(super) fn render_method(
         out.push('\n');
     }
 
+    // A Swift client method also throws when only its returned value can fail to decode, which
+    // the renderers read from the error type.
+    let mut declared = std::borrow::Cow::Borrowed(method);
+    if lang == Language::Swift
+        && method.error_type.is_none()
+        && crate::backends::swift::gen_bindings::client_method_throws(api, config, type_name_str, method) == Some(true)
+    {
+        declared.to_mut().error_type = Some("Error".to_string());
+    }
+
     let lang_code = lang_code_fence(lang);
     let sig = render_method_signature_with_override(
-        method,
+        &declared,
         type_name_str,
         lang,
         ffi_prefix,
@@ -640,7 +650,7 @@ pub(super) fn render_method(
     out.push('\n');
 
     out.push_str(&render_method_example_with_override(
-        method,
+        &declared,
         type_name_str,
         lang,
         ffi_prefix,
@@ -684,6 +694,57 @@ mod tests {
     use super::*;
     use crate::core::config::AdapterParam;
     use crate::docs::test_helpers::{TEST_CRATE_NAME, TEST_PREFIX, make_method, make_param};
+
+    #[test]
+    fn a_swift_client_method_that_only_decodes_its_return_is_documented_as_throwing() {
+        let mut config = ResolvedCrateConfig::default();
+        config.swift = Some(crate::core::config::SwiftConfig {
+            client_constructor_body: [("Client".to_string(), String::new())].into_iter().collect(),
+            ..Default::default()
+        });
+        let api = ApiSurface {
+            types: vec![crate::core::ir::TypeDef {
+                name: "Client".to_string(),
+                is_opaque: true,
+                ..Default::default()
+            }],
+            enums: vec![crate::core::ir::EnumDef {
+                name: "Mode".to_string(),
+                has_serde: true,
+                variants: vec![crate::core::ir::EnumVariant {
+                    name: "Fast".to_string(),
+                    ..Default::default()
+                }],
+                ..Default::default()
+            }],
+            ..Default::default()
+        };
+        for return_type in [
+            TypeRef::Named("Mode".to_string()),
+            TypeRef::Map(Box::new(TypeRef::String), Box::new(TypeRef::String)),
+        ] {
+            let method = make_method("mode", vec![], return_type, false, false, None);
+            let page = |owner| {
+                render_method(
+                    &method,
+                    owner,
+                    Language::Swift,
+                    &config,
+                    TEST_PREFIX,
+                    TEST_CRATE_NAME,
+                    &api,
+                )
+            };
+            let doc = page("Client");
+            assert!(doc.contains("func mode() throws -> "), "{doc}");
+            assert!(doc.contains("let result = try "), "{doc}");
+            // A type without a generated client class calls the bridge, which does not decode a map.
+            if matches!(method.return_type, TypeRef::Map(..)) {
+                let doc = page("Other");
+                assert!(doc.contains("func mode() -> "), "{doc}");
+            }
+        }
+    }
 
     #[test]
     fn swift_trait_bridge_callbacks_are_synchronous_but_ordinary_methods_stay_async() {

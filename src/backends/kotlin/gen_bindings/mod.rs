@@ -135,7 +135,9 @@ pub fn enum_uses_declarative_polymorphism_pub(en: &EnumDef) -> bool {
     object_wrapper::enum_uses_declarative_polymorphism(en)
 }
 
-pub(crate) use object_wrapper::{NativeThrow, emit_error_class, emit_error_factory, error_factory_name};
+pub(crate) use object_wrapper::{
+    NativeThrow, emit_error_class, emit_error_factory, error_factory_name, interpolate_error_message_template,
+};
 
 pub fn emit_error_type_pub(error: &ErrorDef, out: &mut String, imports: &mut BTreeSet<String>) {
     object_wrapper::emit_error_type_with_imports(error, out, imports)
@@ -909,17 +911,14 @@ fn generate_jni(api: &ApiSurface, config: &ResolvedCrateConfig) -> anyhow::Resul
     let has_client = client_file.is_some();
     files.extend(client_file);
     let package = jni_emitter::jni_kotlin_package(config);
-    let exception_class = format!("{}Exception", bridge_class_name(&config.name));
-    files.push(GeneratedFile {
-        path: jni_emitter::jni_output_path(config, &format!("{exception_class}.kt")),
-        content: crate::backends::kotlin_android::gen_bindings::bridge_exception_source(
-            &package,
-            &exception_class,
-            Vec::new(),
-            None,
-        ),
-        generated_header: true,
-    });
+    let errors = crate::backends::kotlin_android::gen_bindings::error_sources(&exported, config, &package);
+    for (filename, content) in errors {
+        files.push(GeneratedFile {
+            path: jni_emitter::jni_output_path(config, &filename),
+            content,
+            generated_header: true,
+        });
+    }
     let excluded = exported.excluded_type_paths.keys().cloned().collect();
     let mut emitted_dispatcher = false;
     for bridge_cfg in config.trait_bridges_for(Language::Kotlin) {
@@ -942,7 +941,8 @@ fn generate_jni(api: &ApiSurface, config: &ResolvedCrateConfig) -> anyhow::Resul
             emitted_dispatcher = true;
         }
     }
-    if emitted_dispatcher {
+    let errors_decode = crate::backends::kotlin_android::gen_bindings::errors_carry_fields(&exported);
+    if emitted_dispatcher || errors_decode {
         let mapper_object = format!("{}Json", bridge_class_name(&config.name));
         files.push(GeneratedFile {
             path: jni_emitter::jni_output_path(config, &format!("{mapper_object}.kt")),
@@ -953,8 +953,9 @@ fn generate_jni(api: &ApiSurface, config: &ResolvedCrateConfig) -> anyhow::Resul
             generated_header: true,
         });
     }
-    // The client's methods and the `I<Trait>` signatures name the binding's data classes and enums.
-    if has_client || emitted_dispatcher {
+    // The client's methods, the `I<Trait>` signatures and the error fields name the binding's data
+    // classes and enums.
+    if has_client || emitted_dispatcher || errors_decode {
         for (filename, content) in
             crate::backends::kotlin_android::gen_bindings::data_type_sources(&exported, config, &package, &excluded)
         {

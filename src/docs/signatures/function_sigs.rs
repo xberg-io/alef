@@ -437,17 +437,12 @@ pub(crate) fn render_swift_fn_sig(func: &FunctionDef, ffi_prefix: &str, api: &cr
             }
         })
         .collect();
-    let effects = crate::backends::swift::gen_bindings::effects_clause(
+    let effects = crate::backends::swift::gen_bindings::declared_effects(
         &func.params,
         &func.return_type,
-        crate::backends::swift::gen_bindings::bridge_call_can_fail(
-            &func.params,
-            func.error_type.as_ref(),
-            func.is_async,
-            api,
-        ),
+        func.error_type.as_ref(),
         func.is_async,
-        &crate::backends::swift::gen_bindings::throwing_dto_names(api),
+        api,
     );
     let ret_part = if ret == "Void" {
         String::new()

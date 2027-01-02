@@ -198,28 +198,15 @@ pub fn emit(api: &ApiSurface, config: &ResolvedCrateConfig, kotlin_source_dir: &
 
     let effective_excluded_types = effective_excluded_type_names(config);
 
-    let bridge_class = bridge_class_name(&config.name);
-
     let mut bridge_file = emit_jni_bridge_object(api, config);
     bridge_file.path = kotlin_source_dir.join(bridge_file.path.file_name().expect("bridge file must have a filename"));
     files.push(bridge_file);
 
-    let exception_class = format!("{bridge_class}Exception");
-    let serde_types = crate::codegen::error_gen::serde_type_names(api);
-    let native_throw = NativeThrow {
-        exception_class: &exception_class,
-        serde_types: &serde_types,
-    };
-    let mapper_object = format!("{bridge_class}Json");
-    let factories: Vec<minijinja::Value> = api
-        .errors
-        .iter()
-        .map(|error| crate::alef_context! { name => &error.name, function => error_factory_name(error) })
-        .collect();
-    let mapper = module_facade::errors_carry_fields(api).then_some(mapper_object.as_str());
+    let mut errors = error_sources(api, config, &package);
+    let (exception_name, exception_content) = errors.remove(0);
     files.push(GeneratedFile {
-        path: kotlin_source_dir.join(format!("{exception_class}.kt")),
-        content: bridge_exception_source(&package, &exception_class, factories, mapper),
+        path: kotlin_source_dir.join(exception_name),
+        content: exception_content,
         generated_header: false,
     });
 
@@ -236,17 +223,9 @@ pub fn emit(api: &ApiSurface, config: &ResolvedCrateConfig, kotlin_source_dir: &
         });
     }
 
-    for error in &api.errors {
-        let mut imports: BTreeSet<String> = BTreeSet::new();
-        let mut body = String::new();
-        emit_error_class(error, Some(&native_throw), &mut body, &mut imports);
-        if body.trim().is_empty() {
-            continue;
-        }
-        emit_error_factory(error, &native_throw, &mapper_object, &mut body);
-        let content = assemble_kt_content(&package, &imports, &body);
+    for (filename, content) in errors {
         files.push(GeneratedFile {
-            path: kotlin_source_dir.join(format!("{}.kt", error.name)),
+            path: kotlin_source_dir.join(filename),
             content,
             generated_header: false,
         });
@@ -263,6 +242,59 @@ pub fn emit(api: &ApiSurface, config: &ResolvedCrateConfig, kotlin_source_dir: &
     }
 
     files
+}
+
+/// The bridge exception, then one file per error class with the factory the native layer calls.
+pub(crate) fn error_sources(api: &ApiSurface, config: &ResolvedCrateConfig, package: &str) -> Vec<(String, String)> {
+    let bridge_class = bridge_class_name(&config.name);
+    let exception_class = format!("{bridge_class}Exception");
+    let serde_types = crate::codegen::error_gen::serde_type_names(api);
+    let native_throw = NativeThrow {
+        exception_class: &exception_class,
+        serde_types: &serde_types,
+    };
+    let mapper_object = format!("{bridge_class}Json");
+    let factories: Vec<minijinja::Value> = api
+        .errors
+        .iter()
+        .map(|error| crate::alef_context! { name => &error.name, function => error_factory_name(error) })
+        .collect();
+    let mapper = errors_carry_fields(api).then_some(mapper_object.as_str());
+    let mut files = vec![(
+        format!("{exception_class}.kt"),
+        bridge_exception_source(package, &exception_class, factories, mapper),
+    )];
+    for error in &api.errors {
+        let mut imports: BTreeSet<String> = BTreeSet::new();
+        let mut body = String::new();
+        emit_error_class(error, Some(&native_throw), &mut body, &mut imports);
+        if body.trim().is_empty() {
+            continue;
+        }
+        emit_error_factory(error, &native_throw, &mapper_object, &mut body);
+        files.push((
+            format!("{}.kt", error.name),
+            assemble_kt_content(package, &imports, &body),
+        ));
+    }
+    files
+}
+
+/// Whether the native layer passes values of some error, variant fields or method results, as JSON.
+pub(crate) fn errors_carry_fields(api: &ApiSurface) -> bool {
+    let serde_types = crate::codegen::error_gen::serde_type_names(api);
+    let has_method_values = api
+        .errors
+        .iter()
+        .any(|error| !crate::codegen::error_gen::jni_extra_error_methods(error).is_empty());
+    has_method_values
+        || api.errors.iter().flat_map(|error| &error.variants).any(|variant| {
+            !variant.is_unit
+                && variant
+                    .fields
+                    .iter()
+                    .any(|field| crate::codegen::error_gen::carried_error_field(variant, field, &serde_types).is_some())
+        })
 }
 
 /// The exception the bridge's `@Throws` annotations name and the JNI shims construct.

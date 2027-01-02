@@ -1,7 +1,7 @@
 use super::{swift_type_based_default, swift_typed_default_literal};
 use crate::backends::swift::gen_bindings::enums::swift_variant_case;
 use crate::backends::swift::gen_bindings::zero_arg_default::zero_arg_named_default;
-use crate::core::ir::{DefaultValue, FieldDef, TypeRef};
+use crate::core::ir::{DefaultValue, FieldDef, TypeDef, TypeRef};
 use std::collections::{HashMap, HashSet};
 
 /// What an absent enum-typed key decodes to.
@@ -23,13 +23,28 @@ impl EnumDefaults<'_> {
         if field.has_bare_serde_default() {
             return self.own_cases.get(name).cloned();
         }
+        // A `serde(default = "path")` value, or the owner's under a container-level default. ~keep
         match &field.typed_default {
-            Some(DefaultValue::EnumVariant(variant)) if self.serde_container_default && field.default.is_none() => {
+            Some(DefaultValue::EnumVariant(variant)) if self.serde_container_default || field.default.is_some() => {
                 Some(swift_variant_case(variant))
             }
             _ => None,
         }
     }
+}
+
+/// What serde gives `field` when its key is absent. This is not always what the owner's `Default`
+/// holds, which is what [`FieldDef::typed_default`] records.
+pub(super) fn omitted_value(owner: &TypeDef, field: &FieldDef) -> Option<DefaultValue> {
+    let policy = &owner.serde_deserialization;
+    if field.has_bare_serde_default() {
+        if !policy.nonzero_newtype_fields.contains(&field.name) {
+            return Some(DefaultValue::Empty);
+        }
+    } else if let Some(value) = policy.path_default_values.get(&field.name) {
+        return Some(value.clone());
+    }
+    field.typed_default.clone()
 }
 
 pub(super) fn non_optional_fallback(
@@ -70,5 +85,6 @@ pub(super) fn non_optional_fallback(
         }
         zero_arg_named_default(&default, &field.ty, swift_type, zero_arg_constructible_names)
             .or_else(|| swift_type_based_default(&field.ty))
+            .or_else(|| (field.has_bare_serde_default() && field.ty == TypeRef::Json).then(|| ".null".to_string()))
     })
 }

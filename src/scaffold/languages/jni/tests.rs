@@ -900,3 +900,52 @@ namespace = "dev.demo"
     );
     assert!(dependencies.contains_key("demo"), "{cargo_toml}");
 }
+
+/// The shims serialize a wide error field through `serde` itself, not only `serde_json`.
+#[test]
+fn scaffold_jni_cargo_toml_declares_serde_for_wide_error_fields() {
+    let config = resolved_one(
+        r#"
+[workspace]
+languages = ["kotlin_android", "jni"]
+
+[[crates]]
+name = "demo"
+sources = ["src/lib.rs"]
+
+[crates.kotlin_android]
+package = "dev.sample_crate"
+namespace = "dev.sample_crate"
+"#,
+    );
+    let api_with = |ty| ApiSurface {
+        errors: vec![crate::core::ir::ErrorDef {
+            name: "DemoError".to_string(),
+            variants: vec![crate::core::ir::ErrorVariant {
+                name: "TooLarge".to_string(),
+                fields: vec![crate::core::ir::FieldDef {
+                    name: "limit".to_string(),
+                    ty,
+                    ..Default::default()
+                }],
+                ..Default::default()
+            }],
+            exception_base: None,
+            rust_path: "demo::DemoError".to_string(),
+            original_rust_path: String::new(),
+            doc: String::new(),
+            methods: Vec::new(),
+            binding_excluded: false,
+            binding_exclusion_reason: None,
+            version: Default::default(),
+        }],
+        ..Default::default()
+    };
+    let manifest = |api| scaffold_jni(&api, &config).unwrap()[0].content.clone();
+    let wide = manifest(api_with(crate::core::ir::TypeRef::Primitive(
+        crate::core::ir::PrimitiveType::U64,
+    )));
+    assert!(wide.contains("\nserde = \"1\"\n"), "{wide}");
+    let narrow = manifest(api_with(crate::core::ir::TypeRef::String));
+    assert!(!narrow.contains("\nserde = "), "{narrow}");
+}

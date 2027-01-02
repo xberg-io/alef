@@ -12,12 +12,12 @@ use crate::backends::kotlin::gen_bindings::shared::{kotlin_field_name, to_lower_
 /// A placeholder names a field by index (`{0}`) or by name (`{provider}`, `{provider:?}`). A
 /// sensitive field renders `<redacted>`. A `binding_excluded` field is not declared on the variant
 /// class, so it renders `<unavailable>`, whether or not it is also sensitive. A placeholder that
-/// names no field stays as written.
-fn interpolate_error_message_template(template: &str, fields: &[FieldDef], names: &[String]) -> String {
+/// names no field stays as written. The text around the placeholders is escaped for the literal.
+pub(crate) fn interpolate_error_message_template(template: &str, fields: &[FieldDef], names: &[String]) -> String {
     let mut out = String::with_capacity(template.len());
     let mut remaining = template;
     while let Some(brace) = remaining.find(['{', '}']) {
-        out.push_str(&remaining[..brace]);
+        push_literal(&mut out, &remaining[..brace]);
         let open = &remaining[brace..];
         if open.starts_with("{{") || open.starts_with("}}") {
             out.push_str(&open[..1]);
@@ -54,8 +54,23 @@ fn interpolate_error_message_template(template: &str, fields: &[FieldDef], names
         }
         remaining = rest;
     }
-    out.push_str(remaining);
+    push_literal(&mut out, remaining);
     out
+}
+
+/// Appends `text` to the body of a Kotlin string literal, where `$` would start a template.
+fn push_literal(out: &mut String, text: &str) {
+    for character in text.chars() {
+        match character {
+            '\\' => out.push_str("\\\\"),
+            '"' => out.push_str("\\\""),
+            '$' => out.push_str("\\$"),
+            '\n' => out.push_str("\\n"),
+            '\r' => out.push_str("\\r"),
+            '\t' => out.push_str("\\t"),
+            other => out.push(other),
+        }
+    }
 }
 
 /// The Kotlin Android bridge exception the error classes extend, so that the native layer can
@@ -70,10 +85,19 @@ pub(crate) fn emit_error_type_with_imports(error: &ErrorDef, out: &mut String, i
     emit_error_class(error, None, out, imports);
 }
 
+/// A method value the native layer passes beside the variant fields.
+struct ExtraValue {
+    method: String,
+    /// Whether the JSON holds whole milliseconds.
+    millis: bool,
+}
+
 /// One `open val` of the sealed class, reading an introspection method's value.
 struct Property {
     name: String,
     ty: String,
+    /// The Rust method the factory sets the property from, when the constructor does not take it.
+    field: Option<ExtraValue>,
     /// The expression that reads the value the native layer carried, when it carries one.
     getter: Option<String>,
 }
@@ -89,18 +113,35 @@ pub(crate) fn emit_error_class(
         .iter()
         .filter(|m| !m.sanitized)
         .map(|m| {
-            let ty = kotlin_type_with_string_imports(&m.return_type, false, imports);
+            let carried = native.and_then(|_| carried_value(error, &m.name));
+            // A value read from the native layer has to hold what the Rust type holds. ~keep
+            let declared = match &carried {
+                Some(_) => widen_unsigned(&m.return_type),
+                None => m.return_type.clone(),
+            };
+            let ty = kotlin_type_with_string_imports(&declared, false, imports);
             let mut name = to_lower_camel(&m.name);
             let mut getter = None;
             if native.is_some() {
-                getter = native_getter(m, &ty, imports);
+                if carried.is_none() {
+                    getter = native_getter(m, &ty, imports);
+                }
                 if getter.is_none() && base_member_type(&name).is_some() {
                     name.push_str("Value");
                 }
             }
-            Property { name, ty, getter }
+            Property {
+                name,
+                ty,
+                getter,
+                field: carried,
+            }
         })
         .collect();
+    if native.is_some() {
+        // The factory's statements live in this file.
+        carried_assignments(error, imports);
+    }
     emit_kdoc_for_item(out, &error.doc, &error.version, "");
     out.push_str(&crate::backends::kotlin::template_env::render(
         "error_sealed_class_header.jinja",
@@ -114,11 +155,16 @@ pub(crate) fn emit_error_class(
         emit_error_variant(error, variant, native, &properties, out, imports);
     }
     for property in properties {
-        let default = kotlin_zero_value(&property.ty);
+        // The general zero of a `Duration` is `null`, which the non-null type rejects. ~keep
+        let default = match property.ty.as_str() {
+            "Duration" => "Duration.ZERO".to_string(),
+            ty => kotlin_zero_value(ty).to_string(),
+        };
         out.push_str(&crate::backends::kotlin::template_env::render(
             "error_open_property.jinja",
             crate::alef_context! {
                 is_override => base_member_type(&property.name).is_some() && native.is_some(),
+                assigned => property.field.is_some(),
                 prop_name => property.name,
                 ty => property.ty,
                 initializer => property.getter.map_or_else(
@@ -129,6 +175,50 @@ pub(crate) fn emit_error_class(
         ));
     }
     out.push_str("}\n");
+}
+
+/// How the method `name` of `error` crosses beside the variant fields, if it does.
+fn carried_value(error: &ErrorDef, name: &str) -> Option<ExtraValue> {
+    crate::codegen::error_gen::jni_extra_error_methods(error)
+        .into_iter()
+        .find(|(method, _)| method.name == name)
+        .map(|(method, kind)| ExtraValue {
+            method: method.name.clone(),
+            millis: kind == crate::codegen::error_gen::LastErrorFieldKind::DurationMillis,
+        })
+}
+
+/// The statements the factory runs on a built variant to set the values of its extra methods.
+fn carried_assignments(error: &ErrorDef, imports: &mut BTreeSet<String>) -> Vec<String> {
+    crate::codegen::error_gen::jni_extra_error_methods(error)
+        .into_iter()
+        .filter_map(|(method, _)| carried_value(error, &method.name))
+        .map(|value| {
+            let mut name = to_lower_camel(&value.method);
+            if base_member_type(&name).is_some() {
+                name.push_str("Value");
+            }
+            let read = format!("nativeErrorField(values, \"@{}\")", value.method);
+            if !value.millis {
+                return format!("it.{name} = {read}");
+            }
+            imports.insert("import kotlin.time.DurationUnit".to_string());
+            imports.insert("import kotlin.time.toDuration".to_string());
+            let delay = format!(
+                "nativeErrorField<Long?>(values, \"@{}\")?.toDuration(DurationUnit.MILLISECONDS)",
+                value.method
+            );
+            let optional = error
+                .methods
+                .iter()
+                .any(|method| method.name == value.method && matches!(method.return_type, TypeRef::Optional(_)));
+            if optional {
+                format!("it.{name} = {delay}")
+            } else {
+                format!("it.{name} = {delay} ?: Duration.ZERO")
+            }
+        })
+        .collect()
 }
 
 /// The type, without `?`, of a member the bridge exception already has.
@@ -243,8 +333,8 @@ fn variant_properties(
                 }
             } else if native.is_some() {
                 // A value a Rust method supplies is the method's, never a same-named field's. ~keep
-                let supplied =
-                    accessor.is_some_and(|property| property.getter.is_some()) || supplies_member(error, &name);
+                let supplied = accessor.is_some_and(|property| property.getter.is_some() || property.field.is_some())
+                    || supplies_member(error, &name);
                 let member = base_member_type(&name);
                 if !supplied && accessor.is_none() {
                     let widened = match (member, ty.trim_end_matches('?')) {
@@ -262,6 +352,11 @@ fn variant_properties(
                     name.push_str("Value");
                     is_override = false;
                 }
+            }
+            // A field would hide `Throwable.cause`. A thrown class settles its names above. ~keep
+            if native.is_none() && name == "cause" {
+                name.push_str("Value");
+                is_override = false;
             }
             Some(VariantProperty { name, ty, is_override })
         })
@@ -364,7 +459,9 @@ fn emit_payloadless_variant(error: &ErrorDef, variant: &ErrorVariant, message: &
 ///
 /// `mapper` is the shared Jackson mapper object that decodes them.
 pub(crate) fn emit_error_factory(error: &ErrorDef, native: &NativeThrow<'_>, mapper: &str, out: &mut String) {
-    let mut reads_fields = false;
+    // The class declaration already imports what these statements name. ~keep
+    let assignments = carried_assignments(error, &mut BTreeSet::new());
+    let mut reads_fields = !assignments.is_empty();
     let arms: Vec<minijinja::Value> = error
         .variants
         .iter()
@@ -392,6 +489,7 @@ pub(crate) fn emit_error_factory(error: &ErrorDef, native: &NativeThrow<'_>, map
             name => &error.name,
             mapper => reads_fields.then_some(mapper),
             arms => arms,
+            assignments => assignments,
         },
     ));
 }
