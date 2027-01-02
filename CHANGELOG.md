@@ -64,6 +64,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Elixir e2e tests and snippets render the object form of a tagged unit enum as an atom (#1613).
 - The Swift package compiles again when error cases carry introspection values: those values have defaults, so the
   `validation` error Swift raises for an unknown enum raw value needs only its message and source (#1612).
+- Swift e2e tests compile again where `contains` reads a string list that the binding exposes as `[String]`: the
+  element helper `alefString` takes a `String` or a `RustStringRef` (#1615).
+- Swift decoders accept JSON that omits a `#[serde(default)]` enum field and use the Rust default variant, also under a
+  container-level `#[serde(default)]` (#1616).
+- Swift e2e tests run a registry-clearing case in a child XCTest process of its own, so the other cases keep the
+  built-in registrations (#1617).
 - PHP e2e tests and snippets render an empty object inside a `from_json` document as `(object) []`, not `[]`, which
   `from_json` rejects for a struct field (#1611).
 - PHP: the `from_json` key renaming of a tagged enum with one variant to rename no longer trips
