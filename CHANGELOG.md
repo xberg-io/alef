@@ -13,6 +13,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `[[workspace.poly.file-safety-jobs]]` scopes poly's `file_safety` checks in the generated `poly.toml`, so a file can
   be exempt from one check and keep the others (#1514).
 - `[crates.test.<lang>] coverage_min` sets a line-coverage target per language for `alef coverage` (#1297).
+- `alef test --e2e --coverage` instruments Kotlin, Kotlin Android, Dart, Swift and Elixir. Kotlin uses JaCoCo and keeps
+  the configured command (`mvn` must be available); the other three replace it with `dart test --coverage-path`,
+  `swift test --enable-code-coverage` with `llvm-cov`, and `mix test` under Erlang's `cover`. Elixir modules that load
+  a NIF are not counted (#1297).
 - Rust, C# and Go e2e suites run a fixture's `setup` calls, and the new `cleanup` call of each `setup` entry also
   when a call or an assertion fails. Other targets leave such a fixture out with a reason; Ruby keeps running `setup`
   without `cleanup` (#1554).

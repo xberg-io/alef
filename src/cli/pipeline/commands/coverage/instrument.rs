@@ -12,8 +12,14 @@ use crate::core::template_versions::maven;
 
 /// Raw output of the .NET data collector, one directory per run.
 pub(super) const CSHARP_RESULTS: &str = "csharp-results";
-/// The XML report JaCoCo writes, converted to `java.lcov` when the reports are collected.
-pub(super) const JACOCO_REPORT: &str = "java.jacoco.xml";
+/// The languages measured by JaCoCo, whose XML reports are converted to `<language>.lcov` when the
+/// reports are collected.
+pub(super) const JACOCO_LANGUAGES: [Language; 3] = [Language::Java, Language::Kotlin, Language::KotlinAndroid];
+
+/// The XML report JaCoCo writes for `lang`.
+pub(super) fn jacoco_report(lang: Language) -> String {
+    format!("{lang}.jacoco.xml")
+}
 
 const RUBY_SCRIPT: &str = "ruby-coverage";
 const RUBY_SCRIPT_SOURCE: &str = r##"# frozen_string_literal: true
@@ -91,10 +97,7 @@ pub fn instrumentation(
     base_dir: &Path,
     lang: Language,
 ) -> anyhow::Result<Option<Instrumentation>> {
-    if !matches!(
-        lang,
-        Language::Python | Language::Ruby | Language::Csharp | Language::Java
-    ) {
+    if !matches!(lang, Language::Python | Language::Ruby | Language::Csharp) && !JACOCO_LANGUAGES.contains(&lang) {
         return Ok(None);
     }
     let base_dir = base_dir
@@ -108,7 +111,8 @@ pub fn instrumentation(
         Language::Python => python(config, &reports),
         Language::Ruby => ruby(config, &base_dir, &reports)?,
         Language::Csharp => csharp(&reports)?,
-        _ => java(config, &base_dir, &reports),
+        Language::Java => java(config, &base_dir, &reports),
+        _ => kotlin(config, &base_dir, &reports, lang)?,
     };
     Ok(Some(prepared))
 }
@@ -162,8 +166,9 @@ fn csharp(reports: &Path) -> anyhow::Result<Instrumentation> {
 }
 
 /// The JaCoCo agent in every JVM the suite starts, then its report over the binding's classes.
-fn java(config: &ResolvedCrateConfig, base_dir: &Path, reports: &Path) -> Instrumentation {
-    let tools: PathBuf = reports.join("jacoco");
+fn jacoco(reports: &Path, lang: Language, package: &str, classes: &Classes) -> Instrumentation {
+    // One directory per language: suites run in parallel and each copies the jars.
+    let tools: PathBuf = reports.join("jacoco").join(lang.to_string());
     let copy = |artifact: &str, classifier: &str| {
         format!(
             "mvn -B -q org.apache.maven.plugins:maven-dependency-plugin:{}:copy \
@@ -173,25 +178,97 @@ fn java(config: &ResolvedCrateConfig, base_dir: &Path, reports: &Path) -> Instru
             quote_word(&text(&tools)),
         )
     };
-    let data = reports.join("java.exec");
+    let data = reports.join(format!("{lang}.exec"));
     let agent = format!(
-        "\"-javaagent:{}=destfile={},includes={}.*\"",
+        "\"-javaagent:{}=destfile={},includes={package}.*\"",
         text(&tools.join("org.jacoco.agent-runtime.jar")),
         text(&data),
-        config.java_package(),
     );
-    let classes = base_dir.join(config.package_dir(Language::Java)).join("target/classes");
     Instrumentation {
         env: vec![("JAVA_TOOL_OPTIONS", appended("JAVA_TOOL_OPTIONS", agent, " "))],
         before: vec![copy("org.jacoco.agent", "runtime"), copy("org.jacoco.cli", "nodeps")],
-        after: vec![format!(
-            "java -jar {} report {} --classfiles {} --xml {}",
-            quote_word(&text(&tools.join("org.jacoco.cli-nodeps.jar"))),
-            quote_word(&text(&data)),
-            quote_word(&text(&classes)),
-            quote_word(&text(&reports.join(JACOCO_REPORT))),
-        )],
+        after: vec![{
+            let (find, classfiles) = classes.arguments();
+            format!(
+                "{find}java -jar {} report {} {classfiles} --xml {}",
+                quote_word(&text(&tools.join("org.jacoco.cli-nodeps.jar"))),
+                quote_word(&text(&data)),
+                quote_word(&text(&reports.join(jacoco_report(lang)))),
+            )
+        }],
     }
+}
+
+/// Where the compiled binding classes of a suite are.
+enum Classes {
+    /// One directory, of classes or jars.
+    At(PathBuf),
+    /// The unit-test classes under a Gradle build directory, which the Android plugin spreads over
+    /// directories named after its tasks and versions.
+    AndroidUnitTests(PathBuf),
+}
+
+/// Relative to an Android build directory: Kotlin with the built-in compiler (AGP 9) and with the
+/// Kotlin plugin (AGP 8), and Java.
+const ANDROID_CLASS_DIRS: [&str; 3] = [
+    "intermediates/built_in_kotlinc/debugUnitTest/*/classes",
+    "tmp/kotlin-classes/debugUnitTest",
+    "intermediates/javac/debugUnitTest/*/classes",
+];
+
+impl Classes {
+    /// A shell statement to run first, and the `--classfiles` arguments of the report.
+    fn arguments(&self) -> (String, String) {
+        match self {
+            Self::At(dir) => (String::new(), format!("--classfiles {}", quote_word(&text(dir)))),
+            Self::AndroidUnitTests(build) => {
+                let build = quote_word(&text(build));
+                let dirs: Vec<String> = ANDROID_CLASS_DIRS.iter().map(|dir| format!("{build}/{dir}")).collect();
+                let find = format!(
+                    "set --; for dir in {}; do if [ -d \"$dir\" ]; then set -- \"$@\" --classfiles \"$dir\"; fi; done; ",
+                    dirs.join(" ")
+                );
+                (find, "\"$@\"".to_string())
+            }
+        }
+    }
+}
+
+fn java(config: &ResolvedCrateConfig, base_dir: &Path, reports: &Path) -> Instrumentation {
+    let classes = base_dir.join(config.package_dir(Language::Java)).join("target/classes");
+    jacoco(reports, Language::Java, &config.java_package(), &Classes::At(classes))
+}
+
+/// The Kotlin suites run under Gradle. The Kotlin (JVM) project tests the binding jar; the Android
+/// one compiles the binding sources into its own unit-test classes.
+fn kotlin(
+    config: &ResolvedCrateConfig,
+    base_dir: &Path,
+    reports: &Path,
+    lang: Language,
+) -> anyhow::Result<Instrumentation> {
+    let output = config.e2e.as_ref().map_or("e2e", |e2e| e2e.effective_output());
+    let build = base_dir.join(output).join(lang.to_string()).join("build");
+    // Gradle skips an up-to-date or cached test task, and then no JVM writes coverage data.
+    let results = build.join("test-results");
+    match std::fs::remove_dir_all(&results) {
+        Ok(()) => {}
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+        Err(error) => return Err(error).with_context(|| format!("failed to remove {}", results.display())),
+    }
+    let (package, classes) = if lang == Language::KotlinAndroid {
+        let package = crate::backends::kotlin_android::naming::kotlin_package(config);
+        (package, Classes::AndroidUnitTests(build))
+    } else {
+        let jars = base_dir.join(config.package_dir(Language::Kotlin)).join("build/libs");
+        (config.kotlin_package(), Classes::At(jars))
+    };
+    let mut prepared = jacoco(reports, lang, &package, &classes);
+    prepared.env.push((
+        "GRADLE_OPTS",
+        appended("GRADLE_OPTS", "-Dorg.gradle.caching=false".to_string(), " "),
+    ));
+    Ok(prepared)
 }
 
 #[cfg(test)]

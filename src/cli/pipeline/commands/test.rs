@@ -75,7 +75,7 @@ fn e2e_commands(
 /// anything else takes the added value.
 fn joined_with(name: &str) -> Option<&'static str> {
     match name {
-        "PYTEST_ADDOPTS" | "RUBYOPT" | "JAVA_TOOL_OPTIONS" => Some(" "),
+        "PYTEST_ADDOPTS" | "RUBYOPT" | "JAVA_TOOL_OPTIONS" | "GRADLE_OPTS" => Some(" "),
         "RUBYLIB" if cfg!(windows) => Some(";"),
         "RUBYLIB" => Some(":"),
         _ => None,

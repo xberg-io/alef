@@ -12,8 +12,8 @@ fn attribute<'a>(tag: &'a str, name: &str) -> Option<&'a str> {
 }
 
 /// Turn a JaCoCo XML report into lcov, naming each source file with `source_path`, which receives
-/// the `<package path>/<file>` JaCoCo knows it by.
-pub(super) fn jacoco_to_lcov(report: &str, source_path: impl Fn(&str) -> String) -> anyhow::Result<String> {
+/// the `<package path>/<file>` JaCoCo knows it by. A file without a name there is left out.
+pub(super) fn jacoco_to_lcov(report: &str, source_path: impl Fn(&str) -> Option<String>) -> anyhow::Result<String> {
     let mut lcov = String::new();
     let mut package = "";
     let mut in_file = false;
@@ -22,12 +22,15 @@ pub(super) fn jacoco_to_lcov(report: &str, source_path: impl Fn(&str) -> String)
             package = attribute(tag, "name").context("JaCoCo `package` without a name")?;
         } else if tag.starts_with("sourcefile ") {
             let name = attribute(tag, "name").context("JaCoCo `sourcefile` without a name")?;
-            lcov.push_str(&format!("TN:\nSF:{}\n", source_path(&format!("{package}/{name}"))));
+            let Some(path) = source_path(&format!("{package}/{name}")) else {
+                continue;
+            };
+            lcov.push_str(&format!("TN:\nSF:{path}\n"));
             in_file = !tag.trim_end().ends_with("/>");
             if !in_file {
                 lcov.push_str("end_of_record\n");
             }
-        } else if tag.starts_with("/sourcefile>") {
+        } else if in_file && tag.starts_with("/sourcefile>") {
             lcov.push_str("end_of_record\n");
             in_file = false;
         } else if in_file && tag.starts_with("line ") {
@@ -40,6 +43,15 @@ pub(super) fn jacoco_to_lcov(report: &str, source_path: impl Fn(&str) -> String)
         }
     }
     Ok(lcov)
+}
+
+/// The records of an lcov report whose source lies under the repository directory `dir`.
+pub(super) fn under(report: &str, dir: &str) -> String {
+    let prefix = format!("SF:{dir}/");
+    report
+        .split_inclusive("end_of_record\n")
+        .filter(|record| record.lines().any(|line| line.starts_with(&prefix)))
+        .collect()
 }
 
 /// Rewrite the `SF:` paths of an lcov report to repository paths, keeping every other record.
@@ -89,9 +101,23 @@ mod tests {
             <sourcefile name=\"A.java\"><line nr=\"3\" mi=\"0\" ci=\"4\"/><line nr=\"5\" mi=\"2\" ci=\"0\"/>\
             <counter type=\"LINE\" missed=\"1\" covered=\"1\"/></sourcefile></package></report>";
 
-        let lcov = jacoco_to_lcov(report, |file| format!("src/{file}")).expect("converts");
+        let lcov = jacoco_to_lcov(report, |file| Some(format!("src/{file}"))).expect("converts");
 
         assert_eq!(lcov, "TN:\nSF:src/com/example/A.java\nDA:3,1\nDA:5,0\nend_of_record\n");
+    }
+
+    #[test]
+    fn records_outside_the_binding_package_are_dropped() {
+        let report = "TN:\nSF:e2e/dart/test/a.dart\nDA:1,1\nend_of_record\n\
+                      TN:\nSF:packages/dart/lib/a.dart\nDA:2,0\nend_of_record\n";
+
+        assert_eq!(
+            under(report, "packages/dart/lib"),
+            "TN:\nSF:packages/dart/lib/a.dart\nDA:2,0\nend_of_record\n"
+        );
+
+        let xml = "<package name=\"p\"><sourcefile name=\"Test.kt\"><line nr=\"1\" ci=\"1\"/></sourcefile></package>";
+        assert_eq!(jacoco_to_lcov(xml, |_| None).expect("converts"), "");
     }
 
     #[test]
