@@ -318,6 +318,7 @@ mod tests {
             body: Some(&body),
             content_type: None,
             response_var: "response",
+            keep_content_encoding: false,
         };
 
         let mut out = String::new();
@@ -351,6 +352,7 @@ mod tests {
             body: Some(&body),
             content_type: Some("multipart/form-data; boundary=alef-boundary"),
             response_var: "response",
+            keep_content_encoding: false,
         };
 
         let mut out = String::new();
@@ -382,6 +384,7 @@ mod tests {
             body: Some(&body),
             content_type: None,
             response_var: "response",
+            keep_content_encoding: false,
         };
 
         let mut out = String::new();
@@ -410,6 +413,7 @@ mod tests {
             body: None,
             content_type: None,
             response_var: "response",
+            keep_content_encoding: false,
         };
 
         let mut out = String::new();

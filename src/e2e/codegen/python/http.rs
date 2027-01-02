@@ -414,3 +414,7 @@ mod tests {
         );
     }
 }
+
+#[cfg(test)]
+#[path = "header_probe_tests.rs"]
+mod header_probe_tests;

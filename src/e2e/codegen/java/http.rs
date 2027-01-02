@@ -397,6 +397,7 @@ mod tests {
             body: None,
             content_type: None,
             response_var: "response",
+            keep_content_encoding: false,
         }
     }
 
@@ -444,6 +445,7 @@ mod tests {
             body: Some(&body),
             content_type: None,
             response_var: "response",
+            keep_content_encoding: false,
         };
 
         let mut out = String::new();
@@ -470,6 +472,7 @@ mod tests {
             body: Some(&body),
             content_type: Some("application/x-www-form-urlencoded"),
             response_var: "response",
+            keep_content_encoding: false,
         };
 
         let mut out = String::new();
@@ -500,6 +503,7 @@ mod tests {
             body: Some(&body),
             content_type: None,
             response_var: "response",
+            keep_content_encoding: false,
         };
 
         let mut out = String::new();

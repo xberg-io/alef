@@ -12,7 +12,10 @@ pub(super) fn render(out: &mut String, name: &str, expected: &str) {
     let (values, moved) = match name.to_ascii_lowercase().as_str() {
         "transfer-encoding" => ("resp.TransferEncoding".to_string(), true),
         "trailer" => {
-            let _ = writeln!(out, "\ttrailerNames := resp.Header.Values({escaped_name})");
+            let _ = writeln!(out, "\tvar trailerNames []string");
+            let _ = writeln!(out, "\tfor _, name := range resp.Header.Values({escaped_name}) {{");
+            let _ = writeln!(out, "\t\ttrailerNames = append(trailerNames, strings.ToLower(name))");
+            let _ = writeln!(out, "\t}}");
             let _ = writeln!(out, "\tfor name := range resp.Trailer {{");
             let _ = writeln!(out, "\t\ttrailerNames = append(trailerNames, strings.ToLower(name))");
             let _ = writeln!(out, "\t}}");

@@ -297,6 +297,7 @@ mod tests {
             body: None,
             content_type: None,
             response_var: "response",
+            keep_content_encoding: false,
         };
 
         let mut out = String::new();

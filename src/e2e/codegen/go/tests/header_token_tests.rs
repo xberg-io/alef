@@ -15,6 +15,8 @@ const TRAILER: &str =
 const GZIP: &str = "w.Header().Set(\"Content-Encoding\", \"gzip\")\nz := gzip.NewWriter(w)\n_, _ = z.Write([]byte(\"a\"))\n_ = z.Close()";
 const TOKEN: &str = "w.Header().Set(\"x-token\", \"true\")";
 const NOTHING: &str = "";
+/// An unchunked response, for which Go leaves the `Trailer` header where it is.
+const UNCHUNKED_TRAILER: &str = "conn, buf, _ := w.(http.Hijacker).Hijack()\n_, _ = buf.WriteString(\"HTTP/1.1 200 OK\\r\\nTrailer: X-Checksum\\r\\nContent-Length: 1\\r\\nConnection: close\\r\\n\\r\\na\")\n_ = buf.Flush()\n_ = conn.Close()";
 
 /// A case name, the header, its expectation, the Go handler body and the diagnostic a violation prints.
 type Case = (
@@ -25,7 +27,7 @@ type Case = (
     Option<&'static str>,
 );
 
-const CASES: [Case; 17] = [
+const CASES: [Case; 18] = [
     ("absent_ok", "x-token", "<<absent>>", NOTHING, None),
     ("absent_sent", "x-token", "<<absent>>", TOKEN, Some("want none")),
     ("present_ok", "x-token", "<<present>>", TOKEN, None),
@@ -63,6 +65,7 @@ const CASES: [Case; 17] = [
     ("trailer_absent", "trailer", "<<absent>>", TRAILER, Some("want none")),
     ("trailer_present", "trailer", "<<present>>", TRAILER, None),
     ("trailer_exact", "trailer", "x-checksum", TRAILER, None),
+    ("unchunked_trailer", "trailer", "x-checksum", UNCHUNKED_TRAILER, None),
     (
         "trailer_missing",
         "trailer",

@@ -130,6 +130,11 @@ pub fn render_http_test<R: TestClientRenderer + ?Sized>(out: &mut String, render
         body: request_plan.body.as_ref(),
         content_type: request_plan.content_type.as_deref(),
         response_var,
+        keep_content_encoding: http
+            .expected_response
+            .headers
+            .iter()
+            .any(|(name, value)| name.eq_ignore_ascii_case("content-encoding") && value == "<<absent>>"),
     };
     renderer.render_call(out, &ctx);
 

@@ -179,9 +179,11 @@ impl client::TestClientRenderer for CSharpTestClientRenderer {
         // without decompression the raw bytes reach the JSON reader, which fails on
         // brotli's leading 0x1B. .NET decodes gzip, deflate and brotli natively, so the
         // whole class is covered by the handler rather than per-encoding test code.
-        out.push_str(
-            "        using var handler = new System.Net.Http.HttpClientHandler { AllowAutoRedirect = false, AutomaticDecompression = System.Net.DecompressionMethods.All };\n",
-        );
+        // The handler removes `content-encoding` from whatever it decompresses. ~keep
+        let decompression = if ctx.keep_content_encoding { "None" } else { "All" };
+        out.push_str(&format!(
+            "        using var handler = new System.Net.Http.HttpClientHandler {{ AllowAutoRedirect = false, AutomaticDecompression = System.Net.DecompressionMethods.{decompression} }};\n",
+        ));
         out.push_str("        using var client = new System.Net.Http.HttpClient(handler);\n");
         // Don't escape the path - it contains {param} placeholders that need to be preserved
         // for C# string interpolation
@@ -192,7 +194,9 @@ impl client::TestClientRenderer for CSharpTestClientRenderer {
         }
 
         // Add request headers (skip restricted headers that belong to Content.Headers).
-        for (name, value) in ctx.headers {
+        let mut request_headers = ctx.headers.clone();
+        client::accept_encodings_when_kept(&mut request_headers, ctx.keep_content_encoding);
+        for (name, value) in &request_headers {
             if CSHARP_RESTRICTED_REQUEST_HEADERS.contains(&name.to_lowercase().as_str()) {
                 continue;
             }
@@ -380,6 +384,7 @@ mod content_type_parameter_tests {
             body: Some(&body),
             content_type: Some(content_type),
             response_var: "response",
+            keep_content_encoding: false,
         };
         let mut out = String::new();
         CSharpTestClientRenderer.render_call(&mut out, &ctx);
@@ -421,3 +426,7 @@ mod content_type_parameter_tests {
         );
     }
 }
+
+#[cfg(test)]
+#[path = "header_probe_tests.rs"]
+mod header_probe_tests;

@@ -52,7 +52,7 @@ def test_{{ fn_name }}() -> None:
         response = _opener.open(_req)
         status_code = response.status
         resp_body = response.read()
-        resp_headers = dict(response.headers)
+        resp_headers = {name.lower(): value for name, value in response.headers.items()}
     except urllib.error.HTTPError as _exc:
         status_code = _exc.code
 {% if body_used %}
@@ -61,9 +61,9 @@ def test_{{ fn_name }}() -> None:
         resp_body = _exc.read()  # noqa: F841
 {% endif %}
 {% if headers_used %}
-        resp_headers = dict(_exc.headers)
+        resp_headers = {name.lower(): value for name, value in _exc.headers.items()}
 {% else %}
-        resp_headers = dict(_exc.headers)  # noqa: F841
+        resp_headers = {name.lower(): value for name, value in _exc.headers.items()}  # noqa: F841
 {% endif %}
     assert status_code == {{ expected_status }}
 {% if has_text_body %}
