@@ -369,11 +369,12 @@ pub(crate) fn render_in_session(
         stream_item_binding.is_some() || override_config.and_then(|value| value.r#async).unwrap_or(call.r#async);
     let needs_async_setup =
         setup_lines.iter().any(|line| line.contains(" = await (")) || args.contains("await (async () =>");
-    crate::e2e::template_env::render(
+    let web_init = web_init(lang, config);
+    let snippet = crate::e2e::template_env::render(
         "typescript/snippet_body.jinja",
         crate::alef_context! {
             imports => imports.into_iter().collect::<Vec<_>>(), module => module,
-            web_init => web_init(lang, config),
+            web_init => web_init,
             setup_lines => setup_lines, client_setup => client_setup, call_expr => call_expr,
             result_var => fixture.result_local(call, "node"),
             is_async => await_call || needs_async_setup,
@@ -388,7 +389,8 @@ pub(crate) fn render_in_session(
             returns_void => call.returns_void,
             presentation => presentation,
         },
-    )
+    );
+    browser_byte_loading(snippet, web_init)
 }
 
 /// The statement a WASM snippet must run to release the client it constructed, if any.

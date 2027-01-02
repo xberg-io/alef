@@ -163,3 +163,58 @@ fn host_owned_cfg_variant_is_always_kept_in_the_ex_module() {
         "a host-owned cfg-gated variant must stay exposed even with no features configured, got:\n{out}"
     );
 }
+
+/// alef#1588: the NIF returns `%Module{type: "Function", other: nil}`, but the module documented
+/// atoms and declared no struct.
+#[test]
+fn a_flat_data_enum_module_declares_and_documents_the_struct_the_nif_returns() {
+    let enum_def = EnumDef {
+        name: "Kind".to_string(),
+        rust_path: "demo::Kind".to_string(),
+        variants: vec![
+            unit_variant("Function", None),
+            EnumVariant {
+                name: "Other".to_string(),
+                is_tuple: true,
+                fields: vec![crate::core::ir::FieldDef {
+                    name: "_0".to_string(),
+                    ty: crate::core::ir::TypeRef::String,
+                    ..Default::default()
+                }],
+                ..Default::default()
+            },
+        ],
+        ..Default::default()
+    };
+    let module =
+        gen_elixir_enum_module_with_known_types(&enum_def, "Demo", &AHashSet::new(), "demo", None, &AHashSet::new());
+
+    assert!(module.contains("  defstruct [:type, :other]\n"), "{module}");
+    assert!(
+        module.contains("@type function_variant :: %__MODULE__{type: String.t()}"),
+        "{module}"
+    );
+    assert!(module.contains("`type` is `\\\"Function\\\"`."), "{module}");
+    assert!(!module.contains("@type t :: term()"), "{module}");
+
+    if std::process::Command::new("elixir").arg("--version").output().is_err() {
+        return;
+    }
+    let directory = tempfile::tempdir().expect("temporary directory");
+    let path = directory.path().join("kind.exs");
+    std::fs::write(&path, &module).expect("write module");
+    // Stands in for the Jason protocol the module implements, then matches the shape the NIF returns. ~keep
+    let script = "defprotocol Jason.Encoder do\n  def encode(value, opts)\nend\nCode.compile_file(hd(System.argv()))\n\
+                  Code.eval_string(~S|%{__struct__: Demo.Kind, type: \"Function\", other: nil} = struct(Demo.Kind, \
+                  type: \"Function\")|)\n";
+    let output = std::process::Command::new("elixir")
+        .args(["-e", script])
+        .arg(&path)
+        .output()
+        .expect("run elixir");
+    assert!(
+        output.status.success(),
+        "{}\n{module}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+}

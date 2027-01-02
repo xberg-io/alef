@@ -1,4 +1,4 @@
-    def _alef_native(self) -> object:
+    def _alef_native(self) -> {{ object_type }}:
         """Return the native value, or None where the native constructor rejects this one."""
         from .api import {{ to_native }}  # noqa: PLC0415
 
@@ -7,13 +7,13 @@
         except Exception:  # noqa: BLE001
             return None
 
-    def _alef_field_values(self) -> tuple[object, ...]:
+    def _alef_field_values(self) -> {{ fields_type }}:
         """Return the compared fields."""
         import dataclasses  # noqa: PLC0415
 
         return tuple(getattr(self, field.name) for field in dataclasses.fields(self) if field.compare)
 
-    def __eq__(self, other: object) -> bool:
+    def __eq__(self, other: {{ object_type }}) -> {{ bool_type }}:
         """Compare the native values, or the fields of values without one."""
         if not isinstance(other, {{ class_name }}) or other.__class__ is not self.__class__:
             return NotImplemented
@@ -23,7 +23,7 @@
 
         return bool(left == right)
 
-    def __hash__(self) -> int:
+    def __hash__(self) -> {{ int_type }}:
         """Hash consistently with equality."""
 {% if hashed %}
         native = self._alef_native()
@@ -34,7 +34,7 @@
 {% endif %}
 {% for operator in operators %}
 
-    def {{ operator.name }}(self, other: {{ class_name }}) -> bool:
+    def {{ operator.name }}(self, other: {{ class_name }}) -> {{ bool_type }}:
         """Order the native values."""
         if not isinstance(other, {{ class_name }}) or other.__class__ is not self.__class__:
             return NotImplemented

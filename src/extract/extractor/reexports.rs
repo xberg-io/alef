@@ -411,7 +411,7 @@ fn apply_named_reexports(
     }
     for func in &mut surface.functions[fns_before..] {
         if names.contains(&func.name) {
-            func.rust_path = format!("{parent_prefix}::{}", func.name);
+            super::paths::repath_function(func, parent_prefix);
         }
     }
 
@@ -522,6 +522,9 @@ fn apply_child_globs(surface: &mut ApiSurface, glob: &ChildGlob<'_>, marks: &Sur
     }
     for mut func in surface.functions.split_off(marks.functions) {
         if let Some(path) = glob.public_path(&func.name, &func.rust_path) {
+            if func.original_rust_path.is_empty() {
+                func.original_rust_path = func.rust_path.clone();
+            }
             func.rust_path = path;
             surface.functions.push(func);
         }
@@ -597,8 +600,9 @@ pub(crate) fn extract_module(
     // ancestor bridges it (see the `is_pub(&item_mod.vis) || is_reexported` gate in
     // `extract_items`), but the bridge does not make the module itself public. Anything left
     // pointing through this segment after extraction finishes is an unreachable path -- see
-    // `paths::validate_no_private_path_leaks`. ~keep
-    if !super::helpers::is_pub(&item_mod.vis) {
+    // `paths::validate_no_private_path_leaks`. A flattened module adds no segment, and recording
+    // its parent's path here would call a public parent private. ~keep
+    if !has_glob_reexport && !super::helpers::is_pub(&item_mod.vis) {
         private_module_paths.insert(new_module_path.clone());
     }
 
@@ -624,6 +628,7 @@ pub(crate) fn extract_module(
         record_hidden_module(surface, crate_name, &new_module_path);
     }
 
+    let flattened_from = surface.functions.len();
     let mut rwa = ahash::AHashSet::new();
     if let Some((_, items)) = &item_mod.content {
         let _result_context = super::helpers::ResultModuleContextGuard::enter_child(items, &mod_name);
@@ -704,6 +709,11 @@ pub(crate) fn extract_module(
     } else {
         format!("{crate_name}::{module_path}")
     };
+    if has_glob_reexport {
+        for func in &mut surface.functions[flattened_from..] {
+            super::paths::record_flattened_module(func, &parent_prefix, &mod_name);
+        }
+    }
     let marks = SurfaceMarks {
         types: types_before,
         enums: enums_before,

@@ -1,3 +1,4 @@
+use crate::codegen::conversions::containers::{Ints, converts_elements, mapped, rekeyed};
 use crate::core::ir::TypeRef;
 
 use super::primitives::needs_i64_cast;
@@ -8,6 +9,43 @@ fn php_expr_is_already_arc(expr: &str) -> bool {
         || trimmed == "self.inner.clone()"
         || trimmed.starts_with("self.inner.as_ref()")
         || trimmed.starts_with("self.inner.clone()")
+}
+
+/// A returned list or map whose elements PHP holds as another type.
+fn container_return(
+    expr: &str,
+    ty: &TypeRef,
+    returns_ref: bool,
+    returns_cow: bool,
+    enum_names: &ahash::AHashSet<String>,
+) -> Option<String> {
+    let ints = Ints::FromCore("map entry", Some(enum_names));
+    let (container, optional) = match ty {
+        TypeRef::Optional(inner) => (inner.as_ref(), true),
+        other => (other, false),
+    };
+    if !matches!(container, TypeRef::Vec(_) | TypeRef::Map(_, _)) {
+        return None;
+    }
+    let owned = match (returns_cow, returns_ref, optional) {
+        (true, _, false) => format!("{expr}.into_owned()"),
+        (true, _, true) => format!("{expr}.map(|v| v.into_owned())"),
+        (false, true, false) => format!("{expr}.to_owned()"),
+        (false, true, true) => format!("{expr}.map(ToOwned::to_owned)"),
+        _ => expr.to_string(),
+    };
+    if let TypeRef::Map(key, value) = container
+        && matches!(value.as_ref(), TypeRef::Json)
+    {
+        let entries = format!("into_iter().map(|(k, v)| ({}, v.to_string())).collect()", ints.key(key));
+        return Some(if optional {
+            format!("{owned}.map(|m| m.{entries})")
+        } else {
+            format!("{owned}.{entries}")
+        });
+    }
+    rekeyed(&owned, ty, ints)
+        .or_else(|| converts_elements(ty, ints).then(|| mapped(&owned, ty, "v.as_millis() as i64", ints)))
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -29,6 +67,9 @@ pub(crate) fn php_wrap_return(
     json_string_enum_names: &ahash::AHashSet<String>,
     string_enum_names: &ahash::AHashSet<String>,
 ) -> String {
+    if let Some(converted) = container_return(expr, return_type, returns_ref, returns_cow, string_enum_names) {
+        return converted;
+    }
     match return_type {
         TypeRef::Json => format!("{expr}.to_string()"),
         TypeRef::Optional(inner) if matches!(inner.as_ref(), TypeRef::Json) => {

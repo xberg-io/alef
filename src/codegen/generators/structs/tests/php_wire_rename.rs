@@ -27,7 +27,8 @@ fn all_struct_emitters_preserve_wire_rename_without_changing_host_field_names() 
     }
 }
 
-fn generated_php_struct() -> syn::ItemStruct {
+/// The generated mirror struct, and the items that deserialize it through the core type.
+fn generated_php_struct() -> (syn::ItemStruct, Vec<syn::Item>) {
     use crate::backends::php::PhpBackend;
     use crate::core::backend::Backend;
     use crate::core::config::ResolvedCrateConfig;
@@ -59,19 +60,32 @@ serde_json = "1"
     let files = PhpBackend.generate_bindings(&api, &config).unwrap();
     let binding = files.iter().find(|file| file.path.ends_with("lib.rs")).unwrap();
     let parsed = syn::parse_file(&binding.content).unwrap();
-    parsed
-        .items
-        .into_iter()
-        .find_map(|item| match item {
-            syn::Item::Struct(item) if item.ident == "SampleCall" => Some(item),
-            _ => None,
-        })
-        .unwrap()
+    let mut structure = None;
+    let mut decoding = Vec::new();
+    for item in parsed.items {
+        match item {
+            syn::Item::Struct(item) if item.ident == "SampleCall" => structure = Some(item),
+            syn::Item::Mod(ref module) if module.ident == "alias_keys" => decoding.push(item),
+            syn::Item::Impl(ref block) if reads_or_converts_sample_call(block) => decoding.push(item),
+            _ => {}
+        }
+    }
+    (structure.unwrap(), decoding)
+}
+
+fn reads_or_converts_sample_call(block: &syn::ItemImpl) -> bool {
+    let target = block.self_ty.to_token_stream().to_string();
+    let implemented = block
+        .trait_
+        .as_ref()
+        .map(|(path, _)| path.to_token_stream().to_string());
+    target == "SampleCall" && implemented.is_some_and(|name| name.contains("Deserialize") || name.starts_with("From <"))
 }
 
 #[test]
 fn php_generated_dto_preserves_wire_keys_aliases_and_typed_core_conversion() {
-    let mut structure = generated_php_struct();
+    let (mut structure, decoding) = generated_php_struct();
+    assert_eq!(decoding.len(), 3, "delegating impl, conversion and key walk");
     let field = structure.fields.iter().next().unwrap();
     assert_eq!(field.ident.as_ref().unwrap(), "call_type");
     assert!(
@@ -90,7 +104,12 @@ fn php_generated_dto_preserves_wire_keys_aliases_and_typed_core_conversion() {
     assert!(declaration.contains("call_type"));
     assert_eq!(declaration.matches("\"callType\"").count(), 1);
     assert_eq!(declaration.matches("alias = \"call_type\"").count(), 1);
-    run_roundtrip(&declaration, true);
+    let program = |declaration: &str| {
+        let items: String = decoding.iter().map(|item| item.to_token_stream().to_string()).collect();
+        let core = include_str!("php_wire_rename_core.rs");
+        format!("mod sample_core {{ pub mod core {{ {core} }} }}\n{declaration}\n{items}")
+    };
+    run_roundtrip(&program(&declaration), true);
     let mut removed = 0;
     for field in &mut structure.fields {
         field.attrs.retain(|attr| {
@@ -100,7 +119,7 @@ fn php_generated_dto_preserves_wire_keys_aliases_and_typed_core_conversion() {
         });
     }
     assert_eq!(removed, 1);
-    run_roundtrip(&structure.to_token_stream().to_string(), false);
+    run_roundtrip(&program(&structure.to_token_stream().to_string()), false);
 }
 
 fn run_roundtrip(declaration: &str, expected_success: bool) {
@@ -140,6 +159,6 @@ fn run_roundtrip(declaration: &str, expected_success: bool) {
         String::from_utf8_lossy(&executed.stderr)
     );
     if !expected_success {
-        assert!(String::from_utf8_lossy(&executed.stderr).contains("wire key type must populate call_type"));
+        assert!(String::from_utf8_lossy(&executed.stderr).contains("wire key type must be serialized"));
     }
 }

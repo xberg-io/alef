@@ -5,6 +5,7 @@ pub(crate) mod callbacks;
 #[cfg(test)]
 mod cfg_variant_e2e_tests;
 mod components;
+mod delegation;
 mod enum_cfg;
 mod enum_returns;
 #[cfg(test)]

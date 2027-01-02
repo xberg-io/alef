@@ -231,7 +231,7 @@ pub(in crate::backends::rustler::gen_bindings) fn encoder_fn_name(enum_name: &st
 pub(in crate::backends::rustler::gen_bindings) fn emit_tagged_enum_encoder(enum_def: &EnumDef) -> String {
     use crate::backends::rustler::elixir_escape::{elixir_atom_body, escape_elixir_string_literal};
     use crate::backends::rustler::template_env;
-    use crate::codegen::naming::{pascal_to_snake, wire_field_name, wire_variant_value};
+    use crate::codegen::naming::{rustler_variant_atom, wire_field_name, wire_variant_value};
 
     let Some(tag) = enum_def.serde_tag.as_deref() else {
         return String::new();
@@ -263,7 +263,7 @@ pub(in crate::backends::rustler::gen_bindings) fn emit_tagged_enum_encoder(enum_
                 .collect();
             let wire = wire_variant_value(&variant.name, variant.serde_rename.as_deref(), rename_all);
             crate::alef_context! {
-                atom => elixir_atom_body(&pascal_to_snake(&variant.name)),
+                atom => elixir_atom_body(&rustler_variant_atom(&variant.name)),
                 wire => escape_elixir_string_literal(&wire),
                 is_unit => variant.fields.is_empty(),
                 field_renames => field_renames,

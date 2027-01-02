@@ -289,6 +289,8 @@ mod call_shape_tests;
 #[cfg(test)]
 mod enum_field_classification_tests;
 #[cfg(test)]
+mod facade_shape_tests;
+#[cfg(test)]
 mod is_empty_collection_tests;
 #[cfg(test)]
 mod is_true_tests;

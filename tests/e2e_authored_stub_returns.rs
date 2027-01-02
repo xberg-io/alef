@@ -309,4 +309,6 @@ fn should_return_the_authored_receipt_from_a_php_stub() {
         receipt.contains("::from_json(") && receipt.contains("receipt from the stub"),
         "{receipt}"
     );
+    // The binding rejects a document that leaves out a key the core type requires. ~keep
+    assert!(receipt.contains("page_count") && receipt.contains("extra"), "{receipt}");
 }

@@ -81,10 +81,14 @@ pub(crate) fn extract_serde_deserialization_policy(item: &syn::ItemStruct) -> Se
         unsupported_field_attributes: unsupported.into_iter().collect(),
         skipped_when_empty: skipped_when_empty(item),
         write_only_fields: write_only_fields(&item.fields),
+        custom_deserialize_fields: custom_deserialize_fields(&item.fields),
         static_borrow_fields: fields_where(item, holds_static_borrow),
         unassignable_fields: fields_where(item, |ty| !is_assignable_shape(ty)),
         opaque_fields: fields_where(item, holds_opaque_wrapper),
         wrapped_value_fields: fields_where(item, holds_wrapped_value),
+        // Filled once the module's default functions are folded. ~keep
+        path_default_values: Default::default(),
+        nonzero_newtype_fields: Default::default(),
     }
 }
 
@@ -137,6 +141,18 @@ fn fields_where(item: &syn::ItemStruct, matches: impl Fn(&syn::Type) -> bool) ->
     item.fields
         .iter()
         .filter(|field| matches(&field.ty))
+        .filter_map(|field| Some(field.ident.as_ref()?.to_string()))
+        .collect()
+}
+
+fn custom_deserialize_fields(fields: &syn::Fields) -> BTreeSet<String> {
+    fields
+        .iter()
+        .filter(|field| {
+            serde_entries(&field.attrs)
+                .iter()
+                .any(|meta| meta.path().is_ident("deserialize_with"))
+        })
         .filter_map(|field| Some(field.ident.as_ref()?.to_string()))
         .collect()
 }

@@ -1,6 +1,7 @@
 //! Go e2e test file rendering.
 
 use crate::core::hash::{self, CommentStyle};
+use crate::e2e::codegen::code_reference::code_references;
 use crate::e2e::fixture::Fixture;
 use std::fmt::Write as FmtWrite;
 
@@ -244,38 +245,38 @@ pub(super) fn render_test_file(category: &str, fixtures: &[&Fixture], context: G
         mock_helper_emitted = true;
     }
 
-    let needs_assert = body.contains("assert.");
+    let needs_assert = code_references(&body, "assert.");
     // ~keep A fixture-level heuristic here previously predicted `os.` usage from is_http_test,
     // client_factory overrides, and mock_url/bytes-as-path args, then narrowed it with
     // `body.contains("os.")` to dodge Go's unused-import error. It missed a declared
     // `fixture.env.api_key_var` (emits `os.Getenv` outside every predicted shape), which
     // produced the opposite failure: `os.` referenced but not imported. Matches
     // `needs_strings` below — the rendered body is the only sound and complete authority.
-    let needs_os = body.contains("os.");
+    let needs_os = code_references(&body, "os.");
     // #448: every streaming fixture's call now passes `context.Background()` as the streaming
     // start method's required first argument. Read from the rendered body, same as the other
     // `needs_*` flags on this file, rather than re-deriving "is this fixture streaming" here.
-    let needs_context = body.contains("context.");
+    let needs_context = code_references(&body, "context.");
     // ~keep `strings.` is emitted from several independent sites (equality/contains/prefix/
     // suffix assertions, declared-error-value checks, HTTP header/body assertions, mock URL
     // list setup) that drift out of sync with any hand-maintained enumeration — a prior
     // heuristic here missed the declared-error-value path and dropped the import for
     // `error_test.go`. The rendered body is the only sound and complete authority, so this
     // reads it directly instead of re-deriving which assertion kinds need the package.
-    let needs_strings = body.contains("strings.");
-    let needs_pkg = needs_pkg && body.contains(&format!("{import_alias}."));
+    let needs_strings = code_references(&body, "strings.");
+    let needs_pkg = needs_pkg && code_references(&body, &format!("{import_alias}."));
     // Even when a fixture *could* need fmt (a CustomTemplate), it might be
     // emitted as a panic stub instead. Require the body to actually reference
     // the package before importing it. The mock-request-count helper (alef issue #443) is a
     // second, independent source of `fmt.` usage the upfront `needs_fmt` prediction never
     // accounts for, so it is OR'd in directly rather than folded into that prediction.
-    let needs_fmt = (needs_fmt && body.contains("fmt.")) || mock_helper_emitted;
+    let needs_fmt = (needs_fmt && code_references(&body, "fmt.")) || mock_helper_emitted;
     // `net/http`/`io` have no prediction to narrow -- `has_http_fixtures` is already exact for
     // the pre-existing HTTP-test caller, so the mock helper's own need is a plain OR.
     let needs_http = needs_http || mock_helper_emitted;
     let needs_io = needs_io || mock_helper_emitted;
     // `strconv` has exactly one caller in this backend: the mock-request-count helper.
-    let needs_strconv = mock_helper_emitted || body.contains("big.Rat");
+    let needs_strconv = mock_helper_emitted || code_references(&body, "big.Rat");
 
     let _ = writeln!(out, "// E2e tests for category: {category}");
     let _ = writeln!(out, "package e2e_test");
@@ -284,17 +285,17 @@ pub(super) fn render_test_file(category: &str, fixtures: &[&Fixture], context: G
     if needs_context {
         let _ = writeln!(out, "\t\"context\"");
     }
-    if body.contains("base64.") {
+    if code_references(&body, "base64.") {
         let _ = writeln!(out, "\t\"encoding/base64\"");
     }
-    let needs_json = needs_json || body.contains("json.");
+    let needs_json = needs_json || code_references(&body, "json.");
     if needs_json || needs_reflect {
         let _ = writeln!(out, "\t\"encoding/json\"");
     }
-    if body.contains("errors.As(") {
+    if code_references(&body, "errors.As(") {
         let _ = writeln!(out, "\t\"errors\"");
     }
-    if body.contains("big.Rat") {
+    if code_references(&body, "big.Rat") {
         out.push_str("\t\"math/big\"\n");
     }
     if needs_fmt {
@@ -309,11 +310,11 @@ pub(super) fn render_test_file(category: &str, fixtures: &[&Fixture], context: G
     if needs_os {
         let _ = writeln!(out, "\t\"os\"");
     }
-    if body.contains("exec.Command(self") {
+    if code_references(&body, "exec.Command(self") {
         let _ = writeln!(out, "\t\"os/exec\"");
     }
     let _ = needs_filepath;
-    if needs_reflect || body.contains("big.Rat") {
+    if needs_reflect || code_references(&body, "big.Rat") {
         let _ = writeln!(out, "\t\"reflect\"");
     }
     if needs_strconv {
@@ -322,7 +323,7 @@ pub(super) fn render_test_file(category: &str, fixtures: &[&Fixture], context: G
     if needs_strings {
         let _ = writeln!(out, "\t\"strings\"");
     }
-    if body.contains("slices.Contains(") {
+    if code_references(&body, "slices.Contains(") {
         let _ = writeln!(out, "\t\"slices\"");
     }
     let _ = writeln!(out, "\t\"testing\"");

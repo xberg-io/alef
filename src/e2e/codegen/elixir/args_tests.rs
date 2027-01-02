@@ -64,7 +64,7 @@ fn should_leave_an_undeclared_list_field_as_strings() {
     // rewritten, so a consumer that never declared the field keeps what it had.
     let value = serde_json::json!(["structure", "imports"]);
 
-    assert_eq!(render_enum_typed_value(&value, None), "[:structure, :imports]");
+    assert_eq!(render_enum_typed_value(&value, None, None), "[:structure, :imports]");
     let object = serde_json::json!({ "features": ["structure", "imports"] });
     let rendered = render_fields(&object, &HashMap::new());
     assert!(
@@ -148,6 +148,7 @@ fn should_render_an_ir_declared_unit_enum_field_as_an_atom_without_enum_fields_c
             config: &config,
             type_defs: &type_defs,
             force_keyword_args: false,
+            facade: None,
         },
     );
 
@@ -265,6 +266,7 @@ fn should_render_nested_dto_and_flat_enum_fields_as_decodable_literals() {
             config: &config,
             type_defs: &type_defs,
             force_keyword_args: false,
+            facade: None,
         },
     );
 
@@ -362,6 +364,7 @@ fn should_keep_top_level_config_out_of_the_whole_input_struct() {
             config: &config,
             type_defs: &type_defs,
             force_keyword_args: false,
+            facade: None,
         },
     );
 
@@ -411,6 +414,7 @@ fn run_args(run: ArgsRun<'_>) -> (Vec<String>, String) {
             config: &config,
             type_defs: run.type_defs,
             force_keyword_args: false,
+            facade: None,
         },
     );
     (setup, call_args)
@@ -994,4 +998,45 @@ fn should_match_untagged_flat_data_enum_payload_with_container_rename_all() {
         crate::e2e::codegen::fixture_refusal::take_error("elixir").is_none(),
         "a resolvable untagged payload must not record a refusal"
     );
+}
+
+/// A data enum's unit variant reaches the configured-enum renderer as its wire name.
+#[test]
+fn should_render_the_variant_atom_for_the_wire_name_of_a_data_enum() {
+    use crate::core::ir::{EnumDef, EnumVariant, FieldDef, TypeRef};
+    let enum_def = EnumDef {
+        name: "Syntax".to_string(),
+        serde_rename_all: Some("lowercase".to_string()),
+        variants: vec![
+            EnumVariant {
+                name: "RDFa".to_string(),
+                ..Default::default()
+            },
+            EnumVariant {
+                name: "Custom".to_string(),
+                fields: vec![FieldDef {
+                    name: "name".to_string(),
+                    ty: TypeRef::String,
+                    ..Default::default()
+                }],
+                ..Default::default()
+            },
+        ],
+        ..Default::default()
+    };
+    let fields = enum_fields(&[("syntax", "Syntax"), ("syntaxes", "Syntax")]);
+    let render = TypedRenderContext {
+        module_path: "Demo",
+        enums: std::slice::from_ref(&enum_def),
+        type_defs: &[],
+        configured_enum_fields: &fields,
+        mock_base_var: None,
+        docs_files: &[],
+    };
+    let object = serde_json::json!({ "syntax": "rdfa", "syntaxes": ["rdfa"] });
+
+    let rendered = render_typed_struct_fields(object.as_object().expect("object"), "FixtureInput", &fields, render);
+
+    assert!(rendered.contains("syntax: :rd_fa"), "{rendered}");
+    assert!(rendered.contains("syntaxes: [:rd_fa]"), "{rendered}");
 }

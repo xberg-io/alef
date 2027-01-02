@@ -178,6 +178,29 @@ pub(in crate::backends::magnus::gen_bindings) fn gen_function(
             }
         };
         let plain_call = format!("{core_fn_path}({call_args})");
+        let wrap = |expr: &str| {
+            super::super::method_result_wrap::function_bytes_result(func, expr).unwrap_or_else(|| {
+                generators::wrap_return_with_mutex_mapped(
+                    &generators::binding_helpers::apply_return_newtype_unwrap(expr, &func.return_newtype_wrapper),
+                    &func.return_type,
+                    "",
+                    opaque_types,
+                    mutex_types,
+                    false,
+                    func.returns_ref,
+                    false,
+                    mapper,
+                )
+            })
+        };
+        // A borrowed return is converted where it is borrowed: the locks it borrows from drop with the
+        // block that takes them. ~keep
+        let borrows = !func.is_async && (func.returns_ref || func.returns_cow);
+        let plain_call = match (borrows, func.error_type.is_some()) {
+            (false, _) => plain_call,
+            (true, true) => format!("{plain_call}.map(|result| {})", wrap("result")),
+            (true, false) => wrap(&plain_call),
+        };
         // An async call records its locks and locks inside its future.
         let mut refusable_future = false;
         let core_call = if func.is_async {
@@ -209,104 +232,41 @@ pub(in crate::backends::magnus::gen_bindings) fn gen_function(
             format!("alef_magnus_run_without_gvl(move || {core_call})")
         };
         if func.is_async {
-            let wrap = super::super::method_result_wrap::function_bytes_result(func, "result").unwrap_or_else(|| {
-                generators::wrap_return_with_mutex_mapped(
-                    &generators::binding_helpers::apply_return_newtype_unwrap("result", &func.return_newtype_wrapper),
-                    &func.return_type,
-                    "",
-                    opaque_types,
-                    mutex_types,
-                    false,
-                    func.returns_ref,
-                    false,
-                    mapper,
-                )
-            });
-            if func.error_type.is_some() {
-                crate::backends::magnus::template_env::render(
-                    "function_async_body.rs.jinja",
-                    crate::alef_context! {
-                        core_call => &core_call,
-                        wrap => &wrap,
-                        has_error => true,
-                        refusable => refusable_future,
-                    },
-                )
-            } else {
-                crate::backends::magnus::template_env::render(
-                    "function_async_body.rs.jinja",
-                    crate::alef_context! {
-                        core_call => &core_call,
-                        wrap => &wrap,
-                        has_error => false,
-                        refusable => refusable_future,
-                    },
-                )
-            }
+            crate::backends::magnus::template_env::render(
+                "function_async_body.rs.jinja",
+                crate::alef_context! {
+                    core_call => &core_call,
+                    wrap => &wrap("result"),
+                    has_error => func.error_type.is_some(),
+                    refusable => refusable_future,
+                },
+            )
         } else if func.error_type.is_some() {
-            let wrap = super::super::method_result_wrap::function_bytes_result(func, "result").unwrap_or_else(|| {
-                generators::wrap_return_with_mutex_mapped(
-                    &generators::binding_helpers::apply_return_newtype_unwrap("result", &func.return_newtype_wrapper),
-                    &func.return_type,
-                    "",
-                    opaque_types,
-                    mutex_types,
-                    false,
-                    func.returns_ref,
-                    false,
-                    mapper,
-                )
-            });
+            let value = if borrows { "result".to_string() } else { wrap("result") };
             crate::backends::magnus::template_env::render(
                 "function_result_body.rs.jinja",
                 crate::alef_context! {
                     core_call => &core_call,
-                    wrap => &wrap,
-                },
-            )
-        } else if variadic || force_result_for_deser {
-            let inner = super::super::method_result_wrap::function_bytes_result(func, &format!("({core_call})"))
-                .unwrap_or_else(|| {
-                    generators::wrap_return_with_mutex_mapped(
-                        &generators::binding_helpers::apply_return_newtype_unwrap(
-                            &core_call,
-                            &func.return_newtype_wrapper,
-                        ),
-                        &func.return_type,
-                        "",
-                        opaque_types,
-                        mutex_types,
-                        false,
-                        func.returns_ref,
-                        false,
-                        mapper,
-                    )
-                });
-            crate::backends::magnus::template_env::render(
-                "function_variadic_ok_body.rs.jinja",
-                crate::alef_context! {
-                    inner => &inner,
+                    wrap => &value,
                 },
             )
         } else {
-            super::super::method_result_wrap::function_bytes_result(func, &format!("({core_call})")).unwrap_or_else(
-                || {
-                    generators::wrap_return_with_mutex_mapped(
-                        &generators::binding_helpers::apply_return_newtype_unwrap(
-                            &core_call,
-                            &func.return_newtype_wrapper,
-                        ),
-                        &func.return_type,
-                        "",
-                        opaque_types,
-                        mutex_types,
-                        false,
-                        func.returns_ref,
-                        false,
-                        mapper,
-                    )
-                },
-            )
+            let value = if borrows {
+                core_call
+            } else {
+                super::super::method_result_wrap::function_bytes_result(func, &format!("({core_call})"))
+                    .unwrap_or_else(|| wrap(&core_call))
+            };
+            if variadic || force_result_for_deser {
+                crate::backends::magnus::template_env::render(
+                    "function_variadic_ok_body.rs.jinja",
+                    crate::alef_context! {
+                        inner => &value,
+                    },
+                )
+            } else {
+                value
+            }
         }
     } else {
         gen_magnus_unimplemented_body(&func.return_type, &func.name, has_error)

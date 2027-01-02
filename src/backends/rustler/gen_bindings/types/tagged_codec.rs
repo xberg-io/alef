@@ -6,7 +6,6 @@ use super::{field_type_for_rustler, variant_wire_name};
 use crate::codegen::cfg_variants::{cfg_prefix, host_variant_cfg};
 use crate::codegen::naming::{internal_rust_identifier, wire_field_name};
 use crate::core::ir::{EnumDef, EnumVariant, FieldDef, TypeRef};
-use heck::ToSnakeCase;
 
 /// Whether `enum_def` takes this codec instead of a Rustler derive.
 pub(super) fn uses_tagged_codec(enum_def: &EnumDef) -> bool {
@@ -78,7 +77,7 @@ impl<'a> ::rustler::Decoder<'a> for {name} {{
 }
 
 fn variant_atom(variant: &EnumVariant) -> String {
-    variant.name.to_snake_case()
+    crate::codegen::naming::rustler_variant_atom(&variant.name)
 }
 
 fn atom_name(field: &FieldDef) -> &str {

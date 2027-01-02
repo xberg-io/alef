@@ -7,7 +7,11 @@
             while (true)
             {
                 var itemHandle = NativeMethods.{{ next_method }}(iterHandle);
-                if (itemHandle == 0) break;
+                if (itemHandle == 0)
+                {
+                    if (NativeMethods.LastErrorCode() != 0) throw GetLastError();
+                    break;
+                }
                 try
                 {
                     var jsonPtr = NativeMethods.{{ item_to_json }}(itemHandle);

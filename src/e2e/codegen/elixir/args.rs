@@ -9,7 +9,10 @@ use std::collections::HashMap;
 use super::stubs::{emit_typed_test_backend, extract_backend_name_from_input};
 use super::values::json_to_elixir;
 
+mod placement;
 mod typed_struct;
+
+use placement::{Placement, unit_enum_argument};
 use typed_struct::{OptionsDefaultTarget, elixir_struct_field_key, render_struct_field_value, struct_enum_fields};
 pub(super) use typed_struct::{TypedRenderContext, render_typed_struct_fields};
 
@@ -30,6 +33,8 @@ pub(super) struct ElixirArgsContext<'a> {
     pub(super) config: &'a ResolvedCrateConfig,
     pub(super) type_defs: &'a [crate::core::ir::TypeDef],
     pub(super) force_keyword_args: bool,
+    /// The facade function the call goes through, when it is one of the IR's.
+    pub(super) facade: Option<&'a crate::core::ir::FunctionDef>,
 }
 
 /// Build setup lines (e.g. handle creation) and the argument list for the function call.
@@ -56,7 +61,11 @@ pub(super) fn build_args_and_setup(
     // whether json_object args should be positional or keyword. This aligns with the
     // Rustler backend's keyword-opts threshold: use keyword form for 2+ trailing optional
     // params, stay positional for 1 or 0.
-    let use_keyword_form_for_optional_args = compute_trailing_keyword_count(args) >= 2;
+    // A known facade function places each argument from its own parameters instead. ~keep
+    let mut placement = context
+        .facade
+        .map(|function| Placement::new(function, context.type_defs, context.config));
+    let use_keyword_form_for_optional_args = placement.is_none() && compute_trailing_keyword_count(args) >= 2;
 
     let ctx = ArgEmitContext {
         module_path: context.module_path,
@@ -70,31 +79,28 @@ pub(super) fn build_args_and_setup(
         config: context.config,
         type_defs: context.type_defs,
         use_keyword_form_for_optional_args,
+        facade: context.facade,
     };
 
-    for arg in args {
-        if arg.arg_type == "mock_url" {
-            push_mock_url_arg(arg, &ctx, &mut setup_lines, &mut parts);
-            continue;
+    for (index, arg) in args.iter().enumerate() {
+        let before = parts.len();
+        match arg.arg_type.as_str() {
+            "mock_url" => push_mock_url_arg(arg, &ctx, &mut setup_lines, &mut parts),
+            "mock_url_list" => push_mock_url_list_arg(arg, &ctx, &mut setup_lines, &mut parts),
+            "handle" => push_handle_arg(arg, &ctx, &mut setup_lines, &mut parts),
+            "test_backend" => push_test_backend_arg(arg, &ctx, &mut setup_lines, &mut parts, &mut teardown_block),
+            _ => {
+                let val = ctx.fixture.resolve_field_opt(&arg.field);
+                push_value_arg(arg, val, &ctx, &mut setup_lines, &mut parts);
+            }
         }
-
-        if arg.arg_type == "mock_url_list" {
-            push_mock_url_list_arg(arg, &ctx, &mut setup_lines, &mut parts);
-            continue;
+        if let Some(placement) = &mut placement {
+            placement.place(index, &arg.name, parts.split_off(before));
         }
+    }
 
-        if arg.arg_type == "handle" {
-            push_handle_arg(arg, &ctx, &mut setup_lines, &mut parts);
-            continue;
-        }
-
-        if arg.arg_type == "test_backend" {
-            push_test_backend_arg(arg, &ctx, &mut setup_lines, &mut parts, &mut teardown_block);
-            continue;
-        }
-
-        let val = ctx.fixture.resolve_field_opt(&arg.field);
-        push_value_arg(arg, val, &ctx, &mut setup_lines, &mut parts);
+    if let Some(placement) = placement {
+        return (setup_lines, placement.finish(), teardown_block);
     }
 
     // Elixir requires all positional args before keyword args.
@@ -210,6 +216,7 @@ struct ArgEmitContext<'a> {
     config: &'a ResolvedCrateConfig,
     type_defs: &'a [crate::core::ir::TypeDef],
     use_keyword_form_for_optional_args: bool,
+    facade: Option<&'a crate::core::ir::FunctionDef>,
 }
 
 fn push_mock_url_arg(
@@ -455,6 +462,15 @@ fn push_present_value_arg(
     if try_push_file_path_value(arg, v, ctx, parts) {
         return;
     }
+    if let Some(atoms) = unit_enum_argument(arg, v, ctx) {
+        push_arg_value(
+            &arg.name,
+            atoms,
+            ctx.use_keyword_form_for_optional_args && arg.optional,
+            parts,
+        );
+        return;
+    }
     // For bytes args, use File.read! for file paths and Base.decode64! for base64.
     // Inline text (starts with '<', '{', '[' or contains spaces) is used as-is (UTF-8 binary).
     if try_push_bytes_value(arg, v, ctx, setup_lines, parts) {
@@ -682,10 +698,9 @@ fn push_options_via_default_fn(
     };
     splice_arg(&ELIXIR, ctx.fixture, arg, output, true);
 
-    // Push the variable name as the argument.
-    // Optional args (with `\\ []` or `\\ nil`) always use keyword form
-    // so that the facade can handle them via Keyword.get() or defaults.
-    parts.push(format!("{}: {options_var}", arg.name));
+    // Without a known facade function the keyword form is assumed, so that the facade can read
+    // the options with `Keyword.get()`; a known one is placed, and named, by `Placement`.
+    push_arg_value(&arg.name, options_var, ctx.facade.is_none(), parts);
 }
 
 fn push_options_struct_literal(
@@ -743,6 +758,7 @@ fn try_push_element_type_array(
     setup_lines: &mut Vec<String>,
     parts: &mut Vec<String>,
 ) -> bool {
+    let as_keyword = arg.optional && ctx.facade.is_none();
     // Internally-tagged enums (#[serde(tag = "type")]) - emit a list of
     // Rustler NifTaggedEnum tuples. `:variant_atom` for unit variants,
     // `{:variant_atom, %{field: value}}` for struct variants. Variant
@@ -752,7 +768,7 @@ fn try_push_element_type_array(
         && let Some(enum_def) = ctx.enums.iter().find(|e| &e.name == elem_type && e.serde_tag.is_some())
     {
         let formatted = emit_tagged_enum_array(v, enum_def, ctx.enums);
-        push_arg_value(&arg.name, formatted, arg.optional, parts);
+        push_arg_value(&arg.name, formatted, as_keyword, parts);
         return true;
     }
     // When element_type is set to a simple type (e.g. Vec<String>).
@@ -776,7 +792,7 @@ fn try_push_element_type_array(
                 crate::e2e::codegen::MOCK_URL_PLACEHOLDER
             ));
             setup_lines.push(format!("{value_var} = Jason.decode!({json_var})"));
-            push_arg_value(&arg.name, value_var, arg.optional, parts);
+            push_arg_value(&arg.name, value_var, as_keyword, parts);
             let setup = setup_start..setup_lines.len();
             let output = ArgOutput {
                 setup_lines,
@@ -794,7 +810,7 @@ fn try_push_element_type_array(
             parts: &mut [&mut formatted],
         };
         splice_arg(&ELIXIR, ctx.fixture, arg, output, false);
-        push_arg_value(&arg.name, formatted, arg.optional, parts);
+        push_arg_value(&arg.name, formatted, as_keyword, parts);
         return true;
     }
     false
@@ -819,20 +835,39 @@ fn push_arg_value(name: &str, value: String, as_keyword: bool, parts: &mut Vec<S
 /// strings reached the decoder as binaries and failed with `expected Option<Vec<Feature>>` --
 /// every fixture setting `ProcessConfig.features` failed that way. The scalar branch already
 /// emitted an atom; the list form fell through to `render_elixir_value`. ~keep
-pub(super) fn render_enum_typed_value(value: &serde_json::Value, mock_base_var: Option<&str>) -> String {
+pub(super) fn render_enum_typed_value(
+    value: &serde_json::Value,
+    enum_def: Option<&crate::core::ir::EnumDef>,
+    mock_base_var: Option<&str>,
+) -> String {
     match value {
-        serde_json::Value::String(s) => format!(":{}", s.to_snake_case()),
+        serde_json::Value::String(s) => wire_name_atom(s, enum_def),
         serde_json::Value::Array(items) => {
             let rendered: Vec<String> = items
                 .iter()
                 .map(|item| match item.as_str() {
-                    Some(s) => format!(":{}", s.to_snake_case()),
+                    Some(s) => wire_name_atom(s, enum_def),
                     None => render_elixir_value(item, mock_base_var),
                 })
                 .collect();
             format!("[{}]", rendered.join(", "))
         }
         other => render_elixir_value(other, mock_base_var),
+    }
+}
+
+/// The atom of the variant serde spells `wire`, or `wire` in snake case when no variant is known.
+fn wire_name_atom(wire: &str, enum_def: Option<&crate::core::ir::EnumDef>) -> String {
+    let variant = enum_def.and_then(|enum_def| {
+        enum_def.variants.iter().find(|variant| {
+            let rename_all = enum_def.serde_rename_all.as_deref();
+            crate::codegen::naming::wire_variant_value(&variant.name, variant.serde_rename.as_deref(), rename_all)
+                == wire
+        })
+    });
+    match variant {
+        Some(variant) => format!(":{}", crate::codegen::naming::rustler_variant_atom(&variant.name)),
+        None => format!(":{}", wire.to_snake_case()),
     }
 }
 
@@ -859,11 +894,17 @@ fn render_elixir_value(value: &serde_json::Value, mock_base_var: Option<&str>) -
     }
 }
 
-/// Match an input JSON value (string) against a unit-only enum and return the
-/// corresponding Rustler atom literal (e.g. `:down`). Returns None if the enum
+/// Match an input JSON value against a unit-only enum and return the corresponding
+/// Rustler atom literal (e.g. `:down`). The value is the wire string, or for a
+/// tagged enum also the object `{"<tag>": "<wire>"}`. Returns None if the enum
 /// is not unit-only or the value does not match any variant.
 pub(super) fn match_unit_enum_atom(value: &serde_json::Value, enum_def: &crate::core::ir::EnumDef) -> Option<String> {
-    let s = value.as_str()?;
+    let s = match value {
+        serde_json::Value::Object(object) if object.len() == 1 => {
+            object.get(enum_def.serde_tag.as_deref()?)?.as_str()?
+        }
+        _ => value.as_str()?,
+    };
     if enum_def.variants.iter().any(|v| !v.fields.is_empty()) {
         return None;
     }
@@ -874,7 +915,10 @@ pub(super) fn match_unit_enum_atom(value: &serde_json::Value, enum_def: &crate::
             enum_def.serde_rename_all.as_deref(),
         );
         if wire_tag == s {
-            return Some(format!(":{}", variant.name.to_snake_case()));
+            return Some(format!(
+                ":{}",
+                crate::codegen::naming::rustler_variant_atom(&variant.name)
+            ));
         }
     }
     None
@@ -916,7 +960,7 @@ fn emit_tagged_enum_array(
             elements.push(json_to_elixir(item));
             continue;
         };
-        let variant_atom = format!(":{}", variant.name.to_snake_case());
+        let variant_atom = format!(":{}", crate::codegen::naming::rustler_variant_atom(&variant.name));
         if variant.fields.is_empty() {
             elements.push(variant_atom);
             continue;
@@ -931,7 +975,7 @@ fn emit_tagged_enum_array(
                 if let crate::core::ir::TypeRef::Named(type_name) = &field.ty {
                     all_enums
                         .iter()
-                        .find(|e| &e.name == type_name && e.serde_tag.is_none())
+                        .find(|e| &e.name == type_name)
                         .and_then(|nested| match_unit_enum_atom(field_val, nested))
                         .unwrap_or_else(|| json_to_elixir(field_val))
                 } else {

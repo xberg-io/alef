@@ -1071,7 +1071,7 @@ fn write_pyo3_untagged_variant_accessor(
 }
 
 /// Whether another crate matches the variant by its bare path.
-fn is_bare_unit(variant: &EnumVariant) -> bool {
+pub(crate) fn is_bare_unit(variant: &EnumVariant) -> bool {
     variant.fields.is_empty() && !variant.originally_had_data_fields && !variant.is_non_exhaustive
 }
 

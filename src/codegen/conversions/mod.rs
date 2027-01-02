@@ -2,6 +2,7 @@ mod binding_to_core;
 pub(crate) mod bytes_vec;
 mod config;
 pub(crate) mod construction;
+pub(crate) mod containers;
 mod core_to_binding;
 mod enum_string_maps;
 mod enums;

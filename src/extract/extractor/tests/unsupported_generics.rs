@@ -361,3 +361,86 @@ fn test_asref_with_extra_bound_still_unsupported() {
     assert_eq!(surface.functions.len(), 0);
     assert_eq!(surface.unsupported_public_items.len(), 1);
 }
+
+#[test]
+fn a_function_with_only_lifetime_parameters_is_extracted() {
+    let source = r#"
+        pub struct Counter { name: String }
+
+        impl Counter {
+            pub fn name_of<'a>(&'a self) -> &'a str { &self.name }
+        }
+
+        pub trait Named { fn label(&self) -> String; }
+
+        impl Named for Counter {
+            fn label<'a>(&'a self) -> String { self.name.clone() }
+        }
+
+        pub fn first<'a>(words: &'a str) -> &'a str { words }
+    "#;
+
+    let surface = extract_from_source(source);
+
+    let counter = surface.types.iter().find(|t| t.name == "Counter").expect("Counter");
+    let mut methods: Vec<&str> = counter.methods.iter().map(|m| m.name.as_str()).collect();
+    methods.sort_unstable();
+    assert_eq!(methods, ["label", "name_of"]);
+    assert_eq!(
+        surface.functions.iter().map(|f| f.name.as_str()).collect::<Vec<_>>(),
+        ["first"]
+    );
+    assert!(
+        surface.unsupported_public_items.is_empty(),
+        "{:?}",
+        surface.unsupported_public_items
+    );
+}
+
+#[test]
+fn a_trait_method_with_only_lifetime_parameters_is_extracted() {
+    let source = r#"
+        pub trait Named { fn label<'a>(&'a self) -> &'a str; }
+    "#;
+
+    let surface = extract_from_source(source);
+
+    let named = surface.types.iter().find(|t| t.name == "Named").expect("Named");
+    assert_eq!(
+        named.methods.iter().map(|m| m.name.as_str()).collect::<Vec<_>>(),
+        ["label"]
+    );
+    assert!(
+        surface.unsupported_public_items.is_empty(),
+        "{:?}",
+        surface.unsupported_public_items
+    );
+}
+
+#[test]
+fn a_trait_method_whose_lifetimes_elision_would_change_is_reported() {
+    let source = r#"
+        pub trait Picker {
+            fn pick<'a>(&self, input: &'a str) -> &'a str;
+            fn either<'a>(&'a self, other: &'a str) -> &'a str;
+            fn bounded<'a, 'b: 'a>(&self, x: &'a str, y: &'b str);
+            fn own<'a>(&'a self, key: &str) -> &'a str;
+            fn only<'a>(input: &'a str) -> &'a str;
+            fn both<'a>(&self, x: &'a str, y: &'a str) -> usize;
+        }
+    "#;
+
+    let surface = extract_from_source(source);
+
+    let picker = surface.types.iter().find(|t| t.name == "Picker").expect("Picker");
+    assert_eq!(
+        picker.methods.iter().map(|m| m.name.as_str()).collect::<Vec<_>>(),
+        ["own", "only", "both"]
+    );
+    let reported: Vec<&str> = surface
+        .unsupported_public_items
+        .iter()
+        .map(|item| item.item_path.rsplit('.').next().unwrap_or_default())
+        .collect();
+    assert_eq!(reported, ["pick", "either", "bounded"]);
+}

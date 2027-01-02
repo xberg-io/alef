@@ -82,6 +82,15 @@ pub(super) fn read_struct_body(block: &syn::Block) -> Option<StructBody<'_>> {
 /// mutation applied over them in source order.
 pub(super) fn struct_body_defaults(body: &StructBody<'_>, scope: &EvalScope<'_>) -> AHashMap<String, DefaultValue> {
     let mut defaults = struct_expr_defaults(body.struct_expr, scope);
+    // A `..base` fills every field the literal omits, with a value this pass never reads. ~keep
+    if let Some(rest) = &body.struct_expr.rest {
+        let source = format!("..{}", rest.to_token_stream());
+        for field in scope.field_types.keys() {
+            defaults
+                .entry(field.clone())
+                .or_insert_with(|| DefaultValue::Unresolved(source.clone()));
+        }
+    }
     for mutation in &body.mutations {
         let field_ty = scope.field_types.get(&mutation.field);
         match &mutation.kind {

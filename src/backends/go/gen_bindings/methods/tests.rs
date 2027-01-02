@@ -912,3 +912,38 @@ fn should_send_a_zero_handle_for_an_omitted_data_enum_on_a_streaming_method() {
 
     assert!(out.contains("var cFilter C.KrzHandle\n\tif filter != nil {"), "{out}");
 }
+
+/// alef#1586: `_to_json` clears the FFI last error, so it must be read before the receiver is.
+#[test]
+fn a_fallible_unit_method_on_a_value_type_reads_the_error_before_the_receiver_is_updated() {
+    let mut typ = opaque_type("Cfg");
+    typ.is_opaque = false;
+    typ.has_serde = true;
+    let mut method = simple_method("validate", TypeRef::Unit, false);
+    method.receiver = Some(ReceiverKind::Ref);
+    method.error_type = Some("MyError".to_string());
+
+    let generated = gen_method_wrapper(
+        &typ,
+        &method,
+        "sample",
+        &std::collections::HashSet::new(),
+        &std::collections::HashSet::new(),
+        &std::collections::HashSet::new(),
+        &std::collections::HashSet::new(),
+        &Default::default(),
+    );
+
+    let position = |needle: &str| {
+        generated
+            .find(needle)
+            .unwrap_or_else(|| panic!("no {needle}:\n{generated}"))
+    };
+    let call = position("C.sample_cfg_validate(cRecv)");
+    let read = position("callErr := lastError()");
+    let update = position("C.sample_cfg_to_json(cRecv)");
+    assert!(call < read && read < update, "{generated}");
+    assert!(generated.contains("return callErr"), "{generated}");
+    assert_eq!(generated.matches("lastError()").count(), 1, "{generated}");
+    assert_go_syntax_is_valid(&generated);
+}

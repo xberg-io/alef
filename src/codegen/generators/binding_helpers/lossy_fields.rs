@@ -1,6 +1,7 @@
 use crate::codegen::checked_int::checked_r_number_expr;
+use crate::codegen::conversions::containers::{self, Ints};
 use crate::codegen::conversions::helpers::{needs_f64_cast, needs_i32_cast};
-use crate::core::ir::{CoreWrapper, TypeDef, TypeRef};
+use crate::core::ir::{CoreWrapper, PrimitiveType, TypeDef, TypeRef};
 use ahash::AHashSet;
 
 /// Generate a lossy binding→core struct literal for non-opaque delegation.
@@ -151,7 +152,15 @@ fn gen_lossy_binding_to_core_fields_inner(
             ));
             continue;
         }
+        let millis = if cast_large_ints_to_f64 {
+            checked_r_number_expr("v", &PrimitiveType::U64, name)
+        } else {
+            "v".to_string()
+        };
+        let element = format!("std::time::Duration::from_millis({millis})");
+        let durations = containers::from_self(name, &field.ty, field.optional, &element, Ints::Kept);
         let expr = match &field.ty {
+            _ if let Some(durations) = durations => durations,
             TypeRef::Primitive(p) if cast_uints_to_i32 && needs_i32_cast(p) => {
                 if field.optional {
                     format!("self.{name}.map(|v| {})", checked_r_number_expr("v", p, name))
@@ -461,5 +470,42 @@ mod carried_field_tests {
             "impl Config {{ fn build_self(&self) -> sample::Config {{ {output} core_self }} }}"
         ))
         .expect("lossy carried restore must be valid Rust");
+    }
+
+    #[test]
+    fn a_method_receiver_converts_every_container_of_durations() {
+        let list = TypeRef::Vec(Box::new(TypeRef::Duration));
+        let field = |name: &str, ty: TypeRef, optional: bool| FieldDef {
+            name: name.into(),
+            ty,
+            optional,
+            ..Default::default()
+        };
+        let typ = TypeDef {
+            name: "Schedule".into(),
+            rust_path: "sample::Schedule".into(),
+            fields: vec![
+                field("delays", list.clone(), false),
+                field("maybe", list.clone(), true),
+                field("wrapped", TypeRef::Optional(Box::new(list)), false),
+                field(
+                    "named",
+                    TypeRef::Map(Box::new(TypeRef::String), Box::new(TypeRef::Duration)),
+                    false,
+                ),
+            ],
+            ..Default::default()
+        };
+        let output = gen_lossy_binding_to_core_fields(&typ, "sample", false, &AHashSet::new(), false, false, &[]);
+
+        let element = "std::time::Duration::from_millis(v)";
+        for expected in [
+            format!("delays: self.delays.clone().into_iter().map(|v| {element}).collect()"),
+            format!("maybe: self.maybe.clone().map(|v| v.into_iter().map(|v| {element}).collect())"),
+            format!("wrapped: self.wrapped.clone().map(|v| v.into_iter().map(|v| {element}).collect())"),
+            format!("named: self.named.clone().into_iter().map(|(k, v)| (k.into(), {element})).collect()"),
+        ] {
+            assert!(output.contains(&expected), "{expected}\n{output}");
+        }
     }
 }

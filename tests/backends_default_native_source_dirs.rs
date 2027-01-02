@@ -86,3 +86,20 @@ fn default_source_dirs_use_forward_slashes() {
         assert!(!path.contains('\\'), "{language}: {path}");
     }
 }
+
+#[test]
+fn elixir_sources_follow_the_app_name() {
+    let listed = config("\n[crates.elixir]\napp_name = \"my_app\"\n");
+    // Elixir generated on request, for a crate whose `languages` do not name it.
+    let unlisted = resolve(
+        "[workspace]\nlanguages = [\"ruby\"]\n\n[[crates]]\nname = \"sample-lib\"\nsources = [\"src/lib.rs\"]\n\
+         [crates.elixir]\napp_name = \"my_app\"\n",
+    );
+
+    for config in [listed, unlisted] {
+        assert_contains(
+            &paths(&RustlerBackend, &config),
+            "packages/elixir/native/my_app_nif/src/lib.rs",
+        );
+    }
+}

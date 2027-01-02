@@ -97,3 +97,35 @@ mod mutated_literal;
 mod mutated_literal_unresolved;
 mod tuple_constructor;
 mod variant_folding;
+
+/// A `..base` expression fills the fields the literal omits with values this pass never reads.
+#[test]
+fn a_field_left_to_a_rest_base_is_unresolved() {
+    let resolved = defaults_for(
+        r#"
+            pub struct Prefs {
+                pub width: u32,
+                pub depth: u32,
+            }
+
+            impl Default for Prefs {
+                fn default() -> Self {
+                    Self {
+                        width: 2,
+                        ..Prefs::base()
+                    }
+                }
+            }
+        "#,
+        "Prefs",
+        &["width", "depth"],
+    );
+
+    assert!(
+        matches!(
+            resolved.as_slice(),
+            [(_, DefaultValue::IntLiteral(2)), (name, DefaultValue::Unresolved(_))] if name == "depth"
+        ),
+        "{resolved:?}"
+    );
+}

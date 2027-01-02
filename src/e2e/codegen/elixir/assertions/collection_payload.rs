@@ -66,7 +66,7 @@ fn expression(
                 if crate::backends::rustler::gen_bindings::helpers::is_flat_data_enum(definition) {
                     return None;
                 }
-                let tag = crate::backends::rustler::elixir_atom_body(&crate::codegen::naming::pascal_to_snake(
+                let tag = crate::backends::rustler::elixir_atom_body(&crate::codegen::naming::rustler_variant_atom(
                     &metadata.variant,
                 ));
                 let name = crate::backends::rustler::elixir_atom_body(&crate::codegen::naming::to_elixir_name(

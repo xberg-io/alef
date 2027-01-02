@@ -405,6 +405,18 @@ impl E2eCodegen for CCodegen {
     }
 }
 
+/// A free function is exported under the ABI prefix. A client method and an engine call add the
+/// prefix where they spell the symbol.
+fn lower_free_call_symbol(info: &mut ResolvedCallInfo, prefix: &str) {
+    if info.client_factory.is_none()
+        && info.c_engine_factory.is_none()
+        && !prefix.is_empty()
+        && !info.function_name.starts_with(&format!("{prefix}_"))
+    {
+        info.function_name = crate::codegen::naming::abi_symbol(prefix, &info.function_name);
+    }
+}
+
 fn render_c_snippet(
     fixture: &Fixture,
     e2e_config: &E2eConfig,
@@ -429,13 +441,7 @@ fn render_c_snippet(
         &fixture.input,
     );
     let prefix = effective_c_prefix(call, config);
-    if info.client_factory.is_none()
-        && info.c_engine_factory.is_none()
-        && !prefix.is_empty()
-        && !info.function_name.starts_with(&format!("{prefix}_"))
-    {
-        info.function_name = crate::codegen::naming::abi_symbol(&prefix, &info.function_name);
-    }
+    lower_free_call_symbol(&mut info, &prefix);
     let header = call
         .overrides
         .get("c")
@@ -1267,7 +1273,7 @@ fn call_renderer<'a>(
         // through it `ensure_leaf_field_exists` — reads. Passing an empty slice would make
         // every call unresolvable-but-excused (`CallIr::is_absent`), which is how a suite used
         // to be generated with field verification off and nothing but a log line saying so. ~keep
-        let call_info = resolve_fixture_call_info(fixture, e2e_config, config, lang, ir);
+        let mut call_info = resolve_fixture_call_info(fixture, e2e_config, config, lang, ir);
 
         // Effective enum fields for this fixture: merge global e2e_config.fields_enum
         // (HashSet) with the per-call C override's enum_fields (HashMap keys). This
@@ -1283,6 +1289,7 @@ fn call_renderer<'a>(
             &fixture.input,
         );
         let prefix = effective_c_prefix(fixture_call, config);
+        lower_free_call_symbol(&mut call_info, &prefix);
         if let Some(co) = fixture_call.overrides.get(lang) {
             for k in co.enum_fields.keys() {
                 effective_fields_enum.insert(k.clone());

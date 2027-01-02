@@ -157,6 +157,7 @@ impl E2eCodegen for CSharpCodegen {
                     crate::e2e::config::DependencyMode::Local => e2e_config.harness_extras.get(self.language_name()),
                     crate::e2e::config::DependencyMode::Registry => None,
                 },
+                &crate::scaffold::csharp_runtime_identifiers(config),
             ),
             generated_header: false,
         });

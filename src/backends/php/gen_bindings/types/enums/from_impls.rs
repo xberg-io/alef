@@ -1,6 +1,7 @@
 //! Flat data-enum core/binding conversion impl generators, split out of enums.rs.
 
 use super::*;
+use crate::codegen::conversions::containers::{self, Ints};
 
 /// Generate `From<core::DataEnum> for PhpDataEnum` and `From<PhpDataEnum> for core::DataEnum`
 /// for a tagged data enum lowered to a flat PHP class.
@@ -8,6 +9,7 @@ pub(crate) fn gen_flat_data_enum_from_impls(
     enum_def: &EnumDef,
     core_import: &str,
     configured_features: Option<&[String]>,
+    enum_names: &ahash::AHashSet<String>,
 ) -> String {
     use crate::core::ir::{PrimitiveType, TypeRef};
     let tag_field = crate::codegen::serde_enum_repr::tagged_object_tag_key(enum_def);
@@ -127,7 +129,7 @@ pub(crate) fn gen_flat_data_enum_from_impls(
                 } else {
                     f.name.clone()
                 };
-                let expr = flat_enum_core_to_binding_field_expr(f, &bound_var);
+                let expr = flat_enum_core_to_binding_field_expr(f, &bound_var, enum_names);
                 out.push_str(&crate::backends::php::template_env::render(
                     "php_flat_enum_variant_field.jinja",
                     crate::alef_context! {
@@ -232,7 +234,7 @@ pub(crate) fn gen_flat_data_enum_from_impls(
                     .fields
                     .iter()
                     .enumerate()
-                    .map(|(idx, f)| flat_enum_binding_to_core_field_expr(f, &flat_field_name(variant, idx)))
+                    .map(|(idx, f)| flat_enum_binding_to_core_field_expr(f, &flat_field_name(variant, idx), enum_names))
                     .collect();
                 out.push_str(&crate::backends::php::template_env::render(
                     "php_flat_enum_tuple_exprs.jinja",
@@ -244,7 +246,7 @@ pub(crate) fn gen_flat_data_enum_from_impls(
             } else {
                 for (idx, f) in variant.fields.iter().enumerate() {
                     let flat_name = flat_field_name(variant, idx);
-                    let expr = flat_enum_binding_to_core_field_expr(f, &flat_name);
+                    let expr = flat_enum_binding_to_core_field_expr(f, &flat_name, enum_names);
                     out.push_str(&crate::backends::php::template_env::render(
                         "php_flat_enum_variant_field.jinja",
                         crate::alef_context! {
@@ -295,7 +297,27 @@ pub(crate) fn gen_flat_data_enum_from_impls(
 /// - `TypeRef::Path`: convert via `to_string_lossy().into_owned()`.
 /// - `TypeRef::Primitive(Usize | U64 | Isize)`: cast to `i64` (PHP's integer representation).
 /// - Everything else: use `.into()` / `.map(Into::into)`.
-fn flat_enum_core_to_binding_field_expr(f: &crate::core::ir::FieldDef, bound_var: &str) -> String {
+fn flat_enum_core_to_binding_field_expr(
+    f: &crate::core::ir::FieldDef,
+    bound_var: &str,
+    enum_names: &ahash::AHashSet<String>,
+) -> String {
+    let ty = if f.optional {
+        crate::core::ir::TypeRef::Optional(Box::new(f.ty.clone()))
+    } else {
+        f.ty.clone()
+    };
+    match containers::rekeyed(bound_var, &ty, Ints::FromCore(&f.name, Some(enum_names))) {
+        Some(rekeyed) if !f.sanitized => flat_enum_core_to_binding_value(f, &rekeyed, enum_names),
+        _ => flat_enum_core_to_binding_value(f, bound_var, enum_names),
+    }
+}
+
+fn flat_enum_core_to_binding_value(
+    f: &crate::core::ir::FieldDef,
+    bound_var: &str,
+    enum_names: &ahash::AHashSet<String>,
+) -> String {
     use crate::codegen::conversions::helpers::unwrap_smart_pointer;
     use crate::core::ir::{PrimitiveType, TypeRef};
 
@@ -304,6 +326,16 @@ fn flat_enum_core_to_binding_field_expr(f: &crate::core::ir::FieldDef, bound_var
     }
 
     let wrap_some = |inner: String| -> String { format!("Some({inner})") };
+
+    if containers::converts_elements(&f.ty, Ints::FromCore(&f.name, Some(enum_names))) {
+        let millis = "v.as_millis() as u64 as i64";
+        let ints = Ints::FromCore(&f.name, Some(enum_names));
+        return match &f.ty {
+            _ if f.optional => format!("{bound_var}.map(|v| {})", containers::mapped("v", &f.ty, millis, ints)),
+            TypeRef::Duration => wrap_some(format!("{bound_var}.as_millis() as u64 as i64")),
+            ty => wrap_some(containers::mapped(bound_var, ty, millis, ints)),
+        };
+    }
 
     match &f.ty {
         TypeRef::Path => {
@@ -374,7 +406,25 @@ fn flat_enum_core_to_binding_field_expr(f: &crate::core::ir::FieldDef, bound_var
 /// - `TypeRef::Path`: convert `String → PathBuf` via `PathBuf::from`.
 /// - `TypeRef::Primitive(Usize | U64 | Isize)`: cast `i64 → usize/u64/isize`.
 /// - Everything else: `.into()` / `.map(Into::into)`.
-fn flat_enum_binding_to_core_field_expr(f: &crate::core::ir::FieldDef, flat_name: &str) -> String {
+fn flat_enum_binding_to_core_field_expr(
+    f: &crate::core::ir::FieldDef,
+    flat_name: &str,
+    enum_names: &ahash::AHashSet<String>,
+) -> String {
+    let source = format!("val.{flat_name}");
+    let held = crate::core::ir::TypeRef::Optional(Box::new(f.ty.clone()));
+    let expr = flat_enum_binding_to_core_value(f, flat_name, enum_names);
+    match containers::rekeyed(&source, &held, Ints::ToCore(&f.name, Some(enum_names))) {
+        Some(rekeyed) if !f.sanitized => expr.replace(&source, &rekeyed),
+        _ => expr,
+    }
+}
+
+fn flat_enum_binding_to_core_value(
+    f: &crate::core::ir::FieldDef,
+    flat_name: &str,
+    enum_names: &ahash::AHashSet<String>,
+) -> String {
     use crate::codegen::conversions::helpers::{wrap_smart_pointer, wrap_smart_pointer_in_option};
     use crate::core::ir::{PrimitiveType, TypeRef};
 
@@ -387,6 +437,16 @@ fn flat_enum_binding_to_core_field_expr(f: &crate::core::ir::FieldDef, flat_name
     }
 
     let expr = match &f.ty {
+        ty if containers::converts_elements(ty, Ints::ToCore(&f.name, Some(enum_names))) => {
+            let cast = crate::codegen::checked_int::checked_int_expr("v", "u64", &f.name);
+            let element = format!("std::time::Duration::from_millis({cast})");
+            let converted = containers::mapped("v", ty, &element, Ints::ToCore(&f.name, Some(enum_names)));
+            if f.optional {
+                format!("val.{flat_name}.map(|v| {converted})")
+            } else {
+                format!("val.{flat_name}.map(|v| {converted}).unwrap_or_default()")
+            }
+        }
         TypeRef::Path => {
             if f.optional {
                 format!("val.{flat_name}.map(std::path::PathBuf::from)")

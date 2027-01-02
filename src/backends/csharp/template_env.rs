@@ -497,6 +497,10 @@ static TEMPLATES: &[(&str, &str)] = &[
         include_str!("templates/bridge_field_register_visitor.jinja"),
     ),
     (
+        "bridge_field_rethrow_visitor.jinja",
+        include_str!("templates/bridge_field_rethrow_visitor.jinja"),
+    ),
+    (
         "bridge_field_unregister_visitor.jinja",
         include_str!("templates/bridge_field_unregister_visitor.jinja"),
     ),

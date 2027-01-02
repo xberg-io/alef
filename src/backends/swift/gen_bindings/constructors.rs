@@ -99,7 +99,9 @@ fn recorded_initializer(
     let named = legacy
         .iter()
         .filter(|name| fields.iter().any(|field| &field.name == *name));
-    if recorded.is_empty() || named.eq(fields.iter().map(|field| &field.name)) {
+    // A signature recorded as empty is the released `init()`; one emptied by omitted fields is not. ~keep
+    let nothing_left = recorded.is_empty() && !legacy.is_empty();
+    if nothing_left || named.eq(fields.iter().map(|field| &field.name)) {
         return Ok(None);
     }
     let params = recorded
@@ -157,6 +159,31 @@ mod tests {
         assert!(
             initializers.is_empty(),
             "a signature left with no visible field must not emit an initializer"
+        );
+    }
+
+    #[test]
+    fn a_recorded_empty_signature_emits_the_zero_argument_initializer() {
+        let field = FieldDef {
+            name: "count".into(),
+            optional: true,
+            ..Default::default()
+        };
+        let mut owner = TypeDef {
+            name: "Options".into(),
+            ..Default::default()
+        };
+        owner.version.constructor_history = vec![vec![]];
+        let parameters = ["count: UInt32? = nil".to_string()];
+
+        let initializers = recorded_initializers(&owner, &[&field], &parameters, &HashSet::new()).unwrap();
+
+        assert_eq!(
+            initializers,
+            [LegacyInitializer {
+                params: String::new(),
+                args: "count: nil".into(),
+            }]
         );
     }
 }

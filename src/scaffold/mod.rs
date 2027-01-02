@@ -28,7 +28,7 @@ pub(crate) use publish_metadata_backfill::backfill_publish_metadata;
 pub(crate) use repair::repair_missing_cfg_binding_features;
 
 pub use languages::{
-    PUBLISHED_RUNTIME_IDENTIFIERS, render_csharp_csproj, render_csharp_runtime_csproj,
+    PUBLISHED_RUNTIME_IDENTIFIERS, csharp_runtime_identifiers, render_csharp_csproj, render_csharp_runtime_csproj,
     render_csharp_runtime_json_template,
 };
 pub(crate) use languages::{

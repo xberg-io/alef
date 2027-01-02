@@ -108,6 +108,13 @@ pub(super) fn render_error(err: &ErrorDef, api: &ApiSurface, lang: Language, ffi
         out.push_str("Errors are thrown as plain `Error` objects with descriptive messages.\n\n");
     }
 
+    if lang == Language::KotlinAndroid {
+        let class = crate::core::jni::bridge_class_name(&api.crate_name);
+        out.push_str(&format!(
+            "Thrown as `{class}Exception`, whose `kind` is the variant name.\n\n"
+        ));
+    }
+
     if let Some(note) = family_interface_note(&err.name, lang) {
         out.push_str(&note);
         out.push_str("\n\n");

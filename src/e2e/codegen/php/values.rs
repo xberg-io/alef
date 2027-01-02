@@ -118,6 +118,24 @@ fn render_native_php_value(
     }
 }
 
+/// `{class}::from_json(...)` of a document that states nothing beyond what the type requires.
+pub(super) fn default_construction(
+    class: &str,
+    type_name: &str,
+    rename_all: &str,
+    type_defs: &[crate::core::ir::TypeDef],
+    enums: &[crate::core::ir::EnumDef],
+    fixture: &crate::e2e::fixture::Fixture,
+) -> String {
+    let empty = serde_json::Value::Object(Default::default());
+    let document = super::payload::complete_or_panic(type_name, &empty, type_defs, enums, fixture);
+    if document == empty {
+        return format!("{class}::from_json('{{}}')");
+    }
+    let document = json_to_php_camel_keys_with_types(&document, Some(type_name), Some(rename_all), type_defs);
+    format!("{class}::from_json(json_encode({document}))")
+}
+
 /// Render a PHP object-array for typed array args.
 ///
 /// Emit PHP object array elements for a typed `json_object` array.
@@ -281,6 +299,8 @@ pub(super) fn json_to_php_camel_keys_with_types(
     type_defs: &[crate::core::ir::TypeDef],
 ) -> String {
     match value {
+        // `[]` encodes as a JSON array, which `from_json` refuses where the field is a struct. ~keep
+        serde_json::Value::Object(map) if map.is_empty() => "(object) []".to_string(),
         serde_json::Value::Object(map) => {
             let items: Vec<String> = map
                 .iter()
@@ -488,5 +508,21 @@ mod wire_name_tests {
         );
 
         assert_eq!(rendered, "[\"tools\" => [[\"toolType\" => \"function\"]]]");
+    }
+
+    /// `[]` encodes as a JSON array, which `from_json` refuses where the field is a struct.
+    #[test]
+    fn an_empty_object_stays_an_object_in_a_json_document() {
+        let rendered = json_to_php_camel_keys_with_types(
+            &serde_json::json!({"metadata": {}, "items": [{}], "tags": []}),
+            None,
+            None,
+            &[],
+        );
+
+        assert_eq!(
+            rendered,
+            "[\"items\" => [(object) []], \"metadata\" => (object) [], \"tags\" => []]"
+        );
     }
 }

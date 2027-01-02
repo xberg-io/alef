@@ -448,6 +448,16 @@ fn clone_binding_access(source: &str, needle: &str) -> String {
     out
 }
 
+/// Whether `ty` is or wraps `Json`. PHP holds it as a value and passes it to an explicit newtype
+/// conversion as is: a container collected first would leave that conversion no type to infer.
+fn holds_json(ty: &TypeRef) -> bool {
+    match ty {
+        TypeRef::Json => true,
+        TypeRef::Optional(inner) | TypeRef::Vec(inner) | TypeRef::Map(_, inner) => holds_json(inner),
+        _ => false,
+    }
+}
+
 /// Compute a single field's binding→core conversion as a `"name: expr"` fragment.
 ///
 /// Applies, in order: the sanitized/excluded-type `Default::default()` fallback, the
@@ -491,7 +501,10 @@ pub(super) fn field_core_conversion(
             } else {
                 format!("{}: {}", field.name, deserialize(&format!("val.{}", field.name)))
             }
-        } else if explicit_newtype_replaces_base_conversion(&field.ty, conversion_optional, wrapper, config) {
+        } else if explicit_newtype_replaces_base_conversion(&field.ty, conversion_optional, wrapper, config)
+            // PHP only, the one host that sets both. ~keep
+            || (config.json_as_value && config.map_integers_as_i64 && holds_json(&field.ty))
+        {
             format!("{}: val.{}", field.name, field.name)
         } else if field_was_optionalized {
             field_conversion_to_core_cfg(&field.name, &field.ty, false, config)

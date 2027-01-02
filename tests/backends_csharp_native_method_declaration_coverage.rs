@@ -651,3 +651,27 @@ fn the_visitor_bridge_guard_matches_what_visitor_create_is_declared_to_return() 
         );
     }
 }
+
+/// alef#1587: a visitor exception was swallowed into `Continue`, so the conversion succeeded.
+#[test]
+fn a_visitor_exception_is_recorded_and_rethrown_after_the_native_call() {
+    let generated = generate_with_visitor_callbacks();
+    let source = csharp_files(&generated)
+        .iter()
+        .map(|(_, content)| *content)
+        .collect::<String>();
+
+    assert!(
+        source.contains(
+            "bridge.VisitorError ??= global::System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(error);"
+        ),
+        "the first exception must be recorded:\n{source}"
+    );
+    let injected = source
+        .find("SetVisitor(optionsHandle")
+        .unwrap_or_else(|| panic!("no injection:\n{source}"));
+    assert!(
+        source[injected..].contains("visitorError.Throw();"),
+        "the exception must reach the caller:\n{source}"
+    );
+}

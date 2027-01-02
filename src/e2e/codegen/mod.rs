@@ -59,6 +59,7 @@ pub(crate) mod follow_up;
 mod setup_cleanup;
 mod stub_returns;
 pub(crate) use follow_up::{declares_assertions, with_follow_up_steps};
+pub(crate) mod code_reference;
 #[cfg(test)]
 mod free_function_call_tests;
 #[cfg(test)]

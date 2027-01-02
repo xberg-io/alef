@@ -1,6 +1,8 @@
 use crate::codegen::conversions::ConversionConfig;
 use crate::codegen::naming::{pascal_to_snake, wire_variant_value};
-use crate::core::ir::{ApiSurface, DefaultValue, FieldDef, NewtypeWrapper, PrimitiveType, TypeDef, TypeRef};
+use crate::core::ir::{
+    ApiSurface, DefaultValue, FieldDef, FunctionDef, NewtypeWrapper, PrimitiveType, TypeDef, TypeRef,
+};
 use ahash::AHashSet;
 
 use super::types::{is_tagged_data_enum, is_untagged_data_enum};
@@ -190,7 +192,20 @@ fn core_default_source(
     if !core_path.contains("::") {
         return None;
     }
+    let value = format!("<{core_path} as Default>::default()");
+    converted_default(typ, field, enum_names, api, newtype_path.is_some(), &value)
+}
 
+/// The function that yields `value`, a core value of the field's type, as the binding declares the
+/// field. ~keep
+fn converted_default(
+    typ: &TypeDef,
+    field: &FieldDef,
+    enum_names: &AHashSet<String>,
+    api: &ApiSurface,
+    rooted_newtype: bool,
+    value_expression: &str,
+) -> Option<SerdeDefaultSource<'static>> {
     let data_enum_names: AHashSet<String> = api
         .enums
         .iter()
@@ -205,6 +220,7 @@ fn core_default_source(
         .collect();
     let config = ConversionConfig {
         cast_large_ints_to_i64: true,
+        map_integers_as_i64: true,
         enum_string_names: Some(enum_names),
         untagged_data_enum_names: Some(&untagged_data_enum_names),
         json_as_value: true,
@@ -221,7 +237,7 @@ fn core_default_source(
     );
     let source = format!("val.{}", field.name);
     let mut body = converted.strip_prefix(&format!("{}: ", field.name))?.to_string();
-    let value = match field.newtype_wrapper.as_deref().filter(|_| newtype_path.is_some()) {
+    let value = match field.newtype_wrapper.as_deref().filter(|_| rooted_newtype) {
         Some(wrapper) => {
             let unwrapped =
                 crate::codegen::conversions::helpers::apply_field_newtype_from_core("value", &field.ty, false, wrapper);
@@ -244,8 +260,13 @@ fn core_default_source(
         untagged_data_enum_names,
         json_string_enum_names: AHashSet::new(),
         debug_enum_names: AHashSet::new(),
+        checked_return_names: Default::default(),
     };
     let mut return_type = match &field.ty {
+        // The module has no imports, so a class is named from the crate root. ~keep
+        TypeRef::Named(name) if !enum_names.contains(name) && mapper.map_type(&field.ty) == *name => {
+            format!("crate::{name}")
+        }
         TypeRef::Named(name) if mapper.data_enum_names.contains(name) => format!("crate::{name}"),
         ty => mapper.map_type(ty),
     };
@@ -256,7 +277,7 @@ fn core_default_source(
     }
     Some(SerdeDefaultSource::CoreDefault {
         return_type,
-        body: format!("let value = <{core_path} as Default>::default(); {body}"),
+        body: format!("let value = {value_expression}; {body}"),
     })
 }
 
@@ -291,8 +312,17 @@ fn serde_default_source<'a>(
 
     if let Some(path) = serde_path
         && let TypeRef::Named(type_name) = &field.ty
-        && let Some((_, function_name)) = path.rsplit_once("::")
+        && let Some((qualifier, function_name)) = path.rsplit_once("::")
     {
+        let qualifier = qualifier.rsplit("::").next().unwrap_or(qualifier);
+        let is_enum = api.enums.iter().any(|e| &e.name == type_name);
+        let is_mirrored = is_enum || api.types.iter().any(|t| &t.name == type_name);
+        // The function may live beside the field rather than on its type, and an enum is not
+        // always declared as its own class. ~keep
+        if is_mirrored && (is_enum || qualifier != type_name) {
+            let callee = default_callee(typ, field, type_name, path, api)?;
+            return converted_default(typ, field, enum_names, api, false, &format!("{callee}()"));
+        }
         return Some(SerdeDefaultSource::NamedFunctionPath {
             type_name,
             function_name,
@@ -320,6 +350,55 @@ fn serde_default_source<'a>(
     }
 
     core_default_source(typ, field, enum_names, api)
+}
+
+/// The path the binding crate calls the `#[serde(default = "…")]` function `serde_path` by: on the
+/// field's type, or a public function of the owner or the crate. `None` for any other, which it
+/// cannot reach.
+fn default_callee(
+    typ: &TypeDef,
+    field: &FieldDef,
+    type_name: &str,
+    serde_path: &str,
+    api: &ApiSurface,
+) -> Option<String> {
+    let (modules, function_name) = serde_path.rsplit_once("::")?;
+    let qualifier = modules.rsplit("::").next().unwrap_or(modules);
+    let path = if qualifier == type_name {
+        let declared = || {
+            let enum_path = api.enums.iter().find(|e| e.name == type_name).map(|e| &e.rust_path);
+            enum_path.or_else(|| api.types.iter().find(|t| t.name == type_name).map(|t| &t.rust_path))
+        };
+        format!("{}::{function_name}", field.type_rust_path.as_ref().or_else(declared)?)
+    } else if qualifier == typ.name && typ.methods.iter().any(|m| m.is_static && m.name == function_name) {
+        format!("{}::{function_name}", typ.rust_path)
+    } else {
+        let function = api
+            .functions
+            .iter()
+            .find(|f| f.name == function_name && f.params.is_empty() && declared_at(f, modules))?;
+        function.rust_path.clone()
+    };
+    Some(path.replace('-', "_"))
+}
+
+/// Whether `function` is the one a serde path names with the qualifier `modules`: from the crate
+/// root for a `crate::` path, and otherwise ending in the same modules.
+fn declared_at(function: &FunctionDef, modules: &str) -> bool {
+    let rooted = modules == "crate" || modules.starts_with("crate::") || modules.starts_with("::");
+    let wanted: Vec<&str> = modules
+        .split("::")
+        .filter(|segment| !matches!(*segment, "" | "crate" | "self" | "super"))
+        .collect();
+    [&function.rust_path, &function.original_rust_path].iter().any(|path| {
+        let mut segments: Vec<&str> = path.split("::").collect();
+        segments.pop();
+        if rooted {
+            segments.get(1..).is_some_and(|below| below == wanted)
+        } else {
+            segments.ends_with(&wanted)
+        }
+    })
 }
 
 fn default_fn_signature(source: &SerdeDefaultSource<'_>, field: &FieldDef, api: &ApiSurface) -> (String, String) {
@@ -355,17 +434,20 @@ pub(super) fn serde_default_fn_name(
     serde_default_source(typ, field, enum_names, api).map(|_| default_fn_ident(&typ.name, &field.name))
 }
 
-/// `is_emitted` says whether the binding declares a field. A [`SerdeDefaultSource::CoreDefault`]
+/// `is_called` says whether anything in the binding names a field's function, and `is_emitted`
+/// whether the binding declares the field. A [`SerdeDefaultSource::CoreDefault`]
 /// names the field's core type, which a field left out for its `#[cfg]` may not even compile. ~keep
 pub(super) fn gen_serde_defaults_module(
     api: &ApiSurface,
     enum_names: &AHashSet<String>,
+    is_called: impl Fn(&TypeDef, &FieldDef) -> bool,
     is_emitted: impl Fn(&TypeDef, &FieldDef) -> bool,
 ) -> Option<String> {
     let functions: Vec<minijinja::Value> = api
         .types
         .iter()
         .flat_map(|typ| typ.fields.iter().map(move |field| (typ, field)))
+        .filter(|(typ, field)| is_called(typ, field))
         .filter_map(|(typ, field)| {
             let source = serde_default_source(typ, field, enum_names, api)?;
             if matches!(source, SerdeDefaultSource::CoreDefault { .. }) && !is_emitted(typ, field) {
@@ -389,6 +471,10 @@ pub(super) fn gen_serde_defaults_module(
             .to_string(),
     )
 }
+
+#[cfg(test)]
+#[path = "serde_defaults/default_path_tests.rs"]
+mod default_path_tests;
 
 #[cfg(test)]
 #[path = "serde_defaults/pairing_tests.rs"]
@@ -436,7 +522,8 @@ mod tests {
             ..Default::default()
         };
 
-        let module = gen_serde_defaults_module(&api, &AHashSet::new(), |_, _| true).expect("module generated");
+        let module =
+            gen_serde_defaults_module(&api, &AHashSet::new(), |_, _| true, |_, _| true).expect("module generated");
         assert!(
             module.contains("pub fn fetch_config_ssrf() -> crate::SsrfPolicy { mylib::SsrfPolicy::from_env().into() }"),
             "expected mirror return type with `.into()` conversion, got:\n{module}"
@@ -471,7 +558,8 @@ mod tests {
             ..Default::default()
         };
 
-        let module = gen_serde_defaults_module(&api, &AHashSet::new(), |_, _| true).expect("module generated");
+        let module =
+            gen_serde_defaults_module(&api, &AHashSet::new(), |_, _| true, |_, _| true).expect("module generated");
         assert!(
             module.contains(
                 "pub fn fetch_config_mode() -> crate::Mode \
@@ -479,7 +567,10 @@ mod tests {
             ),
             "{module}"
         );
-        assert_eq!(gen_serde_defaults_module(&api, &AHashSet::new(), |_, _| false), None);
+        assert_eq!(
+            gen_serde_defaults_module(&api, &AHashSet::new(), |_, _| true, |_, _| false),
+            None
+        );
     }
 
     #[test]
@@ -495,7 +586,8 @@ mod tests {
             ..Default::default()
         };
 
-        let module = gen_serde_defaults_module(&api, &AHashSet::new(), |_, _| true).expect("module generated");
+        let module =
+            gen_serde_defaults_module(&api, &AHashSet::new(), |_, _| true, |_, _| true).expect("module generated");
         assert!(
             module.contains("pub fn fetch_config_ssrf() -> mylib::SsrfPolicy { mylib::SsrfPolicy::from_env() }"),
             "expected core return type without conversion, got:\n{module}"

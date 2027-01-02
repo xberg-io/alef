@@ -144,6 +144,7 @@ fn enum_variant_contexts(
                 name => &variant.name,
                 cfg => crate::codegen::cfg_variants::host_variant_cfg(variant, is_host_enum),
                 serde_rename => &variant.serde_rename,
+                serde_untagged => variant.serde_untagged,
                 fields => &fields,
                 is_tuple => variant.is_tuple,
                 emits_as_tuple => emits_tuple_variant(enum_def, variant),

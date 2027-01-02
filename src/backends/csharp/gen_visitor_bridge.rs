@@ -308,6 +308,8 @@ public sealed class {bridge} : IDisposable {{
     private readonly List<object> _delegateRoots;
     internal readonly IntPtr _bridgeId;
     private int _callbackRefCount = 0;
+    // The first exception a visit method threw, rethrown once the native call returns.
+    internal global::System.Runtime.ExceptionServices.ExceptionDispatchInfo? VisitorError {{ get; private set; }}
 
     // Static registry: maps bridge ID (used as the FFI user_data) to bridge instance,
     // so callbacks can recover the managed impl and the bridge stays alive while Rust
@@ -426,8 +428,8 @@ public sealed class {bridge} : IDisposable {{
     }}
 
     // Shared dispatch: recover the bridge from the registry by user_data, invoke the
-    // user's visit method, and encode the result. Any exception falls back to the default result
-    // so a faulty visitor never unwinds across the FFI boundary or corrupts output.
+    // user's visit method, and encode the result. An exception must not unwind across the FFI
+    // boundary: it is recorded for the caller and this visit returns the default result.
     private static int Dispatch(IntPtr userData, IntPtr outCustom, IntPtr outLen, Func<I{trait_pascal}, {result_type}> invoke) {{
         {bridge}? bridge = null;
         lock (_registryLock) {{
@@ -441,7 +443,8 @@ public sealed class {bridge} : IDisposable {{
         }}
         try {{
             return EncodeResult(invoke(bridge._impl), outCustom, outLen);
-        }} catch {{
+        }} catch (Exception error) {{
+            bridge.VisitorError ??= global::System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(error);
             return {default_code};
         }} finally {{
             try {{ bridge.DecrementCallbackRef(); }} catch {{ /* bridge already removed */ }}

@@ -46,6 +46,8 @@ fn java_type_for_metadata(ty: &TypeRef, api: &ApiSurface) -> String {
             }
         }
         TypeRef::Bytes => "byte[]".to_owned(),
+        // Milliseconds, the unit the C ABI takes. ~keep
+        TypeRef::Duration => "long".to_owned(),
         TypeRef::Unit => "void".to_owned(),
         TypeRef::Named(n) if api.types.iter().any(|t| t.name == *n) => n.clone(),
         _ => "Object".to_owned(),
@@ -68,7 +70,7 @@ fn java_layout_for_metadata(ty: &TypeRef) -> &'static str {
                 PrimitiveType::Usize | PrimitiveType::Isize => "ValueLayout.JAVA_LONG",
             }
         }
-        TypeRef::Named(_) => "ValueLayout.JAVA_LONG",
+        TypeRef::Named(_) | TypeRef::Duration => "ValueLayout.JAVA_LONG",
         _ => "ValueLayout.ADDRESS",
     }
 }

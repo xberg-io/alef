@@ -1,3 +1,4 @@
+use super::super::containers;
 use crate::codegen::conversions::ConversionConfig;
 use crate::codegen::conversions::config::WasmCamelRecasedEnum;
 use crate::codegen::conversions::enum_string_maps;
@@ -97,6 +98,11 @@ pub fn field_conversion_from_core(
     sanitized: bool,
     opaque_types: &AHashSet<String>,
 ) -> String {
+    let durations = (!sanitized)
+        .then(|| containers::conversion(name, ty, optional, "v.as_millis() as u64", containers::Ints::Kept));
+    if let Some(conversion) = durations.flatten() {
+        return conversion;
+    }
     if sanitized {
         if let TypeRef::Vec(inner) = ty
             && matches!(inner.as_ref(), TypeRef::Primitive(_))
@@ -260,6 +266,22 @@ pub fn field_conversion_from_core(
             }
         }
         // this is a clone, accepted under the existing `#[allow(clippy::useless_conversion)]`.
+        TypeRef::Map(k, v)
+            if matches!(k.as_ref(), TypeRef::Named(_)) && matches!(v.as_ref(), TypeRef::Json | TypeRef::Path)
+                || matches!(k.as_ref(), TypeRef::String) && matches!(v.as_ref(), TypeRef::Path) =>
+        {
+            let value = if matches!(v.as_ref(), TypeRef::Path) {
+                "v.to_string_lossy().into_owned()"
+            } else {
+                "v.to_string()"
+            };
+            let entries = format!("into_iter().map(|(k, v)| (k.into(), {value})).collect()");
+            if optional {
+                format!("{name}: val.{name}.map(|m| m.{entries})")
+            } else {
+                format!("{name}: val.{name}.{entries}")
+            }
+        }
         TypeRef::Map(_k, v) if matches!(v.as_ref(), TypeRef::Json) => {
             if optional {
                 format!(
@@ -389,7 +411,32 @@ pub fn field_conversion_from_core_cfg(
     opaque_types: &AHashSet<String>,
     config: &ConversionConfig,
 ) -> String {
+    if config.map_integers_as_i64
+        && let Some(source) = containers::rekeyed_field(
+            &format!("val.{name}"),
+            ty,
+            optional,
+            containers::Ints::FromCore(name, config.enum_string_names),
+        )
+    {
+        let kept = ConversionConfig {
+            map_integers_as_i64: false,
+            ..config.clone()
+        };
+        return field_conversion_from_core_cfg(name, ty, optional, sanitized, opaque_types, &kept)
+            .replace(&format!("val.{name}"), &source);
+    }
     if let Some(conversion) = enum_string_maps::from_core(name, ty, optional, sanitized, opaque_types, config) {
+        return conversion;
+    }
+    let duration = if config.cast_large_ints_to_i64 {
+        "v.as_millis() as u64 as i64"
+    } else if config.cast_large_ints_to_f64 {
+        "v.as_millis() as f64"
+    } else {
+        "v.as_millis() as u64"
+    };
+    if !sanitized && let Some(conversion) = containers::from_core(name, ty, optional, duration, config) {
         return conversion;
     }
     if sanitized {

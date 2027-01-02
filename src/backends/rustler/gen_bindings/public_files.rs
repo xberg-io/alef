@@ -136,7 +136,7 @@ pub(super) fn enum_defaults(api: &ApiSurface) -> HashMap<String, ElixirEnumDefau
                     .filter(|variant| variant.fields.is_empty())
                     .map(|variant| {
                         (
-                            crate::codegen::naming::pascal_to_snake(&variant.name),
+                            crate::codegen::naming::rustler_variant_atom(&variant.name),
                             crate::codegen::naming::wire_variant_value(
                                 &variant.name,
                                 variant.serde_rename.as_deref(),
@@ -155,13 +155,13 @@ pub(super) fn enum_defaults(api: &ApiSurface) -> HashMap<String, ElixirEnumDefau
             Some((
                 enum_def.name.clone(),
                 ElixirEnumDefault {
-                    atom: crate::codegen::naming::pascal_to_snake(&default_variant.name),
+                    atom: crate::codegen::naming::rustler_variant_atom(&default_variant.name),
                     flat,
                     unit_atoms: enum_def
                         .variants
                         .iter()
                         .filter(|variant| variant.fields.is_empty())
-                        .map(|variant| crate::codegen::naming::pascal_to_snake(&variant.name))
+                        .map(|variant| crate::codegen::naming::rustler_variant_atom(&variant.name))
                         .collect(),
                 },
             ))

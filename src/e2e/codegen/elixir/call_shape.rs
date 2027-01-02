@@ -13,7 +13,33 @@ use crate::e2e::config::E2eConfig;
 /// its own signature.
 pub(super) fn keyword_args(e2e_config: &E2eConfig, call: &CallConfig, lang: &str) -> bool {
     let overrides_it = |call: &CallConfig| call.overrides.get(lang).is_some_and(|o| o.keyword_args);
-    overrides_it(call) || (call.function == e2e_config.call.function && overrides_it(&e2e_config.call))
+    let default = &e2e_config.call;
+    overrides_it(call) || (call.core_lookup_name(lang) == default.core_lookup_name(lang) && overrides_it(default))
+}
+
+/// The function of the IR whose facade `call` goes through, whose parameters then decide how it
+/// is called. `None` for a call the facade does not build from such a function: a client method,
+/// an adapter, a trait bridge's lifecycle function or an excluded one.
+pub(super) fn facade_function<'a>(
+    e2e_config: &E2eConfig,
+    call: &CallConfig,
+    config: &ResolvedCrateConfig,
+    functions: &'a [FunctionDef],
+) -> Option<&'a FunctionDef> {
+    let has_client_factory = [call, &e2e_config.call]
+        .iter()
+        .any(|call| call.overrides.get("elixir").is_some_and(|o| o.client_factory.is_some()));
+    let name = call.core_lookup_name("elixir")?;
+    let bridges: Vec<_> = config.trait_bridges_for(Language::Elixir).cloned().collect();
+    let excluded = config
+        .elixir
+        .as_ref()
+        .is_some_and(|elixir| elixir.exclude_functions.iter().any(|excluded| *excluded == name));
+    let replaced = has_client_factory
+        || excluded
+        || is_trait_bridge_managed_fn(&name, &bridges)
+        || config.adapters.iter().any(|adapter| adapter.name == name);
+    functions.iter().find(|function| !replaced && function.name == name)
 }
 
 pub(super) struct ResultShape {

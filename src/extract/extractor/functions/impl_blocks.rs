@@ -78,7 +78,7 @@ fn record_rust_only_methods(
         };
         if !super::super::helpers::is_pub(&method.vis)
             || is_test_gated(&method.attrs)
-            || !method.sig.generics.params.is_empty()
+            || has_non_lifetime_generics(&method.sig.generics)
             || method.sig.ident.to_string().starts_with('_')
             || extract_binding_exclusion_reason(&method.attrs).as_deref() == Some("doc(hidden)")
         {
@@ -212,7 +212,7 @@ pub(crate) fn extract_impl_block(
                     if is_test_gated(&method.attrs) {
                         return None;
                     }
-                    if !method.sig.generics.params.is_empty() {
+                    if has_non_lifetime_generics(&method.sig.generics) {
                         if extract_binding_exclusion_reason(&method.attrs).is_none() {
                             surface.unsupported_public_items.push(UnsupportedPublicItem {
                                 item_kind: "method".to_string(),
@@ -607,7 +607,7 @@ fn extract_trait_impl_methods(
 
     for impl_item in &item.items {
         if let syn::ImplItem::Fn(method) = impl_item {
-            if !method.sig.generics.params.is_empty() {
+            if has_non_lifetime_generics(&method.sig.generics) {
                 if extract_binding_exclusion_reason(&method.attrs).is_none() {
                     surface.unsupported_public_items.push(UnsupportedPublicItem {
                         item_kind: "method".to_string(),

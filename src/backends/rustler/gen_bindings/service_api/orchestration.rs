@@ -22,7 +22,7 @@ pub fn generate(api: &ApiSurface, config: &ResolvedCrateConfig) -> anyhow::Resul
     let output_dir = resolve_output_dir(
         config.output_paths.get("elixir"),
         &config.name,
-        "packages/elixir/native/{name}_nif/src/",
+        &format!("{}/src/", crate::scaffold::elixir_native_crate_dir(config)),
     );
 
     let service_rs = gen_service_rs(api, config);

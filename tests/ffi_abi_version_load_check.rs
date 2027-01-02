@@ -208,7 +208,7 @@ fn should_refuse_to_start_a_go_program_against_another_abi_version() {
         go.args(["test", "-count=1", "-v", "-mod=mod", "."])
             .current_dir(package_dir)
             .env("GOWORK", "off")
-            .env("CGO_LDFLAGS", format!("-L{}", library_dir.display()))
+            .env("CGO_LDFLAGS", format!("-L{0} -Wl,-rpath,{0}", library_dir.display()))
             .env("DYLD_LIBRARY_PATH", &library_dir)
             .env("LD_LIBRARY_PATH", &library_dir);
         if expected == BUILT_FOR {

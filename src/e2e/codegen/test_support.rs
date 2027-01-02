@@ -105,6 +105,18 @@ pub(crate) fn generate_files_from_toml(
     type_defs: &[crate::core::ir::TypeDef],
     functions: &[crate::core::ir::FunctionDef],
 ) -> Vec<crate::core::backend::GeneratedFile> {
+    generate_files_with_enums(codegen, config, fixtures, type_defs, functions, &[])
+}
+
+/// [`generate_files_from_toml`] for an API that also declares enums.
+pub(crate) fn generate_files_with_enums(
+    codegen: &dyn super::E2eCodegen,
+    config: &str,
+    fixtures: &[serde_json::Value],
+    type_defs: &[crate::core::ir::TypeDef],
+    functions: &[crate::core::ir::FunctionDef],
+    enums: &[crate::core::ir::EnumDef],
+) -> Vec<crate::core::backend::GeneratedFile> {
     let parsed: crate::core::config::NewAlefConfig = toml::from_str(config).expect("config parses");
     let e2e = parsed.crates[0].e2e.clone().expect("e2e config");
     let resolved = parsed.resolve().expect("config resolves").remove(0);
@@ -116,6 +128,6 @@ pub(crate) fn generate_files_from_toml(
             .collect(),
     };
     codegen
-        .generate(&[group], &e2e, &resolved, type_defs, &[], functions, &[])
+        .generate(&[group], &e2e, &resolved, type_defs, enums, functions, &[])
         .expect("e2e codegen succeeds")
 }

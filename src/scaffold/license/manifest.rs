@@ -29,6 +29,8 @@ pub(super) fn is_package_manifest(path: &Path) -> bool {
         .any(|suffix| name.ends_with(suffix))
 }
 
+const ZIG_PATHS: &str = r"(?s)\.paths\s*=\s*\.\{(.*?)\}";
+
 /// What a manifest says about its licence.
 #[derive(Debug, PartialEq, Eq)]
 pub(super) enum Declared {
@@ -277,7 +279,7 @@ pub(super) fn unlisted(path: &Path, content: &str, names: &[String]) -> Vec<Stri
         "package.json" => r#"(?s)"files"\s*:\s*\[(.*?)\]"#,
         "pyproject.toml" => r"(?sm)^license-files\s*=\s*\[(.*?)\]",
         "mix.exs" => r"files:\s*~w\((.*?)\)",
-        "build.zig.zon" => r"(?s)\.paths\s*=\s*\.\{(.*?)\}",
+        "build.zig.zon" => ZIG_PATHS,
         _ if name.ends_with(".gemspec") => r"Dir\.glob\(%W?\[(.*?)\]",
         _ if name.ends_with(".csproj") && is_packable(content) => "",
         _ => return Vec::new(),
@@ -311,6 +313,15 @@ pub(super) fn unlisted(path: &Path, content: &str, names: &[String]) -> Vec<Stri
         })
         .cloned()
         .collect()
+}
+
+/// The entries of a `build.zig.zon` `.paths` list.
+pub(super) fn zig_paths(content: &str) -> Vec<String> {
+    let pattern = regex::Regex::new(ZIG_PATHS).expect("valid pattern");
+    pattern
+        .captures(content)
+        .map(|capture| quoted(&capture[1]))
+        .unwrap_or_default()
 }
 
 /// Append the names missing from the array opened by `opening`, keeping its layout.

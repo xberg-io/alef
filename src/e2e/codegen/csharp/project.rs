@@ -44,6 +44,7 @@ pub(super) fn render_csproj(
     pkg_version: &str,
     dep_mode: crate::e2e::config::DependencyMode,
     extras: Option<&ManifestExtras>,
+    runtime_identifiers: &[&str],
 ) -> String {
     let pkg_ref = match dep_mode {
         crate::e2e::config::DependencyMode::Registry => {
@@ -95,6 +96,7 @@ pub(super) fn render_csproj(
             pkg_ref => pkg_ref,
             extras_block => extras_block,
             coverlet_version => coverlet_version,
+            runtime_identifiers => runtime_identifiers,
             native_dir => pkg_path.rsplit_once('/').map_or(".", |(directory, _)| directory),
             microsoft_net_test_sdk_version => tv::nuget::MICROSOFT_NET_TEST_SDK,
             xunit_version => tv::nuget::XUNIT,
@@ -240,6 +242,8 @@ pub(super) fn render_test_setup(
 
 #[cfg(test)]
 mod tests {
+    const ALL_RIDS: &[&str] = &["win-x64", "win-arm64", "linux-x64", "linux-arm64", "osx-arm64"];
+
     use super::*;
 
     /// xunit v3 resets the working directory after module initializers, so the documents directory
@@ -339,6 +343,7 @@ mod tests {
             "0.1.0",
             crate::e2e::config::DependencyMode::Local,
             Some(&extras),
+            ALL_RIDS,
         );
 
         // Verify the extras PackageReference is present
@@ -369,6 +374,7 @@ mod tests {
             "0.1.0",
             crate::e2e::config::DependencyMode::Local,
             Some(&extras),
+            ALL_RIDS,
         );
 
         // Dev dependencies should also render as PackageReference
@@ -398,6 +404,7 @@ mod tests {
             "0.1.0",
             crate::e2e::config::DependencyMode::Local,
             Some(&extras),
+            ALL_RIDS,
         );
 
         // Both buckets should be present
@@ -413,6 +420,7 @@ mod tests {
             "0.1.0",
             crate::e2e::config::DependencyMode::Local,
             None,
+            ALL_RIDS,
         );
 
         // Should not have extras block, only baseline dependencies
@@ -471,6 +479,7 @@ mod tests {
             "0.1.0",
             crate::e2e::config::DependencyMode::Local,
             None,
+            ALL_RIDS,
         );
         std::fs::write(harness.join("Harness.csproj"), project).expect("write generated harness");
         harness
@@ -496,6 +505,7 @@ mod tests {
             "0.1.0",
             crate::e2e::config::DependencyMode::Local,
             Some(&extras),
+            ALL_RIDS,
         );
 
         // Empty extras should not affect output (idempotent)
@@ -519,6 +529,7 @@ mod tests {
             "0.1.0",
             crate::e2e::config::DependencyMode::Registry,
             Some(&extras),
+            ALL_RIDS,
         );
 
         // Registry mode references the published NuGet id (which can differ from the local
@@ -544,6 +555,7 @@ mod tests {
             "1.0.0-rc.26",
             crate::e2e::config::DependencyMode::Registry,
             None,
+            ALL_RIDS,
         );
 
         assert!(
@@ -575,6 +587,7 @@ mod tests {
             "0.1.0",
             crate::e2e::config::DependencyMode::Local,
             Some(&extras),
+            ALL_RIDS,
         );
 
         // Verify structure: extras should be within the first ItemGroup with test dependencies
@@ -617,7 +630,7 @@ mod tests {
 
         let render = |mode, extras: Option<&ManifestExtras>| {
             let project = "../../packages/csharp/MyLib/MyLib.csproj";
-            render_csproj("MyLib", project, "0.1.0", mode, extras)
+            render_csproj("MyLib", project, "0.1.0", mode, extras, ALL_RIDS)
         };
         let references = |output: &str| output.matches("Include=\"coverlet.collector\"").count();
         let mut extras = ManifestExtras::default();
@@ -647,6 +660,7 @@ mod tests {
             "0.1.0",
             crate::e2e::config::DependencyMode::Local,
             Some(&extras),
+            ALL_RIDS,
         );
 
         let output2 = render_csproj(
@@ -655,6 +669,7 @@ mod tests {
             "0.1.0",
             crate::e2e::config::DependencyMode::Local,
             Some(&extras),
+            ALL_RIDS,
         );
 
         assert_eq!(output1, output2, "rendering with identical extras should be idempotent");
@@ -682,11 +697,37 @@ mod tests {
             "0.1.0",
             crate::e2e::config::DependencyMode::Local,
             None,
+            ALL_RIDS,
         );
         assert!(
             output.contains("Include=\"../../packages/csharp/Custom/runtimes/osx-arm64/native/*\""),
             "{output}"
         );
         assert!(!output.contains("packages/csharp/MyLib/runtimes"), "{output}");
+    }
+
+    /// alef#1573: a package that ships no Windows ARM64 native must not get rules selecting it.
+    #[test]
+    fn runtime_rules_follow_the_configured_runtime_identifiers() {
+        for rids in [&["win-x64"][..], &["win-x64", "win-arm64"][..]] {
+            let output = render_csproj(
+                "MyLib",
+                "../../packages/csharp/MyLib/MyLib.csproj",
+                "0.1.0",
+                crate::e2e::config::DependencyMode::Local,
+                None,
+                rids,
+            );
+            let arm = usize::from(rids.contains(&"win-arm64"));
+            assert_eq!(output.matches(">win-x64</RuntimeIdentifier>").count(), 1, "{output}");
+            assert_eq!(output.matches("runtimes/win-x64/native/").count(), 1, "{output}");
+            assert_eq!(
+                output.matches(">win-arm64</RuntimeIdentifier>").count(),
+                arm,
+                "{output}"
+            );
+            assert_eq!(output.matches("runtimes/win-arm64/native/").count(), arm, "{output}");
+            assert!(!output.contains("linux-x64"), "{output}");
+        }
     }
 }

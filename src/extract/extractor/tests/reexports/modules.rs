@@ -391,3 +391,32 @@ pub fn do_thing<T: AsRef<str>>(input: T) -> Result<String, String> {
 
     let _ = std::fs::remove_dir_all(&tmp);
 }
+
+/// Flattening adds no path segment, so a private module globbed inside a public one must not
+/// mark that public module as private.
+#[test]
+fn a_private_module_globbed_into_a_submodule_file_leaves_the_submodule_public() {
+    let root = tempfile::tempdir().unwrap();
+    let src = root.path().join("src");
+    std::fs::create_dir_all(&src).unwrap();
+    std::fs::write(src.join("lib.rs"), "pub mod shapes;\n").unwrap();
+    std::fs::write(
+        src.join("shapes.rs"),
+        "mod inner { pub struct Square { pub side: u32 } }\npub use inner::*;\npub struct Circle { pub radius: u32 }\n",
+    )
+    .unwrap();
+    let lib_rs = src.join("lib.rs");
+    let shapes_rs = src.join("shapes.rs");
+
+    for sources in [vec![lib_rs.as_path()], vec![shapes_rs.as_path()]] {
+        let surface = super::extract(&sources, "my_crate", "1.0.0", None).expect("extracts");
+
+        let mut paths: Vec<&str> = surface.types.iter().map(|t| t.rust_path.as_str()).collect();
+        paths.sort_unstable();
+        assert_eq!(
+            paths,
+            ["my_crate::shapes::Circle", "my_crate::shapes::Square"],
+            "{sources:?}"
+        );
+    }
+}

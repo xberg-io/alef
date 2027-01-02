@@ -85,6 +85,7 @@ fn should_emit_rust_line_doc_comments_when_doc_text_contains_block_comment_seque
         untagged_data_enum_names: AHashSet::new(),
         json_string_enum_names: AHashSet::new(),
         debug_enum_names: Default::default(),
+        checked_return_names: Default::default(),
     };
     let empty = AHashSet::new();
     let type_sets = PhpParamTypeSets {
@@ -161,6 +162,7 @@ fn php_self_ref_builder_shares_arc_instead_of_cloning_returned_ref() {
         untagged_data_enum_names: AHashSet::new(),
         json_string_enum_names: AHashSet::new(),
         debug_enum_names: Default::default(),
+        checked_return_names: Default::default(),
     };
     let mut opaque = AHashSet::new();
     opaque.insert("App".to_string());
@@ -356,10 +358,13 @@ fn tagged_data_enum_forces_crate_wide_serde_even_when_probe_finds_none() {
     // `PlainStruct`'s own `from_json` body is a bare one-liner (no `let value: Self =` binding,
     // unlike the tagged enum's templated `from_json`), so this substring cannot accidentally
     // match `Shape::from_json` instead. The body is indented 8 spaces, not 4 -- matching the
-    // emitted indentation exactly is what keeps this pinned to `PlainStruct`'s own impl block. ~keep
+    // emitted indentation exactly is what keeps this pinned to `PlainStruct`'s own impl block, under the
+    // panic guard. ~keep
     assert!(
-        lib.content
-            .contains("pub fn from_json(json: String) -> PhpResult<Self> {\n        serde_json::from_str(&json)"),
+        lib.content.contains(
+            "pub fn from_json(json: String) -> PhpResult<Self> {\n        __alef_catch_panic(|| {\n            \
+                 serde_json::from_str(&json)"
+        ),
         "PlainStruct must get a serde-based from_json once the crate contains a tagged data \
          enum, even though the raw Cargo.toml probe alone found no serde, got:\n{}",
         lib.content
@@ -711,6 +716,7 @@ fn php_mut_dto_param_returns_the_updated_value() {
         untagged_data_enum_names: AHashSet::new(),
         json_string_enum_names: AHashSet::new(),
         debug_enum_names: Default::default(),
+        checked_return_names: Default::default(),
     };
     let empty = AHashSet::new();
     let type_sets = PhpParamTypeSets {
@@ -781,6 +787,7 @@ fn php_immutable_dto_param_keeps_void_return() {
         untagged_data_enum_names: AHashSet::new(),
         json_string_enum_names: AHashSet::new(),
         debug_enum_names: Default::default(),
+        checked_return_names: Default::default(),
     };
     let empty = AHashSet::new();
     let type_sets = PhpParamTypeSets {
@@ -982,6 +989,7 @@ fn php_free_function_let_binding_uses_real_type_path_for_non_root_type() {
         untagged_data_enum_names: AHashSet::new(),
         json_string_enum_names: AHashSet::new(),
         debug_enum_names: Default::default(),
+        checked_return_names: Default::default(),
     };
     let empty = AHashSet::new();
     let paths =
@@ -1045,6 +1053,7 @@ fn optional_cow_method_return_is_owned() {
         untagged_data_enum_names: ahash::AHashSet::new(),
         json_string_enum_names: ahash::AHashSet::new(),
         debug_enum_names: Default::default(),
+        checked_return_names: Default::default(),
     };
     let method = MethodDef {
         name: "text".to_string(),

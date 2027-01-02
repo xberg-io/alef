@@ -101,6 +101,9 @@ fn return_value(
     method: &crate::core::ir::MethodDef,
     authored: Option<&serde_json::Value>,
     php_return_type: &str,
+    type_defs: &[crate::core::ir::TypeDef],
+    enums: &[crate::core::ir::EnumDef],
+    fixture: &crate::e2e::fixture::Fixture,
 ) -> Option<String> {
     let is_class = matches!(method.return_type, TypeRef::Named(_) | TypeRef::Optional(_)) && php_return_type != "mixed";
     if !is_class {
@@ -110,7 +113,11 @@ fn return_value(
         return Some("null".to_string());
     }
     let class = php_return_type.trim_start_matches('?');
-    let document = authored.map_or_else(|| "{}".to_string(), ToString::to_string);
+    let leaf = class.rsplit('\\').next().unwrap_or(class);
+    let document = authored
+        .cloned()
+        .unwrap_or_else(|| serde_json::Value::Object(Default::default()));
+    let document = super::payload::complete_stand_in(leaf, &document, type_defs, enums, fixture).to_string();
     let document = super::values::json_to_php(&serde_json::Value::String(document));
     Some(format!("{class}::from_json({document})"))
 }
@@ -126,6 +133,27 @@ pub fn emit_test_backend_with_ns(
     binding_namespace: &str,
     binding_class: &str,
     type_defs: &[crate::core::ir::TypeDef],
+) -> TestBackendEmission {
+    emit_test_backend_with_enums(
+        trait_bridge,
+        methods,
+        fixture,
+        binding_namespace,
+        binding_class,
+        type_defs,
+        &[],
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+pub(super) fn emit_test_backend_with_enums(
+    trait_bridge: &crate::core::config::TraitBridgeConfig,
+    methods: &[&crate::core::ir::MethodDef],
+    fixture: &crate::e2e::fixture::Fixture,
+    binding_namespace: &str,
+    binding_class: &str,
+    type_defs: &[crate::core::ir::TypeDef],
+    enums: &[crate::core::ir::EnumDef],
 ) -> TestBackendEmission {
     use crate::codegen::defaults::language_defaults;
 
@@ -217,7 +245,8 @@ pub fn emit_test_backend_with_ns(
                 }
                 .to_string()
             });
-        let default_val = return_value(method, authored, &php_return_type).unwrap_or(default_val);
+        let default_val =
+            return_value(method, authored, &php_return_type, type_defs, enums, fixture).unwrap_or(default_val);
         // Unit-returning methods (e.g. PostProcessor::process) map to `mixed`; emit a null
         // return so the stub is callable — the registry never reads the result.
         if matches!(method.return_type, TypeRef::Unit) {

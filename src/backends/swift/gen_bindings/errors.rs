@@ -72,6 +72,11 @@ fn swift_view(error: &ErrorDef) -> ErrorDef {
             }
             false
         });
+        // Only a synthetic method value gets a default, so that Swift can raise a case itself
+        // from a message and a source. ~keep
+        for field in &mut variant.fields {
+            field.default = None;
+        }
         for method in &error.methods {
             // Only `retry_after` has a bridge accessor for a delay: another one would make the
             // conversion drop the variant. ~keep
@@ -97,6 +102,7 @@ fn swift_view(error: &ErrorDef) -> ErrorDef {
             variant.fields.push(FieldDef {
                 name: name.to_string(),
                 ty: method.return_type.clone(),
+                default: Some(swift_default_for_type(&method.return_type)),
                 ..FieldDef::default()
             });
         }
@@ -183,7 +189,10 @@ pub(super) fn emit_error(error: &ErrorDef, module_name: &str, out: &mut String, 
         } else {
             let assoc: Vec<String> = associated_values(variant, mapper)
                 .iter()
-                .map(|value| format!("{}: {}", value.label, value.swift_type))
+                .map(|value| match value.field.and_then(|field| field.default.as_deref()) {
+                    Some(default) => format!("{}: {} = {default}", value.label, value.swift_type),
+                    None => format!("{}: {}", value.label, value.swift_type),
+                })
                 .collect();
             out.push_str(&crate::backends::swift::template_env::render(
                 "error_case_with_data.jinja",

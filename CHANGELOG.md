@@ -7,8 +7,135 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **Breaking** (Rust API): `SetupCall` gains the public field `cleanup` (#1554).
+- `[[workspace.poly.file-safety-jobs]]` scopes poly's `file_safety` checks in the generated `poly.toml`, so a file can
+  be exempt from one check and keep the others (#1514).
+- `[crates.test.<lang>] coverage_min` sets a line-coverage target per language for `alef coverage` (#1297).
+- Rust, C# and Go e2e suites run a fixture's `setup` calls, and the new `cleanup` call of each `setup` entry also
+  when a call or an assertion fails. Other targets leave such a fixture out with a reason; Ruby keeps running `setup`
+  without `cleanup` (#1554).
+- Kotlin Android: the thrown bridge exception carries `isTransient` and `errorType` (#1539).
+
+### Changed
+
+- **Breaking** (Rust API): `SerdeDeserializationPolicy` gains the public fields `path_default_values` and
+  `nonzero_newtype_fields` (#1618).
+- A field that a `..base` expression fills in `impl Default` has an unreadable default, not the type's zero, so
+  generation reports `unreadable_field_default` for it (#1618).
+- **Breaking** (Elixir): the atom of an enum variant is the one the NIF takes, also for acronym names (`RDFa` is
+  `:rd_fa`, not `:rdfa`). Module functions, struct defaults, typespecs, tagged enum encoders, docs and e2e tests spelled
+  it differently and raised `:invalid_variant` or `ArgumentError`; code that passed `:rdfa` to a list of a tagged enum
+  must pass `:rd_fa`. The decoder of a data enum with struct fields still accepts `:rdfa` (#1614).
+- **Breaking** (Zig): a stream's `next()` returns `?std.json.Parsed(T)` instead of `?T`. Read the item from `value` and
+  call `deinit()` on the result; the items were leaked before (#1590).
+- **Breaking** (Zig): service registration, variant and entrypoint methods take optional string, number, duration,
+  path, byte slice and collection parameters as Zig optionals (`?[*:0]const u8`, `?u32`, `?[]const u8`), byte slices
+  as `[]const u8`, and paths, lists, maps and JSON values as `[*:0]const u8` text (#1527, #1524).
+- **Breaking** (Swift): error cases carry the values of the Rust introspection methods. A variant without a matching
+  field gains `status`, `isTransient`, `errorType` or `retryAfter` associated values, so `case` patterns and direct
+  case construction must list them (#1539).
+- **Breaking** (Swift): a synchronous capsule function with a core error type returns a `Result` from the raw
+  `RustBridge` call, and throws the typed core error (#1536).
+- **Breaking** (Kotlin Android): the bridge exception constructor the native layer calls takes `isTransient` and
+  `errorType` too; the four-argument form shipped in 1.6.0 is gone. Regenerate the JNI crate and the Kotlin sources
+  together (#1539).
+- **Breaking** (Swift): client-class methods that take an enum, map or list argument, or return an enum, are `throws`
+  (#1528).
+- **Breaking** (PHP): `from_json` decodes through the Rust type, so omitted and supplied fields mean what they
+  mean in Rust, including `#[serde(default)]` values, flattened fields and tagged enums. It rejects a missing
+  required field and other values the Rust type rejects. camelCase keys and a `Duration` as integer milliseconds are
+  still accepted, including camelCase keys of struct-variant fields; a field with `deserialize_with` receives its
+  value unchanged. Structs holding an opaque or sanitized field keep the previous decoding (#1540).
+
 ### Fixed
 
+- A `#[serde(default = "path")]` naming a std constructor, such as `Vec::new`, `String::new` or `Default::default`,
+  is read as the field type's empty value, and for an enum as its default variant (#1618).
+  For a newtype whose own `Default` is not zero, such a default is left unread.
+- Zig no longer gives `0` to a `#[serde(default)]` field, field or container level, whose newtype has a non-zero
+  `Default`; the field is required (#1618).
+- Zig: a field serde fills when its key is absent has a default also when the struct implements `Default`, for
+  `#[serde(default)]`, `#[serde(default = "path")]` and a container-level `#[serde(default)]`. A `default = "path"`
+  field takes the value of that function, and stays required when alef cannot read it (#1618).
+- Ruby: a variant-level `#[serde(untagged)]` catch-all is kept, so a custom name serde accepts no longer raises
+  `TypeError` (#1619).
+- Elixir e2e tests and snippets render the object form of a tagged unit enum as an atom (#1613).
+- The Swift package compiles again when error cases carry introspection values: those values have defaults, so the
+  `validation` error Swift raises for an unknown enum raw value needs only its message and source (#1612).
+- PHP e2e tests and snippets render an empty object inside a `from_json` document as `(object) []`, not `[]`, which
+  `from_json` rejects for a struct field (#1611).
+- PHP: the `from_json` key renaming of a tagged enum with one variant to rename no longer trips
+  `clippy::single_match` (#1602).
+- On Windows, publish validation names a leftover Intel macOS entry in a nested Ruby or C# manifest with `/`
+  separators, not a mix of `/` and `\`.
+- Elixir e2e tests and snippets call a function with the shape of its facade: trailing optional parameters as a
+  keyword list, whatever the fixture config marks optional (#1606).
+- Elixir e2e tests and snippets pass a unit enum argument as an atom, not as a JSON string, and a list of unit enums
+  as a list of wire names (#1607).
+- Zig and Elixir e2e tests that clear a plugin registry run in a process of their own (#1605).
+- PHP: a `Duration` map with `u64` or `usize` keys, or an `AHashMap` of `Cow<str>` keys, no longer breaks the binding
+  build. Keys outside the Rust range are rejected (#1600).
+- PHP: maps with integer keys, and maps with `u64` or `usize` values, no longer break the binding build. PHP
+  holds each of these integers as `int`, also in maps of unit enums or bytes, and a value outside the Rust range
+  is rejected with an exception (#1601).
+- PHP: a method on a struct no longer runs on empty JSON fields (#1603).
+- PHP: maps of `serde_json::Value` build as parameters with any key type and as returns. Returned values are JSON
+  text (#1604).
+- PHP: `from_json` raises an `Exception`, not an `Error`, for a number outside the range PHP can hold.
+- PHP: an `Option` map of bytes or JSON values with integer keys no longer breaks the binding build.
+- WASM: maps with integer or bool keys keep their entries when read from a plain object, including one the binding
+  handed out, instead of arriving empty (#1598).
+- A private module glob re-exported from a non-root file no longer fails extraction as unreachable (#1599).
+- A function or method whose only generic parameters are lifetimes is bound, as its elided form is, instead of
+  being left out (#1577). A trait method whose lifetimes would mean something else once elided, as in
+  `fn pick<'a>(&self, input: &'a str) -> &'a str`, is reported as unsupported.
+- Bindings with a list or map of `Duration` fields compile; each element is integer milliseconds (#1579). This
+  includes WASM values held as `JsValue`, Ruby data-enum variant fields held as JSON text, method receivers, and integer map keys.
+- PHP: a `#[serde(default = "…")]` function that is not defined on the field's type, or that fills a unit-enum
+  field, no longer breaks the binding build (#1580). The function is matched by its module path, whether the
+  path names where it is declared or where it is re-exported.
+- PHP: a `Duration`, or a list of them, in a data-enum struct variant no longer breaks the binding build (#1596).
+- PHP: functions and methods that take or return a list or map of `Duration` compile; PHP passes and receives
+  integer milliseconds (#1597).
+- PHP e2e tests and snippets name the keys `from_json` requires, filling them from the Rust default. Generation
+  fails, naming the fields, when a required key has no default alef can read and the fixture expects no error. A
+  required enum key takes its default variant; a required key with `deserialize_with` or `with` is never guessed.
+- Elixir sources go to the scaffolded `native/<app_name>_nif` crate also when `languages` does not list Elixir
+  (#1530).
+- PHP: a unit enum's variant-name arms no longer fail clippy with `unneeded_struct_pattern` (#1567).
+- Ruby: maps with a unit enum key and path or JSON values, and `String`-keyed maps of paths, compile (#1550).
+- Ruby: a free function borrowing an opaque type that implements `Default` compiles (#1551).
+- Ruby: a method or function returning a reference while it locks a handle compiles, as does a fallible method
+  returning a reference (#1552).
+- Go methods on a value type that return only an error report it, instead of always returning `nil`: the error is read
+  before the receiver is read back. Free functions that write a `&mut` argument back had the same defect (#1586).
+- C# visitor callbacks that throw no longer continue silently: the first exception is rethrown by the call the visitor
+  was passed to, as in Java (#1587).
+- C# `*Stream` methods throw when a stream fails, instead of ending it as if it were complete (#1591).
+- Elixir modules for flat data enums declare the struct the NIF returns, and document the discriminator as a string
+  instead of an atom (#1588).
+- Java service parameters of type `Duration` are `long` milliseconds, matching the C ABI (#1572).
+- C# e2e projects select and copy native libraries only for the runtime identifiers the package ships: those
+  `[targets]` enables, narrowed by the new `[crates.csharp] runtime_identifiers`. Packaging packs only those, and
+  fails for a target outside a configured list (#1573).
+- C e2e tests, visitor tests and snippets included, call free functions by their exported, prefixed symbol, and check `min_length` on a byte result (#1582).
+- Web WASM snippets load bytes with `fetch`, `atob` and `Uint8Array` instead of `node:fs/promises` and `Buffer`. A
+  snippet for a package that Node also resolves still reads files with `node:fs/promises` (#1568).
+- A `build.zig.zon` that alef generated before 1.6.0 gains the licence and notice files in `.paths`, so the package
+  passes the licence check (#1569).
+- Kotlin error classes interpolate named placeholders such as `{provider}` into their messages instead of keeping the
+  text, and the Kotlin Android reference names the `<Crate>BridgeException` the library throws, not the sealed class it
+  does not (#1589).
+- The Python `api.py` converters pass a native constructor the keyword it declares for a field with a serde rename,
+  a configured alias or a Python keyword name, such as `type`. Enum, nested struct, list and visitor arguments, and
+  the streaming request built from its first field, passed the Rust field name and raised `TypeError` (#1583).
+- A class with a member named `object`, `bool`, `int`, `str` or `tuple` spells the builtin as `builtins.<name>` in the
+  annotations of its comparison methods, delegated methods, `from_json` and visitor parameter, in `options.py` and the
+  `.pyi` stub (#1584).
+- Java `NativeLib.lastErrorException` wraps the variants that share an error code, and long constructor argument lists,
+  one per line, so they pass the generated `checkstyle.xml` line length (#1585).
 - Kotlin Android value methods shaped like bean getters (`isX(): Boolean`, `getX()`) carry `@JsonIgnore`, so
   serializing the receiver no longer calls them again until the stack overflows (#1559).
 - Zig e2e tests no longer use `try` on a trait bridge's `register_*` call, which returns `i32`, and no longer need a
@@ -23,15 +150,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Kotlin Android data classes name an explicit `@JsonProperty` by the container's `serde(rename_all)`. This changes
   the JSON name of a field such as `n_widgets` in a `rename_all = "camelCase"` struct from `n_widgets` to `nWidgets`,
   which is what serde reads.
-
-### Changed
-
-- **Breaking** (Zig): service registration, variant and entrypoint methods take optional string, number, duration,
-  path, byte slice and collection parameters as Zig optionals (`?[*:0]const u8`, `?u32`, `?[]const u8`), byte slices
-  as `[]const u8`, and paths, lists, maps and JSON values as `[*:0]const u8` text (#1527, #1524).
-
-### Fixed
-
 - A service configurator, registration, variant or entrypoint with a `Duration`, `char`, `Path`, byte, `Vec`, map or
   JSON parameter, or a borrowed one such as `&str`, generates an FFI crate and a Zig service that compile. The C ABI
   takes them as the free functions do: milliseconds, a one-character string, a path string, a pointer and a length,
@@ -40,22 +158,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   type's own: an enum or newtype field no longer becomes an empty tag, string or zero (#1538).
 - Python, Node, Elixir, R and WASM async method adapters pass a `String` the core takes by value instead of a `&str`,
   and Node, Elixir and R adapters without `returns` no longer map the result through `()::from` (#1521).
-
-### Added
-
-- `[[workspace.poly.file-safety-jobs]]` scopes poly's `file_safety` checks in the generated `poly.toml`, so a file can
-  be exempt from one check and keep the others (#1514).
-- `[crates.test.<lang>] coverage_min` sets a line-coverage target per language for `alef coverage` (#1297).
-
-### Added
-
-- **Breaking** (Rust API): `SetupCall` gains the public field `cleanup` (#1554).
-- Rust, C# and Go e2e suites run a fixture's `setup` calls, and the new `cleanup` call of each `setup` entry also
-  when a call or an assertion fails. Other targets leave such a fixture out with a reason; Ruby keeps running `setup`
-  without `cleanup` (#1554).
-
-### Fixed
-
 - A Ruby e2e example of a non-streaming call runs the fixture's `setup` calls; it dropped them and passed without
   them (#1554).
 - PHP, Swift and Elixir error tests check a declared error variant (the exception class, the enum case, the `kind`
@@ -71,31 +173,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - A C# e2e call of a trait bridge's `unregister_fn` uses the facade's `Unregister<Trait>` method.
 - A C# trait bridge registration error test compiles: it calls `<Trait>Bridge.Register` without the facade prefix and
   expects `InvalidOperationException` (#1549).
-
-### Changed
-
-- **Breaking (Swift):** error cases carry the values of the Rust introspection methods. A variant without a matching
-  field gains `status`, `isTransient`, `errorType` or `retryAfter` associated values, so `case` patterns and direct
-  case construction must list them (#1539).
-- **Breaking (Swift):** a synchronous capsule function with a core error type returns a `Result` from the raw
-  `RustBridge` call, and throws the typed core error (#1536).
-- **Breaking (Kotlin Android):** the bridge exception constructor the native layer calls takes `isTransient` and
-  `errorType` too; the four-argument form shipped in 1.6.0 is gone. Regenerate the JNI crate and the Kotlin sources
-  together (#1539).
-- **Breaking (Swift):** client-class methods that take an enum, map or list argument, or return an enum, are `throws`
-  (#1528).
-
-### Added
-
-- Kotlin Android: the thrown bridge exception carries `isTransient` and `errorType` (#1539).
-
-### Fixed
-
 - Swift `isTransient`, `errorType`, `retryAfter` and `statusCode` return the core error's values instead of `false`,
   `""`, `nil` and `0` (#1539).
 - Swift capsule functions no longer replace the core error message with "Capsule function returned null" (#1536).
 - The Swift package compiles for map parameters, `Option` and `Vec` enum returns (including inside a `Result`), and
   client-class methods with enum, map or list parameters or enum returns (#1528).
+- Swift `constructor_history` emits `init()` again for a signature recorded as empty.
 - Swift `constructor_history` emits the recorded initializer when the only field it leaves out is held as
   `JSONValue?` (#1566).
 - Swift snippets read the fields of owned DTO elements as properties, and show a fieldless enum with `rawValue`
@@ -115,7 +198,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Go e2e packages declare the `ptr` and `mustReadFile` helpers once, in `helpers_test.go`, and import
   `encoding/base64` where a test uses it.
 - Dart e2e tests import `dart:convert` and `dart:io` when a test body reads or encodes a documented file.
-- PHP does not generate a second `from_json` on a DTO that has its own.
+- PHP DTOs with a `from_json` of their own keep the generated `from_json` that e2e tests, snippets and stubs call;
+  the hand-written method is `fromJson`.
+- Go e2e tests and snippets and Dart e2e tests do not import a package that only a string, comment or longer name
+  mentions.
 
 ## [1.6.0] - 2027-01-01
 

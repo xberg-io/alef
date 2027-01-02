@@ -585,7 +585,7 @@ type = "CrawlStreamRequest"
         "struct must have next() method: {content}"
     );
     assert!(
-        content.contains("!?CrawlEvent"),
+        content.contains("!?std.json.Parsed(CrawlEvent)"),
         "next() must return error union of optional item: {content}"
     );
     assert!(
@@ -613,8 +613,8 @@ type = "CrawlStreamRequest"
         "next() must return null on clean EOS: {content}"
     );
     assert!(
-        content.contains("std.json.parseFromSliceLeaky(CrawlEvent,"),
-        "next() must parse JSON to item type via parseFromSliceLeaky: {content}"
+        content.contains("std.json.parseFromSlice(CrawlEvent,"),
+        "next() must parse JSON to item type into an owned `Parsed`: {content}"
     );
     assert!(
         content.contains("pub fn deinit(self: *CrawlEventStream) void {"),
@@ -790,7 +790,7 @@ type = "CrawlStreamRequest"
     );
 
     assert!(
-        content.contains("!?CrawlEvent"),
+        content.contains("!?std.json.Parsed(CrawlEvent)"),
         "next() must return error union of optional item type: {content}"
     );
 
