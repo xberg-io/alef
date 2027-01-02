@@ -9,6 +9,11 @@ pub(in crate::backends::kotlin) fn jni_kotlin_package(config: &ResolvedCrateConf
     crate::core::jni::jni_package(config)
 }
 
+/// Whether the JNI-mode sources resolve into the source set the `kotlin_android` backend generates.
+pub(in crate::backends::kotlin) fn android_owns_jni_sources(config: &ResolvedCrateConfig) -> bool {
+    config.targets(Language::KotlinAndroid) && config.output_for("kotlin_android").is_some()
+}
+
 /// Resolve the output path for a JNI-mode Kotlin file.
 ///
 /// Uses `[crates.output] kotlin_android` when available, otherwise falls

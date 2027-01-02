@@ -11,14 +11,19 @@ use anyhow::Context as _;
 
 use crate::core::config::{Language, ResolvedCrateConfig, resolve_output_dir};
 
+mod commands;
 mod convert;
 mod instrument;
 
-use instrument::{CSHARP_RESULTS, JACOCO_REPORT};
+use instrument::{CSHARP_RESULTS, JACOCO_LANGUAGES, jacoco_report};
 pub use instrument::{Instrumentation, instrumentation};
 
 /// Where coverage data lands, relative to the workspace root.
 pub const COVERAGE_DIR: &str = "target/coverage";
+
+/// Extension of the lcov reports the built-in commands write, which still hold files that are not
+/// the binding's.
+const BUILT_IN_REPORT: &str = "info";
 
 /// Prefix of the generated wrapper-test sources, which must not count toward the coverage they measure.
 const TEST_SOURCE_PREFIX: &str = "alef_wrapper";
@@ -66,9 +71,17 @@ fn go_package_dir(config: &ResolvedCrateConfig) -> String {
 
 /// The built-in instrumented e2e commands for `lang`, or none when alef has no instrumentation for it.
 pub fn default_e2e_coverage(config: &ResolvedCrateConfig, lang: Language) -> Option<Vec<String>> {
-    if lang != Language::Go {
-        return None;
+    match lang {
+        Language::Go => go_e2e_coverage(config),
+        Language::Dart => commands::dart(config),
+        Language::Swift => commands::swift(config),
+        Language::Elixir => commands::elixir(config),
+        _ => None,
     }
+}
+
+/// `go test` with a cover profile over the binding module.
+fn go_e2e_coverage(config: &ResolvedCrateConfig) -> Option<Vec<String>> {
     let e2e = config.e2e.as_ref()?;
     let quote = crate::core::config::shell::quote_word;
     let module = quote(&config.go_module());
@@ -179,14 +192,17 @@ impl LanguageCoverage {
     }
 }
 
-/// The directory, relative to the repository, that the Java package's sources sit under.
-fn java_source_root(config: &ResolvedCrateConfig, base_dir: &Path, file: &str) -> String {
-    let project = config.package_dir(Language::Java);
-    let standard = format!("{project}/src/main/java");
-    if base_dir.join(&standard).join(file).is_file() {
-        standard
-    } else {
-        project
+/// The repository path of the binding source JaCoCo knows as `file`, if the binding has one. The
+/// Java report keeps every class; the Kotlin ones also hold the tests, which are left out.
+fn jvm_source(config: &ResolvedCrateConfig, base_dir: &Path, lang: Language, file: &str) -> Option<String> {
+    let project = config.package_dir(lang);
+    let found = ["src/main/kotlin", "src/main/java"]
+        .into_iter()
+        .map(|root| format!("{project}/{root}"))
+        .find(|root| base_dir.join(root).join(file).is_file());
+    match found {
+        Some(root) => Some(format!("{root}/{file}")),
+        None => (lang == Language::Java).then(|| format!("{project}/{file}")),
     }
 }
 
@@ -198,12 +214,14 @@ fn convert_reports(config: &ResolvedCrateConfig, base_dir: &Path, dir: &Path) ->
         std::fs::write(dir.join(name), content).with_context(|| format!("failed to write {name}"))
     };
 
-    let jacoco = dir.join(JACOCO_REPORT);
-    if jacoco.is_file() {
-        let lcov = convert::jacoco_to_lcov(&read(&jacoco)?, |file| {
-            format!("{}/{file}", java_source_root(config, base_dir, file))
-        })?;
-        write("java.lcov", &lcov)?;
+    for lang in JACOCO_LANGUAGES {
+        let report = dir.join(jacoco_report(lang));
+        if report.is_file() {
+            let lcov = convert::jacoco_to_lcov(&read(&report)?, |file| jvm_source(config, base_dir, lang, file))?;
+            if !lcov.is_empty() {
+                write(&format!("{lang}.lcov"), &lcov)?;
+            }
+        }
     }
 
     let results = dir.join(CSHARP_RESULTS);
@@ -237,6 +255,22 @@ fn convert_reports(config: &ResolvedCrateConfig, base_dir: &Path, dir: &Path) ->
             let mapped = convert::repository_paths(&report, base_dir, python);
             if mapped != report {
                 write(name, &mapped)?;
+            }
+        }
+    }
+    for (lang, sources) in [
+        (Language::Dart, "lib"),
+        (Language::Swift, "Sources"),
+        (Language::Elixir, "lib"),
+    ] {
+        // Only the built-in commands write `.info`. A report from the project's own command is
+        // already `.lcov`, with paths of its own choosing, and is counted as written. ~keep
+        let path = dir.join(format!("{lang}.{BUILT_IN_REPORT}"));
+        if path.is_file() {
+            let mapped = convert::repository_paths(&read(&path)?, base_dir, None);
+            let kept = convert::under(&mapped, &format!("{}/{sources}", config.package_dir(lang)));
+            if !kept.is_empty() {
+                write(&format!("{lang}.lcov"), &kept)?;
             }
         }
     }
@@ -516,7 +550,61 @@ package = "com.example"
             "{java:?}"
         );
         assert_eq!((java.before.len(), java.after.len()), (2, 1));
+        let kotlin = prepare(Language::Kotlin).expect("kotlin");
+        assert!(
+            kotlin.after[0].contains("build/libs/my_lib-0.1.0.jar'"),
+            "an earlier version's jar must not be measured: {kotlin:?}"
+        );
+        let stale = workspace.path().join("e2e/kotlin_android/build/test-results");
+        std::fs::create_dir_all(&stale).expect("earlier results");
+        let android = prepare(Language::KotlinAndroid).expect("kotlin android");
+        assert!(!stale.exists(), "an up-to-date test task would measure nothing");
+        assert!(
+            value(&android, "JAVA_TOOL_OPTIONS").contains("kotlin_android.exec"),
+            "{android:?}"
+        );
         assert!(prepare(Language::Node).is_none());
+    }
+
+    #[test]
+    fn a_kotlin_android_report_counts_the_binding_sources_and_not_the_tests() {
+        let workspace = tempfile::tempdir().expect("temporary workspace");
+        let source = workspace.path().join("packages/kotlin-android/src/main/kotlin/dev/lib");
+        std::fs::create_dir_all(&source).expect("source directory");
+        std::fs::write(source.join("Api.kt"), "").expect("source");
+        let dir = workspace.path().join(COVERAGE_DIR).join("my-lib");
+        std::fs::create_dir_all(&dir).expect("coverage directory");
+        std::fs::write(
+            dir.join("kotlin_android.jacoco.xml"),
+            "<package name=\"dev/lib\"><sourcefile name=\"Api.kt\"><line nr=\"1\" ci=\"0\"/></sourcefile>\
+             <sourcefile name=\"ApiTest.kt\"><line nr=\"1\" ci=\"1\"/></sourcefile></package>",
+        )
+        .expect("write report");
+
+        let rows = collect(&bindings(), workspace.path(), &[Language::KotlinAndroid]).expect("collect");
+
+        assert_eq!((rows[0].covered, rows[0].total), (0, 1));
+    }
+
+    #[test]
+    fn a_report_from_the_project_s_own_command_is_counted_as_written() {
+        let workspace = tempfile::tempdir().expect("temporary workspace");
+        let dir = workspace.path().join(COVERAGE_DIR).join("my-lib");
+        std::fs::create_dir_all(&dir).expect("coverage directory");
+        let report = "SF:lib/api.dart\nDA:1,1\nDA:2,0\nend_of_record\n";
+        for name in ["dart.lcov", "swift.lcov", "elixir.lcov"] {
+            std::fs::write(dir.join(name), report).expect("write report");
+        }
+        let languages = [Language::Dart, Language::Elixir, Language::Swift];
+
+        let rows = collect(&bindings(), workspace.path(), &languages).expect("collect");
+
+        assert_eq!(
+            rows.iter().map(|r| (r.covered, r.total)).collect::<Vec<_>>(),
+            [(1, 2); 3]
+        );
+        let kept = std::fs::read_to_string(dir.join("dart.lcov")).expect("dart.lcov");
+        assert_eq!(kept, report);
     }
 
     #[test]

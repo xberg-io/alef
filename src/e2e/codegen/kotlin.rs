@@ -56,6 +56,23 @@ pub use stubs::emit_test_backend;
 pub(crate) use project::render_mock_server_listener_kt;
 pub(crate) use test_file::render_test_file_android;
 
+/// The name and version of the Kotlin binding the e2e project depends on.
+fn package_coordinates(config: &ResolvedCrateConfig, e2e_config: Option<&E2eConfig>) -> (String, String) {
+    let package = e2e_config.and_then(|e2e| e2e.resolve_package("kotlin"));
+    let name = package.as_ref().and_then(|p| p.name.clone());
+    let version = package.and_then(|p| p.version).or_else(|| config.resolved_version());
+    (
+        name.unwrap_or_else(|| config.name.clone()),
+        version.unwrap_or_else(|| "0.1.0".to_string()),
+    )
+}
+
+/// The file name of the binding jar a local-mode e2e project tests.
+pub(crate) fn binding_jar(config: &ResolvedCrateConfig, e2e_config: Option<&E2eConfig>) -> String {
+    let (name, version) = package_coordinates(config, e2e_config);
+    project::jar_file(&name, &version)
+}
+
 /// Kotlin e2e code generator.
 pub struct KotlinE2eCodegen;
 
@@ -95,11 +112,7 @@ impl E2eCodegen for KotlinE2eCodegen {
 
         // Resolve package config.
         let kotlin_pkg = e2e_config.resolve_package("kotlin");
-        let pkg_name = kotlin_pkg
-            .as_ref()
-            .and_then(|p| p.name.as_ref())
-            .cloned()
-            .unwrap_or_else(|| config.name.clone());
+        let (pkg_name, kotlin_version) = package_coordinates(config, Some(e2e_config));
 
         // Resolve Kotlin package for generated tests.
         let _kotlin_pkg_path = kotlin_pkg
@@ -107,12 +120,6 @@ impl E2eCodegen for KotlinE2eCodegen {
             .and_then(|p| p.path.as_ref())
             .cloned()
             .unwrap_or_else(|| "../../packages/kotlin".to_string());
-        let kotlin_version = kotlin_pkg
-            .as_ref()
-            .and_then(|p| p.version.as_ref())
-            .cloned()
-            .or_else(|| config.resolved_version())
-            .unwrap_or_else(|| "0.1.0".to_string());
         let kotlin_pkg_id = config.kotlin_package();
 
         // Detect whether any fixture has HTTP requests (server-pattern SUT).

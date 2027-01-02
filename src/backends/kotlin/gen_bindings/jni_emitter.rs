@@ -17,7 +17,7 @@ use std::path::PathBuf;
 
 use crate::core::backend::GeneratedFile;
 use crate::core::config::workspace::ClientConstructorConfig;
-use crate::core::config::{AdapterPattern, ResolvedCrateConfig};
+use crate::core::config::{AdapterPattern, Language, ResolvedCrateConfig};
 use crate::core::ir::{ApiSurface, TypeRef};
 use crate::core::jni::{
     borrowed_opaque_param, bridge_method_name, bridgeable_value_methods, value_bridge_serde_type_names,

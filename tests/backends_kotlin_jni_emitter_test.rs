@@ -1,5 +1,6 @@
 use alef::backends::jni::JniBackend;
 use alef::backends::kotlin::KotlinBackend;
+use alef::backends::kotlin_android::KotlinAndroidBackend;
 use alef::core::backend::Backend;
 use alef::core::config::{NewAlefConfig, ResolvedCrateConfig};
 use alef::core::ir::{ApiSurface, FunctionDef, MethodDef, ParamDef, PrimitiveType, TypeDef, TypeRef};
@@ -314,7 +315,7 @@ fn kotlin_jni_top_level_byte_api_matches_string_encoded_rust_boundary() {
     let api = make_top_level_bytes_api();
     let config = make_pairing_config();
 
-    let kotlin_files = KotlinBackend.generate_bindings(&api, &config).unwrap();
+    let kotlin_files = KotlinAndroidBackend.generate_bindings(&api, &config).unwrap();
     let bridge_content = &kotlin_files
         .iter()
         .find(|f| {

@@ -434,10 +434,16 @@ e2e = "cd e2e/ruby && bundle exec rspec"
 e2e_precondition = "command -v bundle >/dev/null 2>&1"
 ```
 
-Go, Python, Ruby, C# and Java are instrumented by Alef. Go uses a built-in `go test` command in place of the
-configured `e2e` one; the other four run the configured command. Other languages need
-`[crates.test.<lang>] e2e_coverage`. Build the bindings first (`alef build`, or `before` as above): a suite that cannot
-load its library reports partial coverage or none.
+Alef instruments these languages:
+
+- Python, Ruby, C#, Java, Kotlin and Kotlin Android run the configured `e2e` command. Java and Kotlin need `mvn` to
+  fetch JaCoCo.
+- Go, Dart, Swift and Elixir run a built-in command in place of the configured `e2e` one, so a wrapper the configured
+  command needs (a mock server, extra variables) calls for `e2e_coverage`. Elixir modules that load a NIF are not
+  counted.
+
+Node, WebAssembly, PHP, R, Zig, C and the FFI layer need `[crates.test.<lang>] e2e_coverage`. Build the bindings first
+(`alef build`, or `before` as above): a suite that cannot load its library reports partial coverage or none.
 
 For Go, `[crates.go] wrapper_tests = true` adds tests of the generated wrappers to the measurement. An `error` fixture
 reaches the error types, which success fixtures never touch.

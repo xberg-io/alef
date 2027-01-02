@@ -1,5 +1,6 @@
 use alef::backends::jni::JniBackend;
 use alef::backends::kotlin::KotlinBackend;
+use alef::backends::kotlin_android::KotlinAndroidBackend;
 use alef::core::backend::Backend;
 use alef::core::config::workspace::{ClientConstructorConfig, ConstructorParam};
 use alef::core::config::{NewAlefConfig, ResolvedCrateConfig};
@@ -166,7 +167,7 @@ fn kotlin_jni_pairing_sentinel() {
     let package = "dev.sample_crate";
     let bridge_class = alef::core::jni::bridge_class_name("demo");
 
-    let kotlin_files = KotlinBackend.generate_bindings(&api, &config).unwrap();
+    let kotlin_files = KotlinAndroidBackend.generate_bindings(&api, &config).unwrap();
     let bridge_file = kotlin_files
         .iter()
         .find(|f| {
@@ -176,7 +177,7 @@ fn kotlin_jni_pairing_sentinel() {
                 .map(|n| n.ends_with("Bridge.kt"))
                 .unwrap_or(false)
         })
-        .expect("DemoBridge.kt must be emitted by KotlinBackend");
+        .expect("DemoBridge.kt must be emitted by KotlinAndroidBackend");
 
     let mut kotlin_native_names: std::collections::BTreeSet<String> = extract_kotlin_native_names(&bridge_file.content);
 
