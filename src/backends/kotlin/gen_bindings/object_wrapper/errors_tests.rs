@@ -1,5 +1,5 @@
 use super::*;
-use crate::core::ir::{ErrorVariant, FieldDef, MethodDef, TypeRef};
+use crate::core::ir::{ErrorVariant, FieldDef, MethodDef, PrimitiveType, TypeRef};
 
 fn field(name: &str, sensitive: bool) -> FieldDef {
     FieldDef {
@@ -438,4 +438,51 @@ fn unsigned_fields_of_a_thrown_variant_are_wide_enough_for_every_value() {
     ] {
         assert!(out.contains(declared), "{declared}: {out}");
     }
+}
+
+#[test]
+fn a_method_outside_the_exception_header_is_read_from_the_native_layer() {
+    let mut error = error_with("over budget", vec![]);
+    error.methods = vec![MethodDef {
+        name: "retry_budget".to_string(),
+        return_type: TypeRef::Primitive(PrimitiveType::U32),
+        ..Default::default()
+    }];
+    let serde_types = AHashSet::new();
+    let native = NativeThrow {
+        exception_class: "DemoBridgeException",
+        serde_types: &serde_types,
+    };
+    let mut out = String::new();
+    emit_error_class(&error, Some(&native), &mut out, &mut BTreeSet::new());
+    emit_error_factory(&error, &native, "DemoBridgeJson", &mut out);
+
+    assert!(
+        out.contains("var retryBudget: Long = 0L\n        internal set"),
+        "{out}"
+    );
+    assert!(
+        out.contains(".also { it.retryBudget = nativeErrorField(values, \"@retry_budget\") }"),
+        "{out}"
+    );
+    assert!(out.contains("val values = fields?.let"), "{out}");
+}
+
+#[test]
+fn a_duration_method_value_defaults_to_zero_not_null() {
+    let mut error = error_with("over budget", vec![]);
+    error.methods = vec![MethodDef {
+        name: "backoff".to_string(),
+        return_type: TypeRef::Duration,
+        ..Default::default()
+    }];
+    let serde_types = AHashSet::new();
+    let native = NativeThrow {
+        exception_class: "DemoBridgeException",
+        serde_types: &serde_types,
+    };
+    let mut out = String::new();
+    emit_error_class(&error, Some(&native), &mut out, &mut BTreeSet::new());
+
+    assert!(out.contains("var backoff: Duration = Duration.ZERO"), "{out}");
 }

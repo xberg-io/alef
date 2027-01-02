@@ -80,7 +80,27 @@ fn jni_error_parts_{{ error.snake }}(e: &{{ error.rust_path }}) -> JniErrorParts
 {% endfor %}
         _ => None,
     };
+{% if error.method_inserts %}
+    #[allow(unused_mut)]
+    let mut fields = serde_json::Map::new();
 {% if error.field_arms %}
+    #[allow(unreachable_patterns)]
+    match e {
+{% for arm in error.field_arms %}
+        {{ arm.pattern }} => {
+{% for insert in arm.inserts %}
+            {{ insert }}
+{% endfor %}
+        }
+{% endfor %}
+        _ => {}
+    }
+{% endif %}
+{% for insert in error.method_inserts %}
+    {{ insert }}
+{% endfor %}
+    let fields = Some(serde_json::Value::Object(fields).to_string());
+{% elif error.field_arms %}
     #[allow(unreachable_patterns)]
     let fields = match e {
 {% for arm in error.field_arms %}

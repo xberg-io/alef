@@ -16,6 +16,8 @@ struct JniErrorContext {
     error_type_expr: String,
     name: String,
     field_arms: Vec<JniErrorFieldArm>,
+    /// Statements that add the values of the methods the exception constructor does not take.
+    method_inserts: Vec<String>,
 }
 
 #[derive(serde::Serialize)]
@@ -153,6 +155,7 @@ fn jni_error_contexts(api: &ApiSurface, core_import: &str) -> Vec<JniErrorContex
                 is_transient_expr: jni_error_is_transient_expr(error),
                 error_type_expr: jni_error_type_expr(error),
                 name: error.name.clone(),
+                method_inserts: jni_error_method_inserts(error),
                 field_arms: error
                     .variants
                     .iter()
@@ -173,6 +176,32 @@ fn is_wider_than_long(ty: &TypeRef) -> bool {
         TypeRef::Map(key, value) => is_wider_than_long(key) || is_wider_than_long(value),
         _ => false,
     }
+}
+
+/// The statement per extra method that writes its value under `@<name>`, which no field is named.
+fn jni_error_method_inserts(error: &crate::core::ir::ErrorDef) -> Vec<String> {
+    use crate::codegen::error_gen::LastErrorFieldKind;
+
+    crate::codegen::error_gen::jni_extra_error_methods(error)
+        .into_iter()
+        .map(|(method, kind)| {
+            let call = format!("e.{}()", crate::core::keywords::rust_raw_ident(&method.name));
+            let millis = "u64::try_from(d.as_millis()).unwrap_or(u64::MAX).min(i64::MAX as u64)";
+            let value = match kind {
+                LastErrorFieldKind::Scalar(PrimitiveType::U64) => format!("{call}.min(i64::MAX as u64)"),
+                LastErrorFieldKind::Scalar(_) => call,
+                LastErrorFieldKind::Text => format!("{call}.to_string()"),
+                LastErrorFieldKind::DurationMillis if matches!(method.return_type, TypeRef::Optional(_)) => {
+                    format!("{call}.map(|d| {millis})")
+                }
+                LastErrorFieldKind::DurationMillis => format!("{{ let d = {call}; {millis} }}"),
+            };
+            format!(
+                "fields.insert(\"@{}\".to_string(), serde_json::Value::from({value}));",
+                method.name
+            )
+        })
+        .collect()
 }
 
 /// The `match` arm that writes the fields of `variant` the Kotlin error class takes, or `None`

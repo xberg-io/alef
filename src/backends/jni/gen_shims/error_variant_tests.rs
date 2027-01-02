@@ -35,6 +35,24 @@ mod error_variant_tests {
         }
     }
 
+    /// A method the exception constructor has no parameter for crosses beside the fields, also
+    /// for a variant without any.
+    #[test]
+    fn a_method_outside_the_exception_header_crosses_with_every_variant() {
+        let (mut api, config) = typed_error_api_and_config();
+        api.errors[0].methods.push(crate::core::ir::MethodDef {
+            name: "retry_budget".to_string(),
+            return_type: TypeRef::Primitive(PrimitiveType::U32),
+            ..Default::default()
+        });
+        let content = emit_lib_rs(&api, &config);
+        assert!(
+            content
+                .contains("fields.insert(\"@retry_budget\".to_string(), serde_json::Value::from(e.retry_budget()));"),
+            "{content}"
+        );
+    }
+
     #[test]
     fn an_optional_arc_field_is_read_through_the_option() {
         let content = lib_with_field(crate::core::ir::FieldDef {

@@ -4,9 +4,10 @@
 //! function body emission because data classes use the Kotlin/Native type set
 //! (no `cinterop` types in struct fields).
 
+use crate::codegen::error_gen::LastErrorField;
 use crate::core::ir::{EnumDef, ErrorDef, FieldDef, TypeDef};
 
-use super::native_type_str;
+use super::{error_properties, native_type_str};
 use crate::backends::kotlin::gen_bindings::{kotlin_field_name, to_screaming_snake};
 
 pub(crate) fn emit_native_type(ty: &TypeDef, out: &mut String) {
@@ -187,7 +188,8 @@ pub(crate) fn emit_native_enum(en: &EnumDef, package: &str, out: &mut String) {
     }
 }
 
-pub(crate) fn emit_native_error(error: &ErrorDef, out: &mut String) {
+pub(crate) fn emit_native_error(error: &ErrorDef, captured: &[LastErrorField], out: &mut String) {
+    let properties = error_properties::properties(error, captured);
     if !error.doc.is_empty() {
         let doc_lines: Vec<String> = error.doc.lines().map(ToString::to_string).collect();
         out.push_str(&crate::backends::kotlin::template_env::render(
@@ -202,16 +204,20 @@ pub(crate) fn emit_native_error(error: &ErrorDef, out: &mut String) {
         "error_sealed_class_header.jinja",
         crate::alef_context! {
             name => &error.name,
+            base => "Exception",
         },
     ));
     for variant in &error.variants {
+        let message = error_properties::message(variant);
         if variant.is_unit {
             out.push_str(&crate::backends::kotlin::template_env::render(
                 "error_object_variant.jinja",
                 crate::alef_context! {
+                    // An `object` could not hold the values of one throw.
+                    keyword => if properties.is_empty() { "object" } else { "class" },
                     name => &variant.name,
                     parent_name => &error.name,
-                    message => variant.message_template.as_deref().unwrap_or(&variant.name),
+                    message => message,
                 },
             ));
         } else {
@@ -229,7 +235,11 @@ pub(crate) fn emit_native_error(error: &ErrorDef, out: &mut String) {
                 .collect();
             for (position, (idx, f)) in visible_fields.iter().enumerate() {
                 let ty_str = native_type_str(&f.ty, f.optional);
-                let name = kotlin_field_name(&f.name, *idx);
+                let mut name = kotlin_field_name(&f.name, *idx);
+                // The method's value keeps the name. ~keep
+                if properties.iter().any(|property| property.name == name) {
+                    name.push_str("Value");
+                }
                 let modifier = if name == "message" { "override " } else { "" };
                 let comma = if position + 1 == visible_fields.len() { "" } else { "," };
                 out.push_str(&crate::backends::kotlin::template_env::render(
@@ -242,15 +252,25 @@ pub(crate) fn emit_native_error(error: &ErrorDef, out: &mut String) {
                     },
                 ));
             }
-            let message_template = variant.message_template.as_deref().unwrap_or(&variant.name);
             out.push_str(&crate::backends::kotlin::template_env::render(
                 "error_variant_close.jinja",
                 crate::alef_context! {
                     parent_name => &error.name,
-                    message => message_template,
+                    message => message,
                 },
             ));
         }
+    }
+    for property in &properties {
+        out.push_str(&crate::backends::kotlin::template_env::render(
+            "error_open_property.jinja",
+            crate::alef_context! {
+                assigned => true,
+                prop_name => &property.name,
+                ty => property.ty,
+                initializer => format!("= {}", property.default),
+            },
+        ));
     }
     out.push_str("}\n");
 }
@@ -350,7 +370,7 @@ mod tests {
             version: Default::default(),
         };
         let mut error_out = String::new();
-        emit_native_error(&error, &mut error_out);
+        emit_native_error(&error, &[], &mut error_out);
 
         assert!(
             enum_out.contains("val message: String"),
@@ -390,5 +410,77 @@ mod tests {
             out.contains("`Failure.describe` is not generated"),
             "the omission is named: {out}"
         );
+    }
+
+    /// The common header and unit variant templates take the base class and keyword, which this
+    /// emitter left empty.
+    #[test]
+    fn native_error_classes_name_their_base_class_and_keyword() {
+        let error = ErrorDef {
+            exception_base: None,
+            name: "SampleError".to_string(),
+            rust_path: "sample::SampleError".to_string(),
+            original_rust_path: String::new(),
+            variants: vec![ErrorVariant {
+                name: "Unauthorized".to_string(),
+                message_template: Some("denied".to_string()),
+                is_unit: true,
+                ..ErrorVariant::default()
+            }],
+            doc: String::new(),
+            methods: Vec::new(),
+            binding_excluded: false,
+            binding_exclusion_reason: None,
+            version: Default::default(),
+        };
+        let mut out = String::new();
+        emit_native_error(&error, &[], &mut out);
+
+        assert!(
+            out.contains("sealed class SampleError(message: String) : Exception(message) {"),
+            "{out}"
+        );
+        assert!(
+            out.contains("    object Unauthorized : SampleError(\"denied\")"),
+            "{out}"
+        );
+    }
+
+    #[test]
+    fn native_error_classes_declare_the_values_of_the_error_methods() {
+        let method = |name: &str, return_type| crate::core::ir::MethodDef {
+            name: name.to_string(),
+            return_type,
+            ..Default::default()
+        };
+        let error = ErrorDef {
+            exception_base: None,
+            name: "SampleError".to_string(),
+            rust_path: "sample::SampleError".to_string(),
+            original_rust_path: String::new(),
+            variants: vec![ErrorVariant {
+                name: "Unauthorized".to_string(),
+                is_unit: true,
+                ..ErrorVariant::default()
+            }],
+            doc: String::new(),
+            methods: vec![method(
+                "is_transient",
+                TypeRef::Primitive(crate::core::ir::PrimitiveType::Bool),
+            )],
+            binding_excluded: false,
+            binding_exclusion_reason: None,
+            version: Default::default(),
+        };
+        let captured = crate::codegen::error_gen::last_error_fields(std::slice::from_ref(&error));
+        let mut out = String::new();
+        emit_native_error(&error, &captured, &mut out);
+
+        assert!(
+            out.contains("    var isTransient: Boolean = false\n        internal set"),
+            "{out}"
+        );
+        // A singleton could not carry the values of one throw.
+        assert!(out.contains("    class Unauthorized : SampleError("), "{out}");
     }
 }

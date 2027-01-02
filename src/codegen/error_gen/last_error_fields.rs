@@ -40,7 +40,11 @@ pub fn last_error_field_kind(method: &MethodDef) -> Option<LastErrorFieldKind> {
     {
         return None;
     }
-    match &method.return_type {
+    return_kind(&method.return_type)
+}
+
+fn return_kind(ty: &TypeRef) -> Option<LastErrorFieldKind> {
+    match ty {
         TypeRef::Primitive(PrimitiveType::Usize | PrimitiveType::Isize) => None,
         TypeRef::Primitive(primitive) => Some(LastErrorFieldKind::Scalar(primitive.clone())),
         TypeRef::String => Some(LastErrorFieldKind::Text),
@@ -50,6 +54,28 @@ pub fn last_error_field_kind(method: &MethodDef) -> Option<LastErrorFieldKind> {
         }
         _ => None,
     }
+}
+
+/// The methods of `error` the JNI bridge passes beside the variant fields: those the bridge
+/// exception constructor has no parameter of the same type for.
+pub(crate) fn jni_extra_error_methods(error: &ErrorDef) -> Vec<(&MethodDef, LastErrorFieldKind)> {
+    let in_header = |method: &MethodDef| match method.name.as_str() {
+        "status_code" => matches!(method.return_type, TypeRef::Primitive(PrimitiveType::U16)),
+        "is_transient" => matches!(method.return_type, TypeRef::Primitive(PrimitiveType::Bool)),
+        "error_type" => matches!(method.return_type, TypeRef::String),
+        "retry_after" => matches!(
+            return_kind(&method.return_type),
+            Some(LastErrorFieldKind::DurationMillis)
+        ),
+        _ => false,
+    };
+    error
+        .methods
+        .iter()
+        .filter(|method| !method.sanitized && !method.is_static && !method.is_async && method.params.is_empty())
+        .filter(|method| !in_header(method))
+        .filter_map(|method| Some((method, return_kind(&method.return_type)?)))
+        .collect()
 }
 
 /// The union of capturable methods across `errors`, in first-seen order.

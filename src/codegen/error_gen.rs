@@ -40,6 +40,7 @@ pub use host_langs::{
     gen_java_error_types_with_errors, gen_java_error_types_with_parent, gen_java_error_types_with_parent_and_errors,
     gen_java_family_interface, go_error_method_fields, go_error_sentinel_name,
 };
+pub(crate) use last_error_fields::jni_extra_error_methods;
 pub use last_error_fields::{LastErrorField, LastErrorFieldKind, last_error_field_kind, last_error_fields};
 pub(crate) use napi_wasm::gen_napi_error_dispatch_with_bridge_source;
 pub use napi_wasm::{
