@@ -70,6 +70,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- The snippet gap check no longer reports a documented `docs.coverage_exceptions` cell as a missing language variant,
+  which failed `alef all` with `snippet gap validation failed` (#1653).
 - Swift decoders fill an omitted key with what serde gives it: the `#[serde(default = "path")]` value where alef can
   read it, and the field type's default under a bare `#[serde(default)]`, instead of the value of the struct's
   `Default`. An omitted `#[serde(default)]` `serde_json::Value` no longer throws. A key stays required where the
