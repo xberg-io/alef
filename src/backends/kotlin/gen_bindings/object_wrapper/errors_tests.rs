@@ -258,3 +258,110 @@ fn a_sensitive_named_field_is_redacted_in_the_exception_message() {
 
     assert!(out.contains("\"bad key <redacted>\""), "{out}");
 }
+
+fn thrown_class(error: &ErrorDef) -> String {
+    let serde_types = AHashSet::new();
+    let native = NativeThrow {
+        exception_class: "DemoBridgeException",
+        serde_types: &serde_types,
+    };
+    let mut out = String::new();
+    emit_error_class(error, Some(&native), &mut out, &mut BTreeSet::new());
+    emit_error_factory(error, &native, "DemoBridgeJson", &mut out);
+    out
+}
+
+fn variant(name: &str, template: &str, fields: Vec<FieldDef>) -> ErrorVariant {
+    ErrorVariant {
+        name: name.to_string(),
+        message_template: Some(template.to_string()),
+        is_unit: fields.is_empty(),
+        fields,
+        ..Default::default()
+    }
+}
+
+#[test]
+fn a_thrown_error_class_extends_the_bridge_exception_and_is_built_by_variant_name() {
+    let mut error = error_with("", vec![]);
+    error.variants = vec![
+        variant("Closed", "closed", vec![]),
+        variant("Unsupported", "no {provider}", vec![field("provider", false)]),
+    ];
+    let out = thrown_class(&error);
+
+    assert!(
+        out.contains("sealed class AuthError(message: String) : DemoBridgeException(message)"),
+        "{out}"
+    );
+    assert!(
+        out.contains("class Closed : AuthError(\"closed\")"),
+        "a thrown class is never a singleton: {out}"
+    );
+    assert!(!out.contains("object Closed"), "{out}");
+    assert!(out.contains("\"Closed\" -> AuthError.Closed()"), "{out}");
+    assert!(out.contains("nativeErrorField(values, \"provider\")"), "{out}");
+}
+
+#[test]
+fn a_thrown_variant_declares_a_withheld_field_nullable_and_passes_null() {
+    let mut error = error_with("", vec![]);
+    error.variants = vec![variant("Denied", "denied", vec![field("token", true)])];
+    let out = thrown_class(&error);
+
+    assert!(out.contains("val token: String?"), "{out}");
+    assert!(
+        !out.contains("nativeErrorField"),
+        "a sensitive value never crosses: {out}"
+    );
+    assert!(!out.contains("readTree"), "{out}");
+}
+
+#[test]
+fn a_thrown_variant_keeps_the_core_message_and_renames_clashing_fields() {
+    let mut error = error_with("", vec![]);
+    error.variants = vec![
+        variant("NotFound", "not_found: {message}", vec![field("message", false)]),
+        variant("Plain", "{message}", vec![field("message", false)]),
+        variant("Odd", "odd", vec![field("kind", false), field("cause", false)]),
+    ];
+    let out = thrown_class(&error);
+
+    assert!(out.contains("val messageValue: String"), "{out}");
+    assert!(out.contains("\"not_found: $messageValue\""), "{out}");
+    assert!(out.contains("Plain(override val message: String)"), "{out}");
+    assert!(
+        out.contains("val kindValue: String"),
+        "`kind` stays the variant name: {out}"
+    );
+    assert!(out.contains("val causeValue: String"), "{out}");
+}
+
+#[test]
+fn a_thrown_error_class_reads_introspection_values_from_the_bridge_exception() {
+    let method = |name: &str, return_type: TypeRef| MethodDef {
+        name: name.to_string(),
+        return_type,
+        ..Default::default()
+    };
+    let mut error = error_with("", vec![]);
+    error.methods = vec![
+        method("status_code", TypeRef::Primitive(crate::core::ir::PrimitiveType::U16)),
+        method("is_transient", TypeRef::Primitive(crate::core::ir::PrimitiveType::Bool)),
+        method("retry_after", TypeRef::Optional(Box::new(TypeRef::Duration))),
+    ];
+    let out = thrown_class(&error);
+
+    assert!(
+        out.contains("open val statusCode: Short get() = status?.toShort() ?: 0\n"),
+        "{out}"
+    );
+    assert!(
+        out.contains("override val isTransient: Boolean get() = super.isTransient ?: false\n"),
+        "{out}"
+    );
+    assert!(
+        out.contains("open val retryAfter: Duration? get() = retryAfterMs?.toDuration(DurationUnit.MILLISECONDS)\n"),
+        "{out}"
+    );
+}

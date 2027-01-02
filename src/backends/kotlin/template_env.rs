@@ -67,6 +67,10 @@ static TEMPLATES: &[(&str, &str)] = &[
     ),
     ("error_field.jinja", include_str!("templates/error_field.jinja")),
     (
+        "error_native_factory.jinja",
+        include_str!("templates/error_native_factory.jinja"),
+    ),
+    (
         "error_variant_close.jinja",
         include_str!("templates/error_variant_close.jinja"),
     ),

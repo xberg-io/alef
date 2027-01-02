@@ -24,8 +24,9 @@ use std::collections::BTreeSet;
 use std::path::Path;
 
 use crate::backends::kotlin::{
-    ValueMethodBridge, default_constructible_type_names, emit_enum_pub, emit_error_type_pub, emit_jni_bridge_object,
-    emit_jni_client_class, emit_type_pub_with_defaults_sealed_and_constructible,
+    NativeThrow, ValueMethodBridge, default_constructible_type_names, emit_enum_pub, emit_error_class,
+    emit_error_factory, emit_jni_bridge_object, emit_jni_client_class,
+    emit_type_pub_with_defaults_sealed_and_constructible, error_factory_name,
 };
 use crate::backends::kotlin_android::naming;
 use crate::backends::kotlin_android::naming::kotlin_package;
@@ -129,9 +130,26 @@ pub fn emit(api: &ApiSurface, config: &ResolvedCrateConfig, kotlin_source_dir: &
 
     let exception_class = format!("{bridge_class}Exception");
     let marker = crate::core::hash::SELF_MARKING_HEADER_LINE;
+    let serde_types = crate::codegen::error_gen::serde_type_names(api);
+    let native_throw = NativeThrow {
+        exception_class: &exception_class,
+        serde_types: &serde_types,
+    };
+    let mapper_object = format!("{bridge_class}Json");
+    let factories: Vec<minijinja::Value> = api
+        .errors
+        .iter()
+        .map(|error| crate::alef_context! { name => &error.name, function => error_factory_name(error) })
+        .collect();
     let exception_content = super::template_env::render(
         "bridge_exception.kt.jinja",
-        crate::alef_context! { marker => marker, package => &package, exception_class => &exception_class },
+        crate::alef_context! {
+            marker => marker,
+            package => &package,
+            exception_class => &exception_class,
+            errors => factories,
+            mapper => module_facade::errors_carry_fields(api).then_some(&mapper_object),
+        },
     );
     files.push(GeneratedFile {
         path: kotlin_source_dir.join(format!("{exception_class}.kt")),
@@ -217,10 +235,11 @@ pub fn emit(api: &ApiSurface, config: &ResolvedCrateConfig, kotlin_source_dir: &
     for error in &api.errors {
         let mut imports: BTreeSet<String> = BTreeSet::new();
         let mut body = String::new();
-        emit_error_type_pub(error, &mut body, &mut imports);
+        emit_error_class(error, Some(&native_throw), &mut body, &mut imports);
         if body.trim().is_empty() {
             continue;
         }
+        emit_error_factory(error, &native_throw, &mapper_object, &mut body);
         let content = assemble_kt_content(&package, &imports, &body);
         files.push(GeneratedFile {
             path: kotlin_source_dir.join(format!("{}.kt", error.name)),

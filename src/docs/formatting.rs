@@ -457,10 +457,10 @@ mod tests {
     // doc comment for the source citations. One case per row of that table.
     /// alef#1589: Android throws one class for every error.
     #[test]
-    fn test_format_error_phrase_kotlin_android_names_the_bridge_exception() {
+    fn test_format_error_phrase_kotlin_android_names_the_error_class() {
         assert_eq!(
             format_error_phrase("ReadError", &TypeRef::Unit, Language::KotlinAndroid, "demo"),
-            "Throws `DemoBridgeException`."
+            "Throws `ReadError`."
         );
     }
 

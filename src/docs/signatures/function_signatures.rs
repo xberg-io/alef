@@ -791,5 +791,8 @@ fn test_render_method_signature_kotlin_android_shares_kotlin_renderer() {
         Some("ConversionError"),
     );
     let sig = render_method_signature(&method, "Converter", Language::KotlinAndroid, TEST_PREFIX);
-    assert_eq!(sig, "@JvmStatic\nfun convert(html: String): String");
+    assert_eq!(
+        sig,
+        "@Throws(ConversionError::class)\n@JvmStatic\nfun convert(html: String): String"
+    );
 }

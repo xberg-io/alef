@@ -27,15 +27,7 @@ pub(crate) fn render_function_signature(
         Language::R => render_r_fn_sig(func),
         Language::Csharp => render_csharp_fn_sig(func, ffi_prefix),
         Language::Rust => render_rust_fn_sig_with_api(func, ffi_prefix, api),
-        Language::Kotlin => render_kotlin_fn_sig(func, ffi_prefix),
-        // Android has no per-error class to name in `@Throws`. ~keep
-        Language::KotlinAndroid => render_kotlin_fn_sig(
-            &FunctionDef {
-                error_type: None,
-                ..func.clone()
-            },
-            ffi_prefix,
-        ),
+        Language::Kotlin | Language::KotlinAndroid => render_kotlin_fn_sig(func, ffi_prefix),
         Language::Swift => render_swift_fn_sig(func, ffi_prefix, api),
         Language::Dart => render_dart_fn_sig(func, ffi_prefix, api),
         Language::Zig => render_zig_fn_sig(func, ffi_prefix, api),
@@ -480,7 +472,6 @@ pub(crate) fn render_method_signature_with_override(
             let throws = method
                 .error_type
                 .as_ref()
-                .filter(|_| lang != Language::KotlinAndroid)
                 .map(|e| format!("@Throws({}::class)\n", type_name(e, lang, ffi_prefix)))
                 .unwrap_or_default();
             let ret_part = if ret == "Unit" {

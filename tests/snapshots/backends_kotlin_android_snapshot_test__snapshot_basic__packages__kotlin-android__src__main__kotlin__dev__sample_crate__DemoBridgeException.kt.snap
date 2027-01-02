@@ -6,22 +6,28 @@ expression: "&file.content"
 
 package dev.sample_crate
 
+/** What the native layer reads from a core error. */
+internal data class DemoBridgeExceptionDetails(
+    val message: String? = null,
+    val kind: String? = null,
+    val status: Int? = null,
+    val retryAfterMs: Long? = null,
+    val isTransient: Boolean? = null,
+    val errorType: String? = null,
+)
+
 /**
- * Thrown by the native layer. `kind` names the core error variant, `status` is its HTTP
- * status, `retryAfterMs` is the delay the server asked for, `isTransient` says whether a retry
- * can succeed and `errorType` is the core error's category. Each is `null` when the error
- * carries none.
+ * Thrown by the native layer, as the sealed error class of the core error when there is one.
+ * `kind` names the core error variant, `status` is its HTTP status, `retryAfterMs` is the delay
+ * the server asked for, `isTransient` says whether a retry can succeed and `errorType` is the core
+ * error's category. Each is `null` when the error carries none.
  */
-class DemoBridgeException private constructor(
+open class DemoBridgeException private constructor(
     message: String?,
     cause: Throwable?,
-    val kind: String?,
-    val status: Int?,
-    val retryAfterMs: Long?,
-    val isTransient: Boolean?,
-    val errorType: String?,
+    private var details: DemoBridgeExceptionDetails,
 ) : RuntimeException(message, cause) {
-    constructor(message: String?, cause: Throwable?) : this(message, cause, null, null, null, null, null)
+    constructor(message: String?, cause: Throwable?) : this(message, cause, DemoBridgeExceptionDetails())
 
     constructor(message: String?) : this(message, null)
 
@@ -33,13 +39,67 @@ class DemoBridgeException private constructor(
         retryAfterMs: Long,
         isTransient: Int,
         errorType: String?,
-    ) : this(
-        message,
-        null,
-        kind,
-        if (status >= 0) status else null,
-        if (retryAfterMs >= 0) retryAfterMs else null,
-        if (isTransient >= 0) isTransient != 0 else null,
-        errorType,
-    )
+    ) : this(message, null, detailsOf(message, kind, status, retryAfterMs, isTransient, errorType))
+
+    open val kind: String?
+        get() = details.kind
+
+    open val status: Int?
+        get() = details.status
+
+    open val retryAfterMs: Long?
+        get() = details.retryAfterMs
+
+    open val isTransient: Boolean?
+        get() = details.isTransient
+
+    open val errorType: String?
+        get() = details.errorType
+
+    override val message: String?
+        get() = details.message ?: super.message
+
+    companion object {
+        private fun detailsOf(
+            message: String?,
+            kind: String?,
+            status: Int,
+            retryAfterMs: Long,
+            isTransient: Int,
+            errorType: String?,
+        ) = DemoBridgeExceptionDetails(
+            message,
+            kind,
+            if (status >= 0) status else null,
+            if (retryAfterMs >= 0) retryAfterMs else null,
+            if (isTransient >= 0) isTransient != 0 else null,
+            errorType,
+        )
+
+        /** Called by the native layer. `null` makes it throw this class itself. */
+        @JvmStatic
+        fun fromNative(
+            error: String,
+            kind: String,
+            message: String,
+            status: Int,
+            retryAfterMs: Long,
+            isTransient: Int,
+            errorType: String?,
+            fields: String?,
+        ): Throwable? {
+            val thrown: DemoBridgeException? =
+                try {
+                    when (error) {
+                        "DemoError" -> demoErrorFromNative(kind, fields)
+                        else -> null
+                    }
+                } catch (e: Exception) {
+                    // The native layer still throws the error, as this class.
+                    null
+                }
+            thrown?.details = detailsOf(message, kind, status, retryAfterMs, isTransient, errorType)
+            return thrown
+        }
+    }
 }

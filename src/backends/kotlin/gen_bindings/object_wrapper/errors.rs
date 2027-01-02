@@ -1,4 +1,6 @@
-use crate::core::ir::{ErrorDef, FieldDef};
+use crate::codegen::error_gen::carried_error_field;
+use crate::core::ir::{ErrorDef, ErrorVariant, FieldDef, MethodDef};
+use ahash::AHashSet;
 use std::collections::BTreeSet;
 
 use super::types::{fits_single_line, kotlin_type_with_string_imports, kotlin_zero_value};
@@ -11,7 +13,7 @@ use crate::backends::kotlin::gen_bindings::shared::{kotlin_field_name, to_lower_
 /// sensitive field renders `<redacted>`. A `binding_excluded` field is not declared on the variant
 /// class, so it renders `<unavailable>`, whether or not it is also sensitive. A placeholder that
 /// names no field stays as written.
-fn interpolate_error_message_template(template: &str, fields: &[FieldDef]) -> String {
+fn interpolate_error_message_template(template: &str, fields: &[FieldDef], names: &[String]) -> String {
     let mut out = String::with_capacity(template.len());
     let mut remaining = template;
     while let Some(brace) = remaining.find(['{', '}']) {
@@ -39,11 +41,8 @@ fn interpolate_error_message_template(template: &str, fields: &[FieldDef]) -> St
         match fields.get(index) {
             Some(field) if field.binding_excluded => out.push_str("<unavailable>"),
             Some(field) if field.sensitive => out.push_str("<redacted>"),
-            field => {
-                let name = field.map_or_else(
-                    || format!("field{index}"),
-                    |field| kotlin_field_name(&field.name, index),
-                );
+            _ => {
+                let name = names.get(index).cloned().unwrap_or_else(|| format!("field{index}"));
                 let needs_braces =
                     name.starts_with('`') || rest.starts_with(|next: char| next.is_ascii_alphanumeric() || next == '_');
                 if needs_braces {
@@ -59,16 +58,47 @@ fn interpolate_error_message_template(template: &str, fields: &[FieldDef]) -> St
     out
 }
 
+/// The Kotlin Android bridge exception the error classes extend, so that the native layer can
+/// throw them.
+pub(crate) struct NativeThrow<'a> {
+    pub(crate) exception_class: &'a str,
+    /// The types whose values the native layer can serialize.
+    pub(crate) serde_types: &'a AHashSet<&'a str>,
+}
+
 pub(crate) fn emit_error_type_with_imports(error: &ErrorDef, out: &mut String, imports: &mut BTreeSet<String>) {
-    let open_properties: Vec<(String, String)> = error
+    emit_error_class(error, None, out, imports);
+}
+
+/// One `open val` of the sealed class, reading an introspection method's value.
+struct Property {
+    name: String,
+    ty: String,
+    /// The expression that reads the value the native layer carried, when it carries one.
+    getter: Option<String>,
+}
+
+pub(crate) fn emit_error_class(
+    error: &ErrorDef,
+    native: Option<&NativeThrow<'_>>,
+    out: &mut String,
+    imports: &mut BTreeSet<String>,
+) {
+    let properties: Vec<Property> = error
         .methods
         .iter()
         .filter(|m| !m.sanitized)
         .map(|m| {
-            (
-                to_lower_camel(&m.name),
-                kotlin_type_with_string_imports(&m.return_type, false, imports),
-            )
+            let ty = kotlin_type_with_string_imports(&m.return_type, false, imports);
+            let mut name = to_lower_camel(&m.name);
+            let mut getter = None;
+            if native.is_some() {
+                getter = native_getter(m, &ty, imports);
+                if getter.is_none() && base_member_type(&name).is_some() {
+                    name.push_str("Value");
+                }
+            }
+            Property { name, ty, getter }
         })
         .collect();
     emit_kdoc_for_item(out, &error.doc, &error.version, "");
@@ -76,46 +106,168 @@ pub(crate) fn emit_error_type_with_imports(error: &ErrorDef, out: &mut String, i
         "error_sealed_class_header.jinja",
         crate::alef_context! {
             name => &error.name,
+            base => native.map_or("Exception", |native| native.exception_class),
+            thrown => native.is_some(),
         },
     ));
     for variant in &error.variants {
-        emit_error_variant(error, variant, &open_properties, out, imports);
+        emit_error_variant(error, variant, native, &properties, out, imports);
     }
-    for (prop_name, ty_str) in open_properties {
-        let default = kotlin_zero_value(&ty_str);
+    for property in properties {
+        let default = kotlin_zero_value(&property.ty);
         out.push_str(&crate::backends::kotlin::template_env::render(
             "error_open_property.jinja",
             crate::alef_context! {
-                prop_name => prop_name,
-                ty => ty_str,
-                default => default,
+                is_override => base_member_type(&property.name).is_some() && native.is_some(),
+                prop_name => property.name,
+                ty => property.ty,
+                initializer => property.getter.map_or_else(
+                    || format!("= {default}"),
+                    |getter| format!("get() = {getter}"),
+                ),
             },
         ));
     }
     out.push_str("}\n");
 }
 
+/// The type, without `?`, of a member the bridge exception already has.
+fn base_member_type(name: &str) -> Option<&'static str> {
+    match name {
+        "kind" | "errorType" => Some("String"),
+        "status" => Some("Int"),
+        "retryAfterMs" => Some("Long"),
+        "isTransient" => Some("Boolean"),
+        "cause" => Some("Throwable"),
+        _ => None,
+    }
+}
+
+/// How the property of `method` reads the bridge exception, for the methods the native layer
+/// carries.
+fn native_getter(method: &MethodDef, ty: &str, imports: &mut BTreeSet<String>) -> Option<String> {
+    match (method.name.as_str(), ty) {
+        ("status_code", "Int") => Some("status ?: 0".to_string()),
+        ("status_code", "Byte" | "Short") => Some(format!("status?.to{ty}() ?: 0")),
+        ("status_code", "Long") => Some("status?.toLong() ?: 0L".to_string()),
+        ("is_transient", "Boolean") => Some("super.isTransient ?: false".to_string()),
+        ("error_type", "String") => Some("super.errorType ?: \"\"".to_string()),
+        ("retry_after", "Duration" | "Duration?") => {
+            imports.insert("import kotlin.time.DurationUnit".to_string());
+            imports.insert("import kotlin.time.toDuration".to_string());
+            let delay = "retryAfterMs?.toDuration(DurationUnit.MILLISECONDS)";
+            Some(if ty.ends_with('?') {
+                delay.to_string()
+            } else {
+                format!("{delay} ?: Duration.ZERO")
+            })
+        }
+        _ => None,
+    }
+}
+
+/// One constructor property of a variant class.
+struct VariantProperty {
+    name: String,
+    ty: String,
+    is_override: bool,
+}
+
+/// The constructor property of each field, `None` for a field the class does not declare.
+///
+/// A field-level `alef(skip)` sets `binding_excluded`. The index stays the field's original
+/// position: it names positional fields (`field{idx}`) and is the one the message template's
+/// `{n}` placeholders address.
+fn variant_properties(
+    variant: &ErrorVariant,
+    native: Option<&NativeThrow<'_>>,
+    properties: &[Property],
+    imports: &mut BTreeSet<String>,
+) -> Vec<Option<VariantProperty>> {
+    let whole_message = variant.message_template.as_deref() == Some("{message}");
+    variant
+        .fields
+        .iter()
+        .enumerate()
+        .map(|(idx, f)| {
+            if f.binding_excluded {
+                return None;
+            }
+            let crosses = native.is_none_or(|native| carried_error_field(variant, f, native.serde_types).is_some());
+            // A value the native layer does not carry is `null`, never a made-up one. ~keep
+            let mut ty = kotlin_type_with_string_imports(&f.ty, f.optional || !crosses, imports);
+            let mut name = kotlin_field_name(&f.name, idx);
+            // ~keep A variant field that shares a name and type with an `open val` error
+            // accessor declared on the sealed base must override it, or kotlinc rejects
+            // the data class ("hides member of supertype").
+            let accessor = properties.iter().find(|property| property.name == name);
+            let mut is_override = accessor.is_some_and(|property| property.ty == ty) || name == "message";
+            // A thrown exception's `message` is the core error's whole text. A field of that name
+            // keeps it only when the two are the same value. ~keep
+            if native.is_some() && name == "message" && !(crosses && whole_message) {
+                name.push_str("Value");
+                is_override = false;
+            } else if native.is_some() && !is_override {
+                let member = base_member_type(&name);
+                let widened = match (member, ty.trim_end_matches('?')) {
+                    (Some("Int"), "Byte" | "Short") => Some("Int"),
+                    (Some("Long"), "Byte" | "Short" | "Int") => Some("Long"),
+                    _ => None,
+                };
+                if let Some(wide) = widened {
+                    ty = ty.replace(ty.trim_end_matches('?'), wide);
+                }
+                // `kind` is the variant's name, which no field stands in for. ~keep
+                let stands_in = name != "kind" && member.is_some_and(|member| member == ty.trim_end_matches('?'));
+                if accessor.is_none() && stands_in {
+                    is_override = true;
+                } else if accessor.is_some() || member.is_some() {
+                    name.push_str("Value");
+                }
+            }
+            Some(VariantProperty { name, ty, is_override })
+        })
+        .collect()
+}
+
 fn emit_error_variant(
     error: &ErrorDef,
-    variant: &crate::core::ir::ErrorVariant,
-    open_properties: &[(String, String)],
+    variant: &ErrorVariant,
+    native: Option<&NativeThrow<'_>>,
+    properties: &[Property],
     out: &mut String,
     imports: &mut BTreeSet<String>,
 ) {
     let raw_msg = variant.message_template.as_deref().unwrap_or(&variant.name);
-    if variant.is_unit {
-        let message = interpolate_error_message_template(raw_msg, &[]);
-        emit_object_variant(error, variant, &message, out);
-        return;
-    }
-    let message = interpolate_error_message_template(raw_msg, &variant.fields);
+    let declared = if variant.is_unit {
+        Vec::new()
+    } else {
+        variant_properties(variant, native, properties, imports)
+    };
+    let fields: &[FieldDef] = if variant.is_unit { &[] } else { &variant.fields };
+    let names: Vec<String> = declared
+        .iter()
+        .map(|property| {
+            property
+                .as_ref()
+                .map_or_else(String::new, |property| property.name.clone())
+        })
+        .collect();
+    let message = interpolate_error_message_template(raw_msg, fields, &names);
 
-    let err_field_strings = error_variant_fields(variant, open_properties, imports);
+    let err_field_strings: Vec<String> = declared
+        .iter()
+        .flatten()
+        .map(|property| {
+            let modifier = if property.is_override { "override " } else { "" };
+            format!("{modifier}val {}: {}", property.name, property.ty)
+        })
+        .collect();
     if err_field_strings.is_empty() {
         // `data class X()` is invalid Kotlin: a data class needs at least one primary
         // constructor property. With every field excluded the variant has no payload, so
-        // emit the same singleton-object shape as a unit variant.
-        emit_object_variant(error, variant, &message, out);
+        // emit the same shape as a unit variant.
+        emit_payloadless_variant(error, variant, &message, native.is_some(), out);
         return;
     }
 
@@ -156,10 +308,13 @@ fn emit_error_variant(
     }
 }
 
-fn emit_object_variant(error: &ErrorDef, variant: &crate::core::ir::ErrorVariant, message: &str, out: &mut String) {
+/// A thrown exception carries its own stack trace and native values, so a class the native layer
+/// throws cannot be a singleton `object`.
+fn emit_payloadless_variant(error: &ErrorDef, variant: &ErrorVariant, message: &str, thrown: bool, out: &mut String) {
     out.push_str(&crate::backends::kotlin::template_env::render(
         "error_object_variant.jinja",
         crate::alef_context! {
+            keyword => if thrown { "class" } else { "object" },
             name => &variant.name,
             parent_name => &error.name,
             message => message,
@@ -167,34 +322,45 @@ fn emit_object_variant(error: &ErrorDef, variant: &crate::core::ir::ErrorVariant
     ));
 }
 
-fn error_variant_fields(
-    variant: &crate::core::ir::ErrorVariant,
-    open_properties: &[(String, String)],
-    imports: &mut BTreeSet<String>,
-) -> Vec<String> {
-    let mut err_field_strings: Vec<String> = Vec::with_capacity(variant.fields.len());
-    for (idx, f) in variant.fields.iter().enumerate() {
-        // A field-level `alef(skip)` sets `binding_excluded`; the exception data class
-        // must not declare it. Keep `idx` as the field's original position: it names
-        // positional fields (`field{idx}`) and is the index the message template's
-        // `{n}` placeholders address, so filtering must not renumber either.
-        if f.binding_excluded {
-            continue;
-        }
-        let ty_str = kotlin_type_with_string_imports(&f.ty, f.optional, imports);
-        let name = kotlin_field_name(&f.name, idx);
-        // ~keep A variant field that shares a name and type with an `open val` error
-        // accessor declared on the sealed base must override it, or kotlinc rejects
-        // the data class ("hides member of supertype").
-        let overrides_accessor = open_properties.iter().any(|(n, t)| *n == name && *t == ty_str);
-        let modifier = if name == "message" || overrides_accessor {
-            "override "
-        } else {
-            ""
-        };
-        err_field_strings.push(format!("{modifier}val {name}: {ty_str}"));
-    }
-    err_field_strings
+/// The function that builds the variant the native layer names, from the fields it carried.
+///
+/// `mapper` is the shared Jackson mapper object that decodes them.
+pub(crate) fn emit_error_factory(error: &ErrorDef, native: &NativeThrow<'_>, mapper: &str, out: &mut String) {
+    let mut reads_fields = false;
+    let arms: Vec<minijinja::Value> = error
+        .variants
+        .iter()
+        .map(|variant| {
+            let arguments: Vec<String> = variant
+                .fields
+                .iter()
+                .filter(|field| !variant.is_unit && !field.binding_excluded)
+                .map(|field| {
+                    if carried_error_field(variant, field, native.serde_types).is_some() {
+                        reads_fields = true;
+                        format!("nativeErrorField(values, \"{}\")", field.name)
+                    } else {
+                        "null".to_string()
+                    }
+                })
+                .collect();
+            crate::alef_context! { name => &variant.name, arguments => arguments }
+        })
+        .collect();
+    out.push_str(&crate::backends::kotlin::template_env::render(
+        "error_native_factory.jinja",
+        crate::alef_context! {
+            function => error_factory_name(error),
+            name => &error.name,
+            mapper => reads_fields.then_some(mapper),
+            arms => arms,
+        },
+    ));
+}
+
+/// The name of the [`emit_error_factory`] function of `error`.
+pub(crate) fn error_factory_name(error: &ErrorDef) -> String {
+    format!("{}FromNative", to_lower_camel(&error.name))
 }
 
 #[cfg(test)]

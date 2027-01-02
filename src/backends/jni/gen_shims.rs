@@ -48,3 +48,4 @@ include!("gen_shims/error_shim_tests.rs");
 include!("gen_shims/transparent_string_tests.rs");
 include!("gen_shims/backend_tests.rs");
 include!("gen_shims/target_gate_tests.rs");
+include!("gen_shims/error_variant_tests.rs");

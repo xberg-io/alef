@@ -135,6 +135,8 @@ pub fn enum_uses_declarative_polymorphism_pub(en: &EnumDef) -> bool {
     object_wrapper::enum_uses_declarative_polymorphism(en)
 }
 
+pub(crate) use object_wrapper::{NativeThrow, emit_error_class, emit_error_factory, error_factory_name};
+
 pub fn emit_error_type_pub(error: &ErrorDef, out: &mut String, imports: &mut BTreeSet<String>) {
     object_wrapper::emit_error_type_with_imports(error, out, imports)
 }

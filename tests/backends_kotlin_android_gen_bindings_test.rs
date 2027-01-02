@@ -1643,7 +1643,7 @@ fn error_tuple_variant_message_template_interpolates_field_refs() {
     );
 
     assert!(
-        content.contains(r#"object Unknown : ConversionError("unknown error")"#),
+        content.contains(r#"class Unknown : ConversionError("unknown error")"#),
         "Unknown unit variant must emit literal message, got:\n{content}"
     );
 

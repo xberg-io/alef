@@ -1,0 +1,21 @@
+
+internal fun {{ function }}(kind: String, fields: String?): {{ name }}? {
+{% if mapper %}
+    val values = fields?.let { {{ mapper }}.mapper.readTree(it) }
+{% endif %}
+    return when (kind) {
+{% for arm in arms %}
+{% if arm.arguments %}
+        "{{ arm.name }}" ->
+            {{ name }}.{{ arm.name }}(
+{% for argument in arm.arguments %}
+                {{ argument }},
+{% endfor %}
+            )
+{% else %}
+        "{{ arm.name }}" -> {{ name }}.{{ arm.name }}()
+{% endif %}
+{% endfor %}
+        else -> null
+    }
+}

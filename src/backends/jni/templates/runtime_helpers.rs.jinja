@@ -45,6 +45,10 @@ fn jni_call_string_method(env: &mut Env<'_>, obj: JObject, method_name: &str, me
 /// Kind, HTTP status, retry delay, transience and error type read from a core error. `status`,
 /// `retry_after_ms` and `is_transient` are -1 when the error carries none.
 struct JniErrorParts {
+    /// The core error type's name.
+    error: &'static str,
+    /// The variant fields the host error class takes, as a JSON object.
+    fields: Option<String>,
     kind: Option<&'static str>,
     status: i32,
     retry_after_ms: i64,
@@ -54,6 +58,8 @@ struct JniErrorParts {
 
 impl JniErrorParts {
     const NONE: JniErrorParts = JniErrorParts {
+        error: "",
+        fields: None,
         kind: None,
         status: -1,
         retry_after_ms: -1,
@@ -71,7 +77,26 @@ fn jni_error_parts_{{ error.snake }}(e: &{{ error.rust_path }}) -> JniErrorParts
 {% endfor %}
         _ => None,
     };
+{% if error.field_arms %}
+    #[allow(unreachable_patterns)]
+    let fields = match e {
+{% for arm in error.field_arms %}
+        {{ arm.pattern }} => {
+            let mut fields = serde_json::Map::new();
+{% for insert in arm.inserts %}
+            {{ insert }}
+{% endfor %}
+            Some(serde_json::Value::Object(fields).to_string())
+        }
+{% endfor %}
+        _ => None,
+    };
+{% else %}
+    let fields = None;
+{% endif %}
     JniErrorParts {
+        error: "{{ error.name }}",
+        fields,
         kind,
         status: {{ error.status_expr }},
         retry_after_ms: {{ error.retry_after_expr }},
@@ -96,6 +121,50 @@ fn jni_error_parts(error: &dyn std::any::Any) -> JniErrorParts {
     JniErrorParts::NONE
 }
 
+{% if errors %}
+/// The declared error class of the variant, from the host's `fromNative` factory.
+fn new_jni_error_variant<'local>(
+    env: &mut Env<'local>,
+    msg: &str,
+    kind: &str,
+    parts: &JniErrorParts,
+) -> std::result::Result<JObject<'local>, jni::errors::Error> {
+    use std::str::FromStr;
+    let error_j = env.new_string(parts.error)?;
+    let kind_j = env.new_string(kind)?;
+    let message_j = env.new_string(msg)?;
+    let error_type_j = match &parts.error_type {
+        Some(error_type) => JObject::from(env.new_string(error_type)?),
+        None => JObject::null(),
+    };
+    let fields_j = match &parts.fields {
+        Some(fields) => JObject::from(env.new_string(fields)?),
+        None => JObject::null(),
+    };
+    let class_jni = jni::strings::JNIString::from(ERROR_CLASS);
+    let name_jni = jni::strings::JNIString::from("fromNative");
+    let sig_runtime = jni::signature::RuntimeMethodSignature::from_str(
+        "(Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;IJILjava/lang/String;Ljava/lang/String;)Ljava/lang/Throwable;",
+    )?;
+    env.call_static_method(
+        &class_jni,
+        &name_jni,
+        sig_runtime.method_signature(),
+        &[
+            jni::objects::JValue::Object(&error_j),
+            jni::objects::JValue::Object(&kind_j),
+            jni::objects::JValue::Object(&message_j),
+            jni::objects::JValue::Int(parts.status),
+            jni::objects::JValue::Long(parts.retry_after_ms),
+            jni::objects::JValue::Int(parts.is_transient),
+            jni::objects::JValue::Object(&error_type_j),
+            jni::objects::JValue::Object(&fields_j),
+        ],
+    )?
+    .l()
+}
+
+{% endif %}
 /// Build the declared exception through its
 /// `(message, kind, status, retryAfterMs, isTransient, errorType)` constructor and make it the
 /// pending exception.
@@ -106,6 +175,16 @@ fn throw_typed_jni_exception(
     parts: &JniErrorParts,
 ) -> std::result::Result<(), jni::errors::Error> {
     use std::str::FromStr;
+{% if errors %}
+    match new_jni_error_variant(env, msg, kind, parts) {
+        Ok(variant) if !variant.is_null() => {
+            let throwable = env.cast_local::<jni::objects::JThrowable>(variant)?;
+            return env.throw(&throwable);
+        }
+        Ok(_) => {}
+        Err(_) => env.exception_clear(),
+    }
+{% endif %}
     let message_j = env.new_string(msg)?;
     let kind_j = env.new_string(kind)?;
     let error_type_j = match &parts.error_type {

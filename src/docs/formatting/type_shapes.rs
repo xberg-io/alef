@@ -64,9 +64,12 @@ pub(crate) fn format_error_phrase(error_type: &str, return_type: &TypeRef, lang:
             let ename = short.to_pascal_case();
             format!("Returns `Err({ename})`.")
         }
-        // The JNI shim throws one class for every error. ~keep
-        Language::KotlinAndroid => format!("Throws `{}Exception`.", crate::core::jni::bridge_class_name(crate_name)),
-        Language::Kotlin | Language::Swift | Language::Dart | Language::Gleam | Language::Zig => {
+        Language::Kotlin
+        | Language::KotlinAndroid
+        | Language::Swift
+        | Language::Dart
+        | Language::Gleam
+        | Language::Zig => {
             let ename = short.to_pascal_case();
             format!("Throws `{ename}`.")
         }
