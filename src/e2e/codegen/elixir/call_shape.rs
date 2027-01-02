@@ -42,6 +42,11 @@ pub(super) fn facade_function<'a>(
     functions.iter().find(|function| !replaced && function.name == name)
 }
 
+/// The assertion that a bare value is not a failure: `nil`, `:error` or `{:error, message}`.
+pub(super) fn refutes_failure(value: &str) -> String {
+    format!("refute match?({{:error, _}}, {value}) or {value} in [nil, :error]")
+}
+
 pub(super) struct ResultShape {
     /// The call returns `{:ok, value} | {:error, reason}`.
     pub returns_result: bool,
@@ -50,7 +55,7 @@ pub(super) struct ResultShape {
 }
 
 /// The facade tags the result of a fallible or async function. A trait bridge's lifecycle NIF
-/// answers with a bare `:ok | :error` instead. An override states otherwise, and the call config
+/// answers `:ok | {:error, message}` instead, never `{:ok, _}`. An override states otherwise, and the call config
 /// answers for a function the facade does not take from the IR. ~keep
 pub(super) fn result_shape(
     call: &CallConfig,

@@ -729,7 +729,7 @@ pub(super) fn render_assertion(
                 if returns_result {
                     let _ = writeln!(out, "      refute is_nil({result_var})");
                 } else {
-                    let _ = writeln!(out, "      refute {result_var} in [nil, :error]");
+                    let _ = writeln!(out, "      {}", super::call_shape::refutes_failure(result_var));
                 }
             }
         }

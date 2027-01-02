@@ -1,6 +1,7 @@
 use crate::codegen::checked_int::checked_r_number_expr;
 use crate::codegen::conversions::containers::{self, Ints};
 use crate::codegen::conversions::helpers::{needs_f64_cast, needs_i32_cast};
+use crate::codegen::conversions::{ConversionConfig, host_numbers};
 use crate::core::ir::{CoreWrapper, PrimitiveType, TypeDef, TypeRef};
 use ahash::AHashSet;
 
@@ -136,6 +137,13 @@ fn gen_lossy_binding_to_core_fields_inner(
             out.push('\n');
             continue;
         }
+        let numbers = ConversionConfig {
+            cast_uints_to_i32,
+            cast_large_ints_to_f64,
+            ..ConversionConfig::default()
+        };
+        let source = format!("self.{name}.clone()");
+        let host_numbers = host_numbers::value_to_core(&source, name, &field.ty, field.optional, &numbers);
         let is_skip_named = match &field.ty {
             TypeRef::Named(n) => skip_types.contains(n),
             TypeRef::Optional(inner) => {
@@ -160,6 +168,7 @@ fn gen_lossy_binding_to_core_fields_inner(
         let element = format!("std::time::Duration::from_millis({millis})");
         let durations = containers::from_self(name, &field.ty, field.optional, &element, Ints::Kept);
         let expr = match &field.ty {
+            _ if let Some(converted) = host_numbers => converted,
             _ if let Some(durations) = durations => durations,
             TypeRef::Primitive(p) if cast_uints_to_i32 && needs_i32_cast(p) => {
                 if field.optional {

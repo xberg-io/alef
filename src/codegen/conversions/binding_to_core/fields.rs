@@ -397,6 +397,9 @@ pub fn field_conversion_to_core_cfg(name: &str, ty: &TypeRef, optional: bool, co
         };
         return field_conversion_to_core_cfg(name, ty, optional, &kept).replace(&format!("val.{name}"), &source);
     }
+    if let Some(conversion) = crate::codegen::conversions::host_numbers::to_core(name, ty, optional, config) {
+        return conversion;
+    }
     let millis = if config.cast_large_ints_to_i64 || config.cast_large_ints_to_f64 {
         int_cast("v", "u64", name, config)
     } else {

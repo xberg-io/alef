@@ -211,6 +211,20 @@ pub(super) fn gen_method_with_type_paths(
         }
 
         let mut let_bindings = serde_bindings;
+        // A list of structs is not decoded above: its elements are the binding's classes.
+        let lists: Vec<_> = method
+            .params
+            .iter()
+            .filter(|p| crate::codegen::generators::is_named_list(p))
+            .cloned()
+            .collect();
+        let_bindings.push_str(&crate::codegen::generators::gen_named_let_bindings_no_promote(
+            &lists,
+            opaque_types,
+            &ahash::AHashSet::new(),
+            core_import,
+            None,
+        ));
         let_bindings.push_str(&wasm_newtype_param_bindings(
             &method.params,
             mapper,

@@ -1,5 +1,5 @@
 #[rustler::nif{% if calls_host %}(schedule = "DirtyIo"){% endif %}]
-pub fn {{ register_fn }}(env: rustler::Env<'_>, genserver_pid: rustler::LocalPid, plugin_name: String, implemented_methods: Vec<String>) -> rustler::Atom {
+pub fn {{ register_fn }}<'a>(env: rustler::Env<'a>, genserver_pid: rustler::LocalPid, plugin_name: String, implemented_methods: Vec<String>) -> rustler::Term<'a> {
     let wrapper = {{ wrapper_name }}::new(genserver_pid, plugin_name, implemented_methods);
     let arc: std::sync::Arc<dyn {{ trait_path }}> = std::sync::Arc::new(wrapper);
 
@@ -7,7 +7,7 @@ pub fn {{ register_fn }}(env: rustler::Env<'_>, genserver_pid: rustler::LocalPid
         .write()
         .register(arc{{ extra_args }})
     {
-        Ok(_) => rustler::types::atom::ok(),
-        Err(_) => rustler::types::atom::error(),
+        Ok(_) => rustler::Encoder::encode(&rustler::types::atom::ok(), env),
+        Err(error) => rustler::Encoder::encode(&(rustler::types::atom::error(), error.to_string()), env),
     }
 }

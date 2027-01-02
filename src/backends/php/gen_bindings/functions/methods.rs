@@ -318,7 +318,7 @@ pub(crate) fn gen_instance_method(
 }
 
 /// A map that [`gen_php_call_args`] converts where it is passed. A `&mut` one needs a binding that
-/// outlives the call. ~keep
+/// outlives the call. Lists are covered by [`generators::is_container_binding_param`]. ~keep
 fn is_inline_map_param(param: &ParamDef) -> bool {
     let ty = match &param.ty {
         TypeRef::Optional(inner) => inner.as_ref(),
@@ -343,7 +343,13 @@ pub(crate) fn gen_instance_method_non_opaque(
     let json_string_enum_names = &mapper.json_string_enum_names;
     let params = gen_php_function_params(&method.params, mapper, opaque_types, bridge_type_aliases);
     let return_type = mapper.return_type(&method.return_type);
-    let json_wrap = method.error_type.is_none() && has_json_param(&method.params);
+    // A `Json` argument and a list of structs are decoded with `?`, so the wrapper returns a result.
+    let decodes_fallibly = has_json_param(&method.params)
+        || method
+            .params
+            .iter()
+            .any(|p| param_conversion_is_fallible(p, opaque_types, &mapper.enum_names));
+    let json_wrap = method.error_type.is_none() && decodes_fallibly;
     let mut return_annotation = mapper.wrap_return(&return_type, method.error_type.is_some() || json_wrap);
     if is_php_bytes_return(&method.return_type) {
         return_annotation = override_bytes_return_type(&return_annotation);
@@ -354,16 +360,24 @@ pub(crate) fn gen_instance_method_non_opaque(
 
     let can_delegate = !method.sanitized
         && (!is_ref_mut_receiver || has_mut_methods)
-        && method
-            .params
-            .iter()
-            .all(|p| !p.sanitized && (generators::is_simple_non_opaque_binding_param(p) || is_inline_map_param(p)))
+        && method.params.iter().all(|p| {
+            !p.sanitized && (generators::is_container_binding_param(p, opaque_types) || is_inline_map_param(p))
+        })
         && shared::is_delegatable_return(&method.return_type);
 
     let params_str = if params.is_empty() { String::new() } else { params };
 
     let body = if can_delegate {
-        let call_args = gen_php_call_args(&method.params, opaque_types, &mapper.enum_names);
+        let let_bindings = if method.params.iter().any(generators::is_named_list) {
+            gen_php_named_let_bindings(&method.params, opaque_types, &mapper.enum_names, core_import, None)
+        } else {
+            String::new()
+        };
+        let call_args = if let_bindings.is_empty() {
+            gen_php_call_args(&method.params, opaque_types, &mapper.enum_names)
+        } else {
+            gen_php_call_args_with_let_bindings(&method.params, opaque_types, &mapper.enum_names, mutex_types)
+        };
         let field_conversions = gen_php_lossy_binding_to_core_fields(
             typ,
             core_import,
@@ -371,6 +385,7 @@ pub(crate) fn gen_instance_method_non_opaque(
             &mapper.untagged_data_enum_names,
             enums,
         );
+        let field_conversions = format!("{let_bindings}{field_conversions}");
         let core_call = route(
             format!("core_self.{}({})", method.name, call_args),
             &borrowed(true, &method.params, opaque_types),

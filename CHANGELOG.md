@@ -91,6 +91,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Kotlin with `ffi_style = "jni"` compiles again: it emits the `<Crate>BridgeException` class its bridge names,
   and with a trait bridge the `I<Trait>` interface, the `<Trait>Bridge` registration object and the data classes and
   enums they name. A bridge excluded from `kotlin_android`, which has no native declaration, is left out (#1403).
+- The Elixir NIF crate declares `async-trait` for a trait bridge with no async method (#1632).
+- **Breaking:** Rustler trait bridge `register_fn`, `unregister_fn` and `clear_fn` return
+  `{:error, message}` with the core's error message instead of a bare `:error`. Match `{:error, _}`
+  where Elixir code matched `:error` (#1628).
+- Dart and Zig e2e test backends read a registration name nested under any argument, as every other
+  language does (#1627).
+- R builds struct and `u64` values in maps keyed by a newtype, and a struct with a map of structs;
+  its constructor leaves such a map at its default (#1625).
+- Dart and Swift build an `Arc<HashMap<..>>` field keyed by a newtype (#1622).
+
+- Dart, Swift and WASM: a `Vec` of a `serde_json::Value` newtype field compiles. Dart also parses the elements of a
+  `Vec<serde_json::Value>` field as JSON, where it turned each one into a JSON string (#1622).
+- PHP: a method on a plain struct that takes a list is generated, not left out without an error, and a list of `u64`,
+  `usize` or `isize` passed to a function is range-checked into the core's type. Python and Ruby generate such a method
+  instead of a `compile_error!`, and an async method taking a list of structs compiles in Python and WASM (#1623).
+- Python and Ruby: a method on a plain struct that takes a map is generated instead of a `compile_error!` (#1624).
+- R: a map field with `u8`, `u16`, `u32`, `i8`, `i16` or `f32` values, also nested in a list, compiles (#1625).
+- R, Elixir and Node: a function with a parameter of its own name compiles (#1626).
 - A `#[serde(default = "path")]` naming a std constructor, such as `Vec::new`, `String::new` or `Default::default`,
   is read as the field type's empty value, and for an enum as its default variant (#1618).
   For a newtype whose own `Default` is not zero, such a default is left unread.

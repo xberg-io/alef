@@ -626,6 +626,21 @@ fn field_from_expr_to_core(field: &FieldDef, _source_crate_name: &str) -> String
         },
         TypeRef::Vec(inner) => {
             match inner.as_ref() {
+                // Each element arrives as JSON text, and `Into` would keep it as a JSON string.
+                TypeRef::Json => {
+                    let wrap = field
+                        .newtype_wrapper
+                        .as_ref()
+                        .map_or_else(String::new, |wrapper| format!(".map({wrapper})"));
+                    let map = format!(
+                        "into_iter().map(|s| serde_json::from_str(&s).unwrap_or(serde_json::Value::String(s))){wrap}.collect()"
+                    );
+                    if field.optional {
+                        format!("v.{name}.map(|vec| vec.{map})")
+                    } else {
+                        format!("v.{name}.{map}")
+                    }
+                }
                 TypeRef::Named(_) => match field.vec_inner_core_wrapper {
                     CoreWrapper::Arc | CoreWrapper::ArcMutex => {
                         if field.optional {

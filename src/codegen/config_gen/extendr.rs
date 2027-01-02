@@ -16,12 +16,24 @@ pub fn gen_extendr_kwargs_constructor(
         }
     };
     let ty_is_optional = |ty: &TypeRef| -> bool { matches!(ty, TypeRef::Optional(_)) };
+    // extendr reads no map of structs from an R value, so such a field keeps its default.
+    let is_struct_map = |ty: &TypeRef| -> bool {
+        let ty = match ty {
+            TypeRef::Optional(inner) => inner,
+            _ => ty,
+        };
+        matches!(ty, TypeRef::Map(_, value) if is_named_struct(value))
+    };
 
     let emittable_fields: Vec<_> = typ
         .fields
         .iter()
         .filter(|f| {
-            !f.binding_excluded && f.cfg.is_none() && !is_named_struct(&f.ty) && !is_optional_named_struct(&f.ty)
+            !f.binding_excluded
+                && f.cfg.is_none()
+                && !is_named_struct(&f.ty)
+                && !is_optional_named_struct(&f.ty)
+                && !is_struct_map(&f.ty)
         })
         .map(|field| {
             let param_type = if is_named_enum(&field.ty) {
@@ -44,13 +56,14 @@ pub fn gen_extendr_kwargs_constructor(
             && field.cfg.is_none()
             && !is_named_struct(&field.ty)
             && !is_optional_named_struct(&field.ty)
+            && !is_struct_map(&field.ty)
             && is_named_enum(&field.ty)
     });
     let body_assignments: Vec<_> = typ
         .fields
         .iter()
         .filter(|f| {
-            !f.binding_excluded && f.cfg.is_none() && !is_named_struct(&f.ty) && !is_optional_named_struct(&f.ty)
+            !f.binding_excluded && f.cfg.is_none() && !is_named_struct(&f.ty) && !is_optional_named_struct(&f.ty) && !is_struct_map(&f.ty)
         })
         .map(|field| {
             crate::alef_context! {

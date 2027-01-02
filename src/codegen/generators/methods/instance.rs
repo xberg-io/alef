@@ -3,8 +3,8 @@ use crate::codegen::generators::binding_helpers::{
     apply_return_newtype_unwrap, gen_async_body_with_error_type as gen_async_body, gen_call_args, gen_call_args_cfg,
     gen_call_args_with_let_bindings_json_str_cast_vec, gen_lossy_binding_to_core_fields,
     gen_lossy_binding_to_core_fields_mut, gen_named_let_bindings_pub_with_paths, gen_serde_let_bindings,
-    gen_unimplemented_body, has_named_params, is_simple_non_opaque_binding_param, resolve_err_conv,
-    wrap_return_with_mutex_mapped,
+    gen_unimplemented_body, has_named_params, is_container_binding_param, is_simple_non_opaque_binding_param,
+    resolve_err_conv, wrap_return_with_mutex_mapped,
 };
 use crate::codegen::generators::{AdapterBodies, AsyncPattern, RustBindingConfig};
 use crate::codegen::shared::{function_params_vec, function_sig_defaults};
@@ -247,13 +247,19 @@ pub fn gen_method(
     let adapter_key_inner = format!("{}.{}", type_name, method.name);
     let adapter_override = adapter_bodies.get(&adapter_key_inner).cloned();
 
+    // A host that widens or narrows integers would also have to convert each element of a list. ~keep
+    let binds_to_value_method = |param: &crate::core::ir::ParamDef| {
+        if cfg.cast_uints_to_i32 || cfg.cast_large_ints_to_f64 {
+            is_simple_non_opaque_binding_param(param)
+        } else {
+            is_container_binding_param(param, opaque_types)
+        }
+    };
+
     // A field-by-field wrapper delegates by rebuilding the core value from its fields. ~keep
     let value_delegates = !is_opaque
         && !method.sanitized
-        && method
-            .params
-            .iter()
-            .all(|p| !p.sanitized && is_simple_non_opaque_binding_param(p))
+        && method.params.iter().all(|p| !p.sanitized && binds_to_value_method(p))
         && crate::codegen::shared::is_delegatable_return(&method.return_type);
     // PyO3 moves the rebuilt value into the future, which owns it until the core method is done. ~keep
     let pyo3_async_value = method.is_async
@@ -510,7 +516,7 @@ pub fn gen_method(
                     method.error_type.is_some(),
                     &format!("{result}{result_wrap}"),
                     false,
-                    &field_conversions,
+                    &format!("{ref_let_bindings}{field_conversions}"),
                     matches!(method.return_type, TypeRef::Unit),
                     Some(&return_type),
                     method.error_type.as_deref(),
@@ -584,10 +590,7 @@ pub fn gen_method(
             && !is_ref_mut_receiver
             && (!is_owned_receiver || typ.is_clone)
             && method.error_type.is_none()
-            && method
-                .params
-                .iter()
-                .all(|p| !p.sanitized && is_simple_non_opaque_binding_param(p))
+            && method.params.iter().all(|p| !p.sanitized && binds_to_value_method(p))
             && matches!(&method.return_type, TypeRef::Named(n) if n == type_name)
         {
             let is_ref_mut = matches!(method.receiver.as_ref(), Some(crate::core::ir::ReceiverKind::RefMut));

@@ -1,7 +1,7 @@
 #[rustler::nif{% if calls_host %}(schedule = "DirtyIo"){% endif %}]
-pub fn {{ clear_fn }}(env: rustler::Env<'_>) -> rustler::Atom {
+pub fn {{ clear_fn }}<'a>(env: rustler::Env<'a>) -> rustler::Term<'a> {
     match {{ host_path }}() {
-        Ok(_) => rustler::types::atom::ok(),
-        Err(_) => rustler::types::atom::error(),
+        Ok(_) => rustler::Encoder::encode(&rustler::types::atom::ok(), env),
+        Err(error) => rustler::Encoder::encode(&(rustler::types::atom::error(), error.to_string()), env),
     }
 }

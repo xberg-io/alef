@@ -206,7 +206,8 @@ fn container_argument(p: &ParamDef, php_name: &str, enum_names: &AHashSet<String
         _ => return None,
     };
     let ints = Ints::ToCore(&p.name, Some(enum_names));
-    if !converts_elements(&p.ty, ints) || map_holds_named(&p.ty) || p.sanitized || p.newtype_wrapper.is_some() {
+    let converts = converts_elements(&p.ty, ints) || holds_wide_list(&p.ty);
+    if !converts || map_holds_named(&p.ty) || p.sanitized || p.newtype_wrapper.is_some() {
         return None;
     }
     let value = if p.optional { "v" } else { php_name };
@@ -229,6 +230,18 @@ fn container_argument(p: &ParamDef, php_name: &str, enum_names: &AHashSet<String
         };
         format!("{php_name}.map(|v| {converted}){lend}")
     })
+}
+
+/// Whether `ty` is a list, possibly nested, of integers PHP holds as `i64`.
+fn holds_wide_list(ty: &TypeRef) -> bool {
+    match ty {
+        TypeRef::Optional(inner) => holds_wide_list(inner),
+        TypeRef::Vec(inner) => match inner.as_ref() {
+            TypeRef::Primitive(primitive) => needs_i64_cast(primitive),
+            inner => holds_wide_list(inner),
+        },
+        _ => false,
+    }
 }
 
 /// The struct name of a `Vec<Vec<Struct>>` type whose element is a plain `#[php_class]` struct

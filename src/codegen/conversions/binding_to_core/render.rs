@@ -528,7 +528,18 @@ pub(super) fn field_core_conversion(
         .filter(|wrapper| !crate::codegen::conversions::helpers::is_explicit_newtype(wrapper))
     {
         if let Some(expr) = conversion.strip_prefix(&format!("{}: ", field.name)) {
-            let wrapped = apply_field_newtype_to_core(expr, &field.ty, field.optional, wrapper);
+            // Nothing else names the decoded type once each element is wrapped.
+            let decoded_json = config.map_uses_jsvalue
+                && matches!(&field.ty, TypeRef::Vec(inner) if matches!(inner.as_ref(), TypeRef::Json));
+            let expr = if decoded_json {
+                expr.replace(
+                    "serde_wasm_bindgen::from_value(",
+                    "serde_wasm_bindgen::from_value::<Vec<serde_json::Value>>(",
+                )
+            } else {
+                expr.to_string()
+            };
+            let wrapped = apply_field_newtype_to_core(&expr, &field.ty, field.optional, wrapper);
             format!("{}: {wrapped}", field.name)
         } else {
             conversion

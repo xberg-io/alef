@@ -74,7 +74,9 @@ fn converted_leaf(leaf: &TypeRef, value: &str, is_reference: bool, inner: &str, 
         }
         // Text stays itself, as the initializer takes it; any other value is its JSON.
         TypeRef::Json if is_list => {
-            format!("::serde_json::Value::as_str({value}).map_or_else(|| {value}.to_string(), str::to_owned)")
+            let json = format!("{value}{inner}");
+            let borrow = if inner.is_empty() { "" } else { "&" };
+            format!("::serde_json::Value::as_str({borrow}{json}).map_or_else(|| {json}.to_string(), str::to_owned)")
         }
         TypeRef::String | TypeRef::Char | TypeRef::Json => format!("{value}{inner}.to_string()"),
         TypeRef::Path => format!("{value}{inner}.to_string_lossy().into_owned()"),
@@ -98,6 +100,14 @@ pub(super) fn shared_newtype_clone(ty: &TypeDef, field: &FieldDef, wrapper: &str
         .containers
         .iter()
         .any(|container| matches!(container, NewtypeContainer::MapKey | NewtypeContainer::MapValue));
+    if in_map && matches!(field.core_wrapper, CoreWrapper::Arc) {
+        // The conversion consumes the map, so it takes a copy of it rather than of the `Arc`. ~keep
+        return Some(if field.optional {
+            format!("self.0.{name}.as_deref().cloned()")
+        } else {
+            format!("(*self.0.{name}).clone()")
+        });
+    }
     if !shared || in_map {
         return None;
     }

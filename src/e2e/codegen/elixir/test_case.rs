@@ -1004,10 +1004,9 @@ fn apply_vacuous_assertion_fallback(
     if call.returns_result {
         let _ = writeln!(assertions_body, "      refute is_nil({fallback_var})");
     } else {
-        // No tuple was matched above either, so the bare success value could just as easily
-        // have arrived as the `:error` sentinel — `is_nil` alone cannot catch that failure
-        // shape. See `render_assertion`'s `not_error` arm for the identical reasoning.
-        let _ = writeln!(assertions_body, "      refute {fallback_var} in [nil, :error]");
+        // Without a matched tuple, the bare value may itself be the failure. ~keep
+        let refutation = super::call_shape::refutes_failure(fallback_var);
+        let _ = writeln!(assertions_body, "      {refutation}");
     }
 }
 

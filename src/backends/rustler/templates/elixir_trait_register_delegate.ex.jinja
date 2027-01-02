@@ -9,7 +9,7 @@
   default behavior. The scaffolded bridge module's `register/1` fills it in
   automatically from the implementation module's exports.
   """
-  @spec {{ func_name }}(pid(), String.t(), [String.t()]) :: :ok | :error
+  @spec {{ func_name }}(pid(), String.t(), [String.t()]) :: :ok | {:error, String.t()}
   def {{ func_name }}(genserver_pid, plugin_name, implemented_methods \\ []) do
     {{ native_mod }}.{{ func_name }}(genserver_pid, plugin_name, implemented_methods)
   end

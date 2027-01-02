@@ -1,5 +1,5 @@
   @doc "Unregister a previously registered {{ trait_name }} plugin by name."
-  @spec {{ func_name }}(String.t() | keyword(String.t())) :: :ok | :error
+  @spec {{ func_name }}(String.t() | keyword(String.t())) :: :ok | {:error, String.t()}
   def {{ func_name }}(name_or_opts) do
     name = case name_or_opts do
       # Positional form: unregister_fn("name")

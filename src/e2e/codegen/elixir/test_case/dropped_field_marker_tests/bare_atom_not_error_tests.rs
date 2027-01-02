@@ -132,7 +132,7 @@ fn bare_atom_non_void_not_error_fixture_refutes_nil_and_error() {
     let out = render(&fixture, call);
 
     assert!(
-        out.contains("refute result in [nil, :error]"),
+        out.contains("refute match?({:error, _}, result) or result in [nil, :error]"),
         "a bare, returns_result: false call must refute the `:error` sentinel alongside nil, \
          got:\n{out}"
     );

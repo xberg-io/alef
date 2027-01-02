@@ -1,5 +1,5 @@
 //! Trait-bridge public-API generation coverage for the Elixir/Rustler backend: NIF stub
-//! parameter shapes, typed host behaviours, optional callbacks, and unregister/clear atom specs.
+//! parameter shapes, typed host behaviours, optional callbacks, and unregister/clear specs.
 //!
 //! Split out of `backends_rustler_gen_public_api_test.rs` (see `file-modularization` in
 //! CLAUDE.md).
@@ -12,7 +12,7 @@ use alef::core::ir::{ApiSurface, MethodDef, ParamDef, PrimitiveType, ReceiverKin
 use super::{make_config, make_field};
 
 #[test]
-fn test_trait_bridge_unregister_and_clear_specs_match_atom_returns() {
+fn test_trait_bridge_unregister_and_clear_specs_match_nif_returns() {
     let backend = RustlerBackend;
     // The bridged trait has to be in the surface for the delegates to be emitted at all — a
     // bridge whose trait does not resolve emits no NIF to delegate to. It is declared with no
@@ -68,12 +68,13 @@ fn test_trait_bridge_unregister_and_clear_specs_match_atom_returns() {
     let content = &main.content;
 
     assert!(
-        content.contains("@spec unregister_ocr_backend(String.t() | keyword(String.t())) :: :ok | :error")
-            && content.contains("@spec clear_ocr_backends() :: :ok | :error"),
-        "unregister/clear specs must match Rustler NIF atom returns; got:\n{content}"
+        content
+            .contains("@spec unregister_ocr_backend(String.t() | keyword(String.t())) :: :ok | {:error, String.t()}")
+            && content.contains("@spec clear_ocr_backends() :: :ok | {:error, String.t()}"),
+        "unregister/clear specs must match the Rustler NIF returns; got:\n{content}"
     );
     assert!(
-        !content.contains("{:ok, nil}") && !content.contains("{:error, String.t()"),
+        !content.contains("{:ok, nil}"),
         "unregister/clear specs must not advertise tuple returns; got:\n{content}"
     );
 }
