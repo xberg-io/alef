@@ -1,5 +1,6 @@
 mod bridge_codegen_regressions;
 mod enum_declaration_parity;
+mod enum_default_decoding_runtime;
 mod field_default_codable;
 mod field_default_policy;
 mod none_case_runtime;

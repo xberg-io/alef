@@ -46,6 +46,10 @@ extension RustString: @retroactive CustomStringConvertible {{
     public var description: String {{ self.toString() }}
 }}
 
+// An element of a string list: a `String` in a `[String]`, a `RustStringRef` in a `RustVec`.
+func alefString(_ value: String) -> String {{ value }}
+func alefString(_ value: RustStringRef) -> String {{ value.as_str().toString() }}
+
 // JSON text for a value a string assertion reads off a `Json` field. A first-class Swift DTO
 // stores such a field as the Codable `JSONValue` enum, which has no string form of its own;
 // encoding it gives the same text the fixture asserts against (a JSON string keeps its quotes,

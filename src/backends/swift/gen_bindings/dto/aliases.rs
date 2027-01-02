@@ -113,6 +113,10 @@ pub(super) fn emit_decoder_init(
             wire_key_type: setup.wire_key_type,
             skipped_assignments: &skipped_assignments,
             flatten: setup.flatten,
+            enum_defaults: super::field_defaults::EnumDefaults {
+                own_cases: setup.enum_default_cases,
+                serde_container_default: ty.serde_container_default,
+            },
         },
     );
     Ok(())

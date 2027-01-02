@@ -480,12 +480,10 @@ pub(super) fn render_assertion_with_usage_accessors(
                             "        XCTAssertTrue({result_var}.contains({swift_val}), \"expected to contain: \\({swift_val})\")"
                         );
                     } else {
-                        // RustVec<RustString> iteration yields RustStringRef (no `toString()`);
-                        // use `.as_str().toString()` to convert each element to a Swift String.
-                        // The core `RustStringRef` extension defines `as_str` in snake_case.
+                        // The elements are `String` or `RustStringRef`; `alefString` takes either.
                         let _ = writeln!(
                             out,
-                            "        XCTAssertTrue({result_var}.map {{ $0.as_str().toString() }}.contains({swift_val}), \"expected to contain: \\({swift_val})\")"
+                            "        XCTAssertTrue({result_var}.map {{ alefString($0) }}.contains({swift_val}), \"expected to contain: \\({swift_val})\")"
                         );
                     }
                 } else {

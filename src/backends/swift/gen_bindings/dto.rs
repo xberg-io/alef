@@ -460,6 +460,7 @@ pub(super) fn emit_first_class_struct(
             decoder::DecoderSetup {
                 wire_key_type,
                 flatten: flatten.as_ref(),
+                enum_default_cases: classifier.enum_default_cases(),
             },
             &mut decoder_init,
         )?;

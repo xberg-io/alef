@@ -24,8 +24,9 @@
 //!    "name string" accessor is not `as_str` (e.g. `Vec<StructureItem>` where
 //!    `StructureItem` exposes `kind() -> String`), the codegen emitted
 //!    `$0.as_str().toString()` — which fails to compile against the opaque
-//!    type. The new `result_field_accessor` per-language override names the
-//!    correct accessor (`structure → kind`).
+//!    type. The `result_field_accessor` per-language override names the
+//!    correct accessor (`structure → kind`) instead of the default
+//!    `alefString($0)` element conversion.
 
 use alef::core::config::NewAlefConfig;
 use alef::core::ir::{CoreWrapper, FieldDef, PrimitiveType, TypeDef, TypeRef};
@@ -272,8 +273,8 @@ args = []
          Rendered:\n{rendered}"
     );
     assert!(
-        !rendered.contains("$0.as_str()"),
-        "must not emit `.as_str()` on a plain Swift String. Rendered:\n{rendered}"
+        !rendered.contains("$0.as_str()") && !rendered.contains("alefString($0)"),
+        "must not convert the elements of a plain `[String]`. Rendered:\n{rendered}"
     );
 }
 
@@ -392,8 +393,8 @@ type = "string"
          contains-closure. Rendered:\n{rendered}"
     );
     assert!(
-        !rendered.contains("$0.as_str().toString()"),
-        "must not fall back to the default `.as_str()` accessor when an \
+        !rendered.contains("alefString($0)"),
+        "must not fall back to the default element conversion when an \
          override is configured. Rendered:\n{rendered}"
     );
 }

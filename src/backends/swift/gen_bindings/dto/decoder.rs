@@ -1,4 +1,4 @@
-use super::field_defaults::non_optional_fallback;
+use super::field_defaults::{EnumDefaults, non_optional_fallback};
 use super::{swift_field_type, swift_typed_default_literal};
 use crate::backends::swift::gen_bindings::bytes_wire::{self, WireForm};
 use crate::backends::swift::naming::swift_source_ident as swift_case_ident;
@@ -30,6 +30,10 @@ pub(crate) fn emit_decoder_init(
             wire_key_type: "AlefWireKey",
             skipped_assignments: "",
             flatten: None,
+            enum_defaults: EnumDefaults {
+                own_cases: &Default::default(),
+                serde_container_default: false,
+            },
         },
     );
 }
@@ -40,6 +44,7 @@ pub(super) struct DecoderKeys<'a> {
     pub(super) wire_key_type: &'a str,
     pub(super) skipped_assignments: &'a str,
     pub(super) flatten: Option<&'a FlattenSpec>,
+    pub(super) enum_defaults: EnumDefaults<'a>,
 }
 
 /// The emitter-wide decoder inputs, kept together so a caller passes one value rather than the
@@ -47,6 +52,7 @@ pub(super) struct DecoderKeys<'a> {
 pub(super) struct DecoderSetup<'a> {
     pub(super) wire_key_type: &'a str,
     pub(super) flatten: Option<&'a FlattenSpec>,
+    pub(super) enum_default_cases: &'a std::collections::HashMap<String, String>,
 }
 
 /// A `#[serde(flatten)]` field: the Swift property that receives the bag and
@@ -128,6 +134,7 @@ pub(super) fn emit_decoder_init_with_aliases(
                     &swift_ty,
                     zero_arg_constructible_names,
                     every_field_may_be_absent,
+                    keys.enum_defaults,
                 );
                 ("decode", fallback)
             };
@@ -174,6 +181,7 @@ pub(super) fn emit_decoder_init_with_aliases(
             &swift_ty,
             zero_arg_constructible_names,
             every_field_may_be_absent,
+            keys.enum_defaults,
         );
 
         match fallback {

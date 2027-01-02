@@ -5,10 +5,11 @@
 
 use super::{InlineRecursion, is_self_reference_through_indirection, serde_policy};
 use crate::backends::swift::gen_bindings::bytes_wire::has_plain_wire_form;
+use crate::backends::swift::gen_bindings::enums::swift_variant_case;
 use crate::codegen::conversions::private_state_is_unserialized;
 use crate::codegen::shared::binding_fields;
 use crate::core::ir::{EnumDef, FieldDef, TypeDef, TypeRef};
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
 /// The first-class/opaque classification of a serde type surface, shared by the Swift binding
 /// emitter (`gen_bindings`) and the Swift e2e generator (`e2e::codegen::swift::values`).
@@ -38,6 +39,7 @@ pub(crate) struct FirstClassClassifier {
     alias_names: HashSet<String>,
     /// Candidates removed from `known` because they have a required field the struct cannot store.
     pruned: HashSet<String>,
+    enum_default_cases: HashMap<String, String>,
 }
 
 impl FirstClassClassifier {
@@ -57,7 +59,20 @@ impl FirstClassClassifier {
             .map(|t| t.name.clone())
             .collect();
 
+        let enum_default_cases = enums
+            .iter()
+            .filter(|e| e.has_default)
+            .filter_map(|e| {
+                let variant = e
+                    .variants
+                    .iter()
+                    .find(|v| v.is_default && v.fields.is_empty() && !v.originally_had_data_fields)?;
+                Some((e.name.clone(), swift_variant_case(&variant.name)))
+            })
+            .collect();
+
         let mut classifier = Self {
+            enum_default_cases,
             known: HashSet::new(),
             enum_names,
             candidate_names,
@@ -71,6 +86,11 @@ impl FirstClassClassifier {
         classifier.known = known;
         classifier.pruned = pruned;
         classifier
+    }
+
+    /// The Swift case of each enum's own `Default` variant, where it is a unit variant.
+    pub(crate) fn enum_default_cases(&self) -> &HashMap<String, String> {
+        &self.enum_default_cases
     }
 
     /// The types emitted as first-class Codable values: serde enums and admitted structs.

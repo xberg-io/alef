@@ -15,9 +15,9 @@
 //!    chaining on non-optional values with "cannot use optional chaining on
 //!    non-optional value of type 'RustVec<…>'".
 //!
-//! 3. The contains-via-map closure emitted lowerCamelCase `asStr()`, but
-//!    swift-bridge's core `RustStringRef` extension defines `as_str()` in
-//!    snake_case and never renames it, so the closure fails to compile.
+//! 3. The contains-via-map closure emitted lowerCamelCase `asStr()`, which
+//!    swift-bridge never generates. The closure now calls `alefString`, whose
+//!    overloads take a `String` or a `RustStringRef`.
 //!
 //! The fixes apply in `crates/alef-e2e/src/codegen/swift.rs`
 //! (`swift_build_accessor`, `swift_array_contains_expr`) and
@@ -260,16 +260,15 @@ fn contains_over_non_optional_vec_does_not_use_optional_chain() {
          Rendered:\n{rendered}"
     );
     assert!(
-        !rendered.contains(".map { $0.as_str().toString() } ?? []"),
+        !rendered.contains(".map { alefString($0) } ?? []"),
         "must not coalesce a non-optional `[String]` with `?? []`. \
          Rendered:\n{rendered}"
     );
 }
 
-/// Bug 3: vec contains closure uses snake_case `as_str()` (the swift-bridge core
-/// `RustStringRef` method), never `asStr()`.
+/// Bug 3: vec contains closure converts each element through `alefString`, never `asStr()`.
 #[test]
-fn contains_via_map_uses_snake_case_as_str_accessor() {
+fn contains_via_map_converts_elements_through_alef_string() {
     let rendered = render(make_fixture(
         "smoke_structure_contains_class",
         "contains",
@@ -277,8 +276,8 @@ fn contains_via_map_uses_snake_case_as_str_accessor() {
         serde_json::json!("Class"),
     ));
     assert!(
-        rendered.contains("$0.as_str().toString()"),
-        "vec-contains closure must call `as_str()` (snake_case). \
+        rendered.contains(".map { alefString($0) }"),
+        "vec-contains closure must convert each element through `alefString`. \
          Rendered:\n{rendered}"
     );
     assert!(

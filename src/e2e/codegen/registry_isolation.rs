@@ -127,6 +127,31 @@ pub(crate) fn isolate_go_test(rendered: &str) -> String {
     open_with(rendered, "func Test_", &guard)
 }
 
+/// Make an XCTest method re-run itself alone in a child XCTest process, through the helper of
+/// [`swift_isolation_helper`].
+pub(crate) fn isolate_swift_test(rendered: &str) -> String {
+    let Some(name) = rendered
+        .find("func test")
+        .and_then(|start| rendered[start + "func ".len()..].split('(').next())
+    else {
+        return rendered.to_string();
+    };
+    let guard = format!(
+        "        // Clears a process-global plugin registry, so it runs in a process of its own.\n        \
+         if try alefRanInOwnProcess(self, \"{name}\") {{ return }}\n"
+    );
+    open_with(rendered, "func test", &guard)
+}
+
+/// The Swift file declaring the helper [`isolate_swift_test`] calls.
+pub(crate) fn swift_isolation_helper() -> String {
+    let body = crate::e2e::template_env::render(
+        "swift/isolated_test.swift.jinja",
+        crate::alef_context! { variable => ISOLATED_TEST_ENV },
+    );
+    format!("{}{body}", hash::e2e_header(CommentStyle::DoubleSlash))
+}
+
 /// Make an xUnit test re-run itself alone with `dotnet test` on the built test assembly. A filter
 /// that selects nothing also exits zero, so the parent rejects that message.
 pub(crate) fn isolate_csharp_test(rendered: &str) -> String {

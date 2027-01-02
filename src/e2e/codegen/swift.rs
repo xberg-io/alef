@@ -13,7 +13,8 @@
 //! `packages/swift/` dep.
 
 use crate::core::backend::GeneratedFile;
-use crate::core::config::ResolvedCrateConfig;
+use crate::core::config::{Language, ResolvedCrateConfig};
+use crate::e2e::codegen::registry_isolation;
 use crate::e2e::config::E2eConfig;
 use crate::e2e::escape::sanitize_filename;
 use crate::e2e::fixture::{Fixture, FixtureGroup};
@@ -198,6 +199,7 @@ impl SwiftE2eCodegen {
         });
 
         // One test file per fixture group.
+        let mut clears_registry = false;
         for group in groups {
             let active: Vec<&Fixture> = group
                 .fixtures
@@ -208,6 +210,9 @@ impl SwiftE2eCodegen {
             if active.is_empty() {
                 continue;
             }
+            clears_registry |= active.iter().any(|fixture| {
+                registry_isolation::clears_a_registry(fixture, e2e_config, config, Language::Swift, "swift")
+            });
 
             let class_name = format!("{}Tests", sanitize_filename(&group.category).to_upper_camel_case());
             let filename = format!("{class_name}.swift");
@@ -236,6 +241,17 @@ impl SwiftE2eCodegen {
                     .join(format!("{module_name}E2ETests"))
                     .join(filename),
                 content,
+                generated_header: true,
+            });
+        }
+
+        if clears_registry {
+            files.push(GeneratedFile {
+                path: tests_base
+                    .join("Tests")
+                    .join(format!("{module_name}E2ETests"))
+                    .join("IsolatedTest.swift"),
+                content: registry_isolation::swift_isolation_helper(),
                 generated_header: true,
             });
         }
@@ -372,6 +388,8 @@ mod runtime_compile_contract_tests;
 mod self_referential_first_class_tests;
 #[cfg(test)]
 mod stream_usage_tests;
+#[cfg(test)]
+mod string_element_tests;
 #[cfg(test)]
 mod tests;
 #[cfg(test)]

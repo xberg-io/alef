@@ -265,10 +265,10 @@ pub(super) struct SwiftTraversalContains<'a> {
 /// Generate a `[String]` (or `[String]?`) expression for a `RustVec<RustString>`
 /// field so that `contains` membership checks work against plain Swift Strings.
 ///
-/// We use `.map { $0.as_str().toString() }` because:
-/// 1. Iterating a `RustVec<RustString>` yields `RustStringRef` (not `RustString`), which
-///    only has `as_str()` but not `toString()` directly. swift-bridge's core `RustStringRef`
-///    extension defines it verbatim in snake_case; it is never renamed to `asStr`.
+/// We use `.map { alefString($0) }` because:
+/// 1. Iterating a `RustVec<RustString>` yields `RustStringRef`, while a public Swift signature or
+///    DTO property is a `[String]`. The overloads of `alefString` in `TestHelpers.swift` take
+///    either, so the element type need not be predicted here.
 /// 2. The accessor may end with an `Optional<RustVec<RustString>>` (e.g. `sheet_names()` is
 ///    `Option<Vec<String>>` in Rust, which becomes `Optional<RustVec<RustString>>` in Swift).
 /// 3. Optional chaining from parent `?.` already produces `Optional<RustVec<T>>`.
@@ -359,22 +359,20 @@ pub(super) fn swift_array_contains_expr(
     result_field_accessor: &HashMap<String, String>,
     materialized_expr: Option<&str>,
 ) -> (String, bool) {
-    // `RustStringRef.as_str()` is defined in swift-bridge's core Swift file in
-    // snake_case and is not renamed; `asStr()` does not exist.
     let Some(f) = field else {
-        return (format!("{result_var}.map {{ $0.as_str().toString() }}"), false);
+        return (format!("{result_var}.map {{ alefString($0) }}"), false);
     };
     // Allow per-call overrides to name a different element accessor — used when
     // the array element is an opaque struct whose "name string" accessor is
-    // not `as_str` (e.g. `StructureItem` exposes `kind() -> String`). The map
+    // not the element itself (e.g. `StructureItem` exposes `kind() -> String`). The map
     // is keyed on the fixture field name (and resolved alias as a fallback).
     let resolved_field = field_resolver.resolve(f);
-    let elem_call = match result_field_accessor
+    let element = match result_field_accessor
         .get(f)
         .or_else(|| result_field_accessor.get(resolved_field))
     {
-        Some(name) => swift_ident(&name.to_lower_camel_case()),
-        None => "as_str".to_string(),
+        Some(name) => format!("$0.{}().toString()", swift_ident(&name.to_lower_camel_case())),
+        None => "alefString($0)".to_string(),
     };
     // When a materialized expression is provided (from materialise_vec_temporaries),
     // use it directly instead of rebuilding. This keeps RustVec temporaries bound.
@@ -389,9 +387,9 @@ pub(super) fn swift_array_contains_expr(
     let field_is_optional =
         has_optional || field_resolver.is_optional(f) || field_resolver.is_optional(field_resolver.resolve(f));
     if field_is_optional {
-        (format!("{accessor}?.map {{ $0.{elem_call}().toString() }}"), true)
+        (format!("{accessor}?.map {{ {element} }}"), true)
     } else {
-        (format!("{accessor}.map {{ $0.{elem_call}().toString() }}"), false)
+        (format!("{accessor}.map {{ {element} }}"), false)
     }
 }
 

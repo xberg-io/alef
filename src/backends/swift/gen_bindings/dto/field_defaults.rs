@@ -1,14 +1,47 @@
 use super::{swift_type_based_default, swift_typed_default_literal};
+use crate::backends::swift::gen_bindings::enums::swift_variant_case;
 use crate::backends::swift::gen_bindings::zero_arg_default::zero_arg_named_default;
-use crate::core::ir::{DefaultValue, FieldDef};
-use std::collections::HashSet;
+use crate::core::ir::{DefaultValue, FieldDef, TypeRef};
+use std::collections::{HashMap, HashSet};
+
+/// What an absent enum-typed key decodes to.
+#[derive(Clone, Copy)]
+pub(super) struct EnumDefaults<'a> {
+    /// [`super::FirstClassClassifier::enum_default_cases`].
+    pub(super) own_cases: &'a HashMap<String, String>,
+    /// Whether the owner carries a container-level `#[serde(default)]`.
+    pub(super) serde_container_default: bool,
+}
+
+impl EnumDefaults<'_> {
+    /// A field-level `#[serde(default)]` is the enum's own `Default`; a container-level one is
+    /// the variant the owner's `impl Default` picks.
+    fn fallback(self, field: &FieldDef) -> Option<String> {
+        let TypeRef::Named(name) = &field.ty else {
+            return None;
+        };
+        if field.has_bare_serde_default() {
+            return self.own_cases.get(name).cloned();
+        }
+        match &field.typed_default {
+            Some(DefaultValue::EnumVariant(variant)) if self.serde_container_default && field.default.is_none() => {
+                Some(swift_variant_case(variant))
+            }
+            _ => None,
+        }
+    }
+}
 
 pub(super) fn non_optional_fallback(
     field: &FieldDef,
     swift_type: &str,
     zero_arg_constructible_names: &HashSet<String>,
     every_field_may_be_absent: bool,
+    enums: EnumDefaults<'_>,
 ) -> Option<String> {
+    if let Some(case) = enums.fallback(field) {
+        return Some(format!(".{case}"));
+    }
     if !every_field_may_be_absent
         && !field.serde_skip_serializing_if
         && !field.has_bare_serde_default()
