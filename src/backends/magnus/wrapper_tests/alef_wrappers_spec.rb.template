@@ -1,0 +1,51 @@
+# frozen_string_literal: true
+
+require "json"
+require "@GEM@"
+
+# [union, variant class, predicate, tag key, tag value, { member => wire key, or nil when not serialized }]
+ALEF_VARIANTS = [
+  # @VARIANTS@
+].freeze
+
+RSpec.describe "generated sum types" do
+  before(:all) do
+    # The samples are placeholders, not values of the declared field types.
+    @handler = T::Configuration.instance_variable_get(:@call_validation_error_handler)
+    T::Configuration.call_validation_error_handler = ->(*) {}
+  end
+
+  after(:all) { T::Configuration.call_validation_error_handler = @handler }
+
+  ALEF_VARIANTS.each do |row|
+    union_name, class_name, predicate, tag, wire, fields = row
+    context "@MODULE@::#{class_name}" do
+      let(:union) { @MODULE@.const_get(union_name) }
+      let(:variant) { @MODULE@.const_get(class_name) }
+      let(:values) { fields.keys.to_h { |name| [name.to_sym, "alef-#{name}"] } }
+      let(:instance) { variant.new(**values) }
+
+      it "is a member of its union and answers only its own predicate" do
+        expect(instance).to be_a(union)
+        ALEF_VARIANTS.select { |other| other[0] == union_name }.each do |other|
+          expect(instance.public_send(other[2])).to eq(other[2] == predicate), other[2]
+        end
+      end
+
+      it "reads back every field" do
+        values.each { |name, value| expect(instance.public_send(name)).to eq(value) }
+      end
+
+      it "writes its tag and every field" do
+        written = fields.filter_map { |name, key| [key, "alef-#{name}"] if key }.to_h
+        expect(JSON.parse(instance.to_json)).to eq(written.merge(tag => wire))
+      end
+
+      it "is rebuilt from a Hash with string or symbol keys" do
+        hash = values.merge(tag.to_sym => wire)
+        expect(union.from_hash(hash)).to eq(instance)
+        expect(union.from_hash(hash.transform_keys(&:to_s))).to eq(instance)
+      end
+    end
+  end
+end

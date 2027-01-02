@@ -836,5 +836,14 @@ pub(super) fn generate_public_api(
         generated_header: false,
     });
 
+    if config.elixir.as_ref().is_some_and(|elixir| elixir.wrapper_tests) {
+        files.push(crate::backends::rustler::wrapper_tests::generate(
+            std::path::Path::new(&output_dir),
+            &app_name.to_snake_case(),
+            &app_module,
+            &api.enums,
+        ));
+    }
+
     Ok(files)
 }

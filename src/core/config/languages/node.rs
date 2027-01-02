@@ -158,4 +158,8 @@ pub struct NodeConfig {
     /// crate enables napi's `napi6` feature. Defaults to `false`.
     #[serde(default)]
     pub u64_as_bigint: bool,
+    /// Generate tests for the hand-written Node layer of the binding, run with
+    /// `node --test alef_wrappers.test.mjs` in the Node crate directory. Defaults to `false`.
+    #[serde(default)]
+    pub wrapper_tests: bool,
 }

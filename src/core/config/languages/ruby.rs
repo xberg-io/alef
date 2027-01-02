@@ -82,4 +82,8 @@ pub struct RubyConfig {
     /// never builds the map. A context that does not opt in keeps the copied symbol key.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub visitor_context_accessors: BTreeMap<String, String>,
+    /// Generate tests for the hand-written Ruby layer of the binding, run with
+    /// `bundle exec rspec spec/alef_wrappers_spec.rb` with the native extension built. Defaults to `false`.
+    #[serde(default)]
+    pub wrapper_tests: bool,
 }

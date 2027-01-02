@@ -144,6 +144,7 @@ fn r_config_defaults() -> RConfig {
         extra_makevars_prelude: Vec::new(),
         extra_pkg_libs: Vec::new(),
         visitor_context_accessors: Default::default(),
+        wrapper_tests: false,
     }
 }
 

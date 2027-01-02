@@ -9,6 +9,7 @@ mod gen_stubs;
 pub(crate) mod template_env;
 pub mod trait_bridge;
 mod type_map;
+mod wrapper_tests;
 
 #[cfg(test)]
 #[path = "gen_bindings/optional_string_arg_tests.rs"]

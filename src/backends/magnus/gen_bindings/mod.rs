@@ -1,7 +1,7 @@
 //! Magnus (Ruby) backend for alef: orchestrates struct, enum, and function code generation.
 
 mod class_names;
-mod classes;
+pub(in crate::backends::magnus) mod classes;
 pub(crate) use classes::is_native_payload_enum;
 mod cached_getters;
 mod components;
@@ -994,14 +994,18 @@ impl Backend for MagnusBackend {
             .trim_end_matches('\n'),
         );
 
-        for enum_def in &api.enums {
-            if enum_def.serde_tag.is_some()
-                && enum_def.variants.iter().any(|v| !v.fields.is_empty())
-                && !is_native_payload_enum(enum_def)
-            {
-                native_content.push('\n');
-                native_content.push_str(&gen_tagged_enum_ruby_classes(enum_def, &module_name, &api.types));
-            }
+        let sum_types: Vec<_> = api
+            .enums
+            .iter()
+            .filter(|enum_def| {
+                enum_def.serde_tag.is_some()
+                    && enum_def.variants.iter().any(|v| !v.fields.is_empty())
+                    && !is_native_payload_enum(enum_def)
+            })
+            .collect();
+        for enum_def in &sum_types {
+            native_content.push('\n');
+            native_content.push_str(&gen_tagged_enum_ruby_classes(enum_def, &module_name, &api.types));
         }
 
         native_content.push('\n');
@@ -1028,7 +1032,17 @@ impl Backend for MagnusBackend {
 
         let output_dir = resolve_output_dir(config.output_paths.get("ruby_lib"), &config.name, "packages/ruby/lib/");
 
-        Ok(vec![
+        let wrapper_spec = config.ruby.as_ref().filter(|ruby| ruby.wrapper_tests).and_then(|_| {
+            crate::backends::magnus::wrapper_tests::generate(
+                std::path::Path::new(&output_dir),
+                &gem_name_snake,
+                &module_name,
+                &sum_types,
+                &api.types,
+            )
+        });
+
+        let mut files = vec![
             GeneratedFile {
                 path: PathBuf::from(&output_dir).join(format!("{gem_name_snake}.rb")),
                 content,
@@ -1044,7 +1058,9 @@ impl Backend for MagnusBackend {
                 content: version_content,
                 generated_header: false,
             },
-        ])
+        ];
+        files.extend(wrapper_spec);
+        Ok(files)
     }
 
     fn build_config(&self) -> Option<BuildConfig> {

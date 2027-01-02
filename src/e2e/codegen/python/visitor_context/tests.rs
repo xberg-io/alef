@@ -462,5 +462,6 @@ fn python_config_excluding(exclude_types: &[&str]) -> crate::core::config::Pytho
         visitor_context_accessors: Default::default(),
         reexported_types: Vec::new(),
         target_dep_overrides: Vec::new(),
+        wrapper_tests: false,
     }
 }

@@ -280,6 +280,7 @@ fn test_api_py_uses_keyword_arguments() {
         visitor_context_accessors: Default::default(),
         reexported_types: Vec::new(),
         target_dep_overrides: Vec::new(),
+        wrapper_tests: false,
     });
 
     let files = backend
@@ -394,6 +395,7 @@ fn test_async_function_emits_async_def_and_await() {
         visitor_context_accessors: Default::default(),
         reexported_types: Vec::new(),
         target_dep_overrides: Vec::new(),
+        wrapper_tests: false,
     });
 
     let files = backend
@@ -526,6 +528,7 @@ fn test_trait_bridge_register_fns_in_api_py_and_all() {
         visitor_context_accessors: Default::default(),
         reexported_types: Vec::new(),
         target_dep_overrides: Vec::new(),
+        wrapper_tests: false,
     });
     config.replace_trait_bridges(vec![
         TraitBridgeConfig {

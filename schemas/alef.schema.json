@@ -3010,6 +3010,11 @@
             "$ref": "#/$defs/FfiTargetDepOverride"
           },
           "type": "array"
+        },
+        "wrapper_tests": {
+          "default": false,
+          "description": "Generate tests for the hand-written Elixir layer of the binding, run with\n`mix run --no-compile --no-start alef_wrappers/wrappers_test.exs` in the Elixir package directory. Defaults to `false`.",
+          "type": "boolean"
         }
       },
       "type": "object"
@@ -4875,6 +4880,11 @@
           },
           "description": "Callback-only borrowed string-map accessors, keyed by visitor context type.\n\nWith `[crates.node.visitor_context_accessors]` a context getter such as\n`NodeContext.attributes` is defined as a JS property accessor that reads the borrowed\ncore context during the visitor callback, instead of copying the map into the context\nobject on every callback. A visitor that never reads the property never builds the map.\nA context that does not opt in keeps the copied property.",
           "type": "object"
+        },
+        "wrapper_tests": {
+          "default": false,
+          "description": "Generate tests for the hand-written Node layer of the binding, run with\n`node --test alef_wrappers.test.mjs` in the Node crate directory. Defaults to `false`.",
+          "type": "boolean"
         }
       },
       "type": "object"
@@ -5472,6 +5482,11 @@
             "$ref": "#/$defs/FfiTargetDepOverride"
           },
           "type": "array"
+        },
+        "wrapper_tests": {
+          "default": false,
+          "description": "Generate tests for the hand-written Php layer of the binding, run with\n`php -n tests/alef_wrappers_test.php` in the PHP crate directory. Defaults to `false`.",
+          "type": "boolean"
         }
       },
       "type": "object"
@@ -6018,6 +6033,11 @@
           },
           "description": "Callback-only borrowed string-map accessors, keyed by visitor context type.\nAn accessor is evaluated only when called on the context during its callback.",
           "type": "object"
+        },
+        "wrapper_tests": {
+          "default": false,
+          "description": "Generate tests for the hand-written Python layer of the binding, run with\n`python -m unittest discover -s packages/python/tests` (or pytest). Defaults to `false`.",
+          "type": "boolean"
         }
       },
       "type": "object"
@@ -6136,6 +6156,11 @@
           },
           "description": "Callback-only borrowed string-map accessors, keyed by visitor context type.\n\nWith `[crates.r.visitor_context_accessors]` the context list gains a function element\n(`ctx$attributes()`) that reads the borrowed core context during the visitor callback,\ninstead of copying the map into the list on every callback. A visitor that never calls it\nnever builds the map. A context that does not opt in keeps the copied element.",
           "type": "object"
+        },
+        "wrapper_tests": {
+          "default": false,
+          "description": "Generate tests for the hand-written R layer of the binding, run with\n`Rscript tools/alef_wrappers.R` in the R package directory. Defaults to `false`.",
+          "type": "boolean"
         }
       },
       "type": "object"
@@ -7132,6 +7157,11 @@
           },
           "description": "Callback-only borrowed string-map accessors, keyed by visitor context type.\n\nWith `[crates.ruby.visitor_context_accessors]` the context hash gains a singleton method\nsuch as `ctx.attributes` that reads the borrowed core context during the visitor callback,\ninstead of copying the map into the hash on every callback. A visitor that never calls it\nnever builds the map. A context that does not opt in keeps the copied symbol key.",
           "type": "object"
+        },
+        "wrapper_tests": {
+          "default": false,
+          "description": "Generate tests for the hand-written Ruby layer of the binding, run with\n`bundle exec rspec spec/alef_wrappers_spec.rb` with the native extension built. Defaults to `false`.",
+          "type": "boolean"
         }
       },
       "type": "object"

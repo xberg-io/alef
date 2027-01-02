@@ -461,6 +461,13 @@ library reports partial coverage or none.
 For Go, `[crates.go] wrapper_tests = true` adds tests of the generated wrappers to the measurement. An `error` fixture
 reaches the error types, which success fixtures never touch.
 
+`wrapper_tests = true` also exists for `python`, `node`, `ruby`, `php`, `r` and `elixir`. Those suites check the code
+the binding writes in the host language, not the Rust binding, and `alef coverage` does not run them. Run them from the
+package directory: `python -m unittest discover -s tests`, `node --test alef_wrappers.test.mjs`,
+`bundle exec rspec spec/alef_wrappers_spec.rb` (needs the built extension), `php -n tests/alef_wrappers_test.php`,
+`Rscript tools/alef_wrappers.R` and `mix run --no-compile --no-start alef_wrappers/wrappers_test.exs` (after
+`mix deps.compile`).
+
 ### Orphaned outputs and hand-maintained files
 
 `alef all` records the files it writes under the language output directories in `.alef-outputs.toml`. Commit it. When

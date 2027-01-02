@@ -128,6 +128,61 @@ pub(crate) const WASM_BINDGEN: ToolchainGate = ToolchainGate {
     require_env: "ALEF_REQUIRE_WASM_BINDGEN",
 };
 
+/// Runs the generated python wrapper tests.
+pub(crate) const PYTHON: ToolchainGate = ToolchainGate {
+    name: "python",
+    binary: "python3",
+    // The generated package needs the floor of ADR 0012.
+    version_arg: "-cimport sys; sys.exit(sys.version_info < (3, 11))",
+    probe: CapabilityProbe::VersionOnly,
+    require_env: "ALEF_REQUIRE_PYTHON",
+};
+
+/// Runs the generated node wrapper tests.
+pub(crate) const NODE: ToolchainGate = ToolchainGate {
+    name: "node",
+    binary: "node",
+    version_arg: "--version",
+    probe: CapabilityProbe::VersionOnly,
+    require_env: "ALEF_REQUIRE_NODE",
+};
+
+/// Runs the generated php wrapper tests.
+pub(crate) const PHP: ToolchainGate = ToolchainGate {
+    name: "php",
+    binary: "php",
+    version_arg: "--version",
+    probe: CapabilityProbe::VersionOnly,
+    require_env: "ALEF_REQUIRE_PHP",
+};
+
+/// Runs the generated r wrapper tests.
+pub(crate) const R: ToolchainGate = ToolchainGate {
+    name: "r",
+    binary: "Rscript",
+    version_arg: "--version",
+    probe: CapabilityProbe::VersionOnly,
+    require_env: "ALEF_REQUIRE_R",
+};
+
+/// Runs the generated elixir wrapper tests.
+pub(crate) const ELIXIR_SCRIPT: ToolchainGate = ToolchainGate {
+    name: "elixir-script",
+    binary: "elixir",
+    version_arg: "--version",
+    probe: CapabilityProbe::VersionOnly,
+    require_env: "ALEF_REQUIRE_ELIXIR_SCRIPT",
+};
+
+/// Runs the generated Ruby wrapper specs, which need the `rspec` gem beside the interpreter.
+pub(crate) const RSPEC: ToolchainGate = ToolchainGate {
+    name: "rspec",
+    binary: "ruby",
+    version_arg: "-erequire 'rspec/core'; exit(RUBY_VERSION >= '3.0')",
+    probe: CapabilityProbe::VersionOnly,
+    require_env: "ALEF_REQUIRE_RSPEC",
+};
+
 /// Per-toolchain attempt/execution counts for this test binary.
 #[derive(Clone, Copy, Default)]
 struct Tally {

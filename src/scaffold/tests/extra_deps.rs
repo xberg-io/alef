@@ -228,6 +228,7 @@ fn test_scaffold_language_level_extra_deps_override_crate_level() {
         visitor_context_accessors: Default::default(),
         reexported_types: Vec::new(),
         target_dep_overrides: Vec::new(),
+        wrapper_tests: false,
     });
     let rendered = render_extra_deps(&config, Language::Python);
     assert!(rendered.contains("shared-dep = \"2.0\""), "got: {rendered}");

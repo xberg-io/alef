@@ -332,6 +332,7 @@ package_name = "test-lib"
         excluded_default_features: Vec::new(),
         visitor_context_accessors: Default::default(),
         u64_as_bigint: false,
+        wrapper_tests: false,
     });
     resolved
 }

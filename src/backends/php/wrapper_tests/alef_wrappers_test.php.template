@@ -1,0 +1,117 @@
+// Tests of the PHP facade, `@FACADE@`: every static method must pass its arguments, in order, to
+// the same method of `@FACADE@Api` and return what it returns. A fake replaces the extension class,
+// so run it without extensions: `php -n tests/alef_wrappers_test.php`.
+
+declare(strict_types=1);
+
+namespace {
+    const ALEF_NAMESPACE = '@NAMESPACE@';
+    const ALEF_FACADE = ALEF_NAMESPACE . '\\@FACADE@';
+    const ALEF_SOURCES = __DIR__ . '/../@SOURCES@';
+
+    spl_autoload_register(static function (string $class): void {
+        $file = ALEF_SOURCES . '/' . substr($class, strlen(ALEF_NAMESPACE) + 1) . '.php';
+        if (is_file($file)) {
+            require_once $file;
+        }
+    });
+
+    final class AlefFake
+    {
+        /** @var list<array{string, list<mixed>, mixed}> */
+        public static array $calls = [];
+        private static int $counter = 0;
+
+        /** A distinct value of the type, so that a swapped or dropped value is visible. */
+        public static function sample(?ReflectionType $type): mixed
+        {
+            $number = ++self::$counter;
+            if ($type instanceof ReflectionUnionType) {
+                $type = $type->getTypes()[0];
+            }
+            $name = $type instanceof ReflectionNamedType ? $type->getName() : 'mixed';
+            return match ($name) {
+                'int' => $number,
+                'float' => $number + 0.5,
+                'bool', 'true' => true,
+                'false' => false,
+                'array', 'iterable' => ["value-$number"],
+                'string', 'mixed', 'object' => $name === 'object' ? new stdClass() : "value-$number",
+                'void', 'null', 'never' => null,
+                default => self::instance($name),
+            };
+        }
+
+        /** An instance of a class the extension would provide, or of an interface the caller implements. */
+        private static function instance(string $class): object
+        {
+            if (!class_exists($class) && !interface_exists($class)) {
+                $split = strrpos($class, '\\');
+                $namespace = $split === false ? '' : substr($class, 0, $split);
+                $short = $split === false ? $class : substr($class, $split + 1);
+                eval("namespace $namespace; class $short {}");
+            }
+            $reflection = new ReflectionClass($class);
+            if ($reflection->isEnum()) {
+                return $class::cases()[0];
+            }
+            if (!$reflection->isInterface()) {
+                return $reflection->newInstanceWithoutConstructor();
+            }
+            $methods = '';
+            foreach ($reflection->getMethods() as $method) {
+                $returns = (string) $method->getReturnType();
+                $returns = $returns === '' ? '' : ': ' . $returns;
+                $methods .= "public function {$method->getName()}(mixed ...\$args)$returns "
+                    . "{ throw new \\LogicException('not called'); }";
+            }
+            return eval("return new class implements \\$class { $methods };");
+        }
+
+        /** @param list<mixed> $args */
+        public static function record(string $method, array $args): mixed
+        {
+            $returns = (new ReflectionMethod(ALEF_FACADE, $method))->getReturnType();
+            $result = self::sample($returns);
+            self::$calls[] = [$method, $args, $result];
+            return $result;
+        }
+    }
+
+    if (class_exists(ALEF_FACADE . 'Api', false)) {
+        fwrite(STDERR, "the extension is loaded, so it cannot be faked: run with `php -n`\n");
+        exit(2);
+    }
+    eval('namespace ' . ALEF_NAMESPACE . '; final class @FACADE@Api {
+        public static function __callStatic(string $method, array $args): mixed {
+            return \AlefFake::record($method, $args);
+        }
+    }');
+
+    $failures = [];
+    $methods = (new ReflectionClass(ALEF_FACADE))->getMethods(ReflectionMethod::IS_STATIC);
+    foreach ($methods as $method) {
+        $name = $method->getName();
+        AlefFake::$calls = [];
+        $args = array_map(static fn ($parameter) => AlefFake::sample($parameter->getType()), $method->getParameters());
+        try {
+            $result = $method->invokeArgs(null, $args);
+            $calls = AlefFake::$calls;
+            if (count($calls) !== 1 || strcasecmp($calls[0][0], $name) !== 0) {
+                $failures[] = "$name: did not call @FACADE@Api::$name exactly once";
+            } elseif ($calls[0][1] !== $args) {
+                $failures[] = "$name: did not pass its arguments through in order";
+            } elseif ((string) $method->getReturnType() !== 'void' && $result !== $calls[0][2]) {
+                $failures[] = "$name: did not return the result of the call";
+            }
+        } catch (Throwable $error) {
+            $failures[] = "$name: {$error->getMessage()}";
+        }
+    }
+
+    foreach ($failures as $failure) {
+        fwrite(STDERR, "FAIL $failure\n");
+    }
+    echo count($methods), ' methods checked, ', count($failures), " failed\n";
+    exit($failures === [] && $methods !== [] ? 0 : 1);
+}

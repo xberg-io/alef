@@ -1,0 +1,139 @@
+// Tests of the hand-written JavaScript around the native addon (`binding.cjs`, `index.mjs`).
+// The addon is replaced by a fake, so the suite needs no build: `node --test alef_wrappers.test.mjs`.
+
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { createRequire } from "node:module";
+import { test } from "node:test";
+
+const require = createRequire(import.meta.url);
+const decorateBinding = require("./binding.cjs");
+const read = (name) => readFileSync(new URL(name, import.meta.url), "utf8");
+const declarations = read("./index.d.ts");
+
+const marked = () =>
+  Object.assign(new Error("failed"), { cause: new Error('alef:error-info:{"kind":"Invalid","statusCode":422}') });
+
+function assertDecorated(error) {
+  assert.equal(error.kind, "Invalid");
+  assert.equal(error.statusCode, 422);
+  assert.equal(error.cause, undefined);
+  return true;
+}
+
+test("index.mjs re-exports every declared runtime value", () => {
+  const exported = new Map(
+    [...read("./index.mjs").matchAll(/^export const (\w+) = \w+\.(\w+);/gm)].map((match) => [match[1], match[2]]),
+  );
+  // A `const enum` has no runtime value.
+  const declared = [...declarations.matchAll(/^export declare (?:function|class|enum) (\w+)/gm)];
+  for (const [, name] of declared) assert.ok(exported.has(name), `index.mjs does not export ${name}`);
+  for (const [name, source] of exported) assert.equal(source, name, `index.mjs exports ${source} as ${name}`);
+});
+
+test("a call forwards its arguments and result", async () => {
+  const binding = decorateBinding({
+    sync: (...args) => args,
+    later: async (...args) => args,
+    constant: 7,
+    __alefHidden: () => {},
+  });
+  assert.deepEqual(binding.sync(1, "two", null), [1, "two", null]);
+  assert.deepEqual(await binding.later(3, 4), [3, 4]);
+  assert.equal(binding.constant, 7);
+  assert.equal(binding.__alefHidden, undefined);
+});
+
+test("a failed call carries the structured error properties", async () => {
+  const binding = decorateBinding({
+    sync: () => {
+      throw marked();
+    },
+    later: async () => {
+      throw marked();
+    },
+    plain: () => {
+      throw new Error("plain");
+    },
+  });
+  assert.throws(() => binding.sync(), assertDecorated);
+  await assert.rejects(binding.later(), assertDecorated);
+  assert.throws(() => binding.plain(), { message: "plain" });
+});
+
+test("classes keep their identity and decorate static, instance and stream errors", async () => {
+  class Native {
+    static make() {
+      return new Native();
+    }
+    static broken() {
+      throw marked();
+    }
+    value(input) {
+      return input;
+    }
+    async fail() {
+      throw marked();
+    }
+    async stream() {
+      return {
+        [Symbol.asyncIterator]() {
+          return {
+            next: async () => {
+              throw marked();
+            },
+          };
+        },
+      };
+    }
+  }
+  const { Native: Wrapped } = decorateBinding({ Native });
+  const instance = Wrapped.make();
+  assert.ok(instance instanceof Wrapped);
+  assert.ok(new Wrapped() instanceof Native);
+  assert.equal(instance.value(5), 5);
+  assert.throws(() => Wrapped.broken(), assertDecorated);
+  await assert.rejects(instance.fail(), assertDecorated);
+  const stream = await instance.stream();
+  await assert.rejects(stream[Symbol.asyncIterator]().next(), assertDecorated);
+});
+
+// Exported functions whose declaration ends in an `AbortSignal`, with the number of parameters before it.
+const cancellable = [...declarations.matchAll(/^export declare function (\w+)\(([^;]*?)\bsignal\?: AbortSignal/gm)].map(
+  ([, name, parameters]) => [name, [...parameters.matchAll(/(?:^|,)\s*\w+\??:/g)].length],
+);
+
+for (const [name, arity] of cancellable) {
+  test(`${name} is cancelled by its AbortSignal`, { timeout: 5000 }, async (t) => {
+    let cancelled = 0;
+    let received;
+    const binding = decorateBinding({
+      [name]: async () => "plain",
+      [`__alefCancellable_${name}`]: (...args) => {
+        received = args.slice(0, -1);
+        const cancellation = args.at(-1);
+        return new Promise((_, reject) => {
+          cancellation.cancel = () => {
+            cancelled += 1;
+            reject(new Error("alef:cancelled"));
+          };
+        });
+      },
+      __alefCancellation: class {},
+    });
+    const args = Array.from({ length: arity }, (_, index) => `argument-${index}`);
+    assert.equal(await binding[name](...args), "plain");
+
+    const controller = new AbortController();
+    const call = binding[name](...args, controller.signal);
+    // A pending promise alone does not keep Node running, so the timeout needs a live handle.
+    const alive = setTimeout(() => {}, 10000);
+    t.after(() => clearTimeout(alive));
+    const reason = new Error("stop");
+    controller.abort(reason);
+    await assert.rejects(call, (error) => error === reason);
+    assert.deepEqual(received, args);
+    assert.equal(cancelled, 1);
+    await assert.rejects(binding[name](...args, controller.signal), (error) => error === reason);
+  });
+}

@@ -42,6 +42,7 @@ fn python_config(exclude_types: &[&str], capsule_types: &[&str]) -> PythonConfig
         visitor_context_accessors: Default::default(),
         reexported_types: Vec::new(),
         target_dep_overrides: Vec::new(),
+        wrapper_tests: false,
     }
 }
 

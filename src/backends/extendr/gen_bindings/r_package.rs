@@ -126,6 +126,11 @@ pub(super) fn generate_public_api(
     });
 
     push_options_files(&mut files, api, config, &r_wrapper_dir);
+    if config.r.as_ref().is_some_and(|r| r.wrapper_tests) {
+        files.push(crate::backends::extendr::wrapper_tests::generate(std::path::Path::new(
+            r_pkg_dir,
+        )));
+    }
 
     Ok(files)
 }

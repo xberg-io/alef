@@ -221,6 +221,7 @@ fn test_capsule_types_end_to_end() {
         visitor_context_accessors: Default::default(),
         reexported_types: Vec::new(),
         target_dep_overrides: Vec::new(),
+        wrapper_tests: false,
     });
 
     let files = backend
@@ -509,6 +510,7 @@ fn test_capsule_types_in_methods() {
         visitor_context_accessors: Default::default(),
         reexported_types: Vec::new(),
         target_dep_overrides: Vec::new(),
+        wrapper_tests: false,
     });
 
     let files = backend

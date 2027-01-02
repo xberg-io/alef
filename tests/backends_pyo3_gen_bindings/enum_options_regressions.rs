@@ -330,6 +330,7 @@ fn test_api_py_void_function_no_redundant_return() {
         visitor_context_accessors: Default::default(),
         reexported_types: Vec::new(),
         target_dep_overrides: Vec::new(),
+        wrapper_tests: false,
     });
 
     let files = backend
@@ -478,6 +479,7 @@ fn test_api_py_pep8_blank_lines_between_functions() {
         visitor_context_accessors: Default::default(),
         reexported_types: Vec::new(),
         target_dep_overrides: Vec::new(),
+        wrapper_tests: false,
     });
 
     let files = backend

@@ -1,0 +1,338 @@
+# ruff: noqa: ANN001, ANN201, D101, D102, PT009
+"""Tests of the Python wrappers (`api.py`, `options.py`, `__init__.py`).
+
+The native extension is replaced by a fake built from its type stub, `alef_native_surface.pyi`,
+so the suite needs no build: run it with `python -m unittest` or pytest.
+"""
+
+import ast
+import asyncio
+import dataclasses
+import importlib.util
+import inspect
+import itertools
+import re
+import sys
+import types
+import unittest
+from pathlib import Path
+
+PACKAGE_DIR = Path(__file__).resolve().parent.parent / "@PACKAGE@"
+NATIVE_MODULE = "@MODULE@"
+STUB = ast.parse(Path(__file__).with_name("alef_native_surface.pyi").read_text(encoding="utf-8"))
+# The package loads under its own name, which its modules may import absolutely.
+ALIAS = PACKAGE_DIR.name
+MISSING = "<missing>"
+
+CLASSES = {node.name: node for node in STUB.body if isinstance(node, ast.ClassDef)}
+FUNCTIONS = {node.name: node for node in STUB.body if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))}
+COUNTER = itertools.count(1)
+CALLS: list = []
+
+
+def parameters(function):
+    """The parameters of a stub function, without `self`."""
+    args = function.args
+    return [arg for arg in args.posonlyargs + args.args + args.kwonlyargs if arg.arg != "self"]
+
+
+def constructor_fields(name):
+    for node in CLASSES[name].body:
+        if isinstance(node, ast.FunctionDef) and node.name == "__init__":
+            return {arg.arg: arg.annotation for arg in parameters(node)}
+    return {}
+
+
+def attributes(name):
+    """The attributes an instance of a native class is read by."""
+    found = {}
+    for node in CLASSES[name].body:
+        if isinstance(node, ast.FunctionDef) and any(getattr(d, "id", "") == "property" for d in node.decorator_list):
+            found[node.name] = node.returns
+        elif isinstance(node, ast.AnnAssign) and isinstance(node.target, ast.Name):
+            if not (isinstance(node.annotation, ast.Name) and node.annotation.id == name):
+                found[node.target.id] = node.annotation
+    return found or constructor_fields(name)
+
+
+def attribute_of(name, parameter):
+    """The attribute a constructor parameter sets: a keyword such as `type` is read as `tool_type`."""
+    names = attributes(name)
+    if parameter in names:
+        return parameter
+    renamed = [attribute for attribute in names if attribute.endswith(f"_{parameter}")]
+    return renamed[0] if len(renamed) == 1 else parameter
+
+
+def enum_members(name):
+    members = []
+    for node in CLASSES[name].body:
+        if isinstance(node, ast.AnnAssign) and isinstance(node.target, ast.Name):
+            if isinstance(node.annotation, ast.Name) and node.annotation.id == name:
+                members.append(node.target.id)
+    return members
+
+
+def is_exception(name):
+    return any(
+        isinstance(base, ast.Name) and (base.id == "Exception" or (base.id in CLASSES and is_exception(base.id)))
+        for base in CLASSES[name].bases
+    )
+
+
+def native_function(name, node):
+    def record(*args, **kwargs):
+        positional = [arg.arg for arg in parameters(node)]
+        result = sample(node.returns)
+        CALLS.append((name, {**dict(zip(positional, args, strict=False)), **kwargs}, result))
+        return result
+
+    async def record_async(*args, **kwargs):
+        return record(*args, **kwargs)
+
+    return record_async if isinstance(node, ast.AsyncFunctionDef) else record
+
+
+def native_class(name):
+    if is_exception(name):
+        base = (
+            next(NATIVE[base.id] for base in CLASSES[name].bases if base.id in NATIVE)
+            if name != root(name)
+            else Exception
+        )
+        return type(name, (base,), {})
+
+    def init(self, *args, **kwargs):
+        given = {**dict(zip(constructor_fields(name), args, strict=False)), **kwargs}
+        self.__dict__.update({attribute_of(name, parameter): value for parameter, value in given.items()})
+
+    # The package may rebind methods of a native class, so each one has to exist.
+    members = {"__init__": init, "__alef_native__": name}
+    for node in CLASSES[name].body:
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)) and not node.name.startswith("__"):
+            decorators = {getattr(item, "id", "") for item in node.decorator_list}
+            if "property" not in decorators:
+                method = native_function(f"{name}.{node.name}", node)
+                members[node.name] = staticmethod(method) if "staticmethod" in decorators else method
+    return type(name, (), members)
+
+
+def root(name):
+    for base in CLASSES[name].bases:
+        if isinstance(base, ast.Name) and base.id in CLASSES:
+            return root(base.id)
+    return name
+
+
+NATIVE: dict = {}
+for _name in CLASSES:
+    NATIVE[_name] = native_class(_name)
+for _name, _class in NATIVE.items():
+    for _member in enum_members(_name):
+        _value = _class.__new__(_class)
+        _value.__dict__["member"] = _member
+        setattr(_class, _member, _value)
+
+
+def sample(annotation, outer=()):
+    """A distinct value of the annotated type, so that a swapped or dropped value is visible.
+
+    A class already among the `outer` ones is `None`, which ends a recursive type.
+    """
+    if annotation is None or (isinstance(annotation, ast.Constant) and annotation.value is None):
+        return None
+    if isinstance(annotation, ast.Constant) and isinstance(annotation.value, str):
+        return sample(ast.parse(annotation.value, mode="eval").body, outer)
+    if isinstance(annotation, ast.BinOp):
+        left = sample(annotation.left, outer)
+        return sample(annotation.right, outer) if left is None else left
+    if isinstance(annotation, ast.Subscript):
+        kind = annotation.value.id if isinstance(annotation.value, ast.Name) else annotation.value.attr
+        inner = annotation.slice
+        if kind in ("list", "Sequence"):
+            item = sample(inner, outer)
+            return [] if item is None else [item]
+        if kind in ("set", "frozenset"):
+            return {f"item-{next(COUNTER)}"}
+        if kind in ("dict", "Mapping"):
+            key, value = inner.elts
+            item = sample(value, outer)
+            return {} if item is None else {sample(key, outer): item}
+        if kind == "tuple":
+            return tuple(sample(item, outer) for item in getattr(inner, "elts", [inner]))
+        if kind == "Literal":
+            return ast.literal_eval(getattr(inner, "elts", [inner])[0])
+        return sample(inner, outer)
+    name = annotation.id if isinstance(annotation, ast.Name) else getattr(annotation, "attr", "")
+    number = next(COUNTER)
+    scalars = {
+        "str": f"value-{number}",
+        "int": number,
+        "float": number + 0.5,
+        "bool": number % 2 == 0,
+        "bytes": b"bytes-%d" % number,
+        "bytearray": bytearray(b"bytes-%d" % number),
+    }
+    if name in scalars:
+        return scalars[name]
+    if name not in NATIVE:
+        return f"any-{number}"
+    members = enum_members(name)
+    if members:
+        return getattr(NATIVE[name], members[-1])
+    # A protocol is implemented by the caller; the wrappers may wrap such an object.
+    if name in outer or any(getattr(base, "id", "") == "Protocol" for base in CLASSES[name].bases):
+        return None
+    instance = NATIVE[name]()
+    instance.__dict__.update({field: sample(kind, (*outer, name)) for field, kind in attributes(name).items()})
+    return instance
+
+
+def canonical(value):
+    """The content of a value, independent of whether it is a wrapper dataclass or a native object."""
+    if dataclasses.is_dataclass(value):
+        return (type(value).__name__, {f.name: canonical(getattr(value, f.name)) for f in dataclasses.fields(value)})
+    name = getattr(type(value), "__alef_native__", None)
+    if name:
+        # An opaque handle the wrapper built around a caller's object stands for that object.
+        if list(constructor_fields(name)) == ["uninstantiable"] and len(value.__dict__) == 1:
+            return canonical(*value.__dict__.values())
+        if "member" in value.__dict__:
+            return (name, value.__dict__["member"])
+        return (name, {key: canonical(item) for key, item in value.__dict__.items()})
+    if isinstance(value, (list, tuple)):
+        return [canonical(item) for item in value]
+    if isinstance(value, dict):
+        return {key: canonical(item) for key, item in value.items()}
+    return value
+
+
+def package_modules():
+    return {name: item for name, item in sys.modules.items() if name == ALIAS or name.startswith(f"{ALIAS}.")}
+
+
+def load_package():
+    for name in package_modules():
+        del sys.modules[name]
+    native = types.ModuleType(f"{ALIAS}.{NATIVE_MODULE}")
+    native.__dict__.update(NATIVE)
+    native.__dict__.update({name: native_function(name, node) for name, node in FUNCTIONS.items()})
+    sys.modules[native.__name__] = native
+    spec = importlib.util.spec_from_file_location(
+        ALIAS, PACKAGE_DIR / "__init__.py", submodule_search_locations=[str(PACKAGE_DIR)]
+    )
+    package = importlib.util.module_from_spec(spec)
+    sys.modules[ALIAS] = package
+    spec.loader.exec_module(package)
+    setattr(package, NATIVE_MODULE, native)
+    return package
+
+
+def module(name):
+    return sys.modules.get(f"{ALIAS}.{name}")
+
+
+def snake_case(name):
+    return re.sub(r"(?<=[a-z0-9])(?=[A-Z])|(?<=[A-Z])(?=[A-Z][a-z])", "_", name).lower()
+
+
+def converters(prefix):
+    for module_name in ("api", "options"):
+        for name, function in vars(module(module_name) or types.ModuleType("absent")).items():
+            if name.startswith(prefix) and callable(function):
+                wrapped = [cls for cls in CLASSES if snake_case(cls) == name[len(prefix) :]]
+                if wrapped:
+                    yield name, function, wrapped[0], module(module_name)
+
+
+class TestAlefWrappers(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.installed = package_modules()
+        cls.package = load_package()
+
+    @classmethod
+    def tearDownClass(cls):
+        for name in package_modules():
+            del sys.modules[name]
+        sys.modules.update(cls.installed)
+
+    def setUp(self):
+        CALLS.clear()
+        getattr(module("api"), "_ALEF_NATIVE_CACHE", {}).clear()
+
+    def assert_fields(self, actual, expected, fields):
+        for field in fields:
+            with self.subTest(field=field):
+                self.assertEqual(canonical(getattr(actual, field, MISSING)), canonical(getattr(expected, field)))
+
+    def test_exports_resolve(self):
+        for name in getattr(self.package, "__all__", []):
+            with self.subTest(name=name):
+                self.assertTrue(hasattr(self.package, name))
+
+    def test_converters_keep_every_field(self):
+        for name, convert, native_name, owner in converters("_to_rust_"):
+            with self.subTest(converter=name):
+                public = getattr(owner, native_name, None) or getattr(
+                    module("options"), native_name, NATIVE[native_name]
+                )
+                annotations = attributes(native_name)
+                if dataclasses.is_dataclass(public):
+                    fields = [f.name for f in dataclasses.fields(public) if f.name in annotations]
+                else:
+                    fields = list(annotations)
+                source = public(**{field: sample(annotations[field], (native_name,)) for field in fields})
+                self.assert_fields(convert(source), source, fields)
+
+    def test_native_results_keep_every_field(self):
+        for name, convert, native_name, _ in converters("_from_native_"):
+            with self.subTest(converter=name):
+                source = sample(ast.Name(native_name))
+                public = getattr(module("options"), native_name)
+                annotations = attributes(native_name)
+                fields = [f.name for f in dataclasses.fields(public) if f.name in annotations]
+                self.assert_fields(convert(source), source, fields)
+
+    def test_functions_forward_arguments_and_results(self):
+        api = module("api")
+        for name, node in FUNCTIONS.items():
+            wrapper = getattr(api, name, None)
+            if wrapper is None or getattr(wrapper, "__module__", "") != api.__name__:
+                continue
+            with self.subTest(function=name):
+                declared = {arg.arg: arg.annotation for arg in parameters(node)}
+                accepted = inspect.signature(wrapper).parameters
+                sent = {param: sample(declared[param]) for param in accepted if param in declared}
+                received, result, returned = self.forwarded(name, wrapper, sent)
+                for param in declared:
+                    with self.subTest(parameter=param):
+                        expected = canonical(sent.get(param, MISSING))
+                        actual = canonical(received.get(param, MISSING))
+                        # An argument named like a field of another one, such as `visitor`, may override it.
+                        if isinstance(expected, tuple) and isinstance(actual, tuple) and isinstance(expected[-1], dict):
+                            for key in set(expected[-1]) & set(sent) - {param}:
+                                if actual[-1].get(key) == canonical(sent[key]):
+                                    expected = (expected[0], {**expected[-1], key: canonical(sent[key])})
+                        self.assertEqual(actual, expected)
+                self.assertEqual(canonical(result), canonical(returned))
+                # A parameter the native function lacks is merged into another argument.
+                for param in set(accepted) - set(declared):
+                    with self.subTest(parameter=param):
+                        value = f"extra-{next(COUNTER)}"
+                        received = self.forwarded(name, wrapper, {**sent, param: value})[0]
+                        self.assertIn(value, repr({key: canonical(item) for key, item in received.items()}))
+
+    def forwarded(self, name, wrapper, arguments):
+        """Calls `wrapper`, which must call the native `name` once."""
+        CALLS.clear()
+        getattr(module("api"), "_ALEF_NATIVE_CACHE", {}).clear()
+        result = wrapper(**arguments)
+        if inspect.iscoroutine(result):
+            result = asyncio.run(result)
+        self.assertEqual([call[0] for call in CALLS], [name])
+        return CALLS[0][1], result, CALLS[0][2]
+
+
+if __name__ == "__main__":
+    unittest.main()

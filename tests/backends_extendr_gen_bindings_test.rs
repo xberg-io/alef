@@ -747,6 +747,7 @@ mod trait_bridge {
             extra_makevars_prelude: vec![],
             extra_pkg_libs: vec![],
             visitor_context_accessors: Default::default(),
+            wrapper_tests: false,
         });
 
         let generated_bindings = backend.generate_bindings(&api, &config).unwrap();

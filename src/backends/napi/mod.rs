@@ -6,6 +6,7 @@ pub(crate) mod template_env;
 pub mod trait_bridge;
 mod type_map;
 pub(crate) mod wide_ints;
+mod wrapper_tests;
 
 pub use gen_bindings::NapiBackend;
 pub(crate) use gen_bindings::enums::is_fully_flattened_internal_enum;

@@ -432,6 +432,13 @@ pub(super) fn generate_public_api(
     let output_dir = php_class_output_dir(config);
 
     let mut files: Vec<GeneratedFile> = Vec::new();
+    if config.php.as_ref().is_some_and(|php| php.wrapper_tests) && content.contains("public static function") {
+        files.push(crate::backends::php::wrapper_tests::generate(
+            std::path::Path::new(&output_dir),
+            &namespace,
+            &class_name,
+        ));
+    }
     files.push(GeneratedFile {
         path: PathBuf::from(&output_dir).join(format!("{}.php", class_name)),
         content,

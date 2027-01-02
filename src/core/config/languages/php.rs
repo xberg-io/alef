@@ -98,4 +98,8 @@ pub struct PhpConfig {
     /// as long as the request is alive. ~keep
     #[serde(default)]
     pub allow_service_handler_callbacks: bool,
+    /// Generate tests for the hand-written Php layer of the binding, run with
+    /// `php -n tests/alef_wrappers_test.php` in the PHP crate directory. Defaults to `false`.
+    #[serde(default)]
+    pub wrapper_tests: bool,
 }

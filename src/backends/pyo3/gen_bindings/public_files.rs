@@ -14,6 +14,26 @@ pub(super) fn generate_type_stubs(
         None => return Ok(vec![]),
     };
 
+    let content = stub_content(api, config)?;
+
+    let stubs_path = resolve_output_dir(
+        Some(&stubs_config.output),
+        &config.name,
+        stubs_config.output.to_string_lossy().as_ref(),
+    );
+
+    Ok(vec![GeneratedFile {
+        path: PathBuf::from(&stubs_path).join(format!("{}.pyi", config.python_module_name())),
+        content,
+        generated_header: true,
+    }])
+}
+
+/// The `.pyi` declaration of the native module.
+pub(in crate::backends::pyo3) fn stub_content(
+    api: &ApiSurface,
+    config: &ResolvedCrateConfig,
+) -> anyhow::Result<String> {
     let stubs_exclude_functions: AHashSet<String> = config
         .python
         .as_ref()
@@ -30,18 +50,7 @@ pub(super) fn generate_type_stubs(
             "\n\ndef component_load(component: str) -> None: ...\n\ndef component_prefetch(components: list[str] | None = None) -> list[str]: ...\n\ndef component_status(component: str) -> str: ...\n\ndef component_cache_path(component: str) -> str: ...\n\ndef component_activate(component: str) -> None: ...\n",
         );
     }
-
-    let stubs_path = resolve_output_dir(
-        Some(&stubs_config.output),
-        &config.name,
-        stubs_config.output.to_string_lossy().as_ref(),
-    );
-
-    Ok(vec![GeneratedFile {
-        path: PathBuf::from(&stubs_path).join(format!("{}.pyi", config.python_module_name())),
-        content,
-        generated_header: true,
-    }])
+    Ok(content)
 }
 
 /// The import name of the public Python package.
@@ -53,7 +62,7 @@ pub(super) fn python_package_name(config: &ResolvedCrateConfig) -> String {
 }
 
 /// Directory the Python package sources are written to.
-fn python_output_base(config: &ResolvedCrateConfig) -> PathBuf {
+pub(in crate::backends::pyo3) fn python_output_base(config: &ResolvedCrateConfig) -> PathBuf {
     config
         .python
         .as_ref()
@@ -214,6 +223,15 @@ pub(super) fn generate_public_api(
         });
     }
     files.push(generated_py_file(&output_base, "__init__.py", init_content));
+
+    if config.python.as_ref().is_some_and(|python| python.wrapper_tests) {
+        let stub = stub_content(api, config)?;
+        files.extend(crate::backends::pyo3::wrapper_tests::generate(
+            &output_base,
+            &module_name,
+            stub,
+        ));
+    }
 
     Ok(files)
 }

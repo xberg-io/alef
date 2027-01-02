@@ -187,4 +187,8 @@ pub struct PythonConfig {
     /// target can swap the core crate's feature set.
     #[serde(default)]
     pub target_dep_overrides: Vec<FfiTargetDepOverride>,
+    /// Generate tests for the hand-written Python layer of the binding, run with
+    /// `python -m unittest discover -s packages/python/tests` (or pytest). Defaults to `false`.
+    #[serde(default)]
+    pub wrapper_tests: bool,
 }

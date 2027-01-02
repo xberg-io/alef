@@ -37,5 +37,6 @@ mod template_env;
 pub mod trait_bridge;
 mod type_map;
 mod value_traits;
+mod wrapper_tests;
 
 pub use gen_bindings::Pyo3Backend;

@@ -1,0 +1,122 @@
+# Tests of the R wrappers: every function must pass its arguments, in order, to its `wrap__`
+# symbol. The R files are sourced with `.Call` replaced by a recorder, so the package needs no
+# build: `Rscript tools/alef_wrappers.R`.
+
+script <- sub("^--file=", "", grep("^--file=", commandArgs(FALSE), value = TRUE))
+sources <- file.path(dirname(script), "..", "R", c("extendr-wrappers.R", "options.R"))
+sources <- sources[file.exists(sources)]
+
+recorded <- new.env()
+load_sources <- function(file) {
+  env <- new.env(parent = baseenv())
+  env$.Call <- function(.NAME, ..., PACKAGE) {
+    recorded$calls <- c(recorded$calls, list(list(symbol = .NAME, args = list(...))))
+    .NAME
+  }
+  sys.source(file, envir = env, keep.source = FALSE)
+  env
+}
+
+results <- new.env()
+results$failures <- character()
+results$checked <- 0
+check <- function(label, condition) {
+  results$checked <- results$checked + 1
+  ok <- tryCatch(isTRUE(condition), error = function(error) {
+    message(label, ": ", conditionMessage(error))
+    FALSE
+  })
+  if (!ok) results$failures <- c(results$failures, label)
+}
+
+# Calls `f` with a distinct value for each of `parameters` and expects them, after `first`, at one of `symbols`.
+forwards <- function(label, f, symbols, parameters = names(formals(f)), first = list()) {
+  values <- as.list(sprintf("value-%d", seq_along(parameters)))
+  recorded$calls <- list()
+  check(label, {
+    result <- do.call(f, values)
+    result %in% symbols && identical(recorded$calls, list(list(symbol = result, args = c(first, values))))
+  })
+}
+
+is_call_to <- function(f, name) is.call(body(f)) && identical(body(f)[[1]], as.name(name))
+
+# A default such as `Options$default()` must refer to something that exists.
+defaults_resolve <- function(label, f, env) {
+  for (name in names(formals(f))) {
+    if (is.call(formals(f)[[name]])) {
+      check(sprintf("%s: the default of `%s`", label, name), {
+        recorded$calls <- list()
+        eval(formals(f)[[name]], env)
+        TRUE
+      })
+    }
+  }
+}
+
+for (file in sources) {
+  env <- load_sources(file)
+  names_in_file <- ls(env, all.names = TRUE)
+  classes <- Filter(function(name) is.environment(env[[name]]), names_in_file)
+  for (name in setdiff(names_in_file, c(".Call", classes))) {
+    f <- env[[name]]
+    if (!is.function(f) || grepl(".", name, fixed = TRUE) || is_call_to(f, "UseMethod")) {
+      next
+    }
+    if (basename(file) == "options.R") {
+      values <- setNames(as.list(seq_along(formals(f))), names(formals(f)))
+      check(paste0(name, ": keeps every option"), {
+        result <- do.call(f, values)
+        identical(names(result), names(values)) && all(mapply(function(got, sent) got == sent, result, values))
+      })
+      check(paste0(name, ": omits what is not given"), length(f()) == 0)
+    } else if (is_call_to(f, "structure")) {
+      check(paste0(name, ": has its class"), inherits(f(), name))
+    } else {
+      defaults_resolve(name, f, env)
+      forwards(name, f, paste0("wrap__", name))
+    }
+  }
+  for (class in classes) {
+    object <- structure(list(), class = class)
+    for (method in ls(env[[class]], all.names = TRUE)) {
+      f <- env[[class]][[method]]
+      # An enum variant constructor binds the `_factory_` function.
+      symbols <- sprintf(c("wrap__%s__%s", "wrap__%s___factory_%s"), class, method)
+      label <- sprintf("%s$%s", class, method)
+      takes_self <- identical(names(formals(f))[1], "self")
+      defaults_resolve(label, f, env)
+      for (operator in c("$", "[[")) {
+        dispatch <- env[[sprintf("%s.%s", operator, class)]]
+        check(sprintf("%s: `%s` is defined", label, operator), is.function(dispatch))
+        if (!is.function(dispatch)) {
+          next
+        }
+        forwards(
+          sprintf("%s through `%s`", label, operator),
+          dispatch(object, method),
+          symbols,
+          parameters = if (takes_self) names(formals(f))[-1] else names(formals(f)),
+          first = if (takes_self) list(object) else list()
+        )
+      }
+      generic <- env[[method]]
+      s3 <- env[[sprintf("%s.%s", method, class)]]
+      if (is.function(s3) && is.function(generic) && is_call_to(generic, "UseMethod")) {
+        values <- as.list(sprintf("value-%d", seq_along(formals(f)[-1])))
+        recorded$calls <- list()
+        check(paste0(label, " through the generic"), {
+          environment(generic) <- env
+          do.call(generic, c(list(object), values), envir = env)
+          identical(recorded$calls, list(list(symbol = symbols[1], args = c(list(object), values))))
+        })
+      }
+    }
+  }
+}
+
+for (failure in results$failures) {
+  message("FAIL ", failure)
+}
+cat(sprintf("%d checks, %d failed\n", results$checked, length(results$failures)))
+quit(status = if (length(results$failures) > 0 || results$checked == 0) 1 else 0)

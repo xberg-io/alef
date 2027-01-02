@@ -61,4 +61,8 @@ pub struct RConfig {
     /// never builds the map. A context that does not opt in keeps the copied element.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub visitor_context_accessors: BTreeMap<String, String>,
+    /// Generate tests for the hand-written R layer of the binding, run with
+    /// `Rscript tools/alef_wrappers.R` in the R package directory. Defaults to `false`.
+    #[serde(default)]
+    pub wrapper_tests: bool,
 }

@@ -94,7 +94,7 @@ pub(super) fn generate(api: &ApiSurface, config: &ResolvedCrateConfig) -> anyhow
     let names = collect_runtime_exports(&bindings, &content)?;
     let esm_wrapper = gen_esm_wrapper(&names, entrypoint);
 
-    Ok(vec![
+    let mut files = vec![
         GeneratedFile {
             path: crate_root.join("index.d.ts"),
             content,
@@ -112,7 +112,11 @@ pub(super) fn generate(api: &ApiSurface, config: &ResolvedCrateConfig) -> anyhow
             content: esm_wrapper,
             generated_header: false,
         },
-    ])
+    ];
+    if config.node.as_ref().is_some_and(|node| node.wrapper_tests) {
+        files.push(crate::backends::napi::wrapper_tests::generate(&crate_root));
+    }
+    Ok(files)
 }
 
 fn collect_runtime_exports(bindings: &[GeneratedFile], content: &str) -> anyhow::Result<Vec<String>> {

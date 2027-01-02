@@ -125,4 +125,8 @@ pub struct ElixirConfig {
     /// `RubyConfig::excluded_default_features` makes for the Magnus crate. ~keep
     #[serde(default)]
     pub excluded_default_features: Vec<String>,
+    /// Generate tests for the hand-written Elixir layer of the binding, run with
+    /// `mix run --no-compile --no-start alef_wrappers/wrappers_test.exs` in the Elixir package directory. Defaults to `false`.
+    #[serde(default)]
+    pub wrapper_tests: bool,
 }

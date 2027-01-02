@@ -1,6 +1,7 @@
 //! PHP (ext-php-rs) binding generator backend for alef.
 
 mod gen_bindings;
+mod wrapper_tests;
 pub(crate) use gen_bindings::callbacks::routed as routes_callbacks;
 pub mod layout;
 pub mod naming;
