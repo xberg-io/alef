@@ -24,21 +24,41 @@ pub(crate) fn from_core(name: &str, ty: &TypeRef, optional: bool, config: &Conve
 }
 
 fn field(name: &str, ty: &TypeRef, optional: bool, config: &ConversionConfig, direction: Direction) -> Option<String> {
-    if !(config.cast_uints_to_i32 || config.cast_large_ints_to_f64) || !holds_cast_map(ty, config) {
+    let value = format!("val.{name}");
+    expression(&value, name, ty, optional, config, direction).map(|expr| format!("{name}: {expr}"))
+}
+
+/// [`to_core`] as the expression alone, reading `value`.
+pub(crate) fn value_to_core(
+    value: &str,
+    name: &str,
+    ty: &TypeRef,
+    optional: bool,
+    config: &ConversionConfig,
+) -> Option<String> {
+    expression(value, name, ty, optional, config, Direction::ToCore)
+}
+
+fn expression(
+    value: &str,
+    name: &str,
+    ty: &TypeRef,
+    optional: bool,
+    config: &ConversionConfig,
+    direction: Direction,
+) -> Option<String> {
+    if !holds_cast_map(ty, config) {
         return None;
     }
-    let value = format!("val.{name}");
     Some(if optional {
-        format!(
-            "{name}: {value}.map(|v| {})",
-            converted("v", ty, name, config, direction)
-        )
+        format!("{value}.map(|v| {})", converted("v", ty, name, config, direction))
     } else {
-        format!("{name}: {}", converted(&value, ty, name, config, direction))
+        converted(value, ty, name, config, direction)
     })
 }
 
-fn holds_cast_map(ty: &TypeRef, config: &ConversionConfig) -> bool {
+/// Whether `ty` is a map holding numbers the host holds as another type.
+pub(crate) fn holds_cast_map(ty: &TypeRef, config: &ConversionConfig) -> bool {
     match ty {
         TypeRef::Optional(inner) | TypeRef::Vec(inner) => holds_cast_map(inner, config),
         TypeRef::Map(_, value) => holds_cast_number(value, config),

@@ -157,6 +157,8 @@ pub(crate) fn explicit_newtype_replaces_base_conversion(
     config: &ConversionConfig<'_>,
 ) -> bool {
     explicit_newtype_covers_non_identity_leaves(ty, optional, wrapper)
+        // The newtype conversion alone would not cast the numbers the host holds. ~keep
+        && !crate::codegen::conversions::host_numbers::holds_cast_map(ty, config)
         && !(contains_map(ty) && (config.map_uses_jsvalue || config.map_flatten_to_string || config.map_as_string))
 }
 

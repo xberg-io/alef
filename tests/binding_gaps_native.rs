@@ -81,6 +81,14 @@ fn should_compile_the_swift_binding_with_a_shared_newtype_map() {
     binding_compile::compile(Language::Swift, &SwiftBackend, SHARED_MAP, None);
 }
 
+const SHARED_NUMBERS: &str = include_str!("fixtures/binding_gaps/shared_numbers.rs");
+
+#[test]
+#[ignore = "requires R with development headers"]
+fn should_compile_the_r_binding_with_shared_and_newtype_numeric_maps() {
+    binding_compile::compile(Language::R, &ExtendrBackend, SHARED_NUMBERS, None);
+}
+
 fn binding_source(language: Language, backend: &dyn alef::core::backend::Backend, core: &str) -> String {
     let root = tempfile::tempdir().expect("tempdir");
     let manifest = binding_compile::generate(root.path(), language, backend, core);
@@ -124,10 +132,13 @@ fn should_delegate_every_ruby_struct_method_taking_a_map() {
 fn should_parse_the_elements_of_a_dart_json_list() {
     let source = binding_source(Language::Dart, &DartBackend, VALUE_LISTS);
 
+    // Text that is not JSON stays a string rather than becoming `null`.
+    let parsed = "serde_json::from_str(&s).unwrap_or(serde_json::Value::String(s))";
     assert!(
-        source.contains("serde_json::from_str::<serde_json::Value>(&s).unwrap_or_default()).map(sample_core::Schema)")
+        source.contains(&format!("{parsed}).map(sample_core::Schema)")),
+        "{source}"
     );
-    assert!(source.contains("serde_json::from_str::<serde_json::Value>(&s).unwrap_or_default()).collect()"));
+    assert!(source.contains(&format!("{parsed}).collect()")), "{source}");
 }
 
 #[test]

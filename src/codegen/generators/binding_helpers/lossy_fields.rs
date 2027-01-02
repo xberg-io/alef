@@ -142,11 +142,8 @@ fn gen_lossy_binding_to_core_fields_inner(
             cast_large_ints_to_f64,
             ..ConversionConfig::default()
         };
-        if let Some(converted) = host_numbers::to_core(name, &field.ty, field.optional, &numbers) {
-            let converted = converted.replacen(&format!("val.{name}"), &format!("self.{name}.clone()"), 1);
-            out.push_str(&format!("            {converted},\n"));
-            continue;
-        }
+        let source = format!("self.{name}.clone()");
+        let host_numbers = host_numbers::value_to_core(&source, name, &field.ty, field.optional, &numbers);
         let is_skip_named = match &field.ty {
             TypeRef::Named(n) => skip_types.contains(n),
             TypeRef::Optional(inner) => {
@@ -171,6 +168,7 @@ fn gen_lossy_binding_to_core_fields_inner(
         let element = format!("std::time::Duration::from_millis({millis})");
         let durations = containers::from_self(name, &field.ty, field.optional, &element, Ints::Kept);
         let expr = match &field.ty {
+            _ if let Some(converted) = host_numbers => converted,
             _ if let Some(durations) = durations => durations,
             TypeRef::Primitive(p) if cast_uints_to_i32 && needs_i32_cast(p) => {
                 if field.optional {

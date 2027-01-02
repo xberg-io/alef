@@ -633,7 +633,7 @@ fn field_from_expr_to_core(field: &FieldDef, _source_crate_name: &str) -> String
                         .as_ref()
                         .map_or_else(String::new, |wrapper| format!(".map({wrapper})"));
                     let map = format!(
-                        "into_iter().map(|s| serde_json::from_str::<serde_json::Value>(&s).unwrap_or_default()){wrap}.collect()"
+                        "into_iter().map(|s| serde_json::from_str(&s).unwrap_or(serde_json::Value::String(s))){wrap}.collect()"
                     );
                     if field.optional {
                         format!("v.{name}.map(|vec| vec.{map})")
