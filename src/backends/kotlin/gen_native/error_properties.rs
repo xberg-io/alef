@@ -4,7 +4,7 @@
 use crate::backends::kotlin::gen_bindings::{interpolate_error_message_template, kotlin_field_name, to_lower_camel};
 use crate::codegen::c_consumer;
 use crate::codegen::error_gen::{LastErrorField, LastErrorFieldKind, last_error_field_kind};
-use crate::core::ir::{ErrorDef, ErrorVariant, PrimitiveType, TypeRef};
+use crate::core::ir::{ErrorDef, ErrorVariant, FieldDef, PrimitiveType, TypeRef};
 
 /// One property of a sealed error class.
 pub(super) struct ErrorProperty {
@@ -70,6 +70,49 @@ fn kotlin_type(kind: &LastErrorFieldKind, optional: bool) -> (&'static str, &'st
     }
 }
 
+/// The function that builds the typed error of the last failed call, whatever its variant, or
+/// `null` when the call failed with something else.
+pub(super) fn factory(error: &ErrorDef, captured: &[LastErrorField], prefix: &str) -> String {
+    let name = &error.name;
+    let type_name = c_consumer::last_error_type_symbol(prefix);
+    let variant_name = c_consumer::last_error_variant_symbol(prefix);
+    let mut out = format!(
+        "private fun {}(message: String): {name}? {{\n    \
+         if ({type_name}()?.toKString() != \"{name}\") return null\n    \
+         val error: {name} = when ({variant_name}()?.toKString()) {{\n",
+        factory_name(name)
+    );
+    for variant in &error.variants {
+        let arguments: Vec<&str> = variant
+            .fields
+            .iter()
+            .filter(|field| !variant.is_unit && !field.binding_excluded)
+            .map(|field| {
+                if is_the_message(variant, field) {
+                    "message"
+                } else {
+                    "null"
+                }
+            })
+            .collect();
+        out.push_str(&format!(
+            "        \"{variant}\" -> {name}.{variant}({arguments})\n",
+            variant = variant.name,
+            arguments = arguments.join(", ")
+        ));
+    }
+    out.push_str("        else -> return null\n    }\n    return error.also {\n        it.thrownMessage = message\n");
+    for property in properties(error, captured) {
+        out.push_str(&format!("        {}\n", assignment(&property, prefix)));
+    }
+    out.push_str("    }\n}\n");
+    out
+}
+
+pub(super) fn factory_name(error: &str) -> String {
+    format!("last{error}")
+}
+
 /// The statement that sets `property` of the error `it` from the C ABI.
 pub(super) fn assignment(property: &ErrorProperty, prefix: &str) -> String {
     let call = format!("{}()", c_consumer::last_error_field_symbol(prefix, &property.method));
@@ -97,8 +140,20 @@ pub(super) fn assignment(property: &ErrorProperty, prefix: &str) -> String {
     format!("it.{} = {value}", property.name)
 }
 
+/// Whether `field` is the whole message of `variant`, the one field value a throw can recover.
+pub(super) fn is_the_message(variant: &ErrorVariant, field: &FieldDef) -> bool {
+    let mut visible = variant.fields.iter().filter(|other| !other.binding_excluded);
+    let only = visible.next().is_some() && visible.next().is_none() && variant.fields.len() == 1;
+    let template = variant.message_template.as_deref().unwrap_or_default();
+    only && !field.sensitive
+        && !field.optional
+        && field.ty == TypeRef::String
+        && (template == "{0}" || template == format!("{{{}}}", field.name))
+}
+
 /// The constructor property name of each field of `variant`. A field gives way to `Throwable.cause`
-/// and to a method's value of the same name.
+/// and to a method's value of the same name, and a `message` that is not the whole message to
+/// `Throwable.message`.
 pub(super) fn field_names(variant: &ErrorVariant, properties: &[ErrorProperty]) -> Vec<String> {
     variant
         .fields
@@ -106,7 +161,7 @@ pub(super) fn field_names(variant: &ErrorVariant, properties: &[ErrorProperty]) 
         .enumerate()
         .map(|(index, field)| {
             let mut name = kotlin_field_name(&field.name, index);
-            if name == "cause" {
+            if name == "cause" || (name == "message" && !is_the_message(variant, field)) {
                 name.push_str("Value");
             }
             if properties.iter().any(|property| property.name == name) {

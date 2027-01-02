@@ -205,58 +205,65 @@ pub(crate) fn emit_native_error(error: &ErrorDef, captured: &[LastErrorField], o
         crate::alef_context! {
             name => &error.name,
             base => "Exception",
+            thrown => true,
+            carries_message => true,
         },
     ));
     for variant in &error.variants {
         let names = error_properties::field_names(variant, &properties);
         let message = error_properties::message(variant, &names);
-        if variant.is_unit {
+        let visible_fields: Vec<(usize, &FieldDef)> = variant
+            .fields
+            .iter()
+            .enumerate()
+            .filter(|(_, field)| !variant.is_unit && !field.binding_excluded)
+            .collect();
+        if visible_fields.is_empty() {
+            // A class, not an `object`: each throw has its own message and values.
             out.push_str(&crate::backends::kotlin::template_env::render(
                 "error_object_variant.jinja",
                 crate::alef_context! {
-                    // An `object` could not hold the values of one throw.
-                    keyword => if properties.is_empty() { "object" } else { "class" },
+                    keyword => "class",
                     name => &variant.name,
                     parent_name => &error.name,
                     message => message,
                 },
             ));
-        } else {
-            out.push_str(&crate::backends::kotlin::template_env::render(
-                "variant_data_class_header.jinja",
-                crate::alef_context! {
-                    name => &variant.name,
-                },
-            ));
-            let visible_fields: Vec<(usize, &FieldDef)> = variant
-                .fields
-                .iter()
-                .enumerate()
-                .filter(|(_, field)| !field.binding_excluded)
-                .collect();
-            for (position, (idx, f)) in visible_fields.iter().enumerate() {
-                let ty_str = native_type_str(&f.ty, f.optional);
-                let name = &names[*idx];
-                let modifier = if name == "message" { "override " } else { "" };
-                let comma = if position + 1 == visible_fields.len() { "" } else { "," };
-                out.push_str(&crate::backends::kotlin::template_env::render(
-                    "error_field.jinja",
-                    crate::alef_context! {
-                        modifier => modifier,
-                        name => name,
-                        type => &ty_str,
-                        comma => comma,
-                    },
-                ));
+            continue;
+        }
+        out.push_str(&crate::backends::kotlin::template_env::render(
+            "variant_data_class_header.jinja",
+            crate::alef_context! {
+                name => &variant.name,
+            },
+        ));
+        for (position, (idx, f)) in visible_fields.iter().enumerate() {
+            let carried = error_properties::is_the_message(variant, f);
+            // A value the C ABI does not carry is `null`, never a made-up one. ~keep
+            let mut ty_str = native_type_str(&f.ty, f.optional);
+            if !carried && !ty_str.ends_with('?') {
+                ty_str.push('?');
             }
+            let name = &names[*idx];
+            let modifier = if name == "message" { "override " } else { "" };
+            let comma = if position + 1 == visible_fields.len() { "" } else { "," };
             out.push_str(&crate::backends::kotlin::template_env::render(
-                "error_variant_close.jinja",
+                "error_field.jinja",
                 crate::alef_context! {
-                    parent_name => &error.name,
-                    message => message,
+                    modifier => modifier,
+                    name => name,
+                    type => &ty_str,
+                    comma => comma,
                 },
             ));
         }
+        out.push_str(&crate::backends::kotlin::template_env::render(
+            "error_variant_close.jinja",
+            crate::alef_context! {
+                parent_name => &error.name,
+                message => message,
+            },
+        ));
     }
     for property in &properties {
         out.push_str(&crate::backends::kotlin::template_env::render(
@@ -378,7 +385,7 @@ mod tests {
             "excluded enum variant field must be omitted: {enum_out}"
         );
         assert!(
-            !error_out.contains("upstream") && !error_out.contains("String?"),
+            !error_out.contains("upstream"),
             "excluded error variant field must be omitted: {error_out}"
         );
     }
@@ -438,7 +445,7 @@ mod tests {
             "{out}"
         );
         assert!(
-            out.contains("    object Unauthorized : SampleError(\"denied\")"),
+            out.contains("    class Unauthorized : SampleError(\"denied\")"),
             "{out}"
         );
     }
@@ -512,7 +519,7 @@ mod tests {
         let mut out = String::new();
         emit_native_error(&error, &captured, &mut out);
 
-        assert!(out.contains("val statusCodeValue: String"), "{out}");
+        assert!(out.contains("val statusCodeValue: String?"), "{out}");
         assert!(out.contains(r#"SampleError("HTTP \"$statusCodeValue\"")"#), "{out}");
         assert!(out.contains("val causeValue: String"), "{out}");
         assert!(out.contains(r#"SampleError("failed: $causeValue")"#), "{out}");
