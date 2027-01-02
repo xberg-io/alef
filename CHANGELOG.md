@@ -53,7 +53,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   separators, not a mix of `/` and `\`.
 - Elixir e2e tests and snippets call a function with the shape of its facade: trailing optional parameters as a
   keyword list, whatever the fixture config marks optional (#1606).
-- Elixir e2e tests and snippets pass a unit enum argument as an atom, not as a JSON string (#1607).
+- Elixir e2e tests and snippets pass a unit enum argument as an atom, not as a JSON string, and a list of unit enums
+  as a list of wire names (#1607).
 - Zig and Elixir e2e tests that clear a plugin registry run in a process of their own (#1605).
 - PHP: a `Duration` map with `u64` or `usize` keys, or an `AHashMap` of `Cow<str>` keys, no longer breaks the binding
   build. Keys outside the Rust range are rejected (#1600).

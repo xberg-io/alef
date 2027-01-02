@@ -1,6 +1,6 @@
 //! Arguments of a call whose facade function is known from the IR.
 
-use super::{ArgEmitContext, match_unit_enum_atom};
+use super::{ArgEmitContext, json_to_elixir, match_unit_enum_atom};
 use crate::core::config::ResolvedCrateConfig;
 use heck::ToSnakeCase;
 
@@ -61,7 +61,8 @@ impl Placement {
     }
 }
 
-/// A unit enum argument, or a list of them, as the atoms its `NifUnitEnum` decodes.
+/// A unit enum argument as the atom its `NifUnitEnum` decodes. A list of them stays the wire
+/// names: the facade passes it through `Jason.encode!` for the core to deserialize.
 pub(super) fn unit_enum_argument(
     arg: &crate::e2e::config::ArgMapping,
     v: &serde_json::Value,
@@ -89,10 +90,10 @@ pub(super) fn unit_enum_argument(
         Some(match_unit_enum_atom(value, enum_def).unwrap_or_else(|| format!(":{}", text.to_snake_case())))
     };
     match v {
-        serde_json::Value::Array(items) => {
-            let atoms = items.iter().map(atom).collect::<Option<Vec<_>>>()?;
-            Some(format!("[{}]", atoms.join(", ")))
-        }
+        serde_json::Value::Array(items) => items
+            .iter()
+            .all(serde_json::Value::is_string)
+            .then(|| json_to_elixir(v)),
         _ => atom(v),
     }
 }

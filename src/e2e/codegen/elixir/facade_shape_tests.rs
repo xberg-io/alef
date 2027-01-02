@@ -32,6 +32,34 @@ args = [
   { name = "config", field = "input.config", type = "json_object" },
 ]
 
+[crates.e2e.calls.configured]
+function = "extract_batch"
+module = "Sample"
+args = [
+  { name = "inputs", field = "input.inputs", type = "json_object", element_type = "String", optional = true },
+  { name = "config", field = "input.config", type = "json_object", optional = true },
+]
+
+[crates.e2e.calls.configured.overrides.elixir]
+options_type = "Config"
+options_via = "default_config"
+
+[crates.e2e.calls.embed_all]
+function = "embed_all"
+module = "Sample"
+args = [
+  { name = "text", field = "input.text", type = "string" },
+  { name = "roles", field = "input.roles", type = "json_object" },
+]
+
+[crates.e2e.calls.embed_listed]
+function = "embed_all"
+module = "Sample"
+args = [
+  { name = "text", field = "input.text", type = "string" },
+  { name = "roles", field = "input.roles", type = "json_object", element_type = "Role" },
+]
+
 [crates.e2e.calls.embed]
 function = "embed"
 module = "Sample"
@@ -61,6 +89,17 @@ fn function(name: &str, params: Vec<ParamDef>) -> FunctionDef {
 
 fn generate(fixture: serde_json::Value) -> String {
     let functions = [
+        function(
+            "embed_all",
+            vec![
+                param("text", TypeRef::String, false),
+                param(
+                    "roles",
+                    TypeRef::Vec(Box::new(TypeRef::Named("Role".to_string()))),
+                    false,
+                ),
+            ],
+        ),
         function(
             "extract_batch",
             vec![
@@ -123,4 +162,31 @@ fn a_keyword_argument_is_named_when_the_ones_before_it_are_absent() {
         "input": { "config": { "a": 1 } }, "assertions": [{ "type": "not_error" }] }));
 
     assert!(test.contains("Sample.extract_batch(inputs: nil, config: "), "{test}");
+}
+
+#[test]
+fn a_keyword_argument_is_named_once() {
+    let test = generate(
+        json!({ "id": "configured", "description": "configured", "call": "configured",
+        "input": { "inputs": ["a"], "config": { "a": 1 } }, "assertions": [{ "type": "not_error" }] }),
+    );
+
+    assert!(
+        test.contains("Sample.extract_batch(inputs: [\"a\"], config: config_value)"),
+        "{test}"
+    );
+}
+
+/// The facade encodes a list of enums with `Jason.encode!`, and the core reads its serde names.
+#[test]
+fn a_list_of_unit_enums_stays_a_list_of_wire_names() {
+    for call in ["embed_all", "embed_listed"] {
+        let test = generate(json!({ "id": "embeds", "description": "embed", "call": call,
+            "input": { "text": "a", "roles": ["query", "document"] }, "assertions": [{ "type": "not_error" }] }));
+
+        assert!(
+            test.contains("Sample.embed_all(\"a\", [\"query\", \"document\"])"),
+            "{call}: {test}"
+        );
+    }
 }
