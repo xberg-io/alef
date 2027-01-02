@@ -17,6 +17,7 @@ mod opaque_handles;
 mod param_names;
 mod result_presence;
 mod service_api;
+mod struct_defaults;
 mod types;
 
 use crate::codegen::naming::{PublicIdentifierKind, public_host_identifier, wire_variant_value};
@@ -444,7 +445,7 @@ impl Backend for ZigBackend {
             .iter()
             .filter(|t| !exclude_types.contains(&t.name) && !t.is_opaque && t.has_serde)
         {
-            emit_type(ty, &api.enums, config, &mut content)?;
+            emit_type(ty, &api, config, &mut content)?;
             content.push('\n');
         }
 

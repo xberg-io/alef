@@ -20,8 +20,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
-- **Breaking** (Rust API): `SerdeDeserializationPolicy` gains the public fields `path_default_values` and
-  `nonzero_newtype_fields` (#1618).
+- **Breaking** (Rust API): `SerdeDeserializationPolicy` gains the public fields `path_default_values`,
+  `nonzero_newtype_fields` and `derived_default` (#1618, #1620).
 - A field that a `..base` expression fills in `impl Default` has an unreadable default, not the type's zero, so
   generation reports `unreadable_field_default` for it (#1618).
 - **Breaking** (Elixir): the atom of an enum variant is the one the NIF takes, also for acronym names (`RDFa` is
@@ -51,6 +51,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Zig defaults a `#[serde(default)]` struct field to `.{}` when every member of that struct defaults to what its
+  `Default` gives; otherwise the field stays required (#1620).
 - A `#[serde(default = "path")]` naming a std constructor, such as `Vec::new`, `String::new` or `Default::default`,
   is read as the field type's empty value, and for an enum as its default variant (#1618).
   For a newtype whose own `Default` is not zero, such a default is left unread.
