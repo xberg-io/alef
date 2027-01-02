@@ -446,6 +446,7 @@ fn render_call(
             config,
             type_defs,
             force_keyword_args,
+            facade: super::call_shape::facade_function(e2e_config, call_config, config, functions),
         },
     );
 

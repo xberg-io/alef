@@ -1,0 +1,12 @@
+    # Clears a process-global plugin registry, so it runs in a VM of its own.
+    if System.get_env("{{ variable }}") != "{{ id }}" do
+      {output, status} =
+        System.cmd("mix", ["test", "#{__ENV__.file}:#{__ENV__.line}"],
+          env: [{"{{ variable }}", "{{ id }}"}],
+          stderr_to_stdout: true
+        )
+
+      assert status == 0 and String.contains?(output, "ALEF_ISOLATED_OK {{ id }}"), output
+    else
+{{ body }}      IO.puts("ALEF_ISOLATED_OK {{ id }}")
+    end

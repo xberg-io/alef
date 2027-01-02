@@ -65,16 +65,13 @@ pub(crate) struct ElixirParamShape {
     pub use_keyword_opts: bool,
 }
 
-/// Compute the Elixir facade's parameter lowering for `params` against `api`.
-pub(crate) fn elixir_param_shape(params: &[crate::core::ir::ParamDef], api: &ApiSurface) -> ElixirParamShape {
-    let opaque_types: AHashSet<String> = api
-        .types
-        .iter()
-        .filter(|t| t.is_opaque)
-        .map(|t| t.name.clone())
-        .collect();
-    let default_types: AHashSet<String> = api
-        .types
+/// Compute the Elixir facade's parameter lowering for `params` against the API's `types`.
+pub(crate) fn elixir_param_shape(
+    params: &[crate::core::ir::ParamDef],
+    types: &[crate::core::ir::TypeDef],
+) -> ElixirParamShape {
+    let opaque_types: AHashSet<String> = types.iter().filter(|t| t.is_opaque).map(|t| t.name.clone()).collect();
+    let default_types: AHashSet<String> = types
         .iter()
         .filter(|t| t.has_default && !t.is_opaque)
         .map(|t| t.name.clone())

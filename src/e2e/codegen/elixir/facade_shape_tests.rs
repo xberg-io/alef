@@ -1,0 +1,126 @@
+//! A generated call has the shape of the facade function it calls.
+
+use super::ElixirCodegen;
+use crate::core::ir::{EnumDef, EnumVariant, FunctionDef, ParamDef, TypeDef, TypeRef};
+use serde_json::json;
+
+const CONFIG: &str = r#"
+[workspace]
+languages = ["elixir"]
+
+[[crates]]
+name = "sample"
+sources = ["src/lib.rs"]
+
+[crates.e2e]
+fixtures = "fixtures"
+output = "e2e"
+
+[crates.e2e.call]
+function = "extract"
+module = "Sample"
+args = [{ name = "input", field = "input.input", type = "string" }]
+
+[crates.e2e.call.overrides.elixir]
+keyword_args = true
+
+[crates.e2e.calls.extract_batch]
+function = "extract_batch"
+module = "Sample"
+args = [
+  { name = "inputs", field = "input.inputs", type = "json_object" },
+  { name = "config", field = "input.config", type = "json_object" },
+]
+
+[crates.e2e.calls.embed]
+function = "embed"
+module = "Sample"
+args = [
+  { name = "text", field = "input.text", type = "string" },
+  { name = "role", field = "input.role", type = "json_object", element_type = "Role" },
+]
+"#;
+
+fn param(name: &str, ty: TypeRef, optional: bool) -> ParamDef {
+    ParamDef {
+        name: name.to_string(),
+        ty,
+        optional,
+        ..Default::default()
+    }
+}
+
+fn function(name: &str, params: Vec<ParamDef>) -> FunctionDef {
+    FunctionDef {
+        name: name.to_string(),
+        params,
+        return_type: TypeRef::String,
+        ..Default::default()
+    }
+}
+
+fn generate(fixture: serde_json::Value) -> String {
+    let functions = [
+        function(
+            "extract_batch",
+            vec![
+                param("inputs", TypeRef::Vec(Box::new(TypeRef::String)), true),
+                param("config", TypeRef::String, true),
+            ],
+        ),
+        function(
+            "embed",
+            vec![
+                param("text", TypeRef::String, false),
+                param("role", TypeRef::Named("Role".to_string()), false),
+            ],
+        ),
+    ];
+    let types: [TypeDef; 0] = [];
+    let role = EnumDef {
+        name: "Role".to_string(),
+        variants: ["Query", "Document"]
+            .map(|name| EnumVariant {
+                name: name.to_string(),
+                ..Default::default()
+            })
+            .into(),
+        ..Default::default()
+    };
+    crate::e2e::codegen::test_support::generate_files_with_enums(
+        &ElixirCodegen,
+        CONFIG,
+        &[fixture],
+        &types,
+        &functions,
+        &[role],
+    )
+    .into_iter()
+    .filter(|file| file.path.to_string_lossy().ends_with("_test.exs"))
+    .map(|file| file.content)
+    .collect()
+}
+
+#[test]
+fn a_function_with_two_trailing_optional_parameters_is_called_with_keywords() {
+    let test = generate(json!({ "id": "batch", "description": "batch", "call": "extract_batch",
+        "input": { "inputs": ["a"] }, "assertions": [{ "type": "not_error" }] }));
+
+    assert!(test.contains("Sample.extract_batch(inputs: "), "{test}");
+}
+
+#[test]
+fn a_unit_enum_argument_is_an_atom() {
+    let test = generate(json!({ "id": "embeds", "description": "embed", "call": "embed",
+        "input": { "text": "a", "role": "document" }, "assertions": [{ "type": "not_error" }] }));
+
+    assert!(test.contains("Sample.embed(\"a\", :document)"), "{test}");
+}
+
+#[test]
+fn a_keyword_argument_is_named_when_the_ones_before_it_are_absent() {
+    let test = generate(json!({ "id": "batch", "description": "batch", "call": "extract_batch",
+        "input": { "config": { "a": 1 } }, "assertions": [{ "type": "not_error" }] }));
+
+    assert!(test.contains("Sample.extract_batch(inputs: nil, config: "), "{test}");
+}
