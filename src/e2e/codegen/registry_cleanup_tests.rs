@@ -135,3 +135,48 @@ fn kotlin_android_unregisters_stubs_declared_by_the_fixture_arguments() {
     );
     assert_eq!(output.matches("} finally {").count(), 2, "{output}");
 }
+
+fn clearing_fixtures() -> [serde_json::Value; 2] {
+    [
+        serde_json::json!({
+            "id": "renderers_clear", "description": "Clear", "category": "plugins",
+            "call": "clear_renderers", "input": {}, "assertions": [{"type": "not_error"}]
+        }),
+        serde_json::json!({
+            "id": "renderers_list", "description": "List", "category": "plugins",
+            "input": {}, "assertions": [{"type": "not_error"}]
+        }),
+    ]
+}
+
+/// GH#1617: every XCTest of the target shares one process, and so one registry.
+#[test]
+fn swift_runs_a_registry_clearing_case_in_a_process_of_its_own() {
+    let config = config()
+        + "\n[crates.e2e.calls.clear_renderers]\nfunction = \"clear_renderers\"\nmodule = \"sample\"\nreturns_void = true\n";
+    let files = generate_files_from_toml(
+        &crate::e2e::codegen::swift::SwiftE2eCodegen,
+        &config,
+        &clearing_fixtures(),
+        &[],
+        &[],
+    );
+    let output = all(&files);
+    assert_contains_all(
+        &output,
+        &[
+            "if try alefRanInOwnProcess(self, \"testRenderersClear\") { return }",
+            "func alefRanInOwnProcess(",
+        ],
+    );
+    assert!(
+        !output.contains("alefRanInOwnProcess(self, \"testRenderersList\")"),
+        "{output}"
+    );
+}
+
+#[test]
+fn swift_emits_no_isolation_helper_when_no_case_clears_a_registry() {
+    let output = all(&generate(&crate::e2e::codegen::swift::SwiftE2eCodegen, &config()));
+    assert!(!output.contains("alefRanInOwnProcess"), "{output}");
+}

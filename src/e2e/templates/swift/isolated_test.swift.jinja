@@ -1,0 +1,36 @@
+import Foundation
+import XCTest
+
+/// Runs `testName` of `testCase` alone in a child XCTest process, because it clears a
+/// process-global plugin registry. Returns `false` in that child, which runs the test body.
+func alefRanInOwnProcess(
+    _ testCase: XCTestCase, _ testName: String, file: StaticString = #filePath, line: UInt = #line
+) throws -> Bool {
+    let identifier = "\(String(reflecting: type(of: testCase)))/\(testName)"
+    var environment = ProcessInfo.processInfo.environment
+    if environment["{{ variable }}"] == identifier {
+        return false
+    }
+    environment["{{ variable }}"] = identifier
+    let child = Process()
+    child.executableURL = URL(fileURLWithPath: ProcessInfo.processInfo.arguments[0])
+    #if canImport(Darwin)
+    child.arguments = ["-XCTest", identifier, Bundle(for: type(of: testCase)).bundlePath]
+    #else
+    child.arguments = [identifier]
+    #endif
+    child.environment = environment
+    let pipe = Pipe()
+    child.standardOutput = pipe
+    child.standardError = pipe
+    try child.run()
+    let output = String(decoding: pipe.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
+    child.waitUntilExit()
+    // A filter that selects nothing also exits zero, so the child must report its one test.
+    let passed = child.terminationStatus == 0 && output.contains("Executed 1 test,")
+    XCTAssertTrue(passed, output, file: file, line: line)
+    if passed && output.contains("with 1 test skipped") {
+        throw XCTSkip(output)
+    }
+    return true
+}

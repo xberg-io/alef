@@ -111,6 +111,10 @@ static TEMPLATES: &[(&str, &str)] = &[
         include_str!("templates/swift/optional_wildcard_runtime.swift.jinja"),
     ),
     (
+        "swift/isolated_test.swift.jinja",
+        include_str!("templates/swift/isolated_test.swift.jinja"),
+    ),
+    (
         "swift/wildcard_assertion.swift.jinja",
         include_str!("templates/swift/wildcard_assertion.swift.jinja"),
     ),

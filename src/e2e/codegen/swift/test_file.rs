@@ -1,5 +1,6 @@
-use crate::core::config::ResolvedCrateConfig;
+use crate::core::config::{Language, ResolvedCrateConfig};
 use crate::core::hash::{self, CommentStyle};
+use crate::e2e::codegen::registry_isolation::{clears_a_registry, isolate_swift_test};
 use crate::e2e::config::E2eConfig;
 use crate::e2e::field_access::SwiftFirstClassMap;
 use crate::e2e::fixture::Fixture;
@@ -292,7 +293,12 @@ pub(super) fn render_test_file(
                 render(&mut helper, step);
                 test_method::into_follow_up_helper(&helper, step, position)
             });
-            render(&mut fixtures_body, fixture);
+            let mut method = String::new();
+            render(&mut method, fixture);
+            if clears_a_registry(fixture, e2e_config, config, Language::Swift, "swift") {
+                method = isolate_swift_test(&method);
+            }
+            fixtures_body.push_str(&method);
             for helper in helpers {
                 fixtures_body.push('\n');
                 fixtures_body.push_str(&helper);
