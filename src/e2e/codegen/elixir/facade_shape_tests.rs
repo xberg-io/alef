@@ -32,6 +32,50 @@ args = [
   { name = "config", field = "input.config", type = "json_object" },
 ]
 
+[crates.e2e.calls.configured]
+function = "extract_batch"
+module = "Sample"
+args = [
+  { name = "inputs", field = "input.inputs", type = "json_object", element_type = "String", optional = true },
+  { name = "config", field = "input.config", type = "json_object", optional = true },
+]
+
+[crates.e2e.calls.configured.overrides.elixir]
+options_type = "Config"
+options_via = "default_config"
+
+[crates.e2e.calls.embed_all]
+function = "embed_all"
+module = "Sample"
+args = [
+  { name = "text", field = "input.text", type = "string" },
+  { name = "roles", field = "input.roles", type = "json_object" },
+]
+
+[crates.e2e.calls.embed_listed]
+function = "embed_all"
+module = "Sample"
+args = [
+  { name = "text", field = "input.text", type = "string" },
+  { name = "roles", field = "input.roles", type = "json_object", element_type = "Role" },
+]
+
+[crates.e2e.calls.route_all]
+function = "route_all"
+module = "Sample"
+args = [
+  { name = "text", field = "input.text", type = "string" },
+  { name = "modes", field = "input.modes", type = "json_object" },
+]
+
+[crates.e2e.calls.route]
+function = "route"
+module = "Sample"
+args = [
+  { name = "text", field = "input.text", type = "string" },
+  { name = "mode", field = "input.mode", type = "json_object", element_type = "Mode" },
+]
+
 [crates.e2e.calls.embed]
 function = "embed"
 module = "Sample"
@@ -62,6 +106,35 @@ fn function(name: &str, params: Vec<ParamDef>) -> FunctionDef {
 fn generate(fixture: serde_json::Value) -> String {
     let functions = [
         function(
+            "route_all",
+            vec![
+                param("text", TypeRef::String, false),
+                param(
+                    "modes",
+                    TypeRef::Vec(Box::new(TypeRef::Named("Mode".to_string()))),
+                    false,
+                ),
+            ],
+        ),
+        function(
+            "route",
+            vec![
+                param("text", TypeRef::String, false),
+                param("mode", TypeRef::Named("Mode".to_string()), false),
+            ],
+        ),
+        function(
+            "embed_all",
+            vec![
+                param("text", TypeRef::String, false),
+                param(
+                    "roles",
+                    TypeRef::Vec(Box::new(TypeRef::Named("Role".to_string()))),
+                    false,
+                ),
+            ],
+        ),
+        function(
             "extract_batch",
             vec![
                 param("inputs", TypeRef::Vec(Box::new(TypeRef::String)), true),
@@ -87,13 +160,19 @@ fn generate(fixture: serde_json::Value) -> String {
             .into(),
         ..Default::default()
     };
+    // The same variants, internally tagged.
+    let mode = EnumDef {
+        name: "Mode".to_string(),
+        serde_tag: Some("type".to_string()),
+        ..role.clone()
+    };
     crate::e2e::codegen::test_support::generate_files_with_enums(
         &ElixirCodegen,
         CONFIG,
         &[fixture],
         &types,
         &functions,
-        &[role],
+        &[role, mode],
     )
     .into_iter()
     .filter(|file| file.path.to_string_lossy().ends_with("_test.exs"))
@@ -123,4 +202,45 @@ fn a_keyword_argument_is_named_when_the_ones_before_it_are_absent() {
         "input": { "config": { "a": 1 } }, "assertions": [{ "type": "not_error" }] }));
 
     assert!(test.contains("Sample.extract_batch(inputs: nil, config: "), "{test}");
+}
+
+#[test]
+fn a_keyword_argument_is_named_once() {
+    let test = generate(
+        json!({ "id": "configured", "description": "configured", "call": "configured",
+        "input": { "inputs": ["a"], "config": { "a": 1 } }, "assertions": [{ "type": "not_error" }] }),
+    );
+
+    assert!(
+        test.contains("Sample.extract_batch(inputs: [\"a\"], config: config_value)"),
+        "{test}"
+    );
+}
+
+/// The facade encodes a list of enums with `Jason.encode!`, and the core reads its serde names.
+#[test]
+fn a_list_of_unit_enums_stays_a_list_of_wire_names() {
+    for call in ["embed_all", "embed_listed"] {
+        let test = generate(json!({ "id": "embeds", "description": "embed", "call": call,
+            "input": { "text": "a", "roles": ["query", "document"] }, "assertions": [{ "type": "not_error" }] }));
+
+        assert!(
+            test.contains("Sample.embed_all(\"a\", [\"query\", \"document\"])"),
+            "{call}: {test}"
+        );
+    }
+
+    // A tagged enum goes through the facade's `encode_mode/1`, which takes atoms and no strings.
+    let test = generate(json!({ "id": "routes", "description": "route", "call": "route_all",
+        "input": { "text": "a", "modes": ["query", "document"] }, "assertions": [{ "type": "not_error" }] }));
+    assert!(test.contains("Sample.route_all(\"a\", [:query, :document])"), "{test}");
+}
+
+/// A scalar tagged enum reaches the NIF's own decoder, which takes the atom.
+#[test]
+fn a_tagged_unit_enum_argument_is_an_atom() {
+    let test = generate(json!({ "id": "routes", "description": "route", "call": "route",
+        "input": { "text": "a", "mode": "document" }, "assertions": [{ "type": "not_error" }] }));
+
+    assert!(test.contains("Sample.route(\"a\", :document)"), "{test}");
 }

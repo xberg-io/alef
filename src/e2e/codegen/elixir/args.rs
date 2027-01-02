@@ -698,10 +698,9 @@ fn push_options_via_default_fn(
     };
     splice_arg(&ELIXIR, ctx.fixture, arg, output, true);
 
-    // Push the variable name as the argument.
-    // Optional args (with `\\ []` or `\\ nil`) always use keyword form
-    // so that the facade can handle them via Keyword.get() or defaults.
-    parts.push(format!("{}: {options_var}", arg.name));
+    // Without a known facade function the keyword form is assumed, so that the facade can read
+    // the options with `Keyword.get()`; a known one is placed, and named, by `Placement`.
+    push_arg_value(&arg.name, options_var, ctx.facade.is_none(), parts);
 }
 
 fn push_options_struct_literal(
@@ -759,6 +758,7 @@ fn try_push_element_type_array(
     setup_lines: &mut Vec<String>,
     parts: &mut Vec<String>,
 ) -> bool {
+    let as_keyword = arg.optional && ctx.facade.is_none();
     // Internally-tagged enums (#[serde(tag = "type")]) - emit a list of
     // Rustler NifTaggedEnum tuples. `:variant_atom` for unit variants,
     // `{:variant_atom, %{field: value}}` for struct variants. Variant
@@ -768,7 +768,7 @@ fn try_push_element_type_array(
         && let Some(enum_def) = ctx.enums.iter().find(|e| &e.name == elem_type && e.serde_tag.is_some())
     {
         let formatted = emit_tagged_enum_array(v, enum_def, ctx.enums);
-        push_arg_value(&arg.name, formatted, arg.optional, parts);
+        push_arg_value(&arg.name, formatted, as_keyword, parts);
         return true;
     }
     // When element_type is set to a simple type (e.g. Vec<String>).
@@ -792,7 +792,7 @@ fn try_push_element_type_array(
                 crate::e2e::codegen::MOCK_URL_PLACEHOLDER
             ));
             setup_lines.push(format!("{value_var} = Jason.decode!({json_var})"));
-            push_arg_value(&arg.name, value_var, arg.optional, parts);
+            push_arg_value(&arg.name, value_var, as_keyword, parts);
             let setup = setup_start..setup_lines.len();
             let output = ArgOutput {
                 setup_lines,
@@ -810,7 +810,7 @@ fn try_push_element_type_array(
             parts: &mut [&mut formatted],
         };
         splice_arg(&ELIXIR, ctx.fixture, arg, output, false);
-        push_arg_value(&arg.name, formatted, arg.optional, parts);
+        push_arg_value(&arg.name, formatted, as_keyword, parts);
         return true;
     }
     false
