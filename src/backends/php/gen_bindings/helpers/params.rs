@@ -433,6 +433,24 @@ fn php_newtype_argument(php_name: &str, p: &ParamDef) -> Option<String> {
     crate::codegen::generators::binding_helpers::apply_param_newtype_argument(php_name, p, false)
 }
 
+/// The argument for a map keyed or valued by newtypes: the map converted as one of the wrapped types,
+/// then each newtype put back around it.
+fn newtype_map_argument(
+    p: &ParamDef,
+    opaque_types: &AHashSet<String>,
+    enum_names: &AHashSet<String>,
+) -> Option<String> {
+    if !matches!(p.ty, TypeRef::Map(_, _)) || p.newtype_wrapper.is_none() {
+        return None;
+    }
+    let mut plain = p.clone();
+    plain.newtype_wrapper = None;
+    plain.is_ref = false;
+    plain.is_mut = false;
+    let converted = gen_php_call_args(&[plain], opaque_types, enum_names);
+    crate::codegen::generators::binding_helpers::apply_param_newtype_argument(&converted, p, false)
+}
+
 pub(crate) fn gen_php_call_args(
     params: &[crate::core::ir::ParamDef],
     opaque_types: &AHashSet<String>,
@@ -455,6 +473,9 @@ pub(crate) fn gen_php_call_args_vec(
             let argument = (|| {
                 let php_name = to_php_name(&p.name);
                 if let Some(argument) = crate::codegen::str_slices::str_slice_argument(p, &php_name) {
+                    return argument;
+                }
+                if let Some(argument) = newtype_map_argument(p, opaque_types, enum_names) {
                     return argument;
                 }
                 if let Some(converted) = php_newtype_argument(&php_name, p) {
