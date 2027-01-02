@@ -100,6 +100,14 @@ pub(super) fn shared_newtype_clone(ty: &TypeDef, field: &FieldDef, wrapper: &str
         .containers
         .iter()
         .any(|container| matches!(container, NewtypeContainer::MapKey | NewtypeContainer::MapValue));
+    if in_map && matches!(field.core_wrapper, CoreWrapper::Arc) {
+        // The conversion consumes the map, so it takes a copy of it rather than of the `Arc`. ~keep
+        return Some(if field.optional {
+            format!("self.0.{name}.as_deref().cloned()")
+        } else {
+            format!("(*self.0.{name}).clone()")
+        });
+    }
     if !shared || in_map {
         return None;
     }

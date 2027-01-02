@@ -60,6 +60,27 @@ compile_tests!(map_methods, MAP_METHODS, r: R, ExtendrBackend, "requires R with 
 compile_tests!(integer_maps, INTEGER_MAPS, r: R, ExtendrBackend, "requires R with development headers");
 compile_tests!(own_name, OWN_NAME, r: R, ExtendrBackend, "requires R with development headers");
 
+const KEYED_VALUES: &str = include_str!("fixtures/binding_gaps/keyed_values.rs");
+const SHARED_MAP: &str = include_str!("fixtures/newtype_containers/shared_map.rs");
+
+#[test]
+#[ignore = "requires R with development headers"]
+fn should_compile_the_r_binding_with_struct_and_integer_newtype_maps() {
+    binding_compile::compile(Language::R, &ExtendrBackend, KEYED_VALUES, None);
+}
+
+#[test]
+#[ignore = "requires Cargo flutter_rust_bridge dependencies"]
+fn should_compile_the_dart_binding_with_a_shared_newtype_map() {
+    binding_compile::compile(Language::Dart, &DartBackend, SHARED_MAP, None);
+}
+
+#[test]
+#[ignore = "requires Cargo swift-bridge dependencies"]
+fn should_compile_the_swift_binding_with_a_shared_newtype_map() {
+    binding_compile::compile(Language::Swift, &SwiftBackend, SHARED_MAP, None);
+}
+
 fn binding_source(language: Language, backend: &dyn alef::core::backend::Backend, core: &str) -> String {
     let root = tempfile::tempdir().expect("tempdir");
     let manifest = binding_compile::generate(root.path(), language, backend, core);

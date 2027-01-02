@@ -1,11 +1,24 @@
-use crate::core::ir::{FieldDef, NewtypeContainer, NewtypeConversion, NewtypeWrapper, NewtypeWrapperMetadata, TypeRef};
+use crate::core::ir::{
+    CoreWrapper, FieldDef, NewtypeContainer, NewtypeConversion, NewtypeWrapper, NewtypeWrapperMetadata, TypeRef,
+};
 
 pub(super) fn struct_from_core(expr: &str, field: &FieldDef) -> Option<String> {
-    convert_struct_field(expr, field, Direction::FromCore)
+    // The conversion consumes the value, so a shared one is cloned out of its `Arc` first. ~keep
+    let held = match (field.core_wrapper == CoreWrapper::Arc, field.optional) {
+        (false, _) => expr.to_string(),
+        (true, false) => format!("(*{expr}).clone()"),
+        (true, true) => format!("{expr}.map(|value| (*value).clone())"),
+    };
+    convert_struct_field(&held, field, Direction::FromCore)
 }
 
 pub(super) fn struct_to_core(expr: &str, field: &FieldDef) -> Option<String> {
-    convert_struct_field(expr, field, Direction::ToCore)
+    let converted = convert_struct_field(expr, field, Direction::ToCore)?;
+    Some(match (field.core_wrapper == CoreWrapper::Arc, field.optional) {
+        (false, _) => converted,
+        (true, false) => format!("std::sync::Arc::new({converted})"),
+        (true, true) => format!("({converted}).map(std::sync::Arc::new)"),
+    })
 }
 
 pub(super) fn enum_from_core(expr: &str, field: &FieldDef) -> Option<String> {
