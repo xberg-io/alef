@@ -27,25 +27,6 @@ defmodule AlefSources do
     |> elem(1)
   end
 
-  @doc "The positions a `@spec` types as a list, as `{name, arity, position}`."
-  def lists(path) do
-    path
-    |> File.read!()
-    |> Code.string_to_quoted!()
-    |> Macro.prewalk([], fn
-      {:spec, _, [{:"::", _, [{name, _, types}, _]}]} = node, found when is_list(types) ->
-        positions = for {type, index} <- Enum.with_index(types), list?(type), do: {name, length(types), index}
-        {node, positions ++ found}
-
-      node, found ->
-        {node, found}
-    end)
-    |> elem(1)
-  end
-
-  defp list?({:|, _, [type, _]}), do: list?(type)
-  defp list?(type), do: is_list(type)
-
   defp definition({:when, _, [head, guard]}, _), do: definition(head, guard)
   defp definition({name, _, parameters}, guard), do: {name, List.wrap(parameters), guard}
 end
@@ -54,7 +35,13 @@ defmodule AlefFake do
   @moduledoc false
   def call(name, args) do
     Process.put(:alef_calls, Process.get(:alef_calls, []) ++ [{name, args}])
-    {:ok, Process.get(:alef_result)}
+    # A visitor function returns at once and sends its result, which the wrapper waits for.
+    visitor? = String.ends_with?(Atom.to_string(name), "_with_visitor")
+    if visitor?, do: send(self(), {:ok, Process.get(:alef_result)})
+
+    if visitor? or Atom.to_string(name) in [@TUPLES@],
+      do: {:ok, Process.get(:alef_result)},
+      else: Process.get(:alef_result)
   end
 
   def define(module, definitions) do
@@ -118,7 +105,17 @@ defmodule AlefWrappersTest do
           )
         )
 
-  @lists MapSet.new(AlefSources.lists(AlefSources.facade()))
+  @lists MapSet.new([@LISTS@])
+
+  # What a sample must look like, from the types the wrappers were generated from.
+  @returns %{@RETURNS@}
+  @fields %{@FIELDS@}
+  @args %{@ARGS@}
+
+  defp build(:text, marker), do: marker
+  defp build(:json, marker), do: Jason.encode!(marker)
+  defp build({:list, item}, marker), do: [build(item, marker)]
+  defp build({:map, item}, marker), do: %{"key" => build(item, marker)}
 
   defp omitted(name, arity) do
     Enum.find_value(@defaults, [], fn
@@ -175,7 +172,7 @@ defmodule AlefWrappersTest do
             index == 0 and param == "obj" -> make_ref()
             MapSet.member?(@maps, {name, arity, index}) -> %{"alef" => marker(param)}
             # A map is an element both a string list and a list of sum types accept.
-            MapSet.member?(@lists, {name, arity, index}) -> [%{"alef" => marker(param)}]
+            MapSet.member?(@lists, {Atom.to_string(name), param}) -> [%{"alef" => marker(param)}]
             true -> marker(param)
           end
         end
@@ -189,11 +186,13 @@ defmodule AlefWrappersTest do
           else: for({value, index} <- Enum.with_index(sent), index not in omitted, do: value)
 
       result = marker("result")
-      Process.put(:alef_result, result)
+      Process.put(:alef_result, build(Map.get(@returns, Atom.to_string(name), :text), result))
       Process.put(:alef_calls, [])
       returned = apply(@APP@, name, args)
 
-      assert [{^native, received}] = Process.get(:alef_calls), "#{name}/#{arity} must call #{native} once"
+      with_visitor = String.to_atom("#{native}_with_visitor")
+      assert [{called, received}] = Process.get(:alef_calls), "#{name}/#{arity} must call #{native} once"
+      assert called in [native, with_visitor], "#{name}/#{arity} called #{called}, not #{native}"
 
       for {expected, actual} <- Enum.zip(sent, received) do
         case expected do
@@ -223,10 +222,11 @@ defmodule AlefWrappersTest do
       assert length(Enum.uniq_by(wires, &elem(&1, 2))) == length(wires), "#{inspect(module)} repeats a wire name"
 
       for {name, arity} <- functions, arity > 0, function_exported?(module, :to_json, 1) do
-        args = for index <- 1..arity, do: marker(index)
-        value = apply(module, name, args)
+        shapes = get_in(@args, [inspect(module), Atom.to_string(name)]) || List.duplicate(:text, arity)
+        markers = for index <- 1..arity, do: marker(index)
+        value = apply(module, name, Enum.zip_with(shapes, markers, &build/2))
         json = module.to_json(value)
-        for arg <- args, do: assert(carried?(json, arg), "#{inspect(module)}.#{name} dropped an argument")
+        for arg <- markers, do: assert(carried?(json, arg), "#{inspect(module)}.#{name} dropped an argument")
         if module not in @untagged do
           assert carried?(json, module.wire_value(value)), "#{inspect(module)}.#{name} dropped its wire name"
         end
@@ -242,14 +242,13 @@ defmodule AlefWrappersTest do
         markers =
           for {field, default} <- Map.from_struct(empty), into: %{} do
             marker = marker(field)
-            # Valid JSON, for the fields that hold a document as text.
-            json = Jason.encode!(marker)
 
             value =
-              cond do
-                is_list(default) -> [json]
-                is_map(default) -> %{"key" => json}
-                true -> json
+              case get_in(@fields, [inspect(module), Atom.to_string(field)]) do
+                nil when is_list(default) -> [marker]
+                nil when is_map(default) -> %{"key" => marker}
+                nil -> marker
+                shape -> build(shape, marker)
               end
 
             {field, {marker, value}}

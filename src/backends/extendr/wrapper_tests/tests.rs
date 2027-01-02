@@ -32,7 +32,7 @@ fn generated_r_tests_run_and_catch_broken_wrappers() {
                 "\"wrap__Session__push\", self, values",
             ),
             (&wrappers, "func <- Session[[name]]", "func <- Session[[\"new\"]]"),
-            (&wrappers, "options = Options$default()", "options = Options$missing()"),
+            (&wrappers, "limits = Limits$default()", "limits = Limits$missing()"),
         ],
     );
 }

@@ -31,6 +31,11 @@ fn generated_php_tests_run_and_catch_broken_wrappers() {
                 "DemoApi::build($count, $title",
             ),
             (&facade, "DemoApi::render", "DemoApi::fetch"),
+            (
+                &facade,
+                "DemoApi::toggle($first, $second)",
+                "DemoApi::toggle($second, $first)",
+            ),
         ],
     );
 }

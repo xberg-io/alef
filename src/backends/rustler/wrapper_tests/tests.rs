@@ -14,7 +14,11 @@ defimpl Jason.Encoder, for: Any do
 end
 
 defmodule Jason do
+  # A string is quoted, so that a field holding JSON text has to hold valid JSON.
+  def encode!(value) when is_binary(value), do: "\"" <> value <> "\""
   def encode!(value), do: deep(value)
+  def decode!("\"" <> text), do: String.trim_trailing(text, "\"")
+  def decode!(value) when is_binary(value), do: raise(ArgumentError, "not JSON: #{value}")
   def decode!(value), do: value
 
   defp deep(%_{} = struct), do: struct |> Jason.Encoder.encode([]) |> deep()
@@ -26,8 +30,22 @@ end
 
 #[test]
 fn generated_elixir_tests_run_and_catch_broken_wrappers() {
-    let config = dynamic_wrappers::config("elixir", "");
-    let surface = dynamic_wrappers::surface();
+    let config = dynamic_wrappers::config(
+        "elixir",
+        "[[crates.trait_bridges]]\ntrait_name = \"Walker\"\nparam_name = \"visitor\"\nresult_type = \"Color\"\n",
+    );
+    let mut surface = dynamic_wrappers::surface();
+    // A function that takes a visitor directly, which the facade runs through a receive loop.
+    let mut walk = surface
+        .functions
+        .iter()
+        .find(|f| f.name == "build")
+        .expect("build")
+        .clone();
+    walk.name = "walk".to_string();
+    walk.params.truncate(2);
+    walk.params[1].name = "visitor".to_string();
+    surface.functions.push(walk);
     let mut files = RustlerBackend.generate_public_api(&surface, &config).expect("generate");
     // `Jason.Encoder` has to be defined before the structs that implement it are compiled.
     let Some(elixir) = toolchain::ELIXIR_SCRIPT.open() else {
@@ -62,6 +80,7 @@ fn generated_elixir_tests_run_and_catch_broken_wrappers() {
                 "Demo.Native.session_push(obj, values, false)",
             ),
             (&color, "do: \"sky_blue\"", "do: \"deep_red\""),
+            (&facade, "v -> Jason.encode!(Enum.map(v, &encode_shape/1))", "_ -> nil"),
             (&shape, "__alef_wire_payload(payload, %{}, %{})", "%{}"),
         ],
     );

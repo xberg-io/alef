@@ -162,7 +162,7 @@ pub(crate) const R: ToolchainGate = ToolchainGate {
     binary: "Rscript",
     version_arg: "--version",
     probe: CapabilityProbe::VersionOnly,
-    require_env: "ALEF_REQUIRE_R",
+    require_env: "ALEF_REQUIRE_RSCRIPT",
 };
 
 /// Runs the generated elixir wrapper tests.
@@ -171,7 +171,7 @@ pub(crate) const ELIXIR_SCRIPT: ToolchainGate = ToolchainGate {
     binary: "elixir",
     version_arg: "--version",
     probe: CapabilityProbe::VersionOnly,
-    require_env: "ALEF_REQUIRE_ELIXIR_SCRIPT",
+    require_env: "ALEF_REQUIRE_ELIXIR",
 };
 
 /// Runs the generated Ruby wrapper specs, which need the `rspec` gem beside the interpreter.
@@ -180,7 +180,7 @@ pub(crate) const RSPEC: ToolchainGate = ToolchainGate {
     binary: "ruby",
     version_arg: "-erequire 'rspec/core'; exit(RUBY_VERSION >= '3.0')",
     probe: CapabilityProbe::VersionOnly,
-    require_env: "ALEF_REQUIRE_RSPEC",
+    require_env: "ALEF_REQUIRE_RUBY",
 };
 
 /// Per-toolchain attempt/execution counts for this test binary.
@@ -218,6 +218,11 @@ impl ToolchainGate {
     /// This gate's census name, for a fixture that wants to name the toolchain it skipped.
     pub(crate) fn name(&self) -> &'static str {
         self.name
+    }
+
+    /// The variable that makes an absent toolchain fail its fixtures.
+    pub(crate) fn require_env(&self) -> &'static str {
+        self.require_env
     }
 
     /// Resolve this gate's toolchain for one fixture invocation, recording the attempt.

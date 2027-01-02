@@ -14,6 +14,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   (`alef_wrappers.test.mjs`), PHP (`tests/alef_wrappers_test.php`), R (`tools/alef_wrappers.R`) and Elixir
   (`alef_wrappers/wrappers_test.exs`) replace the native library with a fake and need no build. Ruby
   (`spec/alef_wrappers_spec.rb`, written when the binding declares a sum type in Ruby) needs the built extension.
+  Alef's CI runs all six with every host installed and required.
 - **Breaking** (Rust API): `SetupCall` gains the public field `cleanup` (#1554).
 - `[[workspace.poly.file-safety-jobs]]` scopes poly's `file_safety` checks in the generated `poly.toml`, so a file can
   be exempt from one check and keep the others (#1514).

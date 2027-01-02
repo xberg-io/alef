@@ -230,6 +230,8 @@ pub(super) fn generate_public_api(
             &output_base,
             &module_name,
             stub,
+            api,
+            config,
         ));
     }
 

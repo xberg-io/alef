@@ -7,7 +7,7 @@ use crate::backends::magnus::gen_bindings::classes::{is_write_only_variant_field
 use crate::codegen::serde_enum_repr::{serde_enum_repr, serde_flattens_newtype_payload, tagged_object_tag_key};
 use crate::core::backend::GeneratedFile;
 use crate::core::hash::{self, CommentStyle};
-use crate::core::ir::{EnumDef, EnumVariant, TypeDef};
+use crate::core::ir::{EnumDef, EnumVariant, PrimitiveType, TypeDef, TypeRef};
 
 #[cfg(test)]
 mod tests;
@@ -42,7 +42,8 @@ pub(super) fn generate(
                     let wire_name = (!field.serde_skip)
                         .then(|| variant_field_wire_name(field, index, variant, definition))
                         .map_or("nil".to_string(), |name| format!("{name:?}"));
-                    format!("{:?} => {wire_name}", field.name)
+                    let (value, written) = sample(&field.ty, &field.name, index);
+                    format!("{:?} => [{wire_name}, {value}, {written}]", field.name)
                 })
                 .collect();
             let _ = writeln!(
@@ -81,4 +82,25 @@ fn is_plain(definition: &EnumDef, variant: &EnumVariant, types: &[TypeDef]) -> b
             .fields
             .iter()
             .all(|field| field.name != "_0" && !is_write_only_variant_field(definition, variant, field))
+}
+
+/// A Ruby value of `ty` for the field `name`, and what `to_json` writes for it, as parsed JSON.
+fn sample(ty: &TypeRef, name: &str, index: usize) -> (String, String) {
+    let text = format!("\"alef-{name}\"");
+    match ty {
+        TypeRef::Optional(inner) => sample(inner, name, index),
+        TypeRef::Vec(inner) => {
+            let (value, written) = sample(inner, name, index);
+            (format!("[{value}]"), format!("[{written}]"))
+        }
+        TypeRef::Primitive(PrimitiveType::Bool) => ("true".to_string(), "true".to_string()),
+        TypeRef::Primitive(PrimitiveType::F32 | PrimitiveType::F64) => (format!("{index}.5"), format!("{index}.5")),
+        TypeRef::Primitive(_) | TypeRef::Duration => (format!("{}", index + 7), format!("{}", index + 7)),
+        TypeRef::Bytes => (text.clone(), format!("{text}.bytes")),
+        TypeRef::Map(_, _) | TypeRef::Json => {
+            let value = format!("{{ \"alef\" => {text} }}");
+            (value.clone(), format!("::JSON.generate({value})"))
+        }
+        _ => (text.clone(), text),
+    }
 }

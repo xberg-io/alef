@@ -114,7 +114,10 @@ pub(super) fn generate(api: &ApiSurface, config: &ResolvedCrateConfig) -> anyhow
         },
     ];
     if config.node.as_ref().is_some_and(|node| node.wrapper_tests) {
-        files.push(crate::backends::napi::wrapper_tests::generate(&crate_root));
+        files.push(crate::backends::napi::wrapper_tests::generate(
+            &crate_root,
+            esm::RESERVED,
+        ));
     }
     Ok(files)
 }

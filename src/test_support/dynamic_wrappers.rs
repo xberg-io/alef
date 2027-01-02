@@ -24,12 +24,24 @@ pub enum Color {
 pub enum Shape {
     Dot,
     Circle { radius: f64 },
+    Blob { data: Vec<u8>, items: Vec<serde_json::Value> },
+    Meta { extra: serde_json::Value },
+    Group { colors: Vec<Color> },
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum Mode {
+    Fast,
+    Slow,
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct Inner {
     pub label: String,
     pub weight: u32,
+    #[serde(rename = "type")]
+    pub kind: String,
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
@@ -41,12 +53,30 @@ pub struct Options {
     pub tags: Vec<String>,
     pub inner: Option<Inner>,
     pub shape: Option<Shape>,
+    pub extra: serde_json::Value,
+    pub data: Vec<u8>,
+    pub shapes: Option<Vec<Shape>>,
 }
 
 impl Options {
     pub fn default() -> Self {
         Default::default()
     }
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct Limits {
+    pub max: u32,
+}
+
+impl Limits {
+    pub fn default() -> Self {
+        Default::default()
+    }
+}
+
+pub fn limit(limits: Limits) -> u32 {
+    limits.max
 }
 
 pub struct Session {
@@ -69,6 +99,26 @@ pub fn render(options: Options) -> String {
 
 pub fn build(title: String, count: u32, label: Option<String>) -> String {
     format!("{title}{count}{label:?}")
+}
+
+pub fn draw(title: String, shapes: Option<Vec<Shape>>, caption: Option<String>) -> String {
+    format!("{title}{}{caption:?}", shapes.map_or(0, |shapes| shapes.len()))
+}
+
+pub fn outline(name: String) -> Option<Vec<Shape>> {
+    (!name.is_empty()).then(Vec::new)
+}
+
+pub fn modes() -> Vec<Mode> {
+    Vec::new()
+}
+
+pub fn toggle(first: bool, second: bool) -> bool {
+    first && !second
+}
+
+pub fn delete(name: String) -> String {
+    name
 }
 
 pub async fn fetch(url: String) -> String {
@@ -132,4 +182,40 @@ pub(crate) fn assert_suite_catches(program: &Path, args: &[&str], directory: &Pa
             "replacing `{text}` with `{replacement}` must fail the suite:\n{output}"
         );
     }
+}
+
+/// A gate CI does not require lets its fixture pass by skipping.
+#[test]
+fn ci_requires_every_toolchain_of_the_generated_wrapper_fixtures() {
+    let parsed: serde_json::Value = serde_saphyr::from_str(super::ci_workflow::CI_WORKFLOW).expect("CI workflow YAML");
+    let steps = parsed["jobs"]["test"]["steps"].as_array().expect("test job steps");
+    let step = steps
+        .iter()
+        .find(|step| {
+            step["run"]
+                .as_str()
+                .is_some_and(|run| run.contains("_and_catch_broken_wrappers"))
+        })
+        .expect("a step of the test job runs the wrapper fixtures");
+    for gate in [
+        super::toolchain::PYTHON,
+        super::toolchain::NODE,
+        super::toolchain::PHP,
+        super::toolchain::R,
+        super::toolchain::ELIXIR_SCRIPT,
+        super::toolchain::RSPEC,
+    ] {
+        assert_eq!(
+            step["env"][gate.require_env()].as_str(),
+            Some("1"),
+            "{}",
+            gate.require_env()
+        );
+    }
+    assert!(
+        steps
+            .iter()
+            .any(|step| step["uses"].as_str().is_some_and(|uses| uses.contains("setup-php"))),
+        "the test job must install PHP"
+    );
 }

@@ -3,7 +3,7 @@
 require "json"
 require "@GEM@"
 
-# [union, variant class, predicate, tag key, tag value, { member => wire key, or nil when not serialized }]
+# [union, variant class, predicate, tag key, tag value, { member => [wire key or nil, value, value in JSON] }]
 ALEF_VARIANTS = [
   # @VARIANTS@
 ].freeze
@@ -22,7 +22,7 @@ RSpec.describe "generated sum types" do
     context "@MODULE@::#{class_name}" do
       let(:union) { @MODULE@.const_get(union_name) }
       let(:variant) { @MODULE@.const_get(class_name) }
-      let(:values) { fields.keys.to_h { |name| [name.to_sym, "alef-#{name}"] } }
+      let(:values) { fields.to_h { |name, (_, value, _)| [name.to_sym, value] } }
       let(:instance) { variant.new(**values) }
 
       it "is a member of its union and answers only its own predicate" do
@@ -37,7 +37,7 @@ RSpec.describe "generated sum types" do
       end
 
       it "writes its tag and every field" do
-        written = fields.filter_map { |name, key| [key, "alef-#{name}"] if key }.to_h
+        written = fields.values.filter_map { |key, _, json| [key, json] if key }.to_h
         expect(JSON.parse(instance.to_json)).to eq(written.merge(tag => wire))
       end
 

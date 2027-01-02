@@ -192,6 +192,8 @@ pub(super) fn generate_public_api(
         },
     ));
 
+    // The NIFs that answer `{:ok, value}` rather than the value itself.
+    let mut tuple_natives: Vec<String> = Vec::new();
     for func in api
         .functions
         .iter()
@@ -237,6 +239,9 @@ pub(super) fn generate_public_api(
             json_encode_param_indices(&func.params, &opaque_types, &default_types, false, &term_decoded_types);
         let unwrap_deserialization_result =
             function_deserialization_introduces_result(func, &opaque_types, &default_types);
+        if func.is_async || func.error_type.is_some() || unwrap_deserialization_result {
+            tuple_natives.push(nif_fn_name.clone());
+        }
         let return_pipe = elixir_enum_return_pipe(
             &func.return_type,
             !unwrap_deserialization_result && (func.is_async || func.error_type.is_some()),
@@ -841,7 +846,8 @@ pub(super) fn generate_public_api(
             std::path::Path::new(&output_dir),
             &app_name.to_snake_case(),
             &app_module,
-            &api.enums,
+            api,
+            &tuple_natives,
         ));
     }
 

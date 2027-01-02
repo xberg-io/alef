@@ -25,8 +25,11 @@ test("index.mjs re-exports every declared runtime value", () => {
   const exported = new Map(
     [...read("./index.mjs").matchAll(/^export const (\w+) = \w+\.(\w+);/gm)].map((match) => [match[1], match[2]]),
   );
-  // A `const enum` has no runtime value.
-  const declared = [...declarations.matchAll(/^export declare (?:function|class|enum) (\w+)/gm)];
+  // A `const enum` has no runtime value, and `export const` cannot declare a reserved word.
+  const reserved = new Set(@RESERVED@);
+  const declared = [...declarations.matchAll(/^export declare (?:function|class|enum) (\w+)/gm)].filter(
+    ([, name]) => !reserved.has(name),
+  );
   for (const [, name] of declared) assert.ok(exported.has(name), `index.mjs does not export ${name}`);
   for (const [name, source] of exported) assert.equal(source, name, `index.mjs exports ${source} as ${name}`);
 });

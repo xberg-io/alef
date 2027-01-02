@@ -19,6 +19,8 @@ from pathlib import Path
 
 PACKAGE_DIR = Path(__file__).resolve().parent.parent / "@PACKAGE@"
 NATIVE_MODULE = "@MODULE@"
+# Constructor parameters that set an attribute of another name, by class.
+RENAMES: dict[str, dict[str, str]] = @RENAMES@
 STUB = ast.parse(Path(__file__).with_name("alef_native_surface.pyi").read_text(encoding="utf-8"))
 # The package loads under its own name, which its modules may import absolutely.
 ALIAS = PACKAGE_DIR.name
@@ -58,6 +60,8 @@ def attributes(name):
 def attribute_of(name, parameter):
     """The attribute a constructor parameter sets: a keyword such as `type` is read as `tool_type`."""
     names = attributes(name)
+    if parameter in RENAMES.get(name, {}):
+        return RENAMES[name][parameter]
     if parameter in names:
         return parameter
     renamed = [attribute for attribute in names if attribute.endswith(f"_{parameter}")]
