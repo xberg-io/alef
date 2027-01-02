@@ -58,7 +58,7 @@ pub(super) fn render_streaming_field_assertion(
         }
         let numeric_expr = expr.clone();
         let is_stream_scoped = crate::e2e::codegen::streaming_assertions::is_stream_scoped_field(f);
-        let count = if crate::e2e::codegen::streaming_assertions::is_event_count_field(f) {
+        let count = if crate::e2e::codegen::streaming_assertions::is_count_field(f) {
             expr.clone()
         } else {
             format!("len({expr})")

@@ -108,8 +108,11 @@ pub fn is_streaming_call_field(field: &str) -> bool {
 
 /// Whether the accessor for `field` is already a count, unlike the other stream fields, which are
 /// lists: a count assertion compares it as it is.
-pub fn is_event_count_field(field: &str) -> bool {
-    field == "stream.event_count_min"
+pub fn is_count_field(field: &str) -> bool {
+    matches!(
+        field,
+        "stream.event_count_min" | "chunks.length" | "stream.items.length"
+    )
 }
 
 /// Returns `true` when `field` is a streaming-virtual field name, including

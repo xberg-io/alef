@@ -54,7 +54,7 @@ pub(super) fn try_render_streaming_virtual_field_assertion(
         // `String`-typed chain is an unannotatable `AsRef<T>` call (E0282), not a no-op. ~keep
         let option_wrapper_survives = field_resolver.is_optional(f)
             && StreamingFieldResolver::accessor_is_collected_var_passthrough(f, "rust", "chunks");
-        let count = if crate::e2e::codegen::streaming_assertions::is_event_count_field(f) {
+        let count = if crate::e2e::codegen::streaming_assertions::is_count_field(f) {
             expr.clone()
         } else if option_wrapper_survives {
             format!("{expr}.as_ref().map_or(0, |v| v.len())")

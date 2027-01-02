@@ -636,28 +636,23 @@ fn non_streaming_skip_comment_carries_the_marker_the_strict_mode_matches_on() {
     );
 }
 
-/// The event count is already a number, so a count assertion must not count it again.
+/// A stream count field is already a number, so a count assertion must not count it again.
 #[test]
-fn a_stream_event_count_is_not_counted_twice() {
-    for (assertion_type, expected) in [
-        ("count_min", "    assert len(chunks) >= 2\n"),
-        ("count_equals", "    assert len(chunks) == 2\n"),
-    ] {
-        let assertion = crate::e2e::fixture::Assertion {
-            assertion_type: assertion_type.to_string(),
-            field: Some("stream.event_count_min".to_string()),
-            value: Some(serde_json::json!(2)),
-            ..Default::default()
-        };
-        let mut out = String::new();
-        super::emit_streaming_virtual_assertion(
-            &mut out,
-            &assertion,
-            "stream.event_count_min",
-            "chunks",
-            None,
-            &Default::default(),
-        );
-        assert_eq!(out, expected);
+fn a_stream_count_field_is_not_counted_twice() {
+    for field in ["stream.event_count_min", "chunks.length", "stream.items.length"] {
+        for (assertion_type, expected) in [
+            ("count_min", "    assert len(chunks) >= 2\n"),
+            ("count_equals", "    assert len(chunks) == 2\n"),
+        ] {
+            let assertion = crate::e2e::fixture::Assertion {
+                assertion_type: assertion_type.to_string(),
+                field: Some(field.to_string()),
+                value: Some(serde_json::json!(2)),
+                ..Default::default()
+            };
+            let mut out = String::new();
+            super::emit_streaming_virtual_assertion(&mut out, &assertion, field, "chunks", None, &Default::default());
+            assert_eq!(out, expected);
+        }
     }
 }

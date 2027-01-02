@@ -57,7 +57,6 @@ src/e2e/codegen/csharp/tests.rs 1373
 src/e2e/codegen/elixir/assertions.rs 1487
 src/e2e/codegen/elixir/test_case.rs 1005
 src/e2e/codegen/go/snippet.rs 2052
-src/e2e/codegen/java/assertions.rs 1332
 src/e2e/codegen/kotlin/test_method.rs 1174
 src/e2e/codegen/kotlin/tests.rs 1405
 src/e2e/codegen/python/mod.rs 1277

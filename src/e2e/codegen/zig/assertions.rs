@@ -140,7 +140,7 @@ pub(super) fn render_json_assertion(
             // fixture's value did not survive `as_u64()`, so the assertion disappeared with no
             // line for any funnel to count.
             let value_skip = || streaming_assertion_value_skip_line("    ", "//", f, &assertion.assertion_type);
-            let count = if crate::e2e::codegen::streaming_assertions::is_event_count_field(f) {
+            let count = if crate::e2e::codegen::streaming_assertions::is_count_field(f) {
                 expr.clone()
             } else {
                 format!("{expr}.len")

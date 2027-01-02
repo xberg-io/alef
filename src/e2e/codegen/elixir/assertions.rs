@@ -250,7 +250,7 @@ pub(super) fn render_assertion(
             // disappeared with no line for any funnel to count.
             let value_skip = || streaming_assertion_value_skip_line("      ", "#", f, &assertion.assertion_type);
             // The event count is a number already; the other stream fields are lists.
-            let count = if crate::e2e::codegen::streaming_assertions::is_event_count_field(f) {
+            let count = if crate::e2e::codegen::streaming_assertions::is_count_field(f) {
                 expr.clone()
             } else {
                 format!("length({expr})")

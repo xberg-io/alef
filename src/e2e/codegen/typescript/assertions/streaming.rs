@@ -30,7 +30,7 @@ pub(super) fn render(
         return true;
     }
 
-    let count = if crate::e2e::codegen::streaming_assertions::is_event_count_field(field) {
+    let count = if crate::e2e::codegen::streaming_assertions::is_count_field(field) {
         expression.clone()
     } else {
         format!("{expression}.length")

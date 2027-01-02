@@ -43,7 +43,7 @@ pub(crate) use usage_path::{UsageAccessContext, UsagePathOverrides};
 mod snippets;
 
 pub use model::{
-    STREAMING_VIRTUAL_FIELDS, StreamingFieldResolver, is_event_count_field, is_stream_counter_assertion,
+    STREAMING_VIRTUAL_FIELDS, StreamingFieldResolver, is_count_field, is_stream_counter_assertion,
     is_stream_scoped_field, is_streaming_call_field, is_streaming_virtual_field, resolve_is_streaming,
 };
 pub use snippets::RUST_STREAM_CRATE_PATH;
