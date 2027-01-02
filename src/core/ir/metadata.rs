@@ -484,6 +484,10 @@ pub struct SerdeDeserializationPolicy {
     /// whose zero is not the value an omitted key gives.
     #[serde(default, skip_serializing_if = "std::collections::BTreeSet::is_empty")]
     pub nonzero_newtype_fields: std::collections::BTreeSet<String>,
+    /// `#[serde(default = "path")]` fields of a struct that derives `Default`, which gives them their
+    /// type's default instead of what the function returns.
+    #[serde(default, skip_serializing_if = "std::collections::BTreeSet::is_empty")]
+    pub derived_default_path_fields: std::collections::BTreeSet<String>,
 }
 
 impl SerdeDeserializationPolicy {
@@ -500,6 +504,7 @@ impl SerdeDeserializationPolicy {
             && self.wrapped_value_fields.is_empty()
             && self.path_default_values.is_empty()
             && self.nonzero_newtype_fields.is_empty()
+            && self.derived_default_path_fields.is_empty()
     }
 }
 
@@ -564,6 +569,7 @@ mod deserialization_policy_tests {
                 wrapped_value_fields: std::collections::BTreeSet::from(["rows".to_string()]),
                 path_default_values: [("f".to_string(), super::DefaultValue::Empty)].into(),
                 nonzero_newtype_fields: ["f".to_string()].into(),
+                derived_default_path_fields: ["f".to_string()].into(),
             },
             ..Default::default()
         };

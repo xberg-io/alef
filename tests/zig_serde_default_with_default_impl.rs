@@ -389,3 +389,194 @@ test "newtype serde defaults" {
 "#,
     );
 }
+
+/// xberg's `ImageExtractionConfig.svg`: a bare serde default on a struct is that struct's `Default`.
+#[test]
+fn should_default_a_struct_field_whose_zig_defaults_equal_its_rust_default() {
+    run_zig(
+        r#"
+#[derive(serde::Serialize, serde::Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct SvgOptions {
+    pub sanitize: bool,
+    pub render_dpi: f32,
+}
+
+impl Default for SvgOptions {
+    fn default() -> Self {
+        Self { sanitize: true, render_dpi: 96.0 }
+    }
+}
+
+#[derive(Default, serde::Serialize, serde::Deserialize)]
+#[serde(default)]
+pub struct Derived {
+    pub svg: SvgOptions,
+    pub label: Option<String>,
+    pub count: u32,
+}
+
+#[derive(serde::Serialize, serde::Deserialize)]
+pub struct ImageExtractionConfig {
+    #[serde(default)]
+    pub svg: SvgOptions,
+    #[serde(default)]
+    pub nested: Derived,
+}
+
+impl Default for ImageExtractionConfig {
+    fn default() -> Self {
+        Self { svg: SvgOptions::default(), nested: Derived::default() }
+    }
+}
+
+#[derive(serde::Serialize, serde::Deserialize)]
+pub struct Plain {
+    #[serde(default)]
+    pub svg: SvgOptions,
+}
+"#,
+        r#"
+const std = @import("std");
+const bindings = @import("bindings.zig");
+test "struct defaults" {
+    const config = try std.json.parseFromSlice(bindings.ImageExtractionConfig, std.testing.allocator, "{}", .{});
+    defer config.deinit();
+    try std.testing.expectEqual(true, config.value.svg.sanitize);
+    try std.testing.expectEqual(@as(f32, 96.0), config.value.svg.render_dpi);
+    try std.testing.expectEqual(true, config.value.nested.svg.sanitize);
+    try std.testing.expect(config.value.nested.label == null);
+    const plain = try std.json.parseFromSlice(bindings.Plain, std.testing.allocator, "{}", .{});
+    defer plain.deinit();
+    try std.testing.expectEqual(true, plain.value.svg.sanitize);
+}
+"#,
+    );
+}
+
+/// `.{}` would give each of these another value than Rust's `Default`, or does not compile.
+#[test]
+fn should_require_a_struct_field_whose_zig_defaults_differ_from_its_rust_default() {
+    run_zig(
+        r#"
+fn default_true() -> bool {
+    true
+}
+
+#[derive(serde::Serialize, serde::Deserialize)]
+pub struct Renamed {
+    #[serde(default)]
+    pub label: String,
+}
+
+impl Default for Renamed {
+    fn default() -> Self {
+        Self { label: "x".to_string() }
+    }
+}
+
+#[derive(Default, serde::Serialize, serde::Deserialize)]
+pub struct Derived {
+    #[serde(default = "default_true")]
+    pub enabled: bool,
+}
+
+#[derive(Default, serde::Serialize, serde::Deserialize)]
+pub struct Required {
+    pub name: String,
+}
+
+#[derive(serde::Serialize, serde::Deserialize)]
+#[serde(default)]
+pub struct Optional {
+    pub limit: Option<u32>,
+}
+
+impl Default for Optional {
+    fn default() -> Self {
+        Self { limit: Some(4) }
+    }
+}
+
+#[derive(Default, serde::Serialize, serde::Deserialize)]
+pub struct Outer {
+    #[serde(default)]
+    pub inner: Required,
+}
+
+#[derive(serde::Serialize, serde::Deserialize)]
+pub struct Tuned {
+    pub flag: bool,
+}
+
+impl Default for Tuned {
+    fn default() -> Self {
+        Self { flag: false }
+    }
+}
+
+#[derive(serde::Serialize, serde::Deserialize)]
+#[serde(default)]
+pub struct Overridden {
+    pub svg: Flags,
+}
+
+#[derive(Default, serde::Serialize, serde::Deserialize)]
+#[serde(default)]
+pub struct Flags {
+    pub flag: bool,
+}
+
+impl Default for Overridden {
+    fn default() -> Self {
+        Self { svg: Flags { flag: true } }
+    }
+}
+
+#[derive(serde::Serialize, serde::Deserialize)]
+pub struct LabelledOwner {
+    #[serde(default)]
+    pub field: Renamed,
+}
+
+#[derive(serde::Serialize, serde::Deserialize)]
+pub struct SwitchedOwner {
+    #[serde(default)]
+    pub field: Derived,
+}
+
+#[derive(serde::Serialize, serde::Deserialize)]
+pub struct NamedOwner {
+    #[serde(default)]
+    pub field: Required,
+}
+
+#[derive(serde::Serialize, serde::Deserialize)]
+pub struct LimitedOwner {
+    #[serde(default)]
+    pub field: Optional,
+}
+
+#[derive(serde::Serialize, serde::Deserialize)]
+pub struct NestedOwner {
+    #[serde(default)]
+    pub field: Outer,
+}
+
+#[derive(serde::Serialize, serde::Deserialize)]
+pub struct ToggledOwner {
+    #[serde(default)]
+    pub field: Tuned,
+}
+"#,
+        r#"
+const std = @import("std");
+const bindings = @import("bindings.zig");
+test "required structs" {
+    inline for (.{ bindings.LabelledOwner, bindings.SwitchedOwner, bindings.NamedOwner, bindings.LimitedOwner, bindings.NestedOwner, bindings.ToggledOwner, bindings.Overridden }) |T| {
+        try std.testing.expectError(error.MissingField, std.json.parseFromSlice(T, std.testing.allocator, "{}", .{}));
+    }
+}
+"#,
+    );
+}

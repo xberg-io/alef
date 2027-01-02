@@ -16,7 +16,8 @@ pub(crate) use const_index::collect_literal_consts;
 pub(crate) use const_index::{install as install_const_index, module_consts};
 use folding::{converted_list, fold_binary, is_collection};
 pub(crate) use function_default::{
-    FreeFunctionIndex, collect_free_functions, fold_constant_default_functions, path_default_values,
+    FreeFunctionIndex, collect_free_functions, fold_constant_default_functions, path_default_fields,
+    path_default_values,
 };
 use struct_literal::struct_expr_defaults;
 

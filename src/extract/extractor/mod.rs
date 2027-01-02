@@ -316,6 +316,10 @@ fn extract_items(
                     );
                     // Before a `Default` impl overwrites `typed_default`. ~keep
                     td.serde_deserialization.path_default_values = defaults::path_default_values(&td.fields);
+                    if td.has_default {
+                        td.serde_deserialization.derived_default_path_fields =
+                            defaults::path_default_fields(&td.fields);
+                    }
                     if !serde_defaults.is_empty() {
                         pending_serde_defaults.insert(td.rust_path.clone(), serde_defaults);
                     }

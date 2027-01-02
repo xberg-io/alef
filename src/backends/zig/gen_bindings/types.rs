@@ -5,7 +5,7 @@ use crate::codegen::serde_default::{OmittedDefault, omitted_default};
 use crate::codegen::shared::binding_fields;
 use crate::codegen::type_mapper::TypeMapper;
 use crate::core::config::{Language, ResolvedCrateConfig};
-use crate::core::ir::{DefaultValue, EnumDef, TypeDef, TypeRef};
+use crate::core::ir::{ApiSurface, DefaultValue, EnumDef, TypeDef, TypeRef};
 
 use crate::backends::zig::type_map::ZigMapper;
 
@@ -19,7 +19,7 @@ use super::helpers::emit_cleaned_zig_doc;
 /// silent no-op rather than an error. ~keep
 pub(crate) fn emit_type(
     ty: &TypeDef,
-    enums: &[EnumDef],
+    api: &ApiSurface,
     config: &ResolvedCrateConfig,
     out: &mut String,
 ) -> anyhow::Result<()> {
@@ -33,23 +33,10 @@ pub(crate) fn emit_type(
     for field in binding_fields(&ty.fields) {
         emit_cleaned_zig_doc(out, &field.doc, "    ");
         let ty_str = zig_field_type(&field.ty, field.optional);
-        let field_default = if ty.constructor_extension_value(field).is_some() {
-            let value = super::constructor_defaults::literal(field, enums).ok_or_else(|| {
-                anyhow::anyhow!(
-                    "Zig cannot render constructor default for {}.{} ({:?})",
-                    ty.name,
-                    field.name,
-                    field.ty
-                )
-            })?;
-            format!(" = {value}")
-        } else {
-            let default = zig_field_default(ty, field, enums);
-            if default.is_empty() {
-                zig_null_default(&ty_str)
-            } else {
-                default
-            }
+        let field_default = match zig_default(ty, field, api, &mut Vec::new()) {
+            Ok(Some(value)) => format!(" = {value}"),
+            Ok(None) => String::new(),
+            Err(reason) => anyhow::bail!(reason),
         };
         out.push_str(&crate::backends::zig::template_env::render(
             "type_field.jinja",
@@ -62,6 +49,30 @@ pub(crate) fn emit_type(
     }
     out.push_str("};\n");
     Ok(())
+}
+
+/// The default Zig declares for a struct member, if any.
+pub(super) fn zig_default(
+    owner: &TypeDef,
+    field: &crate::core::ir::FieldDef,
+    api: &ApiSurface,
+    seen: &mut Vec<String>,
+) -> Result<Option<String>, String> {
+    if owner.constructor_extension_value(field).is_some() {
+        return super::constructor_defaults::literal(field, &api.enums)
+            .map(Some)
+            .ok_or_else(|| {
+                format!(
+                    "Zig cannot render constructor default for {}.{} ({:?})",
+                    owner.name, field.name, field.ty
+                )
+            });
+    }
+    let optional = zig_field_type(&field.ty, field.optional).starts_with('?');
+    Ok(zig_enum_field_default(field, &api.enums)
+        .or_else(|| zig_serde_default(owner, field, api, seen))
+        .or_else(|| zig_empty_map_default(owner, field))
+        .or_else(|| optional.then(|| "null".to_string())))
 }
 
 pub(super) fn zig_enum_default(enum_def: &EnumDef, variant_ref: &str) -> Option<String> {
@@ -102,13 +113,6 @@ fn zig_variant_field_default(field: &crate::core::ir::FieldDef, field_type: &str
     }
 }
 
-fn zig_field_default(owner: &TypeDef, field: &crate::core::ir::FieldDef, enums: &[EnumDef]) -> String {
-    zig_enum_field_default(field, enums)
-        .or_else(|| zig_serde_default(owner, field, enums))
-        .or_else(|| zig_empty_map_default(owner, field))
-        .map_or_else(String::new, |value| format!(" = {value}"))
-}
-
 fn zig_enum_field_default(field: &crate::core::ir::FieldDef, enums: &[EnumDef]) -> Option<String> {
     if !field.has_bare_serde_enum_default() {
         return None;
@@ -127,7 +131,12 @@ fn zig_enum_field_default(field: &crate::core::ir::FieldDef, enums: &[EnumDef]) 
 ///
 /// An optional member keeps its `null`: serde omits `None` keys, so any other default would be read
 /// back from a payload that means `None`. ~keep
-fn zig_serde_default(owner: &TypeDef, field: &crate::core::ir::FieldDef, enums: &[EnumDef]) -> Option<String> {
+fn zig_serde_default(
+    owner: &TypeDef,
+    field: &crate::core::ir::FieldDef,
+    api: &ApiSurface,
+    seen: &mut Vec<String>,
+) -> Option<String> {
     if field.optional {
         return None;
     }
@@ -143,7 +152,7 @@ fn zig_serde_default(owner: &TypeDef, field: &crate::core::ir::FieldDef, enums: 
     if *value == DefaultValue::Empty && owner.serde_deserialization.nonzero_newtype_fields.contains(&field.name) {
         return None;
     }
-    super::constructor_defaults::render(&field.ty, value, enums)
+    super::struct_defaults::literal(field, value, api, seen)
 }
 
 /// [`omitted_default`] for a struct that implements `Default`.
@@ -321,7 +330,11 @@ mod tests {
             ..Default::default()
         }];
         let mut out = String::new();
-        emit_type(&typ, &enums, &ResolvedCrateConfig::default(), &mut out).unwrap();
+        let api = ApiSurface {
+            enums: enums.to_vec(),
+            ..Default::default()
+        };
+        emit_type(&typ, &api, &ResolvedCrateConfig::default(), &mut out).unwrap();
 
         assert!(out.contains("llm: LlmConfig,"), "{out}");
         assert!(!out.contains("llm: LlmConfig ="), "{out}");
@@ -342,7 +355,7 @@ mod tests {
             ..Default::default()
         };
         let mut out = String::new();
-        emit_type(&typ, &[], &ResolvedCrateConfig::default(), &mut out).unwrap();
+        emit_type(&typ, &ApiSurface::default(), &ResolvedCrateConfig::default(), &mut out).unwrap();
 
         let control = TypeDef {
             name: "OcrPipelineConfig".to_string(),
@@ -354,7 +367,13 @@ mod tests {
             ..Default::default()
         };
         let mut control_out = String::new();
-        emit_type(&control, &[], &ResolvedCrateConfig::default(), &mut control_out).unwrap();
+        emit_type(
+            &control,
+            &ApiSurface::default(),
+            &ResolvedCrateConfig::default(),
+            &mut control_out,
+        )
+        .unwrap();
 
         assert_eq!(out, control_out);
         assert!(out.contains("quality_thresholds: OcrQualityThresholds,"), "{out}");
