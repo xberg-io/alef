@@ -835,20 +835,39 @@ fn push_arg_value(name: &str, value: String, as_keyword: bool, parts: &mut Vec<S
 /// strings reached the decoder as binaries and failed with `expected Option<Vec<Feature>>` --
 /// every fixture setting `ProcessConfig.features` failed that way. The scalar branch already
 /// emitted an atom; the list form fell through to `render_elixir_value`. ~keep
-pub(super) fn render_enum_typed_value(value: &serde_json::Value, mock_base_var: Option<&str>) -> String {
+pub(super) fn render_enum_typed_value(
+    value: &serde_json::Value,
+    enum_def: Option<&crate::core::ir::EnumDef>,
+    mock_base_var: Option<&str>,
+) -> String {
     match value {
-        serde_json::Value::String(s) => format!(":{}", s.to_snake_case()),
+        serde_json::Value::String(s) => wire_name_atom(s, enum_def),
         serde_json::Value::Array(items) => {
             let rendered: Vec<String> = items
                 .iter()
                 .map(|item| match item.as_str() {
-                    Some(s) => format!(":{}", s.to_snake_case()),
+                    Some(s) => wire_name_atom(s, enum_def),
                     None => render_elixir_value(item, mock_base_var),
                 })
                 .collect();
             format!("[{}]", rendered.join(", "))
         }
         other => render_elixir_value(other, mock_base_var),
+    }
+}
+
+/// The atom of the variant serde spells `wire`, or `wire` in snake case when no variant is known.
+fn wire_name_atom(wire: &str, enum_def: Option<&crate::core::ir::EnumDef>) -> String {
+    let variant = enum_def.and_then(|enum_def| {
+        enum_def.variants.iter().find(|variant| {
+            let rename_all = enum_def.serde_rename_all.as_deref();
+            crate::codegen::naming::wire_variant_value(&variant.name, variant.serde_rename.as_deref(), rename_all)
+                == wire
+        })
+    });
+    match variant {
+        Some(variant) => format!(":{}", crate::codegen::naming::rustler_variant_atom(&variant.name)),
+        None => format!(":{}", wire.to_snake_case()),
     }
 }
 

@@ -10,7 +10,7 @@ use crate::e2e::escape::escape_elixir;
 use heck::{ToLowerCamelCase, ToSnakeCase};
 use std::collections::HashMap;
 
-use super::{match_unit_enum_atom, render_elixir_value, render_enum_typed_value};
+use super::{match_unit_enum_atom, render_elixir_value, render_enum_typed_value, wire_name_atom};
 
 pub(super) struct OptionsDefaultTarget<'a> {
     pub(super) opts_type: &'a str,
@@ -123,12 +123,13 @@ pub(super) fn render_struct_field_value(
         return render_docs_file(file);
     }
     if let Some(enum_name) = enum_fields.get(key) {
-        if let Some(enum_def) = render.enums.iter().find(|enum_def| &enum_def.name == enum_name)
+        let enum_def = render.enums.iter().find(|enum_def| &enum_def.name == enum_name);
+        if let Some(enum_def) = enum_def
             && let Some(rendered) = render_ir_enum_field_value(enum_def, value, *render, pointer)
         {
             return rendered;
         }
-        return render_enum_typed_value(value, render.mock_base_var);
+        return render_enum_typed_value(value, enum_def, render.mock_base_var);
     }
     if let Some(type_name) = type_name
         && let Some(field) = ir_field_for_key(type_name, key, render.type_defs)
@@ -264,7 +265,7 @@ fn render_ir_enum_field_value(
 fn render_unit_enum_value(value: &serde_json::Value, enum_def: &EnumDef, mock_base_var: Option<&str>) -> String {
     match value {
         serde_json::Value::String(text) => {
-            match_unit_enum_atom(value, enum_def).unwrap_or_else(|| format!(":{}", text.to_snake_case()))
+            match_unit_enum_atom(value, enum_def).unwrap_or_else(|| wire_name_atom(text, Some(enum_def)))
         }
         serde_json::Value::Array(items) => {
             let rendered: Vec<String> = items
