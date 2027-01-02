@@ -118,7 +118,7 @@ fn check_generated_trait_bridge(
             .args(go)
             .current_dir(package_dir)
             .env("GOWORK", "off")
-            .env("CGO_LDFLAGS", format!("-L{}", library_dir.display()))
+            .env("CGO_LDFLAGS", format!("-L{0} -Wl,-rpath,{0}", library_dir.display()))
             .env("LD_LIBRARY_PATH", &library_dir)
             .env("DYLD_LIBRARY_PATH", &library_dir),
     );

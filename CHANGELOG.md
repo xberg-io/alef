@@ -49,6 +49,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `from_json` rejects for a struct field (#1611).
 - PHP: the `from_json` key renaming of a tagged enum with one variant to rename no longer trips
   `clippy::single_match` (#1602).
+- On Windows, publish validation names a leftover Intel macOS entry in a nested Ruby or C# manifest with `/`
+  separators, not a mix of `/` and `\`.
 - PHP: a `Duration` map with `u64` or `usize` keys, or an `AHashMap` of `Cow<str>` keys, no longer breaks the binding
   build. Keys outside the Rust range are rejected (#1600).
 - PHP: maps with integer keys, and maps with `u64` or `usize` values, no longer break the binding build. PHP
