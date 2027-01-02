@@ -711,6 +711,39 @@ fn test_render_method_signature_swift_instance_with_throws() {
     assert_eq!(sig, "public func applyUpdate(update: ParseOptionsUpdate) throws");
 }
 
+#[test]
+fn a_swift_call_whose_argument_the_bridge_rejects_is_documented_as_throwing() {
+    for ty in [TypeRef::Json, TypeRef::Char] {
+        let params = vec![make_param("value", ty, false)];
+        let method = make_method("apply", params.clone(), TypeRef::Unit, false, false, None);
+        let sig = render_method_signature(&method, "ParseOptions", Language::Swift, TEST_PREFIX);
+        assert!(sig.ends_with(") throws"), "{sig}");
+        let example =
+            crate::docs::examples::render_method_example(&method, "ParseOptions", Language::Swift, TEST_PREFIX);
+        assert!(example.contains("try "), "{example}");
+
+        let func = make_function("apply", params, TypeRef::Unit, false, None);
+        let sig = render_swift_fn_sig(&func, TEST_PREFIX, &Default::default());
+        assert!(sig.ends_with(") throws"), "{sig}");
+        let example = crate::docs::examples::render_function_example(&func, Language::Swift, TEST_PREFIX, "demo");
+        assert!(example.contains("try "), "{example}");
+    }
+    let api = crate::core::ir::ApiSurface {
+        enums: vec![crate::core::ir::EnumDef {
+            name: "Mode".to_string(),
+            ..Default::default()
+        }],
+        ..Default::default()
+    };
+    let params = vec![make_param("mode", TypeRef::Named("Mode".to_string()), false)];
+    let func = make_function("apply", params, TypeRef::Unit, false, None);
+    let sig = render_swift_fn_sig(&func, TEST_PREFIX, &api);
+    assert!(sig.ends_with(") throws"), "{sig}");
+    let example =
+        crate::docs::examples::render_function_example_with_api(&func, Language::Swift, TEST_PREFIX, "demo", &api, "");
+    assert!(example.contains("try "), "{example}");
+}
+
 /// ~keep Same unconditional `Future<T>` wrap as `render_dart_fn_sig` -- see that test's note.
 /// flutter_rust_bridge dispatches instance methods across the FFI boundary the same way it
 /// dispatches free functions, so this is not gated on `method.is_async` either.

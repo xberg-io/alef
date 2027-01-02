@@ -1,0 +1,5 @@
+/// Raised when a Rust serde unit-enum raw value has no Swift case.
+public enum {{ name }}: Error {
+    case validation(message: String, source: String)
+}
+

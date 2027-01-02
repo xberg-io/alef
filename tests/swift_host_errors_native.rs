@@ -32,6 +32,19 @@ pub fn retune(shape: &mut Shape) {
 }
 
 #[derive(Default)]
+pub struct Options {
+    pub weights: std::collections::HashMap<String, u32>,
+    pub initial: char,
+}
+
+#[derive(Default, serde::Serialize, serde::Deserialize)]
+pub struct Marks {
+    pub initial: char,
+    pub last: Option<char>,
+    pub all: Vec<char>,
+}
+
+#[derive(Default)]
 pub struct Runner {
     offset: u32,
 }
@@ -40,6 +53,10 @@ impl Runner {
     pub fn go(&self, shape: Shape) -> u32 {
         let _ = shape;
         self.offset
+    }
+
+    pub fn note(&self, value: serde_json::Value) -> u32 {
+        u32::from(value.is_null())
     }
 }
 "#;
@@ -75,6 +92,40 @@ mod probe {
     }
 
     #[test]
+    fn a_constructor_rejects_text_it_cannot_parse() {
+        let weights = || r#"{"a":1}"#.to_string();
+        let initial = || "a".to_string();
+        let message = rejection(super::Options::new("nope".to_string(), initial()));
+        assert!(message.contains("valid JSON for weights"), "{message}");
+        let message = rejection(super::Options::new(weights(), "ab".to_string()));
+        assert!(message.contains("one character for initial"), "{message}");
+        assert!(super::Options::new(weights(), initial()).is_ok());
+    }
+
+    #[test]
+    fn a_serde_constructor_rejects_text_that_is_not_one_character() {
+        let one = || "a".to_string();
+        for (result, field) in [
+            (super::Marks::new("ab".to_string(), None, Vec::new()), "initial"),
+            (super::Marks::new(String::new(), None, Vec::new()), "initial"),
+            (super::Marks::new(one(), Some("ab".to_string()), Vec::new()), "last"),
+            (super::Marks::new(one(), None, vec!["ab".to_string()]), "all"),
+        ] {
+            let message = rejection(result);
+            assert!(message.contains(&format!("one character for {field}")), "{message}");
+        }
+        assert!(super::Marks::new(one(), Some(one()), vec![one()]).is_ok());
+    }
+
+    #[test]
+    fn a_method_rejects_a_value_argument_that_is_not_json() {
+        let runner = super::Runner(sample_core::Runner::default());
+        let message = rejection(super::runner_note(&runner, "{".to_string()));
+        assert!(message.contains("invalid JSON for value"), "{message}");
+        assert_eq!(super::runner_note(&runner, "null".to_string()).ok(), Some(1));
+    }
+
+    #[test]
     fn a_mutably_borrowed_data_enum_comes_back_updated() {
         let circle = r#"{"kind":"circle","radius":1}"#.to_string();
         let Ok(updated) = super::retune(circle) else {
@@ -87,7 +138,7 @@ mod probe {
 
 #[test]
 #[ignore = "requires Cargo swift-bridge dependencies"]
-fn should_return_an_error_for_a_gated_variant_and_write_back_a_data_enum() {
+fn should_return_an_error_for_rejected_input_and_write_back_a_data_enum() {
     let root = tempfile::tempdir().expect("tempdir");
     let core = format!("{GATED_CORE}{SHAPES}");
     let manifest = binding_compile::generate(root.path(), Language::Swift, &SwiftBackend, &core);
@@ -113,5 +164,5 @@ fn should_return_an_error_for_a_gated_variant_and_write_back_a_data_enum() {
         "{stdout}\n{}",
         String::from_utf8_lossy(&output.stderr)
     );
-    assert!(stdout.contains("2 passed"), "{stdout}");
+    assert!(stdout.contains("5 passed"), "{stdout}");
 }

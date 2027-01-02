@@ -31,10 +31,11 @@ fn main() {
         r#"{"k":"v"}"#.to_string(),
         r#"["t"]"#.to_string(),
         "7".to_string(),
-    );
+    )
+    .built();
     assert_eq!(full.0.labels["k"], "v");
     assert_eq!(full.0.tags, Some(vec!["t".to_string()]));
-    let none = Config::__CANONICAL__("c".to_string(), 4, "{}".to_string(), "null".to_string(), "null".to_string());
+    let none = Config::__CANONICAL__("c".to_string(), 4, "{}".to_string(), "null".to_string(), "null".to_string()).built();
     assert_eq!(none.0.tags, None);
     assert_eq!(full.0.limit, Some(Some(7)));
 }
@@ -85,8 +86,18 @@ pub(super) fn wrappers(api: &ApiSurface, excluded: &HashSet<String>) -> String {
     )
 }
 
+/// Canonical and recorded initializers. One that can reject its input is a static function that
+/// Swift calls `new`, instead of a `#[swift_bridge(init)]`.
 pub(super) fn initializer_count(externs: &str) -> usize {
-    externs.matches("#[swift_bridge(init)]").count()
+    externs
+        .lines()
+        .map(str::trim)
+        .filter(|line| {
+            *line == "#[swift_bridge(init)]"
+                || line.starts_with("#[swift_bridge(associated_to = ")
+                    && (!line.contains("swift_name") || line.contains(r#"swift_name = "new""#))
+        })
+        .count()
 }
 
 #[test]
@@ -97,16 +108,43 @@ fn a_map_field_keeps_recorded_and_canonical_initializers() {
 
     let externs = externs(&api.types[0], &excluded);
     assert_eq!(initializer_count(&externs), 2, "{externs}");
+    // The canonical signature rejects its JSON text. Swift calls it `new`, not by its symbol.
+    assert!(
+        externs.contains(r#"#[swift_bridge(associated_to = Config, swift_name = "new")]"#),
+        "{externs}"
+    );
 
     let canonical = crate::backends::swift::naming::constructor_history_symbol(1);
     let consumer = CONSUMER.replace("__CANONICAL__", &canonical);
     compile_and_run(directory.path(), &[SOURCE, &wrappers(&api, &excluded), &consumer]);
 }
 
+/// The bridge items a rejecting constructor names, and `built()`, which reads the wrapper out of
+/// either constructor signature.
+pub(super) fn bridge_stubs(wrappers: &str) -> String {
+    let mut stubs = String::from(
+        "#[derive(Debug)]\npub struct AlefBridgeError(String);\n\
+         impl From<String> for AlefBridgeError {\n    fn from(message: String) -> Self {\n        Self(message)\n    }\n}\n\
+         trait Built<T> {\n    fn built(self) -> T;\n}\n",
+    );
+    stubs.push_str(super::bridge_error::CATCH_PANIC_DEFINITION);
+    for line in wrappers.lines() {
+        if let Some((name, _)) = line.strip_prefix("pub struct ").and_then(|rest| rest.split_once('(')) {
+            stubs.push_str(&format!(
+                "impl Built<{name}> for {name} {{\n    fn built(self) -> {name} {{\n        self\n    }}\n}}\n\
+                 impl Built<{name}> for Result<{name}, AlefBridgeError> {{\n    fn built(self) -> {name} {{\n        \
+                 self.unwrap_or_else(|error| panic!(\"{{}}\", error.0))\n    }}\n}}\n"
+            ));
+        }
+    }
+    stubs
+}
+
 /// Compiles `core` as the `sample_core` module beside the emitted wrappers and runs `main`.
 pub(super) fn compile_and_run(directory: &Path, parts: &[&str; 3]) {
     let [core, wrappers, main] = parts;
-    let source = ["mod sample_core {", core, "}", wrappers, main].join("\n");
+    let stubs = bridge_stubs(wrappers);
+    let source = ["mod sample_core {", core, "}", &stubs, wrappers, main].join("\n");
     let source_path = directory.join("probe.rs");
     let binary = directory.join(if cfg!(windows) { "probe.exe" } else { "probe" });
     std::fs::write(&source_path, source).unwrap();
@@ -179,7 +217,12 @@ fn a_recorded_zero_argument_initializer_is_declared_beside_its_wrapper() {
     assert!(externs.contains("fn new() -> Config;"), "{externs}");
     assert!(wrappers.contains("pub fn new() -> Config"), "{wrappers}");
     assert_eq!(initializer_count(&externs), 3, "{externs}");
-    assert_eq!(wrappers.matches("-> Config {").count(), 3, "{wrappers}");
+    assert_eq!(wrappers.matches("-> Config {").count(), 2, "{wrappers}");
+    assert_eq!(
+        wrappers.matches("-> Result<Config, AlefBridgeError> {").count(),
+        1,
+        "{wrappers}"
+    );
 }
 
 #[test]
@@ -253,7 +296,7 @@ pub struct Table {
 "#;
     const CALL: &str = r##"
 fn main() {
-    let table = Table::new("[[1,2]]".to_string(), "3".to_string());
+    let table = Table::new("[[1,2]]".to_string(), "3".to_string()).built();
     assert_eq!(table.0.rows[0][1].0, 2);
     assert_eq!(table.0.parent.flatten().map(|index| index.0), Some(3));
 }

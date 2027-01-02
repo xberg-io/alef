@@ -61,6 +61,7 @@ pub(super) fn render_swift_callback(
         lang,
         ffi_prefix,
         Some(&example),
+        api,
     ));
 
     if !callback.params.is_empty() {

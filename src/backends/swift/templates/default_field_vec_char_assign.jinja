@@ -1,0 +1,3 @@
+        __target.{{ name }} = ::serde_json::to_value({{ param }})
+            .and_then(::serde_json::from_value)
+            .expect("one character for {{ name }}");

@@ -8,7 +8,9 @@
 //! Enum wrappers live in `enums.rs`.
 
 use crate::backends::swift::gen_rust_crate::bridge_error::result_type;
-use crate::backends::swift::gen_rust_crate::json_params::{bind_decoded, is_json_container, json_argument};
+use crate::backends::swift::gen_rust_crate::json_params::{
+    bind_decoded, is_json_container, json_argument, string_argument,
+};
 use crate::backends::swift::gen_rust_crate::type_bridge::{
     apply_return_newtype, bridge_result_ok_type_with_handles, enum_from_string_fn_name,
     forces_fallible_argument_bridge, method_bridge_param_type, needs_json_bridge, needs_json_bridge_with_handles,
@@ -169,10 +171,8 @@ return format!("{bound}.{}()", p.optional_borrow());
                     }
                     return converted;
                 }
-                if matches!(&p.ty, TypeRef::Json) {
-                    return format!(
-                        "serde_json::from_str::<serde_json::Value>(&{name}).unwrap_or(serde_json::Value::Null)"
-                    );
+                if let Some(argument) = string_argument(p, &name, &redact, &mut pre_call_bindings) {
+                    return argument;
                 }
                 if let TypeRef::Vec(vec_inner) = &p.ty
                     && let TypeRef::Named(n) = vec_inner.as_ref()
@@ -608,6 +608,9 @@ pub(crate) fn emit_first_class_dto_method_wrappers(
                 // A first-class DTO method takes every list and map as JSON text. ~keep
                 if is_json_container(&p.ty) {
                     return json_argument(p, &name, &redact, false, &mut pre_call_bindings);
+                }
+                if let Some(argument) = string_argument(p, &name, &redact, &mut pre_call_bindings) {
+                    return argument;
                 }
                 match &p.ty {
                     TypeRef::Path if p.optional && p.is_ref => {

@@ -309,4 +309,8 @@ pub(super) static TEMPLATES: &[(&str, &str)] = &[
         "default_field_vec_serde_round_trip.jinja",
         include_str!("../templates/default_field_vec_serde_round_trip.jinja"),
     ),
+    (
+        "default_field_vec_char_assign.jinja",
+        include_str!("../templates/default_field_vec_char_assign.jinja"),
+    ),
 ];

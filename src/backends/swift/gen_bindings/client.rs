@@ -7,7 +7,8 @@ use heck::ToLowerCamelCase;
 use super::forwarders::{EnumParamTypes, ForwarderParamTypes, data_enum_from_bridge, enum_container_suffix};
 use super::streaming::render_streaming_chunk_decode;
 use crate::backends::swift::gen_rust_crate::type_bridge::{
-    forces_fallible_argument_bridge, needs_json_bridge_with_handles, result_ok_needs_json_bridge_with_handles,
+    forces_fallible_argument_bridge, needs_json_bridge, needs_json_bridge_with_handles,
+    result_ok_needs_json_bridge_with_handles,
 };
 
 pub(super) fn emit_doc_comment(doc: &str, indent: &str, out: &mut String) {
@@ -21,6 +22,41 @@ pub(super) fn emit_doc_comment(doc: &str, indent: &str, out: &mut String) {
             lines => doc.lines().collect::<Vec<_>>(),
         },
     ));
+}
+
+fn unwrap_optional(ty: &TypeRef) -> &TypeRef {
+    match ty {
+        TypeRef::Optional(inner) => inner,
+        ty => ty,
+    }
+}
+
+/// The statement that turns a `URL` parameter, or a list of them, into its path text.
+fn path_text(param: &crate::core::ir::ParamDef) -> Option<String> {
+    let name = swift_ident(&param.name.to_lower_camel_case());
+    let optional = param.optional || matches!(param.ty, TypeRef::Optional(_));
+    let chain = if optional { "?" } else { "" };
+    let value = match unwrap_optional(&param.ty) {
+        TypeRef::Path => format!("{name}{chain}.path"),
+        TypeRef::Vec(item) if matches!(item.as_ref(), TypeRef::Path) => format!("{name}{chain}.map(\\.path)"),
+        _ => return None,
+    };
+    Some(format!("let {name} = {value}"))
+}
+
+/// Whether the bridge call behind a Swift function or method can fail: for the Rust error, as a spawned
+/// async task, or for an argument the bridge rejects. ~keep
+pub(crate) fn bridge_call_can_fail(
+    params: &[crate::core::ir::ParamDef],
+    error_type: Option<&String>,
+    is_async: bool,
+    api: &crate::core::ir::ApiSurface,
+) -> bool {
+    error_type.is_some()
+        || is_async
+        || forces_fallible_argument_bridge(params, error_type, |name| {
+            api.enums.iter().any(|item| item.name == name)
+        })
 }
 
 pub(super) fn first_param_is(func_def: &FunctionDef, ty: &TypeRef) -> bool {
@@ -143,26 +179,57 @@ impl<'a> ClientReturnTypes<'a> {
         self
     }
 
-    /// The setup line and argument of a parameter that crosses the bridge as text: an enum, or a
-    /// map or nested list. `None` for any other parameter.
-    fn text_argument(&self, param: &crate::core::ir::ParamDef, swift_name: &str) -> Option<(Option<String>, String)> {
-        let (enums, _) = self.bridge?;
-        let ty = match &param.ty {
-            TypeRef::Optional(inner) => inner.as_ref(),
-            ty => ty,
+    /// Whether `param` needs a conversion before the bridge takes it: an enum, map or nested list
+    /// crosses as text, and a string list as a `RustVec`.
+    fn needs_conversion(&self, param: &crate::core::ir::ParamDef) -> bool {
+        let Some((enums, _)) = self.bridge else {
+            return false;
         };
         let is_enum = |ty: &TypeRef| matches!(ty, TypeRef::Named(name) if enums.all.contains(name));
-        let crosses_as_text = match ty {
+        match unwrap_optional(&param.ty) {
             TypeRef::Map(_, _) => true,
-            TypeRef::Vec(item) => is_enum(item) || matches!(item.as_ref(), TypeRef::Vec(_) | TypeRef::Map(_, _)),
+            TypeRef::Vec(item) => {
+                is_enum(item)
+                    || matches!(
+                        item.as_ref(),
+                        TypeRef::String
+                            | TypeRef::Char
+                            | TypeRef::Path
+                            | TypeRef::Json
+                            | TypeRef::Vec(_)
+                            | TypeRef::Map(_, _)
+                    )
+            }
+            TypeRef::Char => true,
             ty => is_enum(ty),
-        };
-        if !crosses_as_text {
+        }
+    }
+
+    /// The setup line and argument of a parameter that the bridge takes in another form. `None` for
+    /// any other parameter.
+    ///
+    /// swift-bridge gives all string parameters of a function one generic type, so once one of them
+    /// is a `RustString` the plain strings of the same method have to be too.
+    fn text_argument(
+        &self,
+        method: &MethodDef,
+        param: &crate::core::ir::ParamDef,
+        swift_name: &str,
+    ) -> Option<(Option<String>, String)> {
+        let (enums, _) = self.bridge?;
+        let joins_converted_strings = matches!(
+            unwrap_optional(&param.ty),
+            TypeRef::String | TypeRef::Path | TypeRef::Json
+        ) && method.params.iter().any(|other| self.needs_conversion(other));
+        if !self.needs_conversion(param) && !joins_converted_strings {
             return None;
         }
         let owned = std::collections::HashSet::new();
+        // A method takes an optional map or nested list as a plain `String`, with `null` for none.
+        let mut param = param.clone();
+        param.optional &= !needs_json_bridge(&param.ty);
         let (_, argument) = super::forwarders::prepared_param_signature(
-            param,
+            &param,
             swift_name,
             ForwarderParamTypes {
                 known_dto_names: self.dto_names,
@@ -261,7 +328,8 @@ pub(super) fn emit_client_class(
 
     let mut methods_body = String::new();
     for method in methods {
-        if method.sanitized {
+        // The bridge has no function for a static method. ~keep
+        if method.sanitized || method.is_static {
             continue;
         }
         let method_snake = method.name.to_snake_case();
@@ -284,14 +352,14 @@ pub(super) fn emit_client_class(
             .collect();
         let params_str = params.join(", ");
 
-        let setup_lines: Vec<String> = method
-            .params
-            .iter()
-            .filter_map(|p| {
+        // The bridge takes a path as a string, so the `URL` is replaced before any other conversion. ~keep
+        let path_lines = method.params.iter().filter_map(path_text);
+        let setup_lines: Vec<String> = path_lines
+            .chain(method.params.iter().filter_map(|p| {
                 return_types
-                    .text_argument(p, &swift_ident(&p.name.to_lower_camel_case()))?
+                    .text_argument(method, p, &swift_ident(&p.name.to_lower_camel_case()))?
                     .0
-            })
+            }))
             .collect();
         let fallible = return_types.is_fallible(method);
         let has_dto_param = method
@@ -311,7 +379,7 @@ pub(super) fn emit_client_class(
                             format!("try {swift_name}.intoRust()")
                         }
                     }
-                    _ => match return_types.text_argument(p, &swift_name) {
+                    _ => match return_types.text_argument(method, p, &swift_name) {
                         Some((_, argument)) => argument,
                         None => return_types.argument(method, p, swift_name),
                     },

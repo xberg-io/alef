@@ -440,7 +440,12 @@ pub(crate) fn render_swift_fn_sig(func: &FunctionDef, ffi_prefix: &str, api: &cr
     let effects = crate::backends::swift::gen_bindings::effects_clause(
         &func.params,
         &func.return_type,
-        func.error_type.is_some(),
+        crate::backends::swift::gen_bindings::bridge_call_can_fail(
+            &func.params,
+            func.error_type.as_ref(),
+            func.is_async,
+            api,
+        ),
         func.is_async,
         &crate::backends::swift::gen_bindings::throwing_dto_names(api),
     );

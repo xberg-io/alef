@@ -514,7 +514,12 @@ pub(crate) fn render_method_signature_with_override(
             let throws = crate::backends::swift::gen_bindings::effects_clause(
                 &method.params,
                 &method.return_type,
-                method.error_type.is_some(),
+                crate::backends::swift::gen_bindings::bridge_call_can_fail(
+                    &method.params,
+                    method.error_type.as_ref(),
+                    method.is_async,
+                    api,
+                ),
                 method.is_async,
                 &crate::backends::swift::gen_bindings::throwing_dto_names(api),
             );

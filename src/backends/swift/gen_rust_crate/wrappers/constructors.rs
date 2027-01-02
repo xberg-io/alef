@@ -7,11 +7,14 @@
 //!
 //! Enum wrappers live in `enums.rs`.
 
+use crate::backends::swift::gen_rust_crate::bridge_error::CATCH_PANIC_FN;
 use crate::backends::swift::gen_rust_crate::bridge_error::result_type;
 use crate::backends::swift::gen_rust_crate::default_construction::{
     EnumKinds, emit_default_construction_body, emit_direct_field_inits,
 };
-use crate::backends::swift::gen_rust_crate::extern_block::{constructor_fields, emits_constructor};
+use crate::backends::swift::gen_rust_crate::extern_block::{
+    constructor_fields, constructor_rejects, emits_constructor,
+};
 use crate::backends::swift::gen_rust_crate::type_bridge::{constructor_param_type, field_needs_json_bridge};
 use crate::codegen::generators::type_paths::resolve_type_path;
 use crate::core::ir::{TypeDef, TypeRef};
@@ -129,13 +132,19 @@ fn emit_constructor(
     if !needs_default && ty.has_default {
         out.push_str("    #[allow(clippy::needless_update)]\n");
     }
+    let rejects = constructor_rejects(&fields);
+    let return_type = if rejects {
+        result_type(&ty.name)
+    } else {
+        ty.name.clone()
+    };
     out.push_str(&crate::backends::swift::template_env::render(
         "fn_new_signature.jinja",
         crate::alef_context! {
-            params => params.join(", "), name => &ty.name, constructor_name => constructor_name,
+            params => params.join(", "), return_type => return_type, constructor_name => constructor_name,
         },
     ));
-    out.push_str(&constructor_initialization(
+    let body = constructor_initialization(
         ty,
         source_path,
         type_paths,
@@ -144,7 +153,13 @@ fn emit_constructor(
         exclude_fields,
         configured_features,
         needs_default,
-    ));
+    );
+    if rejects {
+        // Rejected text panics in the body; the helper turns that into the bridge error. ~keep
+        out.push_str(&format!("        {CATCH_PANIC_FN}(|| Ok({{\n{body}        }}))\n"));
+    } else {
+        out.push_str(&body);
+    }
     out.push_str("    }\n");
     out
 }

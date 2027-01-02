@@ -1,5 +1,6 @@
+use super::bridge_error::result_type;
 use super::default_construction::EnumKinds;
-use super::extern_block::{constructor_fields, emits_constructor};
+use super::extern_block::{constructor_fields, constructor_rejects, emits_constructor};
 use super::type_bridge::constructor_param_type;
 use crate::backends::swift::naming::{constructor_history_symbol, swift_rust_shim_ident};
 use crate::core::ir::{FieldDef, TypeDef};
@@ -128,19 +129,32 @@ pub(super) fn emit_externs(
                 format!("{name}: {ty}")
             })
             .collect::<Vec<_>>();
-        if signature.is_initializer {
+        // swift-bridge 0.1.59 emits an initializer that does not compile for a `Result`, so a
+        // constructor that can reject its input is a throwing static function instead. ~keep
+        let rejects = constructor_rejects(&signature.fields);
+        let is_initializer = signature.is_initializer && !rejects;
+        // Swift calls it `new`, as it does without a history, whatever its Rust symbol is. ~keep
+        let swift_name = signature
+            .swift_name
+            .or((rejects && signature.is_initializer).then_some("new"));
+        if is_initializer {
             output.push_str(&crate::backends::swift::template_env::render(
                 "extern_init_attr.jinja",
                 crate::alef_context! {},
             ));
         }
+        let return_type = if rejects {
+            result_type(&owner.name)
+        } else {
+            owner.name.clone()
+        };
         output.push_str(&crate::backends::swift::template_env::render(
             "extern_fn_new.jinja",
             crate::alef_context! {
-                params => parameters.join(", "), return_type => &owner.name,
+                params => parameters.join(", "), return_type => return_type,
                 constructor_name => signature.rust_name,
-                associated_type => if signature.is_initializer { None } else { Some(&owner.name) },
-                swift_name => signature.swift_name,
+                associated_type => if is_initializer { None } else { Some(&owner.name) },
+                swift_name => swift_name,
             },
         ));
     }
