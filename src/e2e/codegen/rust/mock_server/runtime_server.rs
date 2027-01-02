@@ -151,7 +151,7 @@ fn serve_route(route: &MockRoute, origins: &Origins) -> Response {
         .map(|(_, value)| value.as_str());
     let response_body = match declared_encoding {
         None | Some("<<absent>>") => body_bytes.clone(),
-        Some("gzip") => {
+        Some("gzip" | "<<present>>") => {
             let mut encoder = GzEncoder::new(Vec::new(), Compression::default());
             encoder.write_all(&body_bytes).expect("mock-server: gzip encode failed");
             encoder.finish().expect("mock-server: gzip finish failed")
@@ -190,6 +190,11 @@ fn serve_route(route: &MockRoute, origins: &Origins) -> Response {
                 rand_u48(),
             );
             builder = builder.header(name, uuid);
+            continue;
+        }
+        // `<<present>>` asks for an encoding without naming one; the body above is gzip.
+        if value == "<<present>>" && name.eq_ignore_ascii_case("content-encoding") {
+            builder = builder.header(name, "gzip");
             continue;
         }
         builder = builder.header(name, origins.substitute_str(value));

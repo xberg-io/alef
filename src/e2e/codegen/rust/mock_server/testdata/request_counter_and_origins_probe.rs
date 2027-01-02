@@ -83,6 +83,23 @@ mod request_counter_and_origins_probe {
         address
     }
 
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn a_present_content_encoding_is_served_as_gzip() {
+        let mut route = binary_route("hello");
+        route.headers = vec![("content-encoding".to_string(), "<<present>>".to_string())];
+        let routes = std::collections::HashMap::from([("/fixtures/e".to_string(), route)]);
+        let address = spawn_binary_server(routes).await;
+        let response = reqwest::get(format!("http://{address}/fixtures/e"))
+            .await
+            .expect("the server answers");
+        assert_eq!(response.headers()["content-encoding"], "gzip");
+        let bytes = response.bytes().await.expect("body");
+        let mut decoded = String::new();
+        std::io::Read::read_to_string(&mut flate2::read::GzDecoder::new(&bytes[..]), &mut decoded)
+            .expect("a gzip body");
+        assert_eq!(decoded, "hello");
+    }
+
     async fn control_total(client: &reqwest::Client, base: &str, prefix: &str) -> String {
         client
             .get(format!("{base}/__alef/requests/total?prefix={prefix}"))

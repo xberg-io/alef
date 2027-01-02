@@ -84,6 +84,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   and read `Transfer-Encoding` and `Trailer` where Go's client puts them (#1631).
 - Generated HTTP tests assert a `content-encoding` header expected to be `<<absent>>` instead of dropping it; Go also
   asserts `<<present>>` (#1631).
+- The generated mock server serves gzip for a `content-encoding` of `<<present>>` instead of failing the request, and
+  generation refuses `<<uuid>>` there (#1658).
 - The snippet gap check no longer reports a documented `docs.coverage_exceptions` cell as a missing language variant,
   which failed `alef all` with `snippet gap validation failed` (#1653).
 - Swift decoders fill an omitted key with what serde gives it: the `#[serde(default = "path")]` value where alef can

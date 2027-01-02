@@ -17,6 +17,7 @@ use crate::e2e::validate::{Severity, ValidationError};
 /// Without this check, a typo'd or made-up token (`{{mock_alt_orgin}}`, say) is served to the
 /// client under test as literal, unresolved text instead of failing loudly at generation time.
 pub(super) fn check_origin_tokens(fixture: &Fixture, errors: &mut Vec<ValidationError>) {
+    check_servable_encoding(fixture, errors);
     let Some(entries) = fixture.input.get("mock_responses").and_then(|v| v.as_array()) else {
         return;
     };
@@ -55,6 +56,35 @@ pub(super) fn check_origin_tokens(fixture: &Fixture, errors: &mut Vec<Validation
                 });
             }
         }
+    }
+}
+
+/// Report a `content-encoding` of `<<uuid>>`: no encoding has that shape, so the mock server
+/// has nothing to serve for it.
+fn check_servable_encoding(fixture: &Fixture, errors: &mut Vec<ValidationError>) {
+    let single = fixture.as_mock_response().is_some_and(|mock| {
+        mock.headers
+            .iter()
+            .any(|(name, value)| name.eq_ignore_ascii_case("content-encoding") && value == "<<uuid>>")
+    });
+    let routed = fixture
+        .input
+        .get("mock_responses")
+        .and_then(|routes| routes.as_array())
+        .into_iter()
+        .flatten()
+        .filter_map(|route| route.get("headers").and_then(|headers| headers.as_object()))
+        .flatten()
+        .any(|(name, value)| name.eq_ignore_ascii_case("content-encoding") && value == "<<uuid>>");
+    if single || routed {
+        errors.push(ValidationError {
+            file: fixture.source.clone(),
+            message: format!(
+                "fixture '{}' content-encoding <<uuid>> cannot be served: name gzip, br or <<present>>",
+                fixture.id
+            ),
+            severity: Severity::Error,
+        });
     }
 }
 
