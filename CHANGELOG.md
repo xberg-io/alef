@@ -83,6 +83,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - R wrappers give a parameter the default `<Type>$default()` only when the type binds `default`. A type that only
   derives `Default` has no such binding, so the argument is now required instead of failing with
   `attempt to apply non-function` (#1654).
+- Elixir struct encoders with carried state no longer raise `BadMapError` when a field defaults to the core value
+  (#1662).
 - Go e2e HTTP tests assert a header expected to be `<<absent>>`, `<<present>>` or `<<uuid>>` instead of skipping it,
   and read `Transfer-Encoding` and `Trailer` where Go's client puts them (#1631).
 - Generated HTTP tests assert a `content-encoding` header expected to be `<<absent>>` instead of dropping it; Go also

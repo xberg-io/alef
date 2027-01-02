@@ -147,14 +147,15 @@ pub(in crate::backends::rustler::gen_bindings) fn gen_elixir_struct_module(
     out.push_str("    def encode(value, opts) do\n");
     out.push_str("      value\n");
     out.push_str("      |> Map.from_struct()\n");
+    // Before `Enum.reject/2`, which turns the map into a keyword list. ~keep
+    if crate::codegen::skipped_fields::carried_fields_are_json_roundtrippable(typ) {
+        out.push_str("      |> Map.delete(:__alef_carried_state)\n");
+    }
     if !marker_keys.is_empty() {
         let keys = marker_keys.join(", ");
         out.push_str(&format!(
             "      |> Enum.reject(fn {{k, v}} -> k in [{keys}] and v == {ELIXIR_DEFAULT_MARKER_LITERAL} end)\n"
         ));
-    }
-    if crate::codegen::skipped_fields::carried_fields_are_json_roundtrippable(typ) {
-        out.push_str("      |> Map.delete(:__alef_carried_state)\n");
     }
     let byte_keys: Vec<_> = fields
         .iter()
