@@ -99,10 +99,10 @@ fn compile_probe(directory: &std::path::Path, swiftc: &std::path::Path, declarat
 #[test]
 fn generated_optional_duration_initializer_executes_in_swift() {
     let directory = tempfile::tempdir().unwrap();
-    let Ok(swiftc) = which::which_in("swiftc", std::env::var_os("PATH"), directory.path()) else {
-        assert!(std::env::var_os("ALEF_REQUIRE_SWIFT").is_none(), "swiftc required");
+    let Some(swift) = crate::test_support::toolchain::SWIFT.open() else {
         return;
     };
+    let swiftc = swift.with_file_name("swiftc");
     let mut declaration = String::new();
     emit_errors(&[extracted_error()], "SampleCore", &mut declaration, &SwiftMapper);
     let old = declaration.replace(

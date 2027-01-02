@@ -508,7 +508,7 @@ mod tests {
     /// built and run, both ways, against stand-ins for the two JS crates.
     #[test]
     fn held_containers_of_durations_compile_and_round_trip() {
-        use crate::test_support::cargo_artifacts::{add_dependency_search_paths, dependency_rlibs};
+        use crate::test_support::cargo_artifacts::add_serde_externs;
 
         let map = durations_map();
         let lists = TypeRef::Vec(Box::new(map.clone()));
@@ -639,11 +639,9 @@ mod tests {
         std::fs::write(&source, &program).unwrap();
         let mut command = std::process::Command::new("rustc");
         command.arg("--edition=2024").arg(&source).arg("-o").arg(&binary);
-        for name in ["serde", "serde_json"] {
-            let library = dependency_rlibs(name).into_iter().next().expect("compiled dependency");
-            command.arg("--extern").arg(format!("{name}={}", library.display()));
-        }
-        let built = add_dependency_search_paths(&mut command).output().unwrap();
+        command.current_dir(root.path());
+        add_serde_externs(&mut command);
+        let built = command.output().unwrap();
         assert!(
             built.status.success(),
             "{}\n{program}",

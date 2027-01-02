@@ -2,7 +2,7 @@ use super::{base_cfg, plain_field, type_with_fields};
 use crate::codegen::generators::{gen_struct, gen_struct_with_per_field_attrs, gen_struct_with_rename};
 use crate::codegen::type_mapper::IdentityMapper;
 use crate::core::ir::TypeRef;
-use crate::test_support::cargo_artifacts::{add_dependency_search_paths, dependency_rlibs};
+use crate::test_support::cargo_artifacts::add_serde_externs;
 use quote::ToTokens;
 
 #[test]
@@ -139,14 +139,8 @@ fn run_roundtrip(declaration: &str, expected_success: bool) {
         .arg("-o")
         .arg(&binary)
         .current_dir(root.path());
-    for name in ["serde", "serde_json"] {
-        let library = dependency_rlibs(name)
-            .into_iter()
-            .next()
-            .expect("compiled Rust dependency");
-        command.arg("--extern").arg(format!("{name}={}", library.display()));
-    }
-    let result = add_dependency_search_paths(&mut command).output().unwrap();
+    add_serde_externs(&mut command);
+    let result = command.output().unwrap();
     assert!(result.status.success(), "{}", String::from_utf8_lossy(&result.stderr));
     let executed = std::process::Command::new(binary)
         .current_dir(root.path())

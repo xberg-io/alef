@@ -2,7 +2,7 @@ use crate::backends::swift::gen_bindings::SwiftBackend;
 use crate::codegen::generators::type_paths::build_type_path_lookup;
 use crate::core::backend::Backend;
 use crate::core::ir::{ApiSurface, CoreWrapper, FieldDef, TypeDef, TypeRef};
-use crate::test_support::cargo_artifacts::{add_dependency_search_paths, dependency_rlibs};
+use crate::test_support::cargo_artifacts::add_serde_externs;
 use std::collections::HashSet;
 use std::path::Path;
 use std::process::Command;
@@ -149,16 +149,8 @@ pub(super) fn compile_and_run(directory: &Path, parts: &[&str; 3]) {
     let binary = directory.join(if cfg!(windows) { "probe.exe" } else { "probe" });
     std::fs::write(&source_path, source).unwrap();
     let mut command = Command::new("rustc");
-    add_dependency_search_paths(&mut command)
-        .current_dir(directory)
-        .arg("--edition=2024");
-    for name in ["serde", "serde_json"] {
-        let library = dependency_rlibs(name)
-            .into_iter()
-            .next()
-            .expect("compiled Rust dependency");
-        command.arg("--extern").arg(format!("{name}={}", library.display()));
-    }
+    command.current_dir(directory).arg("--edition=2024");
+    add_serde_externs(&mut command);
     let compiled = command.arg(&source_path).arg("-o").arg(&binary).output().unwrap();
     assert!(
         compiled.status.success(),

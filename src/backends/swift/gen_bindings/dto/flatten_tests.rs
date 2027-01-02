@@ -174,10 +174,10 @@ fn a_flattened_json_map_is_a_json_value_dictionary() {
 #[test]
 fn flattened_json_maps_round_trip_unknown_sibling_keys_in_swift() {
     let directory = tempfile::tempdir().expect("swift fixture");
-    let Ok(swiftc) = which::which_in("swiftc", std::env::var_os("PATH"), directory.path()) else {
-        assert!(std::env::var_os("ALEF_REQUIRE_SWIFT").is_none(), "swiftc required");
+    let Some(swift) = crate::test_support::toolchain::SWIFT.open() else {
         return;
     };
+    let swiftc = swift.with_file_name("swiftc");
     let json_value =
         crate::backends::swift::template_env::render("swift_json_value_type.swift.jinja", crate::alef_context! {});
     let structs: String = flattened_map_types().iter().map(public_struct).collect();

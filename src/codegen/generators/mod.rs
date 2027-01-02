@@ -81,7 +81,7 @@ pub fn gen_redacted_enum_debug_impl(enum_def: &crate::core::ir::EnumDef) -> Stri
 
 #[cfg(test)]
 pub(crate) mod sensitive_runtime_test_support {
-    use crate::test_support::cargo_artifacts::{add_dependency_search_paths, dependency_rlibs};
+    use crate::test_support::cargo_artifacts::add_serde_externs;
     use quote::quote;
 
     pub fn assert_struct_debug_and_serde_round_trip(generated: &str, type_name: &str) {
@@ -288,38 +288,20 @@ fn main() {{
         let source_path = directory.path().join("probe.rs");
         let executable = directory.path().join(format!("probe{}", std::env::consts::EXE_SUFFIX));
         std::fs::write(&source_path, source).expect("representation probe source must be written");
-        let serde_candidates = dependency_rlibs("serde");
-        let serde_json_candidates = dependency_rlibs("serde_json");
-        let mut last_error = String::new();
-        let mut compiled = false;
-        'search: for serde in &serde_candidates {
-            for serde_json in &serde_json_candidates {
-                // ~keep Pin the cwd: a concurrent test's CwdGuard can leave the process cwd at a
-                // deleted tempdir, and rustc aborts with "Could not locate working directory".
-                let compile = add_dependency_search_paths(&mut std::process::Command::new("rustc"))
-                    .current_dir(directory.path())
-                    .arg("--edition=2024")
-                    .arg("--extern")
-                    .arg(format!("serde={}", serde.display()))
-                    .arg("--extern")
-                    .arg(format!("serde_json={}", serde_json.display()))
-                    .arg(&source_path)
-                    .arg("-o")
-                    .arg(&executable)
-                    .output()
-                    .expect("representation probe must compile");
-                if compile.status.success() {
-                    compiled = true;
-                    break 'search;
-                }
-                last_error = String::from_utf8_lossy(&compile.stderr).into_owned();
-            }
-        }
+        // ~keep Pin the cwd: a concurrent test's CwdGuard can leave the process cwd at a deleted
+        // tempdir, and rustc aborts with "Could not locate working directory".
+        let compile = add_serde_externs(&mut std::process::Command::new("rustc"))
+            .current_dir(directory.path())
+            .arg("--edition=2024")
+            .arg(&source_path)
+            .arg("-o")
+            .arg(&executable)
+            .output()
+            .expect("representation probe must compile");
         assert!(
-            compiled,
-            "representation probe failed to compile with any of {} serde x {} serde_json rlibs; last error:\n{last_error}",
-            serde_candidates.len(),
-            serde_json_candidates.len()
+            compile.status.success(),
+            "representation probe failed to compile:\n{}",
+            String::from_utf8_lossy(&compile.stderr)
         );
         let output = std::process::Command::new(executable)
             .current_dir(directory.path())

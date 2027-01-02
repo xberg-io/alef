@@ -1,9 +1,9 @@
 //! Native Rust probes of real emitted conversion items; no Node ABI qualification.
 
 use crate::core::ir::ApiSurface;
-use crate::test_support::cargo_artifacts::{add_dependency_search_paths, dependency_rlibs};
+use crate::test_support::cargo_artifacts::add_serde_externs;
 use quote::ToTokens;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::process::{Command, Output};
 
 pub(super) fn extract(source: &str) -> ApiSurface {
@@ -64,14 +64,10 @@ pub(super) fn conversion_source(generated: &str, core_source: &str, driver: &str
     format!("use std::collections::HashMap;\nmod test_lib {{\n{core_source}\n}}\n{declarations}\n{driver}\n")
 }
 
-fn compile(directory: &Path, source: &Path, binary: &Path, serde: &Path, json: &Path) -> Output {
-    add_dependency_search_paths(&mut Command::new("rustc"))
+fn compile(directory: &Path, source: &Path, binary: &Path) -> Output {
+    add_serde_externs(&mut Command::new("rustc"))
         .current_dir(directory)
         .arg("--edition=2024")
-        .arg("--extern")
-        .arg(format!("serde={}", serde.display()))
-        .arg("--extern")
-        .arg(format!("serde_json={}", json.display()))
         .arg(source)
         .arg("-o")
         .arg(binary)
@@ -79,37 +75,14 @@ fn compile(directory: &Path, source: &Path, binary: &Path, serde: &Path, json: &
         .expect("execute committed rustc")
 }
 
-fn compatible_dependencies(directory: &Path) -> (PathBuf, PathBuf) {
-    let source = directory.join("dependency_control.rs");
-    let binary = directory.join(format!("dependency_control{}", std::env::consts::EXE_SUFFIX));
-    std::fs::write(&source, r#"#[derive(serde::Serialize, serde::Deserialize)] struct Control { value: serde_json::Value } fn main() { let value = Control { value: serde_json::json!({"ok": true}) }; assert_eq!(serde_json::to_value(value).unwrap()["value"]["ok"], true); }"#).expect("write positive dependency control");
-    let mut last_error = String::new();
-    for serde in dependency_rlibs("serde") {
-        for json in dependency_rlibs("serde_json") {
-            let compiled = compile(directory, &source, &binary, &serde, &json);
-            if compiled.status.success() {
-                let control = Command::new(&binary)
-                    .current_dir(directory)
-                    .output()
-                    .expect("execute positive dependency control");
-                assert!(control.status.success(), "{}", String::from_utf8_lossy(&control.stderr));
-                return (serde, json);
-            }
-            last_error = String::from_utf8_lossy(&compiled.stderr).into_owned();
-        }
-    }
-    panic!("positive serde dependency control did not compile: {last_error}");
-}
-
 pub(super) fn run(source: &str) -> String {
     let directory = tempfile::tempdir().expect("native generated conversion probe");
-    let (serde, json) = compatible_dependencies(directory.path());
     let path = directory.path().join("generated.rs");
     let binary = directory
         .path()
         .join(format!("generated{}", std::env::consts::EXE_SUFFIX));
     std::fs::write(&path, source).expect("write actual generated conversion source");
-    let result = compile(directory.path(), &path, &binary, &serde, &json);
+    let result = compile(directory.path(), &path, &binary);
     assert!(
         result.status.success(),
         "actual emitted conversions failed to compile:\n{}\nSOURCE:\n{source}",

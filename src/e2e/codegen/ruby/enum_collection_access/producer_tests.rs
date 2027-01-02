@@ -1,6 +1,5 @@
-use crate::test_support::cargo_artifacts::{add_dependency_search_paths, dependency_rlibs};
+use crate::test_support::cargo_artifacts::add_serde_externs;
 use std::collections::{HashMap, HashSet};
-use std::path::{Path, PathBuf};
 
 use quote::ToTokens;
 
@@ -165,11 +164,7 @@ fn run_producer(declaration: &syn::ItemEnum, wire_key: &str, success: bool) -> O
         .arg("-o")
         .arg(&binary)
         .current_dir(directory.path());
-    for name in ["serde", "serde_json"] {
-        let library = library(name, &compiler, directory.path());
-        command.arg("--extern").arg(format!("{name}={}", library.display()));
-    }
-    let compiled = add_dependency_search_paths(&mut command).output().unwrap();
+    let compiled = add_serde_externs(&mut command).output().unwrap();
     assert!(
         compiled.status.success(),
         "{}",
@@ -190,63 +185,4 @@ fn run_producer(declaration: &syn::ItemEnum, wire_key: &str, success: bool) -> O
         return None;
     }
     Some(serde_json::from_slice(&output.stdout).unwrap())
-}
-
-fn library(name: &str, compiler: &Path, directory: &Path) -> PathBuf {
-    select_library(&dependency_rlibs(name), compiler, directory)
-}
-
-fn select_library(candidates: &[PathBuf], compiler: &Path, directory: &Path) -> PathBuf {
-    assert!(!candidates.is_empty(), "no dependency libraries found");
-    let mut failures = Vec::new();
-    for candidate in candidates {
-        let output = dependency_probe(candidate, compiler, directory);
-        if output.status.success() {
-            return candidate.clone();
-        }
-        failures.push(format!(
-            "{}: {}",
-            candidate.display(),
-            String::from_utf8_lossy(&output.stderr)
-        ));
-    }
-    panic!("no compiler-compatible dependency library: {}", failures.join("\n"));
-}
-
-fn dependency_probe(library: &Path, compiler: &Path, directory: &Path) -> std::process::Output {
-    let source = directory.join("dependency_probe.rs");
-    std::fs::write(&source, "extern crate probe_dependency;\n").unwrap();
-    add_dependency_search_paths(&mut std::process::Command::new(compiler))
-        .args([
-            "--edition=2024",
-            "--crate-type=lib",
-            "--crate-name=alef_dependency_probe",
-            "--emit=metadata",
-        ])
-        .arg(source)
-        .arg("--extern")
-        .arg(format!("probe_dependency={}", library.display()))
-        .arg("-o")
-        .arg(directory.join("dependency_probe.rmeta"))
-        .current_dir(directory)
-        .output()
-        .unwrap()
-}
-
-#[test]
-fn dependency_probe_rejects_invalid_candidates_before_selecting_a_library() {
-    let directory = tempfile::tempdir().unwrap();
-    let compiler = which::which_in("rustc", std::env::var_os("PATH"), directory.path()).unwrap();
-    let valid = library("serde_json", &compiler, directory.path());
-    let invalid = directory.path().join("libserde_json-invalid.rlib");
-    std::fs::write(&invalid, "invalid Rust library metadata").unwrap();
-    let rejection = dependency_probe(&invalid, &compiler, directory.path());
-    assert!(
-        !rejection.status.success(),
-        "invalid dependency metadata must fail compilation"
-    );
-    assert!(String::from_utf8_lossy(&rejection.stderr).contains("libserde_json-invalid.rlib"));
-    let candidates = [invalid, valid.clone()];
-    assert_eq!(candidates.len(), 2);
-    assert_eq!(select_library(&candidates, &compiler, directory.path()), valid);
 }

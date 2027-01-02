@@ -705,10 +705,10 @@ mod tests {
     #[test]
     fn nested_default_call_on_other_conformer_does_not_mask_outer_override() {
         let directory = tempfile::tempdir().expect("tempdir");
-        let Ok(swiftc) = which::which_in("swiftc", std::env::var_os("PATH"), directory.path()) else {
-            assert!(std::env::var_os("ALEF_REQUIRE_SWIFT").is_none(), "swiftc required");
+        let Some(swift) = crate::test_support::toolchain::SWIFT.open() else {
             return;
         };
+        let swiftc = swift.with_file_name("swiftc");
         let mut source = function_param_helpers_source().replace("import RustBridge\n", "");
         source.push_str(
             r#"
