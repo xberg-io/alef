@@ -701,6 +701,12 @@ impl Backend for JavaBackend {
             file.content = line_wrap::wrap_long_java_lines(&file.content);
         }
 
+        if config.java.as_ref().is_some_and(|java| java.wrapper_tests) {
+            let test =
+                crate::backends::java::wrapper_tests::generate(api, config, &base_path, &package, &main_class, &files)?;
+            files.push(test);
+        }
+
         Ok(files)
     }
 

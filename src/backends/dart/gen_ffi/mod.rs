@@ -16,6 +16,7 @@ mod native_return_tests;
 mod result_presence;
 mod type_map;
 mod types;
+mod wrapper_tests;
 
 use crate::backends::dart::field_defaults::{FieldDefaults, Surface};
 use crate::codegen::c_consumer;
@@ -79,12 +80,22 @@ pub(crate) fn emit(api: &ApiSurface, config: &ResolvedCrateConfig) -> anyhow::Re
     let ffi_path = PathBuf::from(format!("{dir}/{module_name}_ffi.dart"));
     let wrapper_path = PathBuf::from(format!("{dir}/{module_name}.dart"));
 
-    let wrapper_content = crate::backends::dart::template_env::render(
+    let mut wrapper_content = crate::backends::dart::template_env::render(
         "dart_ffi_wrapper_file.jinja",
         crate::alef_context! {
             module_name => module_name.as_str(),
         },
     );
+    let test = match config.dart.as_ref().filter(|dart| dart.wrapper_tests) {
+        Some(_) => {
+            let test = wrapper_tests::generate(api, config, &module_name, &mut content)?;
+            let export = format!("export '{module_name}_ffi.dart'");
+            let hidden = format!("{export} hide {}", wrapper_tests::ENTRY_POINTS);
+            wrapper_content = wrapper_content.replace(&export, &hidden);
+            Some(test)
+        }
+        None => None,
+    };
 
     // `type_map.rs` / `types.rs` / `functions.rs` hardcode `Pointer<Void>` against the IR's
     // TypeRef kind; no part of `gen_ffi` parses the cbindgen header, so a pointer-vs-`uint64_t`
@@ -98,7 +109,7 @@ pub(crate) fn emit(api: &ApiSurface, config: &ResolvedCrateConfig) -> anyhow::Re
         crate::core::template_versions::abi::HANDLE_ABI_VERSION,
     );
 
-    Ok(vec![
+    let mut files = vec![
         GeneratedFile {
             path: ffi_path,
             content,
@@ -109,7 +120,9 @@ pub(crate) fn emit(api: &ApiSurface, config: &ResolvedCrateConfig) -> anyhow::Re
             content: wrapper_content,
             generated_header: false,
         },
-    ])
+    ];
+    files.extend(test);
+    Ok(files)
 }
 
 /// `freezed` adds the `part` directives, which make the package need `build_runner`.

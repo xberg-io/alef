@@ -47,4 +47,11 @@ pub struct ZigConfig {
     /// Defaults to empty (all languages assumed supported).
     #[serde(default)]
     pub languages: Vec<String>,
+    /// Generate tests for the binding's own Zig wrappers. Defaults to `false`.
+    #[serde(default)]
+    pub wrapper_tests: bool,
+    /// Types the wrapper tests must not check, keyed by type name with the reason as the value.
+    /// Every entry is reported as a skipped test, and an unknown name fails generation.
+    #[serde(default)]
+    pub wrapper_test_skips: std::collections::BTreeMap<String, String>,
 }

@@ -1,0 +1,150 @@
+package @PACKAGE@;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+
+import com.fasterxml.jackson.databind.ObjectMapper;
+import java.lang.foreign.Arena;
+import java.lang.foreign.MemorySegment;
+import java.lang.invoke.MethodHandle;
+import java.lang.reflect.InvocationTargetException;
+import java.lang.reflect.Method;
+import java.lang.reflect.Modifier;
+import java.util.ArrayList;
+import java.util.List;
+import org.junit.jupiter.api.Assumptions;
+import org.junit.jupiter.api.DynamicTest;
+import org.junit.jupiter.api.TestFactory;
+
+/** Tests of the generated wrappers: JSON codecs, native round trips and handle lifecycle. */
+@SuppressWarnings("PMD")
+class AlefWrapperTest {
+    private record Case(String label, Class<?> type, String json) {}
+
+    private record NativeCase(
+            Case value, MethodHandle fromJson, MethodHandle toJson, MethodHandle free, MethodHandle freeString) {}
+
+    private static List<Case> codecCases() {
+        var cases = new ArrayList<Case>();
+@CASES@        return cases;
+    }
+
+    private static List<NativeCase> nativeCases() {
+        var cases = new ArrayList<NativeCase>();
+@NATIVE_CASES@        return cases;
+    }
+
+    private static List<Class<? extends AutoCloseable>> handleClasses() {
+        return List.of(@HANDLES@);
+    }
+
+    /** The mapper the wrappers themselves marshal with. */
+    private static ObjectMapper mapper() throws ReflectiveOperationException {
+        for (var owner : new Class<?>[] {@MAPPER_OWNERS@}) {
+            for (var field : owner.getDeclaredFields()) {
+                if (field.getName().equals("MAPPER")) {
+                    field.setAccessible(true);
+                    return (ObjectMapper) field.get(null);
+                }
+            }
+        }
+        throw new AssertionError("no generated class declares a JSON mapper");
+    }
+
+    @TestFactory
+    List<DynamicTest> codecRoundTrips() {
+        return codecCases().stream()
+                .map(c -> DynamicTest.dynamicTest(c.label(), () -> {
+                    var mapper = mapper();
+                    var decoded = mapper.readValue(c.json(), c.type());
+                    var encoded = mapper.writerFor(c.type()).writeValueAsString(decoded);
+                    assertEquals(mapper.readTree(c.json()), mapper.readTree(encoded), encoded);
+                }))
+                .toList();
+    }
+
+    @TestFactory
+    List<DynamicTest> nativeRoundTrips() {
+        return nativeCases().stream()
+                .map(c -> DynamicTest.dynamicTest(c.value().label(), () -> {
+                    var mapper = mapper();
+                    var type = c.value().type();
+                    var input = mapper.writerFor(type)
+                            .writeValueAsString(mapper.readValue(c.value().json(), type));
+                    var output = nativeRoundTrip(c, input);
+                    var encoded = mapper.writerFor(type).writeValueAsString(mapper.readValue(output, type));
+                    assertEquals(mapper.readTree(c.value().json()), mapper.readTree(encoded), output);
+                }))
+                .toList();
+    }
+
+    private static String nativeRoundTrip(NativeCase c, String input) throws Throwable {
+        try (var arena = Arena.ofConfined()) {
+            Object handle = c.fromJson().invokeWithArguments(arena.allocateFrom(input));
+            assertNotNull(handle);
+            if (isNull(handle)) {
+                throw new AssertionError("the native layer rejected " + input);
+            }
+            try {
+                var json = (MemorySegment) c.toJson().invokeWithArguments(handle);
+                if (isNull(json)) {
+                    throw new AssertionError("the native layer could not encode " + input);
+                }
+                try {
+                    return json.reinterpret(Long.MAX_VALUE).getString(0);
+                } finally {
+                    c.freeString().invokeWithArguments(json);
+                }
+            } finally {
+                c.free().invokeWithArguments(handle);
+            }
+        }
+    }
+
+    private static boolean isNull(Object handle) {
+        return handle instanceof MemorySegment segment ? segment.equals(MemorySegment.NULL) : Long.valueOf(0).equals(handle);
+    }
+
+    @TestFactory
+    List<DynamicTest> handleLifecycles() {
+        var tests = new ArrayList<DynamicTest>();
+        for (var type : handleClasses()) {
+            var factories = new ArrayList<Method>();
+            for (var method : type.getDeclaredMethods()) {
+                if (Modifier.isStatic(method.getModifiers()) && Modifier.isPublic(method.getModifiers())
+                        && method.getParameterCount() == 0 && method.getReturnType() == type) {
+                    factories.add(method);
+                }
+            }
+            if (factories.isEmpty()) {
+                tests.add(DynamicTest.dynamicTest(type.getSimpleName(),
+                        () -> Assumptions.abort("no constructor without parameters")));
+            }
+            for (var factory : factories) {
+                tests.add(DynamicTest.dynamicTest(type.getSimpleName() + "." + factory.getName(), () -> {
+                    var handle = (AutoCloseable) factory.invoke(null);
+                    handle.close();
+                    handle.close();
+                    for (var method : type.getDeclaredMethods()) {
+                        if (Modifier.isPublic(method.getModifiers()) && !Modifier.isStatic(method.getModifiers())
+                                && method.getParameterCount() == 0 && !method.getName().equals("close")) {
+                            assertThrows(InvocationTargetException.class, () -> method.invoke(handle),
+                                    method.getName() + " on a closed handle");
+                        }
+                    }
+                }));
+            }
+        }
+        return tests;
+    }
+
+    @TestFactory
+    List<DynamicTest> notCovered() {
+        return List.of(@NOT_COVERED@);
+    }
+
+    private static DynamicTest skipped(String name, String reason) {
+        return DynamicTest.dynamicTest(name, () -> Assumptions.abort(reason));
+    }
+}

@@ -599,11 +599,22 @@ impl Backend for ZigBackend {
             crate::core::template_versions::abi::HANDLE_ABI_VERSION,
         );
 
-        Ok(vec![GeneratedFile {
+        let wrapper_tests = match config.zig.as_ref().filter(|zig| zig.wrapper_tests) {
+            Some(_) => Some(GeneratedFile {
+                path: PathBuf::from("packages/zig/test/alef_wrapper_test.zig"),
+                content: crate::backends::zig::wrapper_tests::generate(&api, config, &module_name, &content)?,
+                generated_header: true,
+            }),
+            None => None,
+        };
+
+        let mut files = vec![GeneratedFile {
             path,
             content,
             generated_header: false,
-        }])
+        }];
+        files.extend(wrapper_tests);
+        Ok(files)
     }
 
     /// Signatures for the breaking-signature-change baseline (see

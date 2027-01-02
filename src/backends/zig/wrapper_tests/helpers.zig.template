@@ -1,0 +1,46 @@
+const std = @import("std");
+const binding = @import("@MODULE@");
+const c = binding.c;
+const allocator = std.testing.allocator;
+
+/// Reads `json` into the declared type, writes it again and compares with `expected`.
+fn expectRoundTrip(comptime T: type, expected: []const u8, json: []const u8) !void {
+    var arena = std.heap.ArenaAllocator.init(allocator);
+    defer arena.deinit();
+    const parsed = try std.json.parseFromSliceLeaky(T, arena.allocator(), json, .{});
+    const encoded = try std.json.Stringify.valueAlloc(arena.allocator(), parsed, .{ .emit_null_optional_fields = false });
+    const want = try std.json.parseFromSliceLeaky(std.json.Value, arena.allocator(), expected, .{});
+    const got = try std.json.parseFromSliceLeaky(std.json.Value, arena.allocator(), encoded, .{});
+    if (!equal(want, got)) {
+        std.debug.print("expected {s}\ngot      {s}\n", .{ expected, encoded });
+        return error.TestExpectedEqual;
+    }
+}
+
+fn equal(a: std.json.Value, b: std.json.Value) bool {
+    if (std.meta.activeTag(a) != std.meta.activeTag(b)) return false;
+    switch (a) {
+        .null => return true,
+        .bool => |value| return value == b.bool,
+        .integer => |value| return value == b.integer,
+        .float => |value| return value == b.float,
+        .number_string => |value| return std.mem.eql(u8, value, b.number_string),
+        .string => |value| return std.mem.eql(u8, value, b.string),
+        .array => |array| {
+            if (array.items.len != b.array.items.len) return false;
+            for (array.items, b.array.items) |left, right| {
+                if (!equal(left, right)) return false;
+            }
+            return true;
+        },
+        .object => |object| {
+            if (object.count() != b.object.count()) return false;
+            var entries = object.iterator();
+            while (entries.next()) |entry| {
+                const other = b.object.get(entry.key_ptr.*) orelse return false;
+                if (!equal(entry.value_ptr.*, other)) return false;
+            }
+            return true;
+        },
+    }
+}

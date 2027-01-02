@@ -150,6 +150,13 @@ pub struct DartConfig {
     /// is insufficient because cargo unions feature sets across dep instances. ~keep
     #[serde(default)]
     pub excluded_default_features: Vec<String>,
+    /// Generate tests for the binding's own Dart wrappers. Defaults to `false`.
+    #[serde(default)]
+    pub wrapper_tests: bool,
+    /// Types the wrapper tests must not check, keyed by type name with the reason as the value.
+    /// Every entry is reported as a skipped test, and an unknown name fails generation.
+    #[serde(default)]
+    pub wrapper_test_skips: std::collections::BTreeMap<String, String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]

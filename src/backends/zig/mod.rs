@@ -7,6 +7,7 @@ pub(crate) mod gen_bindings;
 pub(crate) mod template_env;
 mod trait_bridge;
 pub(crate) mod type_map;
+mod wrapper_tests;
 
 pub use gen_bindings::ZigBackend;
 pub use trait_bridge::ZigTraitBridgeGenerator;

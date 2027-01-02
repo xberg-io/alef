@@ -80,6 +80,29 @@ pub(crate) fn scaffold_zig(api: &ApiSurface, config: &ResolvedCrateConfig) -> an
         String::new()
     };
 
+    // The wrapper tests are regenerated with the binding, so they get a step of their own rather
+    // than joining the user-owned `test`. ~keep
+    let wrapper_test_block = if config.zig.as_ref().is_some_and(|zig| zig.wrapper_tests) {
+        format!(
+            r#"
+    const wrapper_module = b.createModule(.{{
+        .root_source_file = b.path("test/alef_wrapper_test.zig"),
+        .target = target,
+        .optimize = optimize,
+        .link_libc = true,
+    }});
+    wrapper_module.addImport("{module_name}", module);
+    wrapper_module.addLibraryPath(ffi_path);
+    wrapper_module.linkSystemLibrary("{ffi_lib_name}", .{{}});
+    const run_wrapper_tests = b.addRunArtifact(b.addTest(.{{ .root_module = wrapper_module }}));
+    b.step("test-wrappers", "Run the generated wrapper tests").dependOn(&run_wrapper_tests.step);
+"#
+        )
+    } else {
+        String::new()
+    };
+    let test_target_block = test_target_block + &wrapper_test_block;
+
     let (ffi_path_option, ffi_include_option) =
         super::zig_build_options::render_ffi_option_declarations(&ffi_lib_name, &ffi_crate_path);
 

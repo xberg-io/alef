@@ -80,6 +80,13 @@ pub struct JavaConfig {
     /// DTO-specific configuration (e.g., builder mode).
     #[serde(default)]
     pub dto: JavaDtoConfig,
+    /// Generate tests for the binding's own Java wrappers. Defaults to `false`.
+    #[serde(default)]
+    pub wrapper_tests: bool,
+    /// Types the wrapper tests must not check, keyed by type name with the reason as the value.
+    /// Every entry is reported as a skipped test, and an unknown name fails generation.
+    #[serde(default)]
+    pub wrapper_test_skips: std::collections::BTreeMap<String, String>,
 }
 
 fn default_java_ffi_style() -> String {

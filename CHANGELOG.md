@@ -9,6 +9,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- `[crates.java]`, `[crates.csharp]`, `[crates.kotlin_android]`, `[crates.swift]`, `[crates.dart]` (`style = "ffi"`)
+  and `[crates.zig]` accept `wrapper_tests` and `wrapper_test_skips`, which generate tests of the binding's own
+  wrappers: codec and native round trips of every type, and closed-handle calls. Dart gains the entry points
+  `alefCodecRoundTrip` and `alefNativeRoundTrip` in `<module>_ffi.dart` (#1297).
+- **Breaking** (Rust API): `JavaConfig`, `CSharpConfig`, `KotlinAndroidConfig`, `SwiftConfig`, `DartConfig` and
+  `ZigConfig` gain the public fields `wrapper_tests` and `wrapper_test_skips` (#1297).
 - **Breaking** (Rust API): `SetupCall` gains the public field `cleanup` (#1554).
 - `[[workspace.poly.file-safety-jobs]]` scopes poly's `file_safety` checks in the generated `poly.toml`, so a file can
   be exempt from one check and keep the others (#1514).

@@ -729,6 +729,16 @@ impl Backend for SwiftBackend {
                 .join(format!("{module_name}.swift"))
         };
 
+        let wrapper_tests = match config.swift.as_ref().filter(|swift| swift.wrapper_tests) {
+            Some(_) => Some(crate::backends::swift::wrapper_tests::generate(
+                api,
+                config,
+                &module_name,
+                &content,
+            )?),
+            None => None,
+        };
+
         let mut files = vec![GeneratedFile {
             path,
             content,
@@ -822,6 +832,17 @@ impl Backend for SwiftBackend {
                 path,
                 content,
                 generated_header: false,
+            });
+        }
+
+        if let Some(content) = wrapper_tests {
+            files.push(GeneratedFile {
+                path: package_root
+                    .join("Tests")
+                    .join(format!("{module_name}Tests"))
+                    .join("AlefWrapperTests.swift"),
+                content,
+                generated_header: true,
             });
         }
 

@@ -40,6 +40,7 @@ pub mod gradle_wrapper;
 pub mod naming;
 pub mod template_env;
 pub mod trait_bridge;
+mod wrapper_tests;
 
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
@@ -191,6 +192,16 @@ impl Backend for KotlinAndroidBackend {
         files.push(gen_seed_test::emit(&deduped_api, config, &layout.package_root));
 
         apply_kotlin_post_processing(&mut files);
+        if config.kotlin_android.as_ref().is_some_and(|k| k.wrapper_tests) {
+            let test = wrapper_tests::generate(
+                &deduped_api,
+                config,
+                &layout.package_root,
+                &naming::kotlin_package(config),
+                &files,
+            )?;
+            files.push(test);
+        }
         Ok(files)
     }
 

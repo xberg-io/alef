@@ -51,6 +51,7 @@ pub(crate) mod visitor_context_abi;
 mod visitor_context_scope_tests;
 pub(crate) mod visitor_result;
 pub(crate) mod worker_offload;
+pub(crate) mod wrapper_samples;
 
 /// `alef_block_on`, emitted next to the shared runtime of a backend whose exports block a host thread.
 pub(crate) fn wide_stack_block_on_helper() -> String {

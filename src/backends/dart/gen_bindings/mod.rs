@@ -62,6 +62,11 @@ impl Backend for DartBackend {
         if dart_style(config) == DartStyle::Ffi {
             return gen_ffi::emit(api, config);
         }
+        anyhow::ensure!(
+            !config.dart.as_ref().is_some_and(|dart| dart.wrapper_tests),
+            "[crates.dart] wrapper_tests needs `style = \"ffi\"`: with `frb` the marshalling is \
+             flutter_rust_bridge's own"
+        );
 
         let promoted_api = api.with_private_accessor_fields();
         let api = &promoted_api;

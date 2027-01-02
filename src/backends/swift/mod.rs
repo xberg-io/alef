@@ -11,6 +11,7 @@ pub mod naming;
 pub(crate) mod owned_vector_inputs;
 mod template_env;
 pub(crate) mod type_map;
+mod wrapper_tests;
 
 pub use gen_bindings::SwiftBackend;
 pub(crate) use gen_bindings::swift_trait_forwarder_name;

@@ -1,0 +1,25 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <OutputType>Exe</OutputType>
+    <IsPackable>false</IsPackable>
+    <IsTestProject>true</IsTestProject>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.NET.Test.Sdk" Version="@TEST_SDK@" />
+    <PackageReference Include="xunit.v3.mtp-off" Version="@XUNIT@" />
+    <PackageReference Include="xunit.runner.visualstudio" Version="@RUNNER@" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="../@NAMESPACE@/@NAMESPACE@.csproj" />
+  </ItemGroup>
+
+  <!-- The native library of a release build, where the workspace puts it. -->
+  <ItemGroup>
+    <None Include="@ROOT@target/release/*@LIBRARY@.dylib;@ROOT@target/release/*@LIBRARY@.so;@ROOT@target/release/*@LIBRARY@.dll"
+          CopyToOutputDirectory="PreserveNewest"
+          Link="%(Filename)%(Extension)" />
+  </ItemGroup>
+</Project>

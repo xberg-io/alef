@@ -1,0 +1,121 @@
+#nullable enable
+
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Reflection;
+using System.Text.Json;
+using System.Text.RegularExpressions;
+using Xunit;
+
+namespace @NAMESPACE@.WrapperTests;
+
+/// <summary>Tests of the generated wrappers: JSON codecs, native round trips and handle lifecycle.</summary>
+public class AlefWrapperTests
+{
+    private static readonly Dictionary<string, (Type Type, string Json)> Cases = new()
+    {
+@CASES@    };
+
+    public static TheoryData<string> CodecCases() => [.. Cases.Keys];
+
+    public static TheoryData<string> NativeCases() => [@NATIVE_CASES@];
+
+    public static TheoryData<Type> HandleTypes() => [@HANDLES@];
+
+    public static TheoryData<string, string> NotCoveredCases() => new()
+    {
+@NOT_COVERED@    };
+
+    [Theory(SkipTestWithoutData = true)]
+    [MemberData(nameof(CodecCases))]
+    public void CodecRoundTrip(string label)
+    {
+        var (type, json) = Cases[label];
+        var encoded = Encode(Decode(json, type), type);
+        AssertSameJson(json, encoded);
+    }
+
+    [Theory(SkipTestWithoutData = true)]
+    [MemberData(nameof(NativeCases))]
+    public void NativeRoundTrip(string label)
+    {
+        var (type, json) = Cases[label];
+        var handle = Native(type.Name + "FromJson", Encode(Decode(json, type), type))!;
+        Assert.NotEqual((object)0UL, handle);
+        try
+        {
+            var pointer = (IntPtr)Native(type.Name + "ToJson", handle)!;
+            Assert.NotEqual(IntPtr.Zero, pointer);
+            try
+            {
+                var output = System.Runtime.InteropServices.Marshal.PtrToStringUTF8(pointer)!;
+                AssertSameJson(json, Encode(Decode(output, type), type));
+            }
+            finally
+            {
+                Native("FreeString", pointer);
+            }
+        }
+        finally
+        {
+            Native(type.Name + "Free", handle);
+        }
+    }
+
+    [Theory(SkipTestWithoutData = true)]
+    [MemberData(nameof(HandleTypes))]
+    public void HandleLifecycle(Type type)
+    {
+        var factories = type.GetMethods(BindingFlags.Public | BindingFlags.Static | BindingFlags.DeclaredOnly)
+            .Where(method => method.ReturnType == type && method.GetParameters().Length == 0)
+            .ToList();
+        Assert.SkipWhen(factories.Count == 0, "no constructor without parameters");
+        foreach (var factory in factories)
+        {
+            var handle = (IDisposable)factory.Invoke(null, null)!;
+            handle.Dispose();
+            handle.Dispose();
+            var methods = type.GetMethods(BindingFlags.Public | BindingFlags.Instance | BindingFlags.DeclaredOnly)
+                .Where(method => method.GetParameters().Length == 0 && method.Name != "Dispose" && !method.IsSpecialName);
+            foreach (var method in methods)
+            {
+                var error = Assert.Throws<TargetInvocationException>(() => method.Invoke(handle, null));
+                Assert.IsType<ObjectDisposedException>(error.InnerException);
+            }
+        }
+    }
+
+    [Theory(SkipTestWithoutData = true)]
+    [MemberData(nameof(NotCoveredCases))]
+    public void NotCovered(string name, string reason) => Assert.Skip(name + ": " + reason);
+
+    private static object Decode(string json, Type type) =>
+        JsonSerializer.Deserialize(json, type, Options("JsonOptions"))!;
+
+    private static string Encode(object value, Type type) =>
+        JsonSerializer.Serialize(value, type, Options("JsonSerializationOptions"));
+
+    private static void AssertSameJson(string expected, string actual)
+    {
+        using var left = JsonDocument.Parse(expected);
+        using var right = JsonDocument.Parse(actual);
+        Assert.True(JsonElement.DeepEquals(left.RootElement, right.RootElement), $"expected {expected}, got {actual}");
+    }
+
+    /// <summary>The options the wrappers themselves marshal with.</summary>
+    private static JsonSerializerOptions Options(string name)
+    {
+        var field = typeof(@WRAPPER@).GetField(name, BindingFlags.NonPublic | BindingFlags.Static);
+        Assert.NotNull(field);
+        return (JsonSerializerOptions)field.GetValue(null)!;
+    }
+
+    private static object? Native(string name, object argument)
+    {
+        var natives = typeof(@WRAPPER@).Assembly.GetType("@NAMESPACE@.NativeMethods", throwOnError: true)!;
+        var method = natives.GetMethod(name, BindingFlags.NonPublic | BindingFlags.Public | BindingFlags.Static);
+        Assert.NotNull(method);
+        return method.Invoke(null, [argument]);
+    }
+}

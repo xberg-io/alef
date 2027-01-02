@@ -646,6 +646,8 @@ mod snippet_module_tests {
         let mut config = ResolvedCrateConfig::default();
         config.name = "sample-core".into();
         config.zig = Some(crate::core::config::languages::ZigConfig {
+            wrapper_tests: false,
+            wrapper_test_skips: Default::default(),
             capsule_types: Default::default(),
             shares_native_runtime: false,
             module_name: Some("sample_binding".into()),

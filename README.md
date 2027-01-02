@@ -461,6 +461,26 @@ library reports partial coverage or none.
 For Go, `[crates.go] wrapper_tests = true` adds tests of the generated wrappers to the measurement. An `error` fixture
 reaches the error types, which success fixtures never touch.
 
+### Wrapper tests
+
+`[crates.<lang>] wrapper_tests = true` also generates suites for Java, C#, Kotlin Android, Swift, Dart and Zig. They
+decode a sample of every type, encode it again and compare, pass it through the native library, and check that a closed
+handle refuses calls. What a suite cannot check is listed in it as a skipped test. `wrapper_test_skips` maps a type
+name to the reason it is left out. `alef coverage` does not run these suites.
+
+| Language              | Suite and how to run it                                                                 | Not checked                  |
+| --------------------- | --------------------------------------------------------------------------------------- | ---------------------------- |
+| Java                  | `src/test/java`, `mvn test` after `cargo build --release`                               | errors, trait bridges        |
+| C#                    | `packages/csharp/<Namespace>.WrapperTests`, `dotnet test` after `cargo build --release` | errors, bridges              |
+| Kotlin Android        | `src/test/kotlin`, `./gradlew testDebugUnitTest` (no native library)                    | native round trips           |
+| Swift                 | `Tests/<Module>Tests`, `swift test` with the binding's Rust libraries built             | handles (ARC)                |
+| Dart, `style = "ffi"` | `test/alef_wrapper_test.dart`, `dart test` after `dart run build_runner build`          | handles                      |
+| Zig                   | `zig build test-wrappers`                                                               | enums `std.json` cannot read |
+
+Kotlin/JVM has no suite: it only forwards to the Java binding. Dart with `style = "frb"` has none either, and rejects
+the option: `flutter_rust_bridge` owns its marshalling. Zig adds the `test-wrappers` step when alef seeds `build.zig`;
+an existing `build.zig` needs the step added by hand.
+
 ### Orphaned outputs and hand-maintained files
 
 `alef all` records the files it writes under the language output directories in `.alef-outputs.toml`. Commit it. When

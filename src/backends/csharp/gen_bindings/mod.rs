@@ -801,6 +801,12 @@ impl Backend for CsharpBackend {
         let emitted: std::collections::HashSet<PathBuf> = files.iter().map(|file| file.path.clone()).collect();
         report_unemitted_visitor_files(&base_path, &stale_candidates, &emitted);
 
+        if config.csharp.as_ref().is_some_and(|csharp| csharp.wrapper_tests) {
+            let tests =
+                crate::backends::csharp::wrapper_tests::generate(api, config, &base_path, &wrapper_class_name, &files)?;
+            files.extend(tests);
+        }
+
         Ok(files)
     }
 
