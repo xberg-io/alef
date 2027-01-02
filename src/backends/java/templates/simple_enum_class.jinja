@@ -9,13 +9,31 @@ public enum {{ enum_name }} {
     }
 
     /** Returns the string value. */
+{% if not tag_field %}
     @JsonValue
+{% endif %}
     public String getValue() {
         return value;
     }
 
+{% if tag_field %}
+    /** Returns serde's tagged object form, the shape written to JSON. */
+    @JsonValue
+    java.util.Map<String, String> toWire() {
+        return java.util.Collections.singletonMap("{{ tag_field }}", value);
+    }
+
+    /** Creates an instance from serde's tagged object form. */
+    @JsonCreator(mode = JsonCreator.Mode.DELEGATING)
+    static {{ enum_name }} fromWire(final java.util.Map<String, Object> wire) {
+        return fromValue(java.util.Objects.toString(wire.get("{{ tag_field }}"), null));
+    }
+
+{% endif %}
     /** Creates an instance from a string value. */
+{% if not tag_field %}
     @JsonCreator
+{% endif %}
     public static {{ enum_name }} fromValue(final String value) {
         for ({{ enum_name }} e : values()) {
             if (e.value.equalsIgnoreCase(value)) {

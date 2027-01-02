@@ -181,6 +181,10 @@ pub(super) fn gen_sealed_union_deserializer(out: &mut String, _package: &str, en
                     && is_tuple_field_name(&variant.fields[0].name)
                     && matches!(variant.fields[0].ty, TypeRef::String)
             }),
+            // A `switch` expression whose only arm throws does not compile. ~keep
+            has_textual_variant => enum_def.variants.iter().any(|variant| {
+                !variant.binding_excluded && (is_unit_variant(variant) || variant.serde_untagged)
+            }),
             needs_content => needs_content,
             variants => variants,
             excluded_variants => excluded_variants,

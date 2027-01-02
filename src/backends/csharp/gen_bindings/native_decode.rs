@@ -756,7 +756,7 @@ fn decoder_json_options(needs_json: bool) -> String {
             r#"    private static readonly JsonSerializerOptions JsonOptions = new()
     {
         DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingDefault,
-        Converters = { new JsonStringEnumConverter(JsonNamingPolicy.SnakeCaseLower), new ByteArrayJsonConverter() },
+        Converters = { new ByteArrayJsonConverter() },
         NumberHandling = JsonNumberHandling.AllowReadingFromString,
     };
 

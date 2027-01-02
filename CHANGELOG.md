@@ -80,6 +80,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **Breaking** (Java, C#): an externally tagged enum whose variants carry a primitive, a named type or named fields is a
+  sealed interface (Java) or an abstract record (C#) instead of a string enum, and a tagged enum without payloads is
+  read and written as `{"<tag>":"<variant>"}` (#1669).
+- C# wrappers decode renamed unit enums: their options no longer override the converter each enum declares with
+  `JsonStringEnumConverter` (#1671).
+- C# wrappers no longer null-check a parameter of a value-type enum, which failed a warnings-as-errors build (#1673).
 - Java, C# and Kotlin name struct fields on the wire by the struct's `serde(rename_all)` (#1670).
 - Zig wrappers compile for a parameter named `value`, `slice` or `owned`: the locals of a converted return are
   `_value`, `_slice` and `_owned` (#1672).

@@ -93,6 +93,7 @@ pub(in crate::backends::csharp::gen_bindings) fn gen_wrapper_class(
 
     let handle_returned_types = super::super::errors::compute_handle_returned_types(api);
     let enum_data_variant_names = super::super::marshalling::enum_names_with_data_variants(api);
+    let declared_enum_names = super::super::enums::declared_enum_names(&api.enums);
 
     for func in api.functions.iter().filter(|f| {
         !exclude_functions.contains(&f.name)
@@ -141,6 +142,7 @@ pub(in crate::backends::csharp::gen_bindings) fn gen_wrapper_class(
                 &true_opaque_types,
                 &handle_returned_types,
                 &enum_data_variant_names,
+                &declared_enum_names,
                 bridge_param_names,
                 bridge_type_aliases,
                 has_visitor_callbacks,
@@ -157,6 +159,7 @@ pub(in crate::backends::csharp::gen_bindings) fn gen_wrapper_class(
                     &true_opaque_types,
                     &handle_returned_types,
                     &enum_data_variant_names,
+                    &declared_enum_names,
                     bridge_param_names,
                     bridge_type_aliases,
                     has_visitor_callbacks,
@@ -195,6 +198,7 @@ pub(in crate::backends::csharp::gen_bindings) fn gen_wrapper_class(
                 &true_opaque_types,
                 &handle_returned_types,
                 &enum_data_variant_names,
+                &declared_enum_names,
                 bridge_param_names,
                 bridge_type_aliases,
                 &api.types,

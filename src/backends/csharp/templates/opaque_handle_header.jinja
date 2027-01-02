@@ -61,13 +61,11 @@ public sealed class {{ class_name }} : IDisposable
 {%- if has_methods %}
     private static readonly JsonSerializerOptions JsonOptions = new()
     {
-        Converters = { new JsonStringEnumConverter(JsonNamingPolicy.SnakeCaseLower) },
         DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingDefault
     };
 
     private static readonly JsonSerializerOptions JsonSerializationOptions = new()
     {
-        Converters = { new JsonStringEnumConverter(JsonNamingPolicy.SnakeCaseLower) },
     };
 {%- endif %}
 

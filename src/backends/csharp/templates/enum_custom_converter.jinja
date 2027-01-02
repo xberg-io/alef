@@ -6,7 +6,15 @@ internal sealed class {{ enum_pascal }}JsonConverter : JsonConverter<{{ enum_pas
 {
     public override {{ enum_pascal }} Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)
     {
+{% if tag_field %}
+        using var document = JsonDocument.ParseValue(ref reader);
+        var value = document.RootElement.ValueKind == JsonValueKind.Object
+            && document.RootElement.TryGetProperty("{{ tag_field }}", out var tag)
+                ? tag.GetString()
+                : null;
+{% else %}
         var value = reader.GetString();
+{% endif %}
         return value switch
         {
 {% for variant in variants %}
@@ -25,6 +33,25 @@ internal sealed class {{ enum_pascal }}JsonConverter : JsonConverter<{{ enum_pas
 {% endfor %}
             _ => throw new JsonException($"Unknown {{ enum_pascal }} value: {value}")
         };
+{% if tag_field %}
+        writer.WriteStartObject();
+        writer.WriteString("{{ tag_field }}", str);
+        writer.WriteEndObject();
+    }
+{% else %}
         writer.WriteStringValue(str);
     }
+
+    public override {{ enum_pascal }} ReadAsPropertyName(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options) =>
+        Read(ref reader, typeToConvert, options);
+
+    public override void WriteAsPropertyName(Utf8JsonWriter writer, {{ enum_pascal }} value, JsonSerializerOptions options) =>
+        writer.WritePropertyName(value switch
+        {
+{% for variant in variants %}
+            {{ enum_pascal }}.{{ variant.pascal_name }} => "{{ variant.json_name }}",
+{% endfor %}
+            _ => throw new JsonException($"Unknown {{ enum_pascal }} value: {value}")
+        });
+{% endif %}
 }

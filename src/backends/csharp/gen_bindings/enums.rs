@@ -6,8 +6,8 @@ pub(crate) use field_names::variant_field_name;
 use super::{csharp_file_header, is_tuple_field};
 use crate::backends::csharp::type_map::csharp_type;
 use crate::codegen::naming::{csharp_type_name, csharp_variant_name, wire_field_name, wire_variant_value};
-use crate::codegen::serde_enum_repr::{SerdeEnumRepr, serde_enum_repr};
-use crate::core::ir::{EnumDef, TypeRef};
+use crate::codegen::serde_enum_repr::{SerdeEnumRepr, supports_external_payload_union};
+use crate::core::ir::{EnumDef, FieldDef, TypeRef};
 
 /// `[JsonPolymorphic]`'s default discriminator name, kept for enums that reach the union path
 /// without declaring a serde tag.
@@ -127,6 +127,7 @@ pub(super) fn gen_enum(enum_def: &EnumDef, namespace: &str, text_types: &[String
         "enum_custom_converter.jinja",
         crate::template::to_value(serde_json::json!({
             "enum_pascal": enum_pascal,
+            "tag_field": enum_def.serde_tag,
             "variants": variant_list.iter().map(|(json_name, pascal_name)| {
                 serde_json::json!({
                     "json_name": json_name,
@@ -142,22 +143,17 @@ pub(super) fn gen_enum(enum_def: &EnumDef, namespace: &str, text_types: &[String
 /// Keep declaration and dependent-default generation on the same union classification. ~keep
 pub(crate) fn emits_tagged_union(enum_def: &EnumDef) -> bool {
     let has_data_variants = enum_def.variants.iter().any(|variant| !variant.fields.is_empty());
-    (enum_def.serde_tag.is_some() && has_data_variants) || supports_external_string_union(enum_def)
+    (enum_def.serde_tag.is_some() && has_data_variants) || supports_external_payload_union(enum_def)
 }
 
-/// External mixed enums need a sealed hierarchy to preserve payloads, but the existing union
-/// emitters only model a single scalar tuple field safely. Keep broader external shapes on their
-/// established plain-enum path until positional and generic payload codecs exist. ~keep
-fn supports_external_string_union(enum_def: &EnumDef) -> bool {
-    matches!(serde_enum_repr(enum_def), SerdeEnumRepr::External)
-        && enum_def.variants.iter().any(|variant| !variant.fields.is_empty())
-        && enum_def.variants.iter().all(|variant| {
-            !variant.binding_excluded
-                && (variant.fields.is_empty()
-                    || (variant.fields.len() == 1
-                        && is_tuple_field(&variant.fields[0])
-                        && matches!(variant.fields[0].ty, TypeRef::String)))
-        })
+/// The enums [`gen_enum`] declares as a C# `enum`, a value type, rather than as a class.
+pub(crate) fn declared_enum_names(enums: &[EnumDef]) -> std::collections::HashSet<String> {
+    enums
+        .iter()
+        .filter(|e| !emits_tagged_union(e))
+        .filter(|e| !e.serde_untagged || e.variants.iter().all(|variant| variant.fields.is_empty()))
+        .map(|e| csharp_type_name(&e.name))
+        .collect()
 }
 
 /// Generate a C# abstract record hierarchy for internally tagged enums.
@@ -265,7 +261,8 @@ fn gen_tagged_union(enum_def: &EnumDef, namespace: &str) -> String {
                     crate::alef_context! { pascal },
                 ));
                 for (i, field) in variant.fields.iter().enumerate() {
-                    let cs_type = field_names::variant_field_type(enum_def, field);
+                    let cs_type =
+                        unshadowed_type(enum_def, ns, field, field_names::variant_field_type(enum_def, field));
                     let comma = if i < variant.fields.len() - 1 { "," } else { "" };
                     if is_tuple_field(field) {
                         out.push_str(&render(
@@ -312,6 +309,14 @@ fn gen_tagged_union(enum_def: &EnumDef, namespace: &str) -> String {
     }
 
     for (pascal, return_type) in variant_accessor_properties(enum_def) {
+        let return_type = enum_def
+            .variants
+            .iter()
+            .find(|variant| csharp_variant_name(&variant.name) == pascal)
+            .map_or_else(
+                || return_type.clone(),
+                |variant| unshadowed_type(enum_def, ns, &variant.fields[0], return_type.clone()),
+            );
         let return_type_nullable = format!("{return_type}?");
         out.push_str(&render(
             "variant_accessor_summary.jinja",
@@ -330,6 +335,25 @@ fn gen_tagged_union(enum_def: &EnumDef, namespace: &str) -> String {
     gen_sealed_union_converter(&mut out, namespace, enum_def, &repr);
 
     out
+}
+
+/// `ty`, qualified when a variant record of the same name would shadow the payload type inside the
+/// sealed hierarchy.
+fn unshadowed_type(enum_def: &EnumDef, namespace: &str, field: &FieldDef, ty: String) -> String {
+    let named = match &field.ty {
+        TypeRef::Optional(inner) => inner.as_ref(),
+        other => other,
+    };
+    let shadowed = matches!(named, TypeRef::Named(_))
+        && enum_def
+            .variants
+            .iter()
+            .any(|variant| csharp_variant_name(&variant.name) == ty.trim_end_matches('?'));
+    if shadowed {
+        format!("global::{namespace}.{ty}")
+    } else {
+        ty
+    }
 }
 
 /// Generate a custom JsonConverter for sealed unions with flattened (unwrapped) variant fields.

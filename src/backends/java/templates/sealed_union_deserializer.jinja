@@ -28,6 +28,10 @@ class {{ class_name }}Deserializer extends StdDeserializer<{{ class_name }}> {
 {% if is_external %}
     final com.fasterxml.jackson.databind.JsonNode wire = parser.getCodec().readTree(parser);
     if (wire.isTextual()) {
+{% if not has_textual_variant %}
+      throw new com.fasterxml.jackson.databind.JsonMappingException(
+          parser, "Unknown {{ class_name }} unit variant: " + wire.asText());
+{% else %}
       return switch (wire.asText()) {
 {% for variant in variants %}
 {% if variant.is_unit %}
@@ -45,6 +49,7 @@ class {{ class_name }}Deserializer extends StdDeserializer<{{ class_name }}> {
             parser, "Unknown {{ class_name }} unit variant: " + wire.asText());
 {% endif %}
       };
+{% endif %}
     }
 {% if not has_external_object_variant %}
     throw new com.fasterxml.jackson.databind.JsonMappingException(

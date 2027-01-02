@@ -78,6 +78,33 @@ pub fn serde_enum_repr(enum_def: &EnumDef) -> SerdeEnumRepr {
     }
 }
 
+/// Whether an externally tagged data enum can be a sealed hierarchy in the JVM and .NET backends.
+///
+/// Every variant must be a unit, a struct, or a newtype over a `String`, a primitive or a named
+/// type. A positional tuple and a generic newtype have no payload codec there, so such an enum
+/// keeps the plain-enum shape. A primitive or named payload needs `has_serde`: without it the
+/// enum never crosses as JSON. ~keep
+pub(crate) fn supports_external_payload_union(enum_def: &EnumDef) -> bool {
+    matches!(serde_enum_repr(enum_def), SerdeEnumRepr::External)
+        && enum_def.variants.iter().any(|variant| !variant.fields.is_empty())
+        && enum_def.variants.iter().all(|variant| {
+            let positional = variant.is_tuple || variant.fields.iter().any(|field| field.name.starts_with('_'));
+            // A sanitized field's recorded type is a stand-in, not what serde writes. ~keep
+            let sanitized = variant.fields.iter().any(|field| field.sanitized);
+            !variant.binding_excluded
+                && (!sanitized || matches!(variant.fields.as_slice(), [field] if field.ty == TypeRef::String))
+                && match variant.fields.as_slice() {
+                    [] => true,
+                    [field] if positional => match field.ty {
+                        TypeRef::String => true,
+                        TypeRef::Primitive(_) | TypeRef::Named(_) => enum_def.has_serde,
+                        _ => false,
+                    },
+                    _ => !positional && enum_def.has_serde,
+                }
+        })
+}
+
 /// Whether Magnus exposes this tagged variant as a native payload object instead of a Hash.
 pub(crate) fn magnus_typed_newtype_payload(enum_def: &EnumDef, variant: &EnumVariant, types: &[TypeDef]) -> bool {
     enum_def.serde_tag.is_some()
@@ -499,6 +526,35 @@ mod variant_name_for_wire_tests {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::core::ir::FieldDef;
+
+    #[test]
+    fn external_payload_union_needs_a_payload_both_codecs_can_read() {
+        let union = |ty: TypeRef, is_tuple: bool, sanitized: bool, has_serde: bool| {
+            supports_external_payload_union(&EnumDef {
+                has_serde,
+                variants: vec![EnumVariant {
+                    is_tuple,
+                    fields: vec![FieldDef {
+                        name: if is_tuple { "_0".into() } else { "value".into() },
+                        ty,
+                        sanitized,
+                        ..Default::default()
+                    }],
+                    ..Default::default()
+                }],
+                ..Default::default()
+            })
+        };
+        let number = TypeRef::Primitive(crate::core::ir::PrimitiveType::U32);
+
+        assert!(union(number.clone(), true, false, true));
+        assert!(union(TypeRef::Named("Payload".into()), true, false, true));
+        assert!(union(TypeRef::Vec(Box::new(TypeRef::String)), false, false, true));
+        assert!(!union(TypeRef::Vec(Box::new(TypeRef::String)), true, false, true));
+        assert!(!union(number.clone(), true, true, true));
+        assert!(!union(number, true, false, false));
+    }
 
     fn enum_def(tag: Option<&str>, content: Option<&str>, untagged: bool) -> EnumDef {
         EnumDef {

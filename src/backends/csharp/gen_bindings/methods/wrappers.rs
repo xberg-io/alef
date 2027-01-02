@@ -225,6 +225,7 @@ pub(super) fn gen_wrapper_function(
     true_opaque_types: &HashSet<String>,
     handle_returned_types: &HashSet<String>,
     enum_data_variant_names: &HashSet<String>,
+    declared_enum_names: &HashSet<String>,
     bridge_param_names: &HashSet<String>,
     bridge_type_aliases: &HashSet<String>,
     _has_visitor_callbacks: bool,
@@ -240,6 +241,7 @@ pub(super) fn gen_wrapper_function(
         true_opaque_types,
         handle_returned_types,
         enum_data_variant_names,
+        declared_enum_names,
         bridge_param_names,
         bridge_type_aliases,
         _has_visitor_callbacks,
@@ -261,6 +263,7 @@ pub(super) fn gen_wrapper_function_variant(
     true_opaque_types: &HashSet<String>,
     handle_returned_types: &HashSet<String>,
     enum_data_variant_names: &HashSet<String>,
+    declared_enum_names: &HashSet<String>,
     bridge_param_names: &HashSet<String>,
     bridge_type_aliases: &HashSet<String>,
     _has_visitor_callbacks: bool,
@@ -364,7 +367,9 @@ pub(super) fn gen_wrapper_function_variant(
     out.push_str(")\n    {\n");
 
     for param in &visible_params {
-        let is_enum = matches!(&param.ty, TypeRef::Named(n) if enum_names.contains(n.as_str()));
+        // `ThrowIfNull` on a value type fails the warnings-as-errors build (CA2264). ~keep
+        let is_enum = matches!(&param.ty, TypeRef::Named(n)
+            if enum_names.contains(n.as_str()) || declared_enum_names.contains(&csharp_type_name(n)));
         if !param.optional && !is_enum && matches!(param.ty, TypeRef::String | TypeRef::Named(_) | TypeRef::Bytes) {
             let param_name = param.name.to_lower_camel_case();
             out.push_str(&render("null_check.jinja", crate::alef_context! { param_name }));
@@ -608,6 +613,7 @@ pub(super) fn gen_wrapper_method(
     true_opaque_types: &HashSet<String>,
     handle_returned_types: &HashSet<String>,
     enum_data_variant_names: &HashSet<String>,
+    declared_enum_names: &HashSet<String>,
     bridge_param_names: &HashSet<String>,
     bridge_type_aliases: &HashSet<String>,
     types: &[crate::core::ir::TypeDef],
@@ -703,7 +709,9 @@ pub(super) fn gen_wrapper_method(
     out.push_str(")\n    {\n");
 
     for param in &visible_params {
-        let is_enum = matches!(&param.ty, TypeRef::Named(n) if enum_names.contains(n.as_str()));
+        // `ThrowIfNull` on a value type fails the warnings-as-errors build (CA2264). ~keep
+        let is_enum = matches!(&param.ty, TypeRef::Named(n)
+            if enum_names.contains(n.as_str()) || declared_enum_names.contains(&csharp_type_name(n)));
         if !param.optional && !is_enum && matches!(param.ty, TypeRef::String | TypeRef::Named(_) | TypeRef::Bytes) {
             let param_name = param.name.to_lower_camel_case();
             out.push_str(&render("null_check.jinja", crate::alef_context! { param_name }));
@@ -963,6 +971,7 @@ mod tests {
             &HashSet::new(),
             &HashSet::new(),
             &HashSet::new(),
+            &HashSet::new(),
             false,
             &[],
             None,
@@ -1009,6 +1018,7 @@ mod tests {
             func,
             "TestException",
             "sample_ffi",
+            &HashSet::new(),
             &HashSet::new(),
             &HashSet::new(),
             &HashSet::new(),
@@ -1240,6 +1250,7 @@ mod tests {
             &HashSet::new(),
             &HashSet::new(),
             enum_data_variant_names,
+            &HashSet::new(),
             &HashSet::new(),
             &HashSet::new(),
             false,

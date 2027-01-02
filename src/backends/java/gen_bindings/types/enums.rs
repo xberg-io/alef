@@ -10,7 +10,7 @@ use crate::backends::java::gen_bindings::helpers::{
 };
 use crate::codegen::java_literal::{escape_java_comment_text, escape_java_string_literal};
 use crate::codegen::naming::wire_field_name;
-use crate::codegen::serde_enum_repr::{SerdeEnumRepr, serde_enum_repr};
+use crate::codegen::serde_enum_repr::{SerdeEnumRepr, serde_enum_repr, supports_external_payload_union};
 
 /// True when the Java binding backend emits `enum_def` as a plain `enum` with a `getValue()`
 /// accessor (`simple_enum_class.jinja`), rather than a tagged- or untagged-union wrapper class
@@ -28,22 +28,7 @@ pub(crate) fn emits_get_value(enum_def: &EnumDef) -> bool {
 pub(crate) fn emits_sealed_interface(enum_def: &EnumDef) -> bool {
     let has_data_variants = enum_def.variants.iter().any(|variant| !variant.fields.is_empty());
     !enum_def.serde_untagged
-        && ((enum_def.serde_tag.is_some() && has_data_variants) || supports_external_string_union(enum_def))
-}
-
-/// External mixed enums need a sealed hierarchy to preserve payloads, but the existing union
-/// emitters only model a single scalar tuple field safely. Keep broader external shapes on their
-/// established plain-enum path until positional and generic payload codecs exist. ~keep
-fn supports_external_string_union(enum_def: &EnumDef) -> bool {
-    matches!(serde_enum_repr(enum_def), SerdeEnumRepr::External)
-        && enum_def.variants.iter().any(|variant| !variant.fields.is_empty())
-        && enum_def.variants.iter().all(|variant| {
-            !variant.binding_excluded
-                && (variant.fields.is_empty()
-                    || (variant.fields.len() == 1
-                        && is_tuple_field_name(&variant.fields[0].name)
-                        && matches!(variant.fields[0].ty, TypeRef::String)))
-        })
+        && ((enum_def.serde_tag.is_some() && has_data_variants) || supports_external_payload_union(enum_def))
 }
 
 pub(crate) fn gen_enum_class(package: &str, enum_def: &EnumDef, main_class: &str, text_types: &[String]) -> String {
@@ -114,6 +99,7 @@ pub(crate) fn gen_enum_class(package: &str, enum_def: &EnumDef, main_class: &str
             javadocs => enum_javadocs,
             enum_name => &enum_def.name,
             variants_block => variants_block,
+            tag_field => enum_def.serde_tag.as_deref().map(escape_java_string_literal),
             has_excluded_variants => !excluded_variant_json_names.is_empty() || enum_def.is_non_exhaustive,
             excluded_variant_names => excluded_variant_json_names,
         },
@@ -415,7 +401,10 @@ fn push_tagged_union_variant(
         push_tagged_union_unit_record(out, variant, enum_def);
     } else {
         let field_parts = tagged_union_variant_field_parts(variant, enum_def, package, flags);
-        push_tagged_union_record_body(out, variant, enum_def, &field_parts);
+        // A struct variant's record is read as itself, not through the interface's deserializer it
+        // would otherwise inherit. ~keep
+        let own_deserializer = flags.needs_unwrapped && !variant.fields.iter().any(|f| is_tuple_field_name(&f.name));
+        push_tagged_union_record_body(out, variant, enum_def, &field_parts, own_deserializer);
     }
 }
 
@@ -498,7 +487,13 @@ fn tagged_union_variant_field_parts(
         .collect()
 }
 
-fn push_tagged_union_record_body(out: &mut String, variant: &EnumVariant, enum_def: &EnumDef, field_parts: &[String]) {
+fn push_tagged_union_record_body(
+    out: &mut String,
+    variant: &EnumVariant,
+    enum_def: &EnumDef,
+    field_parts: &[String],
+    own_deserializer: bool,
+) {
     let fields_joined: String = field_parts.join(", ");
     let single_len = "    record ".len()
         + variant.name.len()
@@ -509,6 +504,12 @@ fn push_tagged_union_record_body(out: &mut String, variant: &EnumVariant, enum_d
         + " { }".len();
 
     emit_javadoc_for_item(out, &variant.doc, &variant.version, "    ", "Exception");
+    if own_deserializer {
+        out.push_str(
+            "    @com.fasterxml.jackson.databind.annotation.JsonDeserialize(\n        \
+             using = com.fasterxml.jackson.databind.JsonDeserializer.None.class)\n",
+        );
+    }
     if single_len > RECORD_LINE_WRAP_THRESHOLD && field_parts.len() > 1 {
         out.push_str("    record ");
         out.push_str(&variant.name);
@@ -558,8 +559,19 @@ fn push_tagged_union_accessor_methods(
         out.push_str(" data if this is a ");
         out.push_str(variant_name);
         out.push_str(" variant, otherwise null. */\n");
-        out.push_str("    default @Nullable ");
-        out.push_str(&return_type);
+        // A type annotation on a qualified name goes before its simple name. ~keep
+        match return_type.rsplit_once('.') {
+            Some((qualifier, simple)) if !return_type.contains('<') => {
+                out.push_str("    default ");
+                out.push_str(qualifier);
+                out.push_str(".@Nullable ");
+                out.push_str(simple);
+            }
+            _ => {
+                out.push_str("    default @Nullable ");
+                out.push_str(&return_type);
+            }
+        }
         out.push(' ');
         out.push_str(&method_name);
         out.push_str("() {\n");
