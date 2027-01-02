@@ -61,6 +61,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Zig: a field serde fills when its key is absent has a default also when the struct implements `Default`, for
   `#[serde(default)]`, `#[serde(default = "path")]` and a container-level `#[serde(default)]`. A `default = "path"`
   field takes the value of that function, and stays required when alef cannot read it (#1618).
+- Bindings no longer drop the wrapper of a tuple newtype used as a key or value of a map field, which failed to build
+  with `From<String>` unsatisfied (#1610).
+- A `Vec` or `Option<Vec>` field of a `serde_json::Value` newtype no longer breaks the PHP binding build, and neither
+  does an `Option<Vec<serde_json::Value>>` field in the PHP and Node bindings (#1609).
+- PHP: a struct method with a map argument is generated instead of being left out (#1608).
 - Ruby: a variant-level `#[serde(untagged)]` catch-all is kept, so a custom name serde accepts no longer raises
   `TypeError` (#1619).
 - Elixir e2e tests and snippets render the object form of a tagged unit enum as an atom (#1613).

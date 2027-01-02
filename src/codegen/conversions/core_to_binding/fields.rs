@@ -988,11 +988,7 @@ pub fn field_conversion_from_core_cfg(
             format!("{name}: val.{name}")
         }
         TypeRef::Vec(inner) if config.json_as_value && matches!(inner.as_ref(), TypeRef::Json) => {
-            if optional {
-                format!("{name}: Some(val.{name})")
-            } else {
-                format!("{name}: val.{name}")
-            }
+            format!("{name}: val.{name}")
         }
         TypeRef::Map(_k, v) if config.json_as_value && matches!(v.as_ref(), TypeRef::Json) => {
             if optional {

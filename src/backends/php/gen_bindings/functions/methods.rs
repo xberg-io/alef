@@ -7,7 +7,7 @@ use crate::codegen::generators::binding_helpers::apply_return_newtype_unwrap;
 use crate::codegen::shared;
 use crate::codegen::type_mapper::TypeMapper;
 use crate::core::config::TraitBridgeConfig;
-use crate::core::ir::{EnumDef, FunctionDef, MethodDef, TypeDef, TypeRef};
+use crate::core::ir::{EnumDef, FunctionDef, MethodDef, ParamDef, TypeDef, TypeRef};
 use ahash::AHashSet;
 use heck::ToLowerCamelCase;
 
@@ -317,8 +317,18 @@ pub(crate) fn gen_instance_method(
     out
 }
 
-#[allow(clippy::too_many_arguments)]
+/// A map that [`gen_php_call_args`] converts where it is passed. A `&mut` one needs a binding that
+/// outlives the call. ~keep
+fn is_inline_map_param(param: &ParamDef) -> bool {
+    let ty = match &param.ty {
+        TypeRef::Optional(inner) => inner.as_ref(),
+        other => other,
+    };
+    !param.is_mut && matches!(ty, TypeRef::Map(_, _))
+}
+
 /// Generate an instance method binding for a non-opaque struct (uses gen_lossy_binding_to_core_fields).
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn gen_instance_method_non_opaque(
     method: &MethodDef,
     mapper: &PhpMapper,
@@ -347,7 +357,7 @@ pub(crate) fn gen_instance_method_non_opaque(
         && method
             .params
             .iter()
-            .all(|p| !p.sanitized && generators::is_simple_non_opaque_binding_param(p))
+            .all(|p| !p.sanitized && (generators::is_simple_non_opaque_binding_param(p) || is_inline_map_param(p)))
         && shared::is_delegatable_return(&method.return_type);
 
     let params_str = if params.is_empty() { String::new() } else { params };

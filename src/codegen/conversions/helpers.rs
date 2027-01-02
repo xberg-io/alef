@@ -26,11 +26,12 @@ pub(crate) use field_fragments::{
     sanitized_field_to_binding_expr, sanitized_map_field_to_core_expr, sanitized_vec_field_to_core_expr,
 };
 pub(crate) use newtypes::{
-    apply_explicit_field_newtype_from_core, apply_explicit_field_newtype_to_core, apply_field_newtype_from_core,
-    apply_field_newtype_to_core, apply_newtype_from_core, apply_newtype_from_core_after_optionals,
-    apply_param_newtype_to_core, core_container_type, explicit_newtype_covers_non_identity_leaves,
-    explicit_newtype_replaces_base_conversion, explicit_newtype_uses_wasm_jsvalue, is_explicit_newtype,
-    is_legacy_scalar_newtype, is_legacy_text_newtype, type_intermediate_vec_collect,
+    PlainLeaves, apply_explicit_field_newtype_from_core, apply_explicit_field_newtype_to_core,
+    apply_field_newtype_from_core, apply_field_newtype_to_core, apply_newtype_from_core,
+    apply_newtype_from_core_after_optionals, apply_param_newtype_to_core, convert_plain_leaves, core_container_type,
+    explicit_newtype_covers_non_identity_leaves, explicit_newtype_replaces_base_conversion,
+    explicit_newtype_uses_wasm_jsvalue, has_ordered_keys, is_explicit_newtype, is_legacy_scalar_newtype,
+    is_legacy_text_newtype, sort_map_keys,
 };
 pub use paths::{
     apply_crate_remaps, build_type_path_map, core_enum_path, core_enum_path_remapped, core_type_path,

@@ -235,6 +235,7 @@ fn newtype_field_getter(ty: &TypeDef, field: &FieldDef, ctx: &GetterCtx) -> Opti
             .unwrap_or_else(|| format!("self.0.{}.clone()", ctx.name));
         let converted =
             apply_explicit_field_newtype_from_core(&core_expr, field).expect("explicit newtype metadata checked above");
+        let converted = crate::codegen::conversions::helpers::sort_map_keys(converted, &field.ty);
         let return_expr = if field_needs_json_bridge(&field.ty, field.optional) {
             format!(
                 "serde_json::to_string(&({converted})).expect(\"serializable {}\")",

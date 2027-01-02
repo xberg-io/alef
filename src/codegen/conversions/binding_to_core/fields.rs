@@ -620,9 +620,6 @@ pub fn field_conversion_to_core_cfg(name: &str, ty: &TypeRef, optional: bool, co
         if let TypeRef::Vec(inner) = ty
             && matches!(inner.as_ref(), TypeRef::Json)
         {
-            if optional {
-                return format!("{name}: val.{name}.unwrap_or_default()");
-            }
             return format!("{name}: val.{name}");
         }
         if let TypeRef::Map(_k, v) = ty
