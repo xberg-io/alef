@@ -12,45 +12,41 @@ fn param(name: &str, ty: TypeRef) -> ParamDef {
     }
 }
 
-/// Regression: `gen_static_method` (`functions/methods.rs`) falls back to `String::new()` — no
-/// `#[php_impl]` method at all — for a static method whose params `has_unsupported_static_params`
-/// flags. The PHPStan stub calls this exact function to decide whether to declare the method
-/// (`type_stubs.rs`'s `non_excluded_methods` filter), so it must agree with the binding on every
-/// param shape the binding can't cross, not just restate a copy of the same logic that can drift.
+/// The PHPStan stub calls `binds_static_method`, the predicate `gen_static_method` emits under, to
+/// decide whether to declare a static method (#1638).
+fn static_method(params: Vec<ParamDef>) -> MethodDef {
+    MethodDef {
+        name: "make".to_string(),
+        is_static: true,
+        params,
+        return_type: TypeRef::String,
+        ..Default::default()
+    }
+}
+
 #[test]
-fn map_param_is_unsupported_for_static_delegation() {
-    let params = vec![param(
+fn static_methods_taking_maps_and_borrowed_structs_are_bound() {
+    let map = param(
         "index",
         TypeRef::Map(Box::new(TypeRef::String), Box::new(TypeRef::String)),
-    )];
-    assert!(
-        has_unsupported_static_params(&params, &AHashSet::new(), &AHashSet::new()),
-        "a Map param is never delegatable — gen_static_method unconditionally bails on it"
     );
+    let mut options = param("options", TypeRef::Named("ConversionOptions".to_string()));
+    options.is_ref = true;
+
+    assert!(binds_static_method(
+        &static_method(vec![map, options]),
+        &AHashSet::new()
+    ));
 }
 
 #[test]
-fn non_opaque_non_enum_named_param_is_unsupported_for_static_delegation() {
-    let params = vec![param("options", TypeRef::Named("ConversionOptions".to_string()))];
-    assert!(
-        has_unsupported_static_params(&params, &AHashSet::new(), &AHashSet::new()),
-        "a Named param that is neither an opaque type nor a string enum can't cross the FFI \
-         boundary gen_static_method builds"
-    );
-}
+fn async_static_methods_are_not_bound() {
+    let method = MethodDef {
+        is_async: true,
+        ..static_method(Vec::new())
+    };
 
-#[test]
-fn opaque_or_string_enum_named_params_are_supported_for_static_delegation() {
-    let opaque_types: AHashSet<String> = ["Client".to_string()].into_iter().collect();
-    let string_enum_names: AHashSet<String> = ["Mode".to_string()].into_iter().collect();
-    let params = vec![
-        param("client", TypeRef::Named("Client".to_string())),
-        param("mode", TypeRef::Named("Mode".to_string())),
-    ];
-    assert!(
-        !has_unsupported_static_params(&params, &opaque_types, &string_enum_names),
-        "opaque and string-enum Named params are exactly what gen_static_method can delegate"
-    );
+    assert!(!binds_static_method(&method, &AHashSet::new()));
 }
 
 /// Regression: the PHPStan stub unconditionally emitted a full field-derived

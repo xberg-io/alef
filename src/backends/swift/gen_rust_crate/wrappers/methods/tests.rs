@@ -192,7 +192,8 @@ fn first_class_async_transparent_methods_are_explicitly_rejected() {
         ..Default::default()
     };
 
-    let output = emit_first_class_dto_method_wrappers(&ty, "sample_crate", &HashMap::new(), &HashSet::new());
+    let output =
+        emit_first_class_dto_method_wrappers(&ty, "sample_crate", &HashMap::new(), &HashSet::new(), &HashSet::new());
 
     assert!(
         output.contains("cannot safely bridge async first-class DTO method `async_secret`"),
@@ -221,7 +222,8 @@ fn first_class_async_without_transparent_wrappers_keeps_existing_path() {
         ..Default::default()
     };
 
-    let output = emit_first_class_dto_method_wrappers(&ty, "sample_crate", &HashMap::new(), &HashSet::new());
+    let output =
+        emit_first_class_dto_method_wrappers(&ty, "sample_crate", &HashMap::new(), &HashSet::new(), &HashSet::new());
 
     assert!(
         output.contains("block_on(async { __self.plain_async().await })"),

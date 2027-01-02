@@ -67,11 +67,18 @@ pub(in crate::backends::napi) fn has_inputs(context: Option<&ContainerContext>, 
 /// Whether any parameter needs a binding-side conversion, including the validating integer
 /// wrappers that never fail. Distinct from [`has_inputs`], which decides whether the generated
 /// function must return `napi::Result`.
+/// A string or character slice is lent from the binding's own vector by the shared call-argument
+/// path, which this conversion would replace.
+fn parameter_needs_conversion(context: &ContainerContext, parameter: &ParamDef) -> bool {
+    crate::codegen::str_slices::str_slice_argument(parameter, &parameter.name).is_none()
+        && context.needs_input_conversion(&parameter.ty)
+}
+
 fn has_input_conversions(context: Option<&ContainerContext>, params: &[ParamDef]) -> bool {
     context.is_some_and(|context| {
         params
             .iter()
-            .any(|parameter| context.needs_input_conversion(&parameter.ty))
+            .any(|parameter| parameter_needs_conversion(context, parameter))
     })
 }
 
@@ -127,7 +134,7 @@ fn bind_inputs(
     let mut block: syn::Block =
         syn::parse_str(&format!("{{{generated}}}")).expect("generated input bindings must parse");
     for (parameter, declared) in params.iter().zip(signature) {
-        if !context.needs_input_conversion(&parameter.ty) {
+        if !parameter_needs_conversion(context, parameter) {
             continue;
         }
         let name = binding_name(&block, parameter);
@@ -147,11 +154,16 @@ fn bind_inputs(
         }
         if !found {
             let mutable = if parameter.is_mut { "mut " } else { "" };
-            let annotation = annotate_core_type
-                .then(|| context.core_input_type(parameter))
-                .flatten()
-                .map(|ty| format!(": {ty}"))
-                .unwrap_or_default();
+            // A borrowed list is collected before the borrow, so its type is not the slice. ~keep
+            let annotation = match &parameter.ty {
+                TypeRef::Vec(_) if parameter.is_ref && parameter.optional => ": Option<Vec<_>>".to_string(),
+                TypeRef::Vec(_) if parameter.is_ref => ": Vec<_>".to_string(),
+                _ => annotate_core_type
+                    .then(|| context.core_input_type(parameter))
+                    .flatten()
+                    .map(|ty| format!(": {ty}"))
+                    .unwrap_or_default(),
+            };
             let added: syn::Block = syn::parse_str(&format!("{{let {mutable}{name}{annotation} = {expression};}}"))
                 .expect("fallible input binding must parse");
             block.stmts.splice(0..0, added.stmts);
@@ -186,7 +198,7 @@ pub(in crate::backends::napi) fn call_args(
         .zip(params)
         .map(|(argument, parameter)| {
             let original = argument.to_token_stream().to_string();
-            if !context.needs_input_conversion(&parameter.ty) {
+            if !parameter_needs_conversion(context, parameter) {
                 return original;
             }
             let core = format!("{}_core", parameter.name);
@@ -195,6 +207,10 @@ pub(in crate::backends::napi) fn call_args(
                 .any(|word| word == core)
             {
                 return original;
+            }
+            if parameter.optional && parameter.is_ref && matches!(parameter.ty, TypeRef::Vec(_)) {
+                let borrow = if parameter.is_mut { "as_deref_mut" } else { "as_deref" };
+                return format!("{core}.{borrow}()");
             }
             match (parameter.optional, parameter.is_ref, parameter.is_mut) {
                 (true, true, true) => format!("{core}.as_mut()"),

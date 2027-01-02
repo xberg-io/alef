@@ -15,7 +15,7 @@ use crate::backends::swift::gen_rust_crate::type_bridge::{
 use crate::backends::swift::gen_rust_crate::wrappers::is_unbridgeable_getter;
 use crate::codegen::conversions::helpers::{is_explicit_newtype, is_legacy_scalar_newtype};
 use crate::core::config::AdapterConfig;
-use crate::core::ir::{CoreWrapper, EnumDef, FieldDef, FunctionDef, TypeDef, TypeRef};
+use crate::core::ir::{CoreWrapper, EnumDef, FieldDef, FunctionDef, ParamDef, TypeDef, TypeRef};
 use crate::core::keywords::swift_ident;
 use heck::{ToLowerCamelCase, ToPascalCase, ToSnakeCase};
 use std::collections::{BTreeSet, HashMap, HashSet};
@@ -96,7 +96,7 @@ pub(crate) fn has_constructor_extern(
 
 /// Whether a constructor over `fields` parses host text, and so returns a `Result`.
 ///
-/// JSON text and a `char` can be rejected. The extern declaration and the wrapper `fn` both ask
+/// JSON text, the text of a sanitized field and a `char` can be rejected. The extern declaration and the wrapper `fn` both ask
 /// here, so they cannot disagree.
 pub(crate) fn constructor_rejects(fields: &[&FieldDef]) -> bool {
     fn parses(ty: &TypeRef) -> bool {
@@ -106,9 +106,11 @@ pub(crate) fn constructor_rejects(fields: &[&FieldDef]) -> bool {
             _ => false,
         }
     }
-    fields
-        .iter()
-        .any(|field| field_needs_json_bridge(&field.ty, field.optional) || parses(&field.ty))
+    fields.iter().any(|field| {
+        // A sanitized field arrives as JSON text for a type the bridge does not declare. ~keep
+        let sanitized_text = field.sanitized && matches!(field.ty, TypeRef::String | TypeRef::Path);
+        sanitized_text || field_needs_json_bridge(&field.ty, field.optional) || parses(&field.ty)
+    })
 }
 
 /// Whether a constructor is declared and defined for `ty`, whose fields are one signature's.
@@ -568,6 +570,21 @@ pub(crate) fn emit_extern_block_for_type_constructor(ty: &TypeDef) -> Option<Str
 /// - Input: JSON string of self + method parameters
 /// - Output: JSON string of return value
 ///
+/// The type a first-class DTO method's parameter crosses the bridge as. The declaration and the
+/// wrapper `fn` both ask here, so they cannot disagree.
+pub(super) fn dto_method_param_type(p: &ParamDef, enum_names: &std::collections::HashSet<&str>) -> String {
+    // Lists and maps cross as JSON text, as `json_params::json_argument` decodes them. ~keep
+    if super::json_params::is_json_container(&p.ty) {
+        return "String".to_string();
+    }
+    let bridge_ty = bridge_type_enum_aware_ref(&p.ty, enum_names);
+    if p.optional && !needs_json_bridge(&p.ty) {
+        format!("Option<{bridge_ty}>")
+    } else {
+        bridge_ty
+    }
+}
+
 /// The Rust implementation (in `wrappers/methods.rs`) handles deserialization,
 /// calling the actual method, and serializing the result back.
 pub(crate) fn emit_extern_block_for_first_class_dto_methods(
@@ -596,16 +613,7 @@ pub(crate) fn emit_extern_block_for_first_class_dto_methods(
         let mut params: Vec<String> = vec!["json: String".to_string()];
         for p in &method.params {
             // Lists and maps cross as JSON text, as `json_params::json_argument` decodes them. ~keep
-            let bridge_ty = if super::json_params::is_json_container(&p.ty) {
-                "String".to_string()
-            } else {
-                let bridge_ty = bridge_type_enum_aware_ref(&p.ty, enum_names);
-                if p.optional && !needs_json_bridge(&p.ty) {
-                    format!("Option<{bridge_ty}>")
-                } else {
-                    bridge_ty
-                }
-            };
+            let bridge_ty = dto_method_param_type(p, enum_names);
             let name = swift_ident(&p.name.to_snake_case());
             params.push(format!("{name}: {bridge_ty}"));
         }

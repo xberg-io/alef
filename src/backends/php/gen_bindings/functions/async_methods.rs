@@ -2,6 +2,7 @@ use crate::adapters::AdapterBodies;
 use crate::backends::php::gen_bindings::callbacks::{borrowed, busy_checks, pin, refuse_busy, route_blocking};
 use crate::backends::php::type_map::PhpMapper;
 use crate::codegen::doc_emission;
+use crate::codegen::generators;
 use crate::codegen::generators::binding_helpers::apply_return_newtype_unwrap;
 use crate::codegen::shared;
 use crate::codegen::type_mapper::TypeMapper;
@@ -12,7 +13,7 @@ use heck::ToLowerCamelCase;
 
 use super::super::helpers::{
     gen_php_call_args, gen_php_call_args_with_let_bindings, gen_php_function_params, gen_php_named_let_bindings,
-    guard_panics, has_json_param, param_conversion_is_fallible, php_wrap_return,
+    guard_panics, has_json_param, param_conversion_is_fallible, php_wrap_return, warn_omitted,
 };
 use super::params::{
     PhpEnumReturnSets, PhpFunctionTarget, PhpParamTypeSets, apply_bridge_none_substitutions,
@@ -263,8 +264,12 @@ pub(crate) fn gen_async_instance_method(
     let params = gen_php_function_params(&method.params, mapper, opaque_types, &empty_bridges);
     let return_type = mapper.return_type(&method.return_type);
     let adapter_key = format!("{type_name}.{}", method.name);
-    let json_wrap =
-        method.error_type.is_none() && has_json_param(&method.params) && !adapter_bodies.contains_key(&adapter_key);
+    let decodes_fallibly = has_json_param(&method.params)
+        || method
+            .params
+            .iter()
+            .any(|p| param_conversion_is_fallible(p, opaque_types, &mapper.enum_names));
+    let json_wrap = method.error_type.is_none() && decodes_fallibly && !adapter_bodies.contains_key(&adapter_key);
     let mut return_annotation = mapper.wrap_return(&return_type, method.error_type.is_some() || json_wrap);
     if is_php_bytes_return(&method.return_type) {
         return_annotation = override_bytes_return_type(&return_annotation);
@@ -275,7 +280,7 @@ pub(crate) fn gen_async_instance_method(
 
     let body = if let Some(body) = adapter_bodies.get(&adapter_key) {
         body.clone()
-    } else if can_delegate && is_opaque {
+    } else if can_delegate && is_opaque && !method.params.iter().any(generators::is_named_list) {
         let call_args = gen_php_call_args(&method.params, opaque_types, &mapper.enum_names);
         let inner_clone = "let inner = self.inner.clone();\n    ";
         let needs_lock = mutex_types.contains(type_name);
@@ -375,6 +380,11 @@ pub(crate) fn gen_async_instance_method(
             )
         }
     } else {
+        warn_omitted(
+            type_name,
+            &method.name,
+            "its parameters or return type cannot be delegated",
+        );
         return String::new();
     };
 
@@ -443,10 +453,7 @@ pub(crate) fn gen_async_instance_method(
 }
 
 /// Generate an async static method binding for PHP (block on runtime).
-pub(crate) fn gen_async_static_method(
-    _method: &MethodDef,
-    _mapper: &PhpMapper,
-    _opaque_types: &AHashSet<String>,
-) -> String {
+pub(crate) fn gen_async_static_method(type_name: &str, method: &MethodDef) -> String {
+    warn_omitted(type_name, &method.name, "async static methods are not supported");
     String::new()
 }

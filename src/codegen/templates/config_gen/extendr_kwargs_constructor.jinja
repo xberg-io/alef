@@ -13,6 +13,11 @@ pub fn new_{{ type_name_lower }}(
 {% if field.optional_enum %}        __out.{{ field.name }} = Some(parsed);
 {% else %}        __out.{{ field.name }} = parsed;
 {% endif %}    }
+{% elif field.convert %}
+    if let Some(value) = {{ field.source }} {
+{% if field.optional_value %}        __out.{{ field.name }} = Some({{ field.convert }});
+{% else %}        __out.{{ field.name }} = {{ field.convert }};
+{% endif %}    }
 {% elif field.optional_value %}
     if let Some(v) = {{ field.name }} { __out.{{ field.name }} = Some(v); }
 {% else %}

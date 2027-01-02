@@ -2,12 +2,26 @@
 {% if text %}
             // The argument is the text itself, even where it also reads as JSON. A target that is
             // not text is decoded from it.
-            if let Ok(t) = ::serde_json::from_value(::serde_json::Value::String({{ param }}.clone()))
-                .or_else(|_| ::serde_json::from_str(&{{ param }})) { __target.{{ name }} = t; }
+            match ::serde_json::from_value(::serde_json::Value::String({{ param }}.clone()))
+                .or_else(|_| ::serde_json::from_str(&{{ param }})) {
+                Ok(t) => __target.{{ name }} = t,
+{% if strict %}
+                Err(_) => panic!("invalid JSON for {{ name }}"),
+{% else %}
+                Err(_) => {}
+{% endif %}
+            }
 {% else %}
             // The argument is JSON for a JSON field, a sanitized field and a locked string, whose getters
             // return JSON. An argument that does not decode as JSON is treated as a JSON string scalar.
-            if let Ok(t) = ::serde_json::from_str(&{{ param }})
-                .or_else(|_| ::serde_json::from_value(::serde_json::Value::String({{ param }}.clone()))) { __target.{{ name }} = t; }
+            match ::serde_json::from_str(&{{ param }})
+                .or_else(|_| ::serde_json::from_value(::serde_json::Value::String({{ param }}.clone()))) {
+                Ok(t) => __target.{{ name }} = t,
+{% if strict %}
+                Err(_) => panic!("invalid JSON for {{ name }}"),
+{% else %}
+                Err(_) => {}
+{% endif %}
+            }
 {% endif %}
         }

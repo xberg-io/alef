@@ -3,8 +3,8 @@ use crate::codegen::generators::binding_helpers::{
     apply_return_newtype_unwrap, gen_async_body_with_error_type as gen_async_body, gen_call_args, gen_call_args_cfg,
     gen_call_args_with_let_bindings_json_str_cast_vec, gen_lossy_binding_to_core_fields,
     gen_lossy_binding_to_core_fields_mut, gen_named_let_bindings_pub_with_paths, gen_serde_let_bindings,
-    gen_unimplemented_body, has_named_params, is_container_binding_param, is_simple_non_opaque_binding_param,
-    resolve_err_conv, wrap_return_with_mutex_mapped,
+    gen_unimplemented_body, has_named_params, is_container_binding_param, resolve_err_conv,
+    wrap_return_with_mutex_mapped,
 };
 use crate::codegen::generators::{AdapterBodies, AsyncPattern, RustBindingConfig};
 use crate::codegen::shared::{function_params_vec, function_sig_defaults};
@@ -247,19 +247,13 @@ pub fn gen_method(
     let adapter_key_inner = format!("{}.{}", type_name, method.name);
     let adapter_override = adapter_bodies.get(&adapter_key_inner).cloned();
 
-    // A host that widens or narrows integers would also have to convert each element of a list. ~keep
-    let binds_to_value_method = |param: &crate::core::ir::ParamDef| {
-        if cfg.cast_uints_to_i32 || cfg.cast_large_ints_to_f64 {
-            is_simple_non_opaque_binding_param(param)
-        } else {
-            is_container_binding_param(param, opaque_types)
-        }
-    };
-
     // A field-by-field wrapper delegates by rebuilding the core value from its fields. ~keep
     let value_delegates = !is_opaque
         && !method.sanitized
-        && method.params.iter().all(|p| !p.sanitized && binds_to_value_method(p))
+        && method
+            .params
+            .iter()
+            .all(|p| !p.sanitized && is_container_binding_param(p, opaque_types))
         && crate::codegen::shared::is_delegatable_return(&method.return_type);
     // PyO3 moves the rebuilt value into the future, which owns it until the core method is done. ~keep
     let pyo3_async_value = method.is_async
@@ -420,6 +414,14 @@ pub fn gen_method(
             } else {
                 core_call
             };
+            let primitive_cast = || {
+                crate::codegen::generators::binding_helpers::primitive_return_cast_suffix(
+                    &method.return_type,
+                    cfg.cast_uints_to_i32,
+                    cfg.cast_large_ints_to_f64,
+                )
+                .to_string()
+            };
             let result_wrap = match &method.return_type {
                 TypeRef::Named(n) if n == type_name && (method.returns_cow || method.returns_ref) => {
                     ".into_owned().into()".to_string()
@@ -460,27 +462,20 @@ pub fn gen_method(
                         String::new()
                     }
                 }
-                TypeRef::Primitive(p) => {
-                    use crate::codegen::conversions::helpers::{needs_f64_cast, needs_i32_cast};
-                    if cfg.cast_uints_to_i32 && needs_i32_cast(p) {
-                        " as i32".to_string()
-                    } else if cfg.cast_large_ints_to_f64 && needs_f64_cast(p) {
-                        " as f64".to_string()
+                TypeRef::Char => ".to_string()".to_string(),
+                TypeRef::Duration if cfg.cast_large_ints_to_f64 => ".as_millis() as f64".to_string(),
+                TypeRef::Duration => ".as_millis() as u64".to_string(),
+                TypeRef::Optional(inner) if matches!(inner.as_ref(), TypeRef::Duration) => {
+                    if cfg.cast_large_ints_to_f64 {
+                        ".map(|v| v.as_millis() as f64)".to_string()
                     } else {
-                        String::new()
+                        ".map(|v| v.as_millis() as u64)".to_string()
                     }
                 }
+                TypeRef::Primitive(_) => primitive_cast(),
+                TypeRef::Optional(inner) if matches!(inner.as_ref(), TypeRef::Primitive(_)) => primitive_cast(),
+                TypeRef::Vec(inner) if matches!(inner.as_ref(), TypeRef::Primitive(_)) => primitive_cast(),
                 TypeRef::Optional(inner) => match inner.as_ref() {
-                    TypeRef::Primitive(p) => {
-                        use crate::codegen::conversions::helpers::{needs_f64_cast, needs_i32_cast};
-                        if cfg.cast_uints_to_i32 && needs_i32_cast(p) {
-                            ".map(|v| v as i32)".to_string()
-                        } else if cfg.cast_large_ints_to_f64 && needs_f64_cast(p) {
-                            ".map(|v| v as f64)".to_string()
-                        } else {
-                            String::new()
-                        }
-                    }
                     TypeRef::Vec(vec_inner) if matches!(vec_inner.as_ref(), TypeRef::Named(_)) => {
                         if method.returns_ref {
                             ".as_ref().map(|v| v.iter().map(|x| x.clone().into()).collect())".to_string()
@@ -590,7 +585,10 @@ pub fn gen_method(
             && !is_ref_mut_receiver
             && (!is_owned_receiver || typ.is_clone)
             && method.error_type.is_none()
-            && method.params.iter().all(|p| !p.sanitized && binds_to_value_method(p))
+            && method
+                .params
+                .iter()
+                .all(|p| !p.sanitized && is_container_binding_param(p, opaque_types))
             && matches!(&method.return_type, TypeRef::Named(n) if n == type_name)
         {
             let is_ref_mut = matches!(method.receiver.as_ref(), Some(crate::core::ir::ReceiverKind::RefMut));

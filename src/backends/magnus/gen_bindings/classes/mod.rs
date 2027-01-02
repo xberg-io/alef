@@ -564,6 +564,28 @@ fn value_method_params_preamble(params: &[crate::core::ir::ParamDef]) -> String 
     out
 }
 
+/// The statements a value method converts its parameters with, and the arguments it passes on. A
+/// struct or enum is bound to a local first, so that the core method can borrow it.
+fn value_method_arguments(method: &MethodDef, opaque_types: &AHashSet<String>, core_import: &str) -> (String, String) {
+    if !generators::binding_helpers::has_named_params(&method.params, opaque_types) {
+        return (
+            value_method_params_preamble(&method.params),
+            generators::gen_call_args_no_promote(&method.params, opaque_types),
+        );
+    }
+    let mut conversions = crate::backends::magnus::type_map::bytes_params_preamble(&method.params);
+    conversions.push_str(&generators::binding_helpers::gen_named_let_bindings_no_promote(
+        &method.params,
+        opaque_types,
+        &AHashSet::new(),
+        core_import,
+        None,
+    ));
+    let call_args =
+        generators::binding_helpers::gen_call_args_with_let_bindings_json_str_no_promote(&method.params, opaque_types);
+    (conversions, call_args)
+}
+
 /// Generate an instance method binding for a non-opaque struct.
 fn gen_instance_method(
     method: &MethodDef,
@@ -587,8 +609,7 @@ fn gen_instance_method(
     let needs_mut_receiver = method.receiver == Some(ReceiverKind::RefMut);
 
     let body = if can_delegate {
-        let call_args = generators::gen_call_args_no_promote(&method.params, opaque_types);
-        let parameter_conversions = value_method_params_preamble(&method.params);
+        let (parameter_conversions, call_args) = value_method_arguments(method, opaque_types, core_import);
         let field_conversions = if needs_mut_receiver {
             generators::gen_lossy_binding_to_core_fields_mut(typ, core_import, false, opaque_types, false, false, &[])
         } else {
@@ -678,8 +699,7 @@ fn gen_async_instance_method(
         && shared::is_delegatable_return(&method.return_type);
 
     let body = if can_delegate {
-        let call_args = generators::gen_call_args_no_promote(&method.params, opaque_types);
-        let parameter_conversions = value_method_params_preamble(&method.params);
+        let (parameter_conversions, call_args) = value_method_arguments(method, opaque_types, core_import);
         let field_conversions =
             generators::gen_lossy_binding_to_core_fields(typ, core_import, false, opaque_types, false, false, &[]);
         let result_wrap = non_opaque_method_result_wrap(method);

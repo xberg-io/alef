@@ -186,10 +186,19 @@ fn gen_lossy_binding_to_core_fields_inner(
             }
             TypeRef::Primitive(_) => format!("self.{name}"),
             TypeRef::Duration => {
+                // A host that counts milliseconds as a double narrows them with a range check. ~keep
+                let from_millis = if cast_large_ints_to_f64 {
+                    format!("|v| {element}")
+                } else {
+                    "std::time::Duration::from_millis".to_string()
+                };
                 if field.optional {
-                    format!("self.{name}.map(std::time::Duration::from_millis)")
+                    format!("self.{name}.map({from_millis})")
                 } else if option_duration_on_defaults && typ.has_default {
-                    format!("self.{name}.map(std::time::Duration::from_millis).unwrap_or_default()")
+                    format!("self.{name}.map({from_millis}).unwrap_or_default()")
+                } else if cast_large_ints_to_f64 {
+                    let millis = checked_r_number_expr(&format!("self.{name}"), &PrimitiveType::U64, name);
+                    format!("std::time::Duration::from_millis({millis})")
                 } else {
                     format!("std::time::Duration::from_millis(self.{name})")
                 }

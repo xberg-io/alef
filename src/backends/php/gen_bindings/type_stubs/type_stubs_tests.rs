@@ -6,7 +6,7 @@ use super::{
     gen_kwargs_constructor_stub_params, gen_kwargs_property_declarations, gen_struct_constructor_stub_params,
     struct_needs_from_json_stub, stub_constructor_shape,
 };
-use crate::backends::php::gen_bindings::functions::has_unsupported_static_params;
+use crate::backends::php::gen_bindings::functions::binds_static_method;
 use crate::core::ir::{
     CoreWrapper, DefaultValue, EnumDef, EnumVariant, FieldDef, MethodDef, ParamDef, PrimitiveType, TypeDef, TypeRef,
 };

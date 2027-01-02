@@ -117,6 +117,14 @@ impl TypeMapper for NapiMapper {
         }
     }
 
+    /// A JS object's keys are strings, and NAPI converts no map keyed by a number or boolean.
+    fn map(&self, key: &str, value: &str) -> String {
+        let is_number =
+            is_validated_integer_wrapper(key) || ["bool", "u8", "u16", "u32", "i8", "i16", "i32", "i64"].contains(&key);
+        let key = if is_number { "String" } else { key };
+        format!("HashMap<{key}, {value}>")
+    }
+
     /// NAPI uses i64 for Duration (JS numbers are 53-bit safe).
     fn duration(&self) -> Cow<'static, str> {
         Cow::Borrowed("i64")

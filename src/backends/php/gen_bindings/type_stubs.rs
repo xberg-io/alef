@@ -1,4 +1,4 @@
-use crate::backends::php::gen_bindings::functions::has_unsupported_static_params;
+use crate::backends::php::gen_bindings::functions::binds_static_method;
 use crate::backends::php::gen_bindings::php_types::{
     enum_aware_php_phpdoc_type, enum_aware_php_type, json_text_return, php_phpdoc_type_fq, php_property_phpdoc,
     php_type_fq,
@@ -12,7 +12,7 @@ use crate::backends::php::gen_bindings::types::{
 use crate::backends::php::naming::php_autoload_namespace;
 use crate::codegen::doc_emission::{DocTarget, sanitize_rust_idioms};
 use crate::codegen::naming::to_php_name;
-use crate::codegen::shared::{binding_fields, can_auto_delegate};
+use crate::codegen::shared::binding_fields;
 use crate::core::backend::GeneratedFile;
 use crate::core::config::{Language, ResolvedCrateConfig, resolve_output_layout};
 use crate::core::hash::{self, CommentStyle};
@@ -386,7 +386,7 @@ pub(super) fn generate_type_stubs(
         // A static method's binding, `gen_static_method` (`functions/methods.rs`), silently
         // drops the method (`String::new()`, never registered in the `#[php_impl]` block) when
         // it can't auto-delegate or one of its params has a shape the delegation can't cross
-        // (see `has_unsupported_static_params`). Calling that exact predicate here — rather than
+        // (see `binds_static_method`). Calling that exact predicate here — rather than
         // restating it — is what keeps the stub from promising a static method the runtime
         // extension never defines. Instance methods have no such drop (`gen_instance_method`
         // always emits a body, adapter-backed or delegated), so only statics are filtered. ~keep
@@ -395,11 +395,7 @@ pub(super) fn generate_type_stubs(
             .iter()
             .filter(|m| !m.binding_excluded && !m.sanitized)
             .filter(|m| !service_methods.contains(&format!("{}.{}", typ.name, m.name)))
-            .filter(|m| {
-                m.receiver.is_some()
-                    || (can_auto_delegate(m, &opaque_types)
-                        && !has_unsupported_static_params(&m.params, &opaque_types, &enum_names))
-            })
+            .filter(|m| m.receiver.is_some() || binds_static_method(m, &opaque_types))
             .collect();
         for method in non_excluded_methods {
             let method_name = method.name.to_lower_camel_case();

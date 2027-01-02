@@ -70,6 +70,35 @@ impl TypeMapper for ExtendrBackend {
         }
     }
 
+    /// A map keeps the exact integer type of its keys: an R double is not a hash key, and the
+    /// core map is collected into the binding one without converting them.
+    fn map_type(&self, ty: &crate::core::ir::TypeRef) -> String {
+        use crate::core::ir::TypeRef;
+        match ty {
+            TypeRef::Map(key, value) => {
+                let key = match key.as_ref() {
+                    TypeRef::Primitive(primitive) => primitive.rust_source_display().to_string(),
+                    other => self.map_type(other),
+                };
+                self.map(&key, &self.map_type(value))
+            }
+            TypeRef::Optional(inner) => self.optional(&self.map_type(inner)),
+            TypeRef::Vec(inner) => self.vec(&self.map_type(inner)),
+            TypeRef::Primitive(primitive) => self.primitive(primitive).into_owned(),
+            TypeRef::String | TypeRef::Char => self.string().into_owned(),
+            TypeRef::Bytes => self.bytes().into_owned(),
+            TypeRef::Named(name) => self.named(name).into_owned(),
+            TypeRef::Path => self.path().into_owned(),
+            TypeRef::Json => self.json().into_owned(),
+            TypeRef::Unit => self.unit().into_owned(),
+            TypeRef::Duration => self.duration().into_owned(),
+        }
+    }
+
+    fn duration(&self) -> Cow<'static, str> {
+        Cow::Borrowed("f64")
+    }
+
     fn json(&self) -> Cow<'static, str> {
         Cow::Borrowed("String")
     }

@@ -69,10 +69,14 @@ fn cast_return_expr(
     cast_large_ints_to_f64: bool,
     cast_uints_to_i32: bool,
 ) -> Option<String> {
-    if !cast_large_ints_to_f64 && !cast_uints_to_i32 {
-        return None;
-    }
+    // A binding holds a duration as milliseconds whatever numbers its host takes. ~keep
+    let millis = if cast_large_ints_to_f64 { "f64" } else { "u64" };
     match ret {
+        TypeRef::Duration => Some(format!("({expr}).as_millis() as {millis}")),
+        TypeRef::Optional(inner) if matches!(inner.as_ref(), TypeRef::Duration) => {
+            Some(format!("{expr}.map(|v| v.as_millis() as {millis})"))
+        }
+        _ if !cast_large_ints_to_f64 && !cast_uints_to_i32 => None,
         TypeRef::Primitive(prim) => {
             let target = wide_int_cast_target(prim, cast_large_ints_to_f64, cast_uints_to_i32)?;
             Some(format!("({expr}) as {target}"))

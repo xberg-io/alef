@@ -1,3 +1,4 @@
+use crate::codegen::generators::binding_helpers::element_argument;
 use crate::codegen::generators::core_bytes_from_owned;
 use crate::core::ir::CoreWrapper;
 use crate::core::ir::{ParamDef, PrimitiveType, TypeRef};
@@ -200,6 +201,23 @@ pub(super) fn duration_call_arg(p: &ParamDef) -> Option<String> {
         }
         _ => None,
     }
+}
+
+/// A character, or a list of characters, paths or JSON values, which FRB carries as strings. `None`
+/// for any other parameter.
+pub(super) fn text_call_arg(p: &ParamDef) -> Option<String> {
+    fn converts(ty: &TypeRef, in_list: bool) -> bool {
+        match ty {
+            TypeRef::Char => true,
+            TypeRef::Path | TypeRef::Json => in_list,
+            TypeRef::Optional(inner) => converts(inner, in_list),
+            TypeRef::Vec(inner) => converts(inner, true),
+            _ => false,
+        }
+    }
+    converts(&p.ty, false)
+        .then(|| element_argument(p, false, Default::default()))
+        .flatten()
 }
 
 /// Whether FRB carries any part of `ty` as a different Rust type than the core uses.
@@ -434,7 +452,10 @@ pub(crate) fn dart_call_arg_checked(p: &ParamDef, checked: bool) -> String {
         return format!("std::path::PathBuf::from({name})");
     }
 
-    if let Some(converted) = duration_call_arg(p).or_else(|| nested_call_arg(p)) {
+    if let Some(converted) = duration_call_arg(p)
+        .or_else(|| nested_call_arg(p))
+        .or_else(|| text_call_arg(p))
+    {
         return converted;
     }
 

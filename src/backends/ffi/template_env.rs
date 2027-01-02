@@ -224,6 +224,10 @@ static TEMPLATES: &[(&str, &str)] = &[
         include_str!("templates/param_optional_string_conversion.jinja"),
     ),
     (
+        "param_char_conversion.jinja",
+        include_str!("templates/param_char_conversion.jinja"),
+    ),
+    (
         "param_non_optional_string_conversion.jinja",
         include_str!("templates/param_non_optional_string_conversion.jinja"),
     ),

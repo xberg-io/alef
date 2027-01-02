@@ -76,6 +76,22 @@ pub(crate) fn is_container_binding_param(param: &ParamDef, opaque_types: &AHashS
     if is_simple_non_opaque_binding_param(param) {
         return true;
     }
+    // A struct or enum is converted by a `let` binding, a list element by element. ~keep
+    if !param.is_mut && param.newtype_wrapper.is_none() {
+        match unwrapped(&param.ty) {
+            TypeRef::Named(name) => return !opaque_types.contains(name.as_str()),
+            TypeRef::Vec(inner)
+                if matches!(
+                    inner.as_ref(),
+                    TypeRef::Vec(_) | TypeRef::Char | TypeRef::Path | TypeRef::Duration | TypeRef::Json
+                ) =>
+            {
+                return true;
+            }
+            TypeRef::Char => return true,
+            _ => {}
+        }
+    }
     let element = |ty: &TypeRef| match ty {
         TypeRef::Primitive(_) | TypeRef::String => true,
         TypeRef::Named(name) => !opaque_types.contains(name.as_str()),

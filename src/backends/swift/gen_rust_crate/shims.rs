@@ -54,16 +54,6 @@ fn collect_named_types<'a>(ty: &'a TypeRef, out: &mut Vec<&'a str>) {
     }
 }
 
-/// Whether a `TypeRef` contains a `serde_json::Value` (`TypeRef::Json`) anywhere.
-fn contains_json_type(ty: &TypeRef) -> bool {
-    match ty {
-        TypeRef::Json => true,
-        TypeRef::Optional(inner) | TypeRef::Vec(inner) => contains_json_type(inner),
-        TypeRef::Map(key, value) => contains_json_type(key) || contains_json_type(value),
-        _ => false,
-    }
-}
-
 /// Whether a `TypeRef` contains a `Json` or `Bytes` value anywhere.
 fn contains_json_or_bytes(ty: &TypeRef) -> bool {
     match ty {
@@ -146,11 +136,11 @@ pub(crate) fn is_bridgeable_fn(
     if named_types.iter().any(|name| !bridgeable_type_names.contains(*name)) {
         return false;
     }
-    // ~keep `Json`/`Bytes` return values and `Json` params have no faithful swift-bridge
-    // mapping for a top-level free function: the backend emits them as `String`/`Vec<u8>`
-    // without the serialize/deserialize (or `Bytes`->`Vec<u8>`) step the real function needs.
-    // Skip such functions rather than emit code that does not compile. ~keep
-    if f.params.iter().any(|param| contains_json_type(&param.ty)) || contains_json_or_bytes(&f.return_type) {
+    // ~keep `Json`/`Bytes` return values have no faithful swift-bridge mapping for a top-level
+    // free function: the backend emits them as `String`/`Vec<u8>` without the serialize (or
+    // `Bytes`->`Vec<u8>`) step the real function needs. Skip such functions rather than emit code
+    // that does not compile. A `Json` parameter crosses as text and is decoded, as for a method. ~keep
+    if contains_json_or_bytes(&f.return_type) {
         return false;
     }
     true
@@ -241,6 +231,30 @@ impl<'a> BridgeabilityFilter<'a> {
                 &self.handle_returned_types,
             )
     }
+}
+
+/// A `Duration`, or a list of them, crosses as milliseconds.
+fn duration_argument(p: &crate::core::ir::ParamDef, name: &str) -> Option<String> {
+    let millis = "std::time::Duration::from_millis";
+    let (owned, slice) = match &p.ty {
+        TypeRef::Duration if p.optional => (format!("{name}.map({millis})"), false),
+        TypeRef::Duration => (format!("{millis}({name})"), false),
+        TypeRef::Vec(inner) if matches!(inner.as_ref(), TypeRef::Duration) => {
+            let list = format!("into_iter().map({millis}).collect::<Vec<_>>()");
+            if p.optional {
+                (format!("{name}.map(|values| values.{list})"), true)
+            } else {
+                (format!("{name}.{list}"), true)
+            }
+        }
+        _ => return None,
+    };
+    Some(match (p.is_ref, p.optional) {
+        (false, _) => owned,
+        (true, false) => format!("&{owned}"),
+        (true, true) if slice => format!("{owned}.as_deref()"),
+        (true, true) => format!("{owned}.as_ref()"),
+    })
 }
 
 /// Build the call-site expression for a function parameter.
@@ -343,7 +357,12 @@ pub(crate) fn swift_call_arg(
         } else {
             pre_call_bindings.push(format!("    let {bound} = {fn_name}(&{name})?;"));
         }
-        return bound;
+        // Only a method lends a unit enum: `is_bridgeable_fn` leaves out such a free function. ~keep
+        return match (p.is_ref, p.optional) {
+            (false, _) => bound,
+            (true, false) => format!("&{bound}"),
+            (true, true) => format!("{bound}.as_ref()"),
+        };
     }
 
     if let TypeRef::Named(n) = &p.ty
@@ -438,6 +457,10 @@ pub(crate) fn swift_call_arg(
             return format!("&{bound}");
         }
         return bound;
+    }
+
+    if let Some(argument) = duration_argument(p, &name) {
+        return argument;
     }
 
     if matches!(p.ty, TypeRef::Path) {

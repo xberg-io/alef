@@ -153,7 +153,7 @@ fn should_refuse_invalid_json_in_php_static_method_params() {
         }],
         ..Default::default()
     };
-    let output = gen_static_method(&method, &mapper, &empty, &typ, &empty);
+    let output = gen_static_method(&method, &mapper, &empty, &typ, &empty, "test_lib");
     assert!(output.contains("from_str"), "positive control: {output}");
     assert!(
         !output.contains("unwrap_or_default()") && !output.contains(".ok()"),

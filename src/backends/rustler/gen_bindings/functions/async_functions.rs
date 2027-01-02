@@ -1,4 +1,4 @@
-use super::args::{handle_type, opaque_argument, string_slice_argument};
+use super::args::{element_conversion, handle_type, json_arg, opaque_argument, string_slice_argument};
 use super::default_deserialization::{render_fallible_deser_line, render_term_deser_line, vec_deser_lines};
 use super::shared::{hoist_opaque_argument_locks, render_async_body, render_preamble, resolve_core_type_path};
 use crate::backends::rustler::gen_bindings::types::gen_rustler_wrap_return;
@@ -177,6 +177,9 @@ pub(in crate::backends::rustler::gen_bindings) fn gen_nif_async_function(
                     if let Some(argument) = map_argument(p, &p.name, true) {
                         return argument;
                     }
+                    if let Some(argument) = element_conversion(p) {
+                        return argument;
+                    }
                     if let Some(argument) = string_slice_argument(p) {
                         return argument;
                     }
@@ -238,7 +241,7 @@ pub(in crate::backends::rustler::gen_bindings) fn gen_nif_async_function(
                                     &nif_fn_name,
                                 ));
                             }
-                            format!("{}_json", p.name)
+                            json_arg(p)
                         }
                         TypeRef::Duration => format!("std::time::Duration::from_millis({})", p.name),
                         TypeRef::Vec(inner) => {

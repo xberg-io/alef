@@ -71,6 +71,10 @@ pub(crate) fn php_wrap_return(
         return converted;
     }
     match return_type {
+        TypeRef::Char => format!("{expr}.to_string()"),
+        TypeRef::Optional(inner) if matches!(inner.as_ref(), TypeRef::Char) => {
+            format!("{expr}.map(|c| c.to_string())")
+        }
         TypeRef::Json => format!("{expr}.to_string()"),
         TypeRef::Optional(inner) if matches!(inner.as_ref(), TypeRef::Json) => {
             format!("{expr}.map(|v| v.to_string())")

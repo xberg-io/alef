@@ -1,4 +1,5 @@
 use super::call_args::needs_napi_cast;
+use crate::backends::napi::gen_bindings::transparent_newtypes::text_keyed_return;
 use crate::backends::napi::wide_ints::wrap_core_value;
 use crate::codegen::conversions::cast_f32_leaves;
 use crate::codegen::generators;
@@ -55,6 +56,9 @@ pub(in crate::backends::napi::gen_bindings) fn napi_wrap_return(
     prefix: &str,
     mutex_types: &AHashSet<String>,
 ) -> String {
+    if let Some(wrapped) = text_keyed_return(expr, return_type, returns_ref) {
+        return wrapped;
+    }
     if let Some(wrapped) = wrap_core_value(expr, return_type, returns_ref) {
         return wrapped;
     }
@@ -80,6 +84,9 @@ pub(in crate::backends::napi::gen_bindings) fn napi_wrap_return(
             format!("{expr} as i64")
         }
         TypeRef::Duration => format!("{expr}.as_millis() as i64"),
+        TypeRef::Optional(inner) if matches!(inner.as_ref(), TypeRef::Duration) => {
+            format!("{expr}.map(|v| v.as_millis() as i64)")
+        }
         TypeRef::Json => json_value_return(expr, returns_ref),
         TypeRef::Optional(inner) if matches!(inner.as_ref(), TypeRef::Json) => json_value_return(expr, returns_ref),
         TypeRef::Named(n) if n == type_name && self_is_opaque => {
@@ -215,6 +222,9 @@ pub(in crate::backends::napi::gen_bindings) fn napi_wrap_return_fn(
     capsule_types: Option<&std::collections::HashMap<String, crate::core::config::NodeCapsuleTypeConfig>>,
     mutex_types: &AHashSet<String>,
 ) -> String {
+    if let Some(wrapped) = text_keyed_return(expr, return_type, returns_ref) {
+        return wrapped;
+    }
     if let Some(wrapped) = wrap_core_value(expr, return_type, returns_ref) {
         return wrapped;
     }
@@ -240,6 +250,9 @@ pub(in crate::backends::napi::gen_bindings) fn napi_wrap_return_fn(
             format!("{expr} as i64")
         }
         TypeRef::Duration => format!("{expr}.as_millis() as i64"),
+        TypeRef::Optional(inner) if matches!(inner.as_ref(), TypeRef::Duration) => {
+            format!("{expr}.map(|v| v.as_millis() as i64)")
+        }
         TypeRef::Json => json_value_return(expr, returns_ref),
         TypeRef::Optional(inner) if matches!(inner.as_ref(), TypeRef::Json) => json_value_return(expr, returns_ref),
         TypeRef::Named(n) if capsule_types.is_some_and(|ct| ct.contains_key(n.as_str())) => expr.to_string(),

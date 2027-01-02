@@ -1,4 +1,12 @@
+use crate::codegen::generators::reference_params::{host_value, optional_host_value};
 use crate::core::ir::{TypeDef, TypeRef};
+
+fn unwrapped(ty: &TypeRef) -> &TypeRef {
+    match ty {
+        TypeRef::Optional(inner) => inner,
+        other => other,
+    }
+}
 
 pub fn gen_extendr_kwargs_constructor(
     typ: &TypeDef,
@@ -38,6 +46,8 @@ pub fn gen_extendr_kwargs_constructor(
         .map(|field| {
             let param_type = if is_named_enum(&field.ty) {
                 "Option<String>".to_string()
+            } else if let Some((host, _)) = host_value(unwrapped(&field.ty), &field.name) {
+                optional_host_value(host, &field.name).0
             } else if ty_is_optional(&field.ty) {
                 type_mapper(&field.ty)
             } else {
@@ -70,6 +80,9 @@ pub fn gen_extendr_kwargs_constructor(
                 name => field.name,
                 redact => crate::codegen::secret_errors::redact_value(&crate::codegen::secret_errors::named_in(&field.ty)),
                 is_named_enum => is_named_enum(&field.ty),
+                convert => host_value(unwrapped(&field.ty), &field.name).map(|(_, convert)| convert),
+                source => host_value(unwrapped(&field.ty), &field.name)
+                    .map(|(host, _)| optional_host_value(host, &field.name).1),
                 optional_enum => field.optional,
                 optional_value => ty_is_optional(&field.ty) || field.optional,
             }

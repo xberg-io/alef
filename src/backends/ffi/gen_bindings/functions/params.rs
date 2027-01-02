@@ -9,7 +9,9 @@ use crate::codegen::generators::core_bytes_from_owned;
 
 fn type_ref_to_rust_type(ty: &TypeRef, core_import: &str) -> String {
     match ty {
-        TypeRef::String | TypeRef::Char => "String".to_string(),
+        TypeRef::String => "String".to_string(),
+        // serde reads a `char` only from a string of one character. ~keep
+        TypeRef::Char => "char".to_string(),
         TypeRef::Bytes => "Vec<u8>".to_string(),
         TypeRef::Primitive(prim) => match prim {
             crate::core::ir::PrimitiveType::Bool => "bool".to_string(),
@@ -260,6 +262,7 @@ pub(in crate::backends::ffi::gen_bindings) fn map_call_arg(param: &ParamDef, rs:
 /// The argument the core call receives for `param`, whose decoded value is `rs`.
 pub(in crate::backends::ffi::gen_bindings) fn free_param_call_arg(p: &ParamDef, rs: &str) -> String {
     match &p.ty {
+        TypeRef::Char if p.optional && p.is_ref => format!("{rs}.as_ref()"),
         TypeRef::Path if !p.optional => {
             if p.is_ref {
                 format!("{rs}.as_path()")
@@ -671,6 +674,15 @@ pub(in crate::backends::ffi::gen_bindings) fn gen_param_conversion_returning(
             }
             TypeRef::Unit => {}
         }
+    }
+
+    if matches!(param.ty, TypeRef::Char) {
+        out.push_str(&crate::backends::ffi::template_env::render(
+            "param_char_conversion.jinja",
+            crate::alef_context! {
+                rs_name => rs_name.clone(), name => name.clone(), optional => param.optional, fail_ret => fail_ret,
+            },
+        ));
     }
 
     out.push_str(&transparent_newtype_shadow(param, &rs_name, core_import));

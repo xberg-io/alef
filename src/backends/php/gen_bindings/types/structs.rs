@@ -223,9 +223,16 @@ pub(crate) fn gen_opaque_struct_methods_with_exclude(
         }
 
         if method.is_async {
-            impl_builder.add_method(&gen_async_static_method(method, mapper, opaque_types));
+            impl_builder.add_method(&gen_async_static_method(&typ.name, method));
         } else {
-            impl_builder.add_method(&gen_static_method(method, mapper, opaque_types, typ, mutex_types));
+            impl_builder.add_method(&gen_static_method(
+                method,
+                mapper,
+                opaque_types,
+                typ,
+                mutex_types,
+                core_import,
+            ));
         }
     }
 
@@ -1008,9 +1015,16 @@ fn gen_struct_methods_impl(
             continue;
         }
         if method.is_async {
-            impl_builder.add_method(&gen_async_static_method(method, mapper, opaque_types));
+            impl_builder.add_method(&gen_async_static_method(&typ.name, method));
         } else {
-            impl_builder.add_method(&gen_static_method(method, mapper, opaque_types, typ, mutex_types));
+            impl_builder.add_method(&gen_static_method(
+                method,
+                mapper,
+                opaque_types,
+                typ,
+                mutex_types,
+                core_import,
+            ));
         }
     }
 

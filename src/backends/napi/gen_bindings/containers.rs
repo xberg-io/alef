@@ -86,7 +86,7 @@ impl ContainerContext {
     /// unwrapped into the core value. The distinction matters because only a fallible input
     /// forces the generated function to return `napi::Result`.
     pub(in crate::backends::napi) fn needs_input_conversion(&self, ty: &TypeRef) -> bool {
-        self.is_fallible(ty) || self.contains_validated_integer(ty)
+        self.is_fallible(ty) || self.contains_validated_integer(ty) || holds_converted_element(ty, false)
     }
 
     fn contains_validated_integer(&self, ty: &TypeRef) -> bool {
@@ -112,7 +112,9 @@ impl ContainerContext {
                 None => ty.clone(),
             },
             TypeRef::Map(key, value) => {
-                let key = if matches!(key.as_ref(), TypeRef::Named(name) if self.enum_keys.contains_key(name)) {
+                let key = if matches!(key.as_ref(), TypeRef::Primitive(_))
+                    || matches!(key.as_ref(), TypeRef::Named(name) if self.enum_keys.contains_key(name))
+                {
                     TypeRef::String
                 } else {
                     self.binding_type_ref(key)
@@ -277,7 +279,8 @@ impl ContainerContext {
         match ty {
             TypeRef::Primitive(primitive) => validated_integer_wrapper(primitive).is_some(),
             TypeRef::Map(key, value) => {
-                matches!(key.as_ref(), TypeRef::Named(name) if self.enum_keys.contains_key(name))
+                matches!(key.as_ref(), TypeRef::Primitive(_))
+                    || matches!(key.as_ref(), TypeRef::Named(name) if self.enum_keys.contains_key(name))
                     || self.needs_conversion(key)
                     || self.needs_conversion(value)
             }
@@ -291,7 +294,8 @@ impl ContainerContext {
         match ty {
             TypeRef::Primitive(primitive) => validated_integer_wrapper(primitive).is_some(),
             TypeRef::Map(key, value) => {
-                matches!(key.as_ref(), TypeRef::Named(name) if self.enum_keys.contains_key(name))
+                matches!(key.as_ref(), TypeRef::Primitive(_))
+                    || matches!(key.as_ref(), TypeRef::Named(name) if self.enum_keys.contains_key(name))
                     || self.needs_output_conversion(key)
                     || self.needs_output_conversion(value)
             }
@@ -494,6 +498,19 @@ impl ContainerContext {
             .unwrap_or_else(|| panic!("missing NAPI container initializer for {}.{}", typ.name, field.name));
         }
         generated
+    }
+}
+
+/// Whether a parameter of `ty` holds a character, or a path or duration inside a list or map. The
+/// call arguments convert a lone path or duration, but none of these.
+fn holds_converted_element(ty: &TypeRef, nested: bool) -> bool {
+    match ty {
+        TypeRef::Char => true,
+        TypeRef::Path | TypeRef::Duration => nested,
+        TypeRef::Optional(inner) => holds_converted_element(inner, nested),
+        TypeRef::Vec(inner) => holds_converted_element(inner, true),
+        TypeRef::Map(_, value) => holds_converted_element(value, true),
+        _ => false,
     }
 }
 

@@ -84,7 +84,7 @@ fn render_instance(method: &MethodDef, mapper: &PhpMapper) -> String {
 fn render_static(method: &MethodDef, mapper: &PhpMapper) -> String {
     let opaque = AHashSet::new();
     let mutex = AHashSet::new();
-    gen_static_method(method, mapper, &opaque, &opaque_type(), &mutex)
+    gen_static_method(method, mapper, &opaque, &opaque_type(), &mutex, "test_lib")
 }
 
 fn assert_binary_return(code: &str, expected_sig: &str, forbidden_sig: &str) {

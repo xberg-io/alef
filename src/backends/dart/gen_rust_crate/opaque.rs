@@ -379,6 +379,9 @@ fn emit_static_opaque_method_body(
             if let Some(argument) = map_argument(p, &p.name, true) {
                 return argument;
             }
+            if let Some(argument) = conversions::text_call_arg(p) {
+                return argument;
+            }
             let param_name = &p.name;
             match &p.ty {
                 TypeRef::Named(mirror_name) => {
@@ -612,13 +615,18 @@ fn emit_opaque_method_body(
                         param_name.clone()
                     }
                 }
-                TypeRef::Json => {
-                    if p.optional {
-                        format!("{param_name}.as_deref().and_then(|s| serde_json::from_str(s).ok())")
-                    } else {
+                TypeRef::Json => match (p.optional, p.is_ref) {
+                    (true, false) => format!("{param_name}.as_deref().and_then(|s| serde_json::from_str(s).ok())"),
+                    (true, true) => {
+                        format!("{param_name}.as_deref().and_then(|s| serde_json::from_str(s).ok()).as_ref()")
+                    }
+                    (false, false) => {
                         format!("serde_json::from_str(&{param_name}).unwrap_or(serde_json::Value::Null)")
                     }
-                }
+                    (false, true) => {
+                        format!("&serde_json::from_str(&{param_name}).unwrap_or(serde_json::Value::Null)")
+                    }
+                },
                 TypeRef::Path => {
                     if p.optional {
                         if p.is_ref {

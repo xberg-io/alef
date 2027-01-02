@@ -60,6 +60,8 @@ pub(crate) fn guard_panics(
 fn converts_binding_value(ty: &TypeRef, opaque_types: &AHashSet<String>, enum_names: &AHashSet<String>) -> bool {
     match ty {
         TypeRef::Named(name) => !opaque_types.contains(name),
+        TypeRef::Char => true,
+        TypeRef::Vec(inner) if matches!(inner.as_ref(), TypeRef::Json | TypeRef::Path) => true,
         TypeRef::Optional(inner) | TypeRef::Vec(inner) => converts_binding_value(inner, opaque_types, enum_names),
         TypeRef::Map(key, value) => [key, value]
             .into_iter()

@@ -283,3 +283,17 @@ pub(super) fn method_return_unsupported(method: &crate::core::ir::MethodDef) -> 
         _ => false,
     }
 }
+
+/// Reports every method of `typ` that the extendr impl block leaves out.
+pub(super) fn warn_omitted_methods(
+    typ: &crate::core::ir::TypeDef,
+    omitted: impl Fn(&crate::core::ir::MethodDef) -> bool,
+) {
+    for method in typ.methods.iter().filter(|method| omitted(method)) {
+        tracing::warn!(
+            "{}.{} is not bound for R: extendr cannot convert its signature",
+            typ.name,
+            method.name
+        );
+    }
+}

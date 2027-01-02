@@ -14,15 +14,30 @@ pub fn primitive_return_cast_suffix(
     cast_large_ints_to_f64: bool,
 ) -> &'static str {
     use crate::codegen::conversions::helpers::{needs_f64_cast, needs_i32_cast};
-    if let TypeRef::Primitive(p) = return_type {
-        if cast_uints_to_i32 && needs_i32_cast(p) {
-            return " as i32";
-        }
-        if cast_large_ints_to_f64 && needs_f64_cast(p) {
-            return " as f64";
-        }
+    let target = |ty: &TypeRef| match ty {
+        TypeRef::Primitive(p) if cast_uints_to_i32 && needs_i32_cast(p) => Some("i32"),
+        TypeRef::Primitive(p) if cast_large_ints_to_f64 && needs_f64_cast(p) => Some("f64"),
+        // The wrapper already counts the milliseconds as a `u64`. ~keep
+        TypeRef::Duration if cast_large_ints_to_f64 => Some("f64"),
+        _ => None,
+    };
+    match return_type {
+        TypeRef::Optional(inner) => match target(inner) {
+            Some("i32") => ".map(|v| v as i32)",
+            Some(_) => ".map(|v| v as f64)",
+            None => "",
+        },
+        TypeRef::Vec(inner) => match target(inner) {
+            Some("i32") => ".into_iter().map(|v| v as i32).collect::<Vec<_>>()",
+            Some(_) => ".into_iter().map(|v| v as f64).collect::<Vec<_>>()",
+            None => "",
+        },
+        other => match target(other) {
+            Some("i32") => " as i32",
+            Some(_) => " as f64",
+            None => "",
+        },
     }
-    ""
 }
 
 /// Helper: wrap an opaque inner value in the correct smart pointer expression.
@@ -152,6 +167,7 @@ pub fn wrap_return_with_mutex_mapped(
             }
         }
         TypeRef::Bytes => format!("{expr}.to_vec()"),
+        TypeRef::Char => format!("{expr}.to_string()"),
         TypeRef::Path => format!("{expr}.to_string_lossy().to_string()"),
         TypeRef::Duration => format!("{expr}.as_millis() as u64"),
         TypeRef::Json => format!("{expr}.to_string()"),
@@ -190,6 +206,7 @@ pub fn wrap_return_with_mutex_mapped(
                     expr.to_string()
                 }
             }
+            TypeRef::Char => format!("{expr}.map(|c| c.to_string())"),
             TypeRef::Duration => format!("{expr}.map(|d| d.as_millis() as u64)"),
             TypeRef::Json => format!("{expr}.map(ToString::to_string)"),
             TypeRef::Vec(vec_inner) => match vec_inner.as_ref() {

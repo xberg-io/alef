@@ -484,11 +484,12 @@ fn dart_call_arg_with_mirror_transmute(
     }
 
     if matches!(p.ty, TypeRef::Json) {
-        if p.optional {
-            return format!("{name}.as_deref().and_then(|s| serde_json::from_str(s).ok())");
-        } else {
-            return format!("serde_json::from_str(&{name}).unwrap_or(serde_json::Value::Null)");
-        }
+        return match (p.optional, p.is_ref) {
+            (true, false) => format!("{name}.as_deref().and_then(|s| serde_json::from_str(s).ok())"),
+            (true, true) => format!("{name}.as_deref().and_then(|s| serde_json::from_str(s).ok()).as_ref()"),
+            (false, false) => format!("serde_json::from_str(&{name}).unwrap_or(serde_json::Value::Null)"),
+            (false, true) => format!("&serde_json::from_str(&{name}).unwrap_or(serde_json::Value::Null)"),
+        };
     }
 
     dart_call_arg(p)

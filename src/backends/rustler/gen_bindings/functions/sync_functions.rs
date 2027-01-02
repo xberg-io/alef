@@ -1,5 +1,5 @@
 use super::args::core_bytes_argument;
-use super::args::{handle_type, opaque_argument, string_slice_argument};
+use super::args::{element_conversion, handle_type, json_arg, opaque_argument, string_slice_argument};
 use super::default_deserialization::{
     render_fallible_deser_line, render_ok_expression, render_term_deser_line, vec_deser_lines,
 };
@@ -256,6 +256,9 @@ pub(in crate::backends::rustler::gen_bindings) fn gen_nif_function(
                     if let Some(argument) = map_argument(p, &p.name, true) {
                         return argument;
                     }
+                    if let Some(argument) = element_conversion(p) {
+                        return argument;
+                    }
                     if let Some(argument) = string_slice_argument(p) {
                         return argument;
                     }
@@ -322,7 +325,7 @@ pub(in crate::backends::rustler::gen_bindings) fn gen_nif_function(
                                     true,
                                     &func.name,
                                 ));
-                                format!("{}_json", p.name)
+                                json_arg(p)
                             } else {
                                 deser_lines.push(render_fallible_deser_line(
                                     &p.name,
@@ -331,16 +334,16 @@ pub(in crate::backends::rustler::gen_bindings) fn gen_nif_function(
                                     false,
                                     &func.name,
                                 ));
-                                format!("{}_json", p.name)
+                                json_arg(p)
                             }
                         }
                         TypeRef::Duration => format!("std::time::Duration::from_millis({})", p.name),
                         TypeRef::Vec(_) => {
                             if p.is_ref {
                                 if p.optional {
-                                    format!("{}_core.as_ref().map(|v| v.as_slice()).unwrap_or(&[])", p.name)
+                                    format!("{}.as_deref()", p.name)
                                 } else {
-                                    format!("&{}_core", p.name)
+                                    format!("&{}", p.name)
                                 }
                             } else {
                                 p.name.to_string()
@@ -450,6 +453,9 @@ pub(in crate::backends::rustler::gen_bindings) fn gen_nif_function(
                         format!("{}_core", p.name)
                     };
                 }
+                if let Some(argument) = element_conversion(p) {
+                    return argument;
+                }
                 if let Some(argument) = string_slice_argument(p) {
                     return argument;
                 }
@@ -487,7 +493,7 @@ pub(in crate::backends::rustler::gen_bindings) fn gen_nif_function(
                                 "let {}_json: Option<serde_json::Value> = {}.map(|s| serde_json::from_str(&s)).transpose().map_err(|e| e.to_string())?;",
                                 p.name, p.name
                             ));
-                            format!("{}_json", p.name)
+                            json_arg(p)
                         } else {
                             deser_lines.push(format!(
                                 "let {}_json: serde_json::Value = serde_json::from_str(&{}).map_err(|e| e.to_string())?;",

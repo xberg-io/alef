@@ -19,12 +19,16 @@ pub fn return_type_needs_json(
             }
             extendr_incompatible_types.contains(n.as_str())
         }
+        // extendr returns no map. ~keep
+        TypeRef::Map(_, _) => true,
         TypeRef::Vec(inner) => match inner.as_ref() {
             TypeRef::Named(_) => true,
             TypeRef::Vec(_) => true,
+            TypeRef::Map(_, _) => true,
             _ => false,
         },
         TypeRef::Optional(inner) => match inner.as_ref() {
+            TypeRef::Map(_, _) => true,
             TypeRef::Named(n) if enum_names.contains(n.as_str()) => true,
             TypeRef::Named(n) if !opaque_types.contains(n.as_str()) && !enum_names.contains(n.as_str()) => true,
             TypeRef::Vec(vec_inner) => match vec_inner.as_ref() {

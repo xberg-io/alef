@@ -742,7 +742,7 @@ pub fn field_conversion_to_core_cfg(name: &str, ty: &TypeRef, optional: bool, co
                 format!("{name}: val.{name} as f32")
             }
         }
-        TypeRef::Duration if config.cast_large_ints_to_i64 => {
+        TypeRef::Duration if config.cast_large_ints_to_i64 || config.cast_large_ints_to_f64 => {
             if optional {
                 format!(
                     "{name}: val.{name}.map(|v| std::time::Duration::from_millis({}))",

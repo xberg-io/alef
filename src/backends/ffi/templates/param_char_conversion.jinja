@@ -1,0 +1,7 @@
+    let {{ rs_name }} = match {{ rs_name }}{% if optional %}.map(|text| text.parse::<char>()).transpose(){% else %}.parse::<char>(){% endif %} {
+        Ok(value) => value,
+        Err(_) => {
+            set_last_error(ALEF_FFI_INVALID_ARGUMENT_ERROR, "parameter '{{ name }}' must be one character");
+            {{ fail_ret }}
+        }
+    };

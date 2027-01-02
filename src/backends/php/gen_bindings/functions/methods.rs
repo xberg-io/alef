@@ -14,7 +14,7 @@ use heck::ToLowerCamelCase;
 use super::super::helpers::{
     gen_php_call_args, gen_php_call_args_with_let_bindings, gen_php_function_params,
     gen_php_lossy_binding_to_core_fields, gen_php_named_let_bindings, guard_panics, has_json_param,
-    param_conversion_is_fallible, php_wrap_return, wrap_body_in_ok,
+    param_conversion_is_fallible, php_wrap_return, warn_omitted, wrap_body_in_ok,
 };
 use super::params::{
     PhpEnumReturnSets, PhpFunctionTarget, PhpParamTypeSets, apply_bridge_none_substitutions,
@@ -44,8 +44,12 @@ pub(crate) fn gen_instance_method(
     let return_type = mapper.return_type(&method.return_type);
     let adapter_key = format!("{type_name}.{}", method.name);
     // A `Json` parameter is decoded in the call arguments with `?`, so the wrapper returns a result.
-    let json_wrap =
-        method.error_type.is_none() && has_json_param(&method.params) && !adapter_bodies.contains_key(&adapter_key);
+    let decodes_fallibly = has_json_param(&method.params)
+        || method
+            .params
+            .iter()
+            .any(|p| param_conversion_is_fallible(p, opaque_types, &mapper.enum_names));
+    let json_wrap = method.error_type.is_none() && decodes_fallibly && !adapter_bodies.contains_key(&adapter_key);
     let mut return_annotation = mapper.wrap_return(&return_type, method.error_type.is_some() || json_wrap);
     if is_php_bytes_return(&method.return_type) {
         return_annotation = override_bytes_return_type(&return_annotation);
@@ -64,7 +68,7 @@ pub(crate) fn gen_instance_method(
     let mut pinned_body = adapter_bodies.contains_key(&adapter_key);
     let body = if let Some(body) = adapter_bodies.get(&adapter_key) {
         body.clone()
-    } else if can_delegate && is_opaque {
+    } else if can_delegate && is_opaque && !method.params.iter().any(generators::is_named_list) {
         let call_args = gen_php_call_args(&method.params, opaque_types, &mapper.enum_names);
         let is_owned_receiver = matches!(method.receiver.as_ref(), Some(crate::core::ir::ReceiverKind::Owned));
         let needs_lock = mutex_types.contains(type_name);
@@ -243,6 +247,11 @@ pub(crate) fn gen_instance_method(
             )
         }
     } else {
+        warn_omitted(
+            type_name,
+            &method.name,
+            "its receiver, parameters or return type cannot be delegated",
+        );
         return String::new();
     };
     let body = if json_wrap { wrap_body_in_ok(&body) } else { body };
@@ -368,16 +377,10 @@ pub(crate) fn gen_instance_method_non_opaque(
     let params_str = if params.is_empty() { String::new() } else { params };
 
     let body = if can_delegate {
-        let let_bindings = if method.params.iter().any(generators::is_named_list) {
-            gen_php_named_let_bindings(&method.params, opaque_types, &mapper.enum_names, core_import, None)
-        } else {
-            String::new()
-        };
-        let call_args = if let_bindings.is_empty() {
-            gen_php_call_args(&method.params, opaque_types, &mapper.enum_names)
-        } else {
-            gen_php_call_args_with_let_bindings(&method.params, opaque_types, &mapper.enum_names, mutex_types)
-        };
+        let let_bindings =
+            gen_php_named_let_bindings(&method.params, opaque_types, &mapper.enum_names, core_import, None);
+        let call_args =
+            gen_php_call_args_with_let_bindings(&method.params, opaque_types, &mapper.enum_names, mutex_types);
         let field_conversions = gen_php_lossy_binding_to_core_fields(
             typ,
             core_import,
@@ -456,6 +459,11 @@ pub(crate) fn gen_instance_method_non_opaque(
             )
         }
     } else {
+        warn_omitted(
+            &typ.name,
+            &method.name,
+            "its receiver, parameters or return type cannot be delegated",
+        );
         return String::new();
     };
     let body = if json_wrap { wrap_body_in_ok(&body) } else { body };
@@ -501,31 +509,10 @@ pub(crate) fn gen_instance_method_non_opaque(
     }
 }
 
-/// True when a static method's params include a shape `gen_static_method` cannot auto-delegate:
-/// a non-opaque, non-string-enum `Named` type (directly, in a `Vec`, or under an `Optional`), or
-/// any `Map`. `gen_static_method` falls back to `String::new()` — no `#[php_impl]` method at all
-/// — whenever this is true (see its `can_delegate && !has_unsupported_static_params(...)` gate).
-///
-/// `type_stubs.rs`'s PHPStan stub generator calls this same function to decide whether to
-/// declare the method, so a stub can never promise a static method the runtime extension drops.
-/// ~keep
-pub(crate) fn has_unsupported_static_params(
-    params: &[crate::core::ir::ParamDef],
-    opaque_types: &AHashSet<String>,
-    string_enum_names: &AHashSet<String>,
-) -> bool {
-    params.iter().any(|p| match &p.ty {
-        TypeRef::Named(n) => !opaque_types.contains(n.as_str()) && !string_enum_names.contains(n.as_str()),
-        TypeRef::Vec(inner) => {
-            matches!(inner.as_ref(), TypeRef::Named(n) if !opaque_types.contains(n.as_str()) && !string_enum_names.contains(n.as_str()))
-        }
-        TypeRef::Map(_, _) => true,
-        TypeRef::Optional(inner) => {
-            matches!(inner.as_ref(), TypeRef::Named(n) if !opaque_types.contains(n.as_str()) && !string_enum_names.contains(n.as_str()))
-                || matches!(inner.as_ref(), TypeRef::Vec(vi) if matches!(vi.as_ref(), TypeRef::Named(n) if !opaque_types.contains(n.as_str()) && !string_enum_names.contains(n.as_str())))
-        }
-        _ => false,
-    })
+/// Whether the binding declares this static method. `type_stubs.rs` calls it too, so a stub never
+/// promises a method the extension does not define.
+pub(crate) fn binds_static_method(method: &MethodDef, opaque_types: &AHashSet<String>) -> bool {
+    !method.is_async && shared::can_auto_delegate_with_named_let_bindings(method, opaque_types)
 }
 
 /// Generate a static method binding.
@@ -535,23 +522,29 @@ pub(crate) fn gen_static_method(
     opaque_types: &AHashSet<String>,
     typ: &TypeDef,
     mutex_types: &AHashSet<String>,
+    core_import: &str,
 ) -> String {
     let string_enum_names = &mapper.enum_names;
     let json_string_enum_names = &mapper.json_string_enum_names;
     let empty_bridges = AHashSet::new();
     let params = gen_php_function_params(&method.params, mapper, opaque_types, &empty_bridges);
     let return_type = mapper.return_type(&method.return_type);
-    let json_wrap = method.error_type.is_none() && has_json_param(&method.params);
+    let decodes_fallibly = has_json_param(&method.params)
+        || method
+            .params
+            .iter()
+            .any(|p| param_conversion_is_fallible(p, opaque_types, &mapper.enum_names));
+    let json_wrap = method.error_type.is_none() && decodes_fallibly;
     let mut return_annotation = mapper.wrap_return(&return_type, method.error_type.is_some() || json_wrap);
     if is_php_bytes_return(&method.return_type) {
         return_annotation = override_bytes_return_type(&return_annotation);
     }
 
-    let can_delegate = shared::can_auto_delegate(method, opaque_types);
     let core_type_path = typ.rust_path.replace('-', "_");
-    let call_args = gen_php_call_args(&method.params, opaque_types, &mapper.enum_names);
+    let let_bindings = gen_php_named_let_bindings(&method.params, opaque_types, &mapper.enum_names, core_import, None);
+    let call_args = gen_php_call_args_with_let_bindings(&method.params, opaque_types, &mapper.enum_names, mutex_types);
 
-    let body = if can_delegate && !has_unsupported_static_params(&method.params, opaque_types, &mapper.enum_names) {
+    let body = if binds_static_method(method, opaque_types) {
         let core_call = crate::codegen::handle_locks::locked_call(
             format!("{core_type_path}::{}({call_args})", method.name),
             &method.params,
@@ -600,8 +593,14 @@ pub(crate) fn gen_static_method(
             )
         }
     } else {
+        warn_omitted(
+            &typ.name,
+            &method.name,
+            "its parameters or return type cannot be converted",
+        );
         return String::new();
     };
+    let body = format!("{let_bindings}{body}");
     let body = if json_wrap { wrap_body_in_ok(&body) } else { body };
     let checks = busy_checks(None, &method.params, mutex_types);
     let (body, return_annotation) = refuse_busy(body, return_annotation, checks);

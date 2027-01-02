@@ -1,4 +1,4 @@
-use crate::codegen::generators::binding_helpers::map_argument;
+use crate::codegen::generators::binding_helpers::{element_argument, map_argument};
 use crate::codegen::generators::core_bytes_from_owned;
 use crate::core::ir::{CoreWrapper, ParamDef, TypeRef};
 use ahash::AHashSet;
@@ -24,6 +24,9 @@ fn method_call_arg(p: &ParamDef, opaque_types: &AHashSet<String>, default_types:
         && let Some(argument) =
             crate::codegen::generators::binding_helpers::apply_param_newtype_argument(&p.name, p, false)
     {
+        return argument;
+    }
+    if let Some(argument) = element_conversion(p) {
         return argument;
     }
     if let Some(argument) = string_slice_argument(p) {
@@ -67,6 +70,23 @@ fn method_call_arg(p: &ParamDef, opaque_types: &AHashSet<String>, default_types:
         }
         _ => p.name.clone(),
     }
+}
+
+/// The argument for a character, or a list of characters, paths, durations or JSON values, which the
+/// NIF holds as strings and integers.
+pub(super) fn element_conversion(p: &ParamDef) -> Option<String> {
+    fn converts(ty: &TypeRef, in_list: bool) -> bool {
+        match ty {
+            TypeRef::Char => true,
+            TypeRef::Path | TypeRef::Duration | TypeRef::Json => in_list,
+            TypeRef::Optional(inner) => converts(inner, in_list),
+            TypeRef::Vec(inner) => converts(inner, true),
+            _ => false,
+        }
+    }
+    (converts(&p.ty, false) && string_slice_argument(p).is_none())
+        .then(|| element_argument(p, false, Default::default()))
+        .flatten()
 }
 
 /// [`crate::codegen::str_slices::str_slice_argument`] for the NIF parameter of the same name.
@@ -154,8 +174,10 @@ fn bytes_arg(p: &ParamDef) -> String {
     }
 }
 
-fn json_arg(p: &ParamDef) -> String {
-    if p.optional {
+pub(super) fn json_arg(p: &ParamDef) -> String {
+    if p.optional && p.is_ref {
+        format!("{}_json.as_ref()", p.name)
+    } else if p.optional {
         format!("{}_json", p.name)
     } else if p.is_ref && p.is_mut {
         format!("&mut {}_json", p.name)

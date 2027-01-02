@@ -30,7 +30,7 @@ mod static_members;
 mod support;
 #[cfg(test)]
 mod tests;
-mod transparent_newtypes;
+pub(super) mod transparent_newtypes;
 #[cfg(test)]
 mod ts_surface_cfg_variant_tests;
 mod type_stubs;

@@ -382,12 +382,16 @@ pub(crate) fn emit_default_construction_body(
             } else if f.optional {
                 out.push_str(&crate::backends::swift::template_env::render(
                     "default_field_string_like_optional_serde.jinja",
-                    crate::alef_context! { param => &param, name => &name, text => argument_is_text(ty, f) },
+                    crate::alef_context! {
+                        param => &param, name => &name, text => argument_is_text(ty, f), strict => f.sanitized,
+                    },
                 ));
             } else {
                 out.push_str(&crate::backends::swift::template_env::render(
                     "default_field_string_like_serde.jinja",
-                    crate::alef_context! { param => &param, name => &name, text => argument_is_text(ty, f) },
+                    crate::alef_context! {
+                        param => &param, name => &name, text => argument_is_text(ty, f), strict => f.sanitized,
+                    },
                 ));
             }
         } else if matches!(f.ty, TypeRef::Bytes) {
@@ -597,6 +601,10 @@ pub(crate) fn emit_direct_field_inits(
                     )
                     .trim_end()
                     .to_string()
+                } else if f.optional && f.sanitized {
+                    format!(
+                        "            {name}: {name}.map(|s| serde_json::from_str(&s).ok().or_else(|| serde_json::from_value(::serde_json::Value::String(s)).ok()).unwrap_or_else(|| panic!(\"invalid JSON for {name}\")))"
+                    )
                 } else if f.optional {
                     format!(
                         "            {name}: {name}.and_then(|s| serde_json::from_str(&s).ok().or_else(|| serde_json::from_value(::serde_json::Value::String(s)).ok()))"

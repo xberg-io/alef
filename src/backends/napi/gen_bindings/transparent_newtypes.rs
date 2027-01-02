@@ -264,7 +264,8 @@ impl ContainerPolicy<'_> {
         match ty {
             TypeRef::Named(name) => self.fallible_types.contains(name),
             TypeRef::Map(key, value) => {
-                matches!(key.as_ref(), TypeRef::Named(name) if self.enum_keys.contains_key(name))
+                matches!(key.as_ref(), TypeRef::Primitive(_))
+                    || matches!(key.as_ref(), TypeRef::Named(name) if self.enum_keys.contains_key(name))
                     || self.is_fallible(key)
                     || self.is_fallible(value)
             }
@@ -435,7 +436,33 @@ fn convert_map_key(
             Direction::FromCore => "serde_json::to_value(key).expect(\"failed to serialize enum map key\").as_str().expect(\"enum map key must serialize as a string\").to_owned()".into(),
         };
     }
+    // A number or boolean key crosses as the text JavaScript holds an object key as. ~keep
+    if let TypeRef::Primitive(primitive) = key {
+        let target = primitive.rust_source_display();
+        return match direction {
+            Direction::ToCore if policy.is_some() => format!("serde_json::from_str::<{target}>(&key)?"),
+            Direction::ToCore => format!("key.parse::<{target}>().expect(\"invalid map key\")"),
+            Direction::FromCore => "key.to_string()".into(),
+        };
+    }
     convert_with_enum_keys("key", key, paths, direction, policy)
+}
+
+/// The binding value of the core expression `expression` of type `ty`, when a map in it is keyed by
+/// a number or boolean.
+pub(super) fn text_keyed_return(expression: &str, ty: &TypeRef, returns_ref: bool) -> Option<String> {
+    fn holds(ty: &TypeRef) -> bool {
+        match ty {
+            TypeRef::Map(key, value) => matches!(key.as_ref(), TypeRef::Primitive(_)) || holds(value),
+            TypeRef::Optional(inner) | TypeRef::Vec(inner) => holds(inner),
+            _ => false,
+        }
+    }
+    if !holds(ty) {
+        return None;
+    }
+    let owned = if returns_ref { ".to_owned()" } else { "" };
+    Some(convert(&format!("{expression}{owned}"), ty, &[], Direction::FromCore))
 }
 
 fn optional_leaf_constructor(paths: &[NewtypeWrapperMetadata]) -> Option<String> {

@@ -1,3 +1,5 @@
+pub(crate) use super::element_args::opaque_optional_arg;
+use super::element_args::{HostNumbers, element_argument, holds_json, json_argument};
 use crate::codegen::checked_int::checked_r_number_expr;
 use crate::codegen::conversions::helpers::{
     apply_param_newtype_to_core, map_holds_named, needs_f64_cast, needs_i32_cast,
@@ -22,7 +24,13 @@ pub fn gen_call_args(params: &[ParamDef], opaque_types: &AHashSet<String>) -> St
 /// Build call arguments without optional-parameter promotion for backends whose ABI permits
 /// required parameters after optional ones. ~keep
 pub fn gen_call_args_no_promote(params: &[ParamDef], opaque_types: &AHashSet<String>) -> String {
-    gen_call_args_vec_inner(params, opaque_types, false).join(", ")
+    gen_call_args_vec_inner(params, opaque_types, false, true).join(", ")
+}
+
+/// [`gen_call_args_no_promote`] for a backend whose binding holds a JSON value as the value itself
+/// (WASM), not as its text.
+pub fn gen_call_args_no_promote_json_values(params: &[ParamDef], opaque_types: &AHashSet<String>) -> String {
+    gen_call_args_vec_inner(params, opaque_types, false, false).join(", ")
 }
 
 /// Argument for a core `bytes::Bytes` / `&bytes::Bytes` parameter, from a complete expression that
@@ -201,25 +209,19 @@ fn plain_map_argument(p: &ParamDef, promoted: bool, json_as_text: bool) -> Strin
     }
 }
 
-/// The argument for the optional opaque handle `name`, which the binding holds as `inner: Arc<T>`.
-///
-/// A callee borrowing the value takes `Option<&T>`, and no deref coercion reaches inside an
-/// `Option`, so the `Arc` is reborrowed. A callee borrowing the `Arc` itself, which `original_type`
-/// records, takes `inner` as it is.
-pub(crate) fn opaque_optional_arg(name: &str, p: &ParamDef) -> String {
-    let borrows_value = p.is_ref && !p.original_type.as_deref().is_some_and(|ty| ty.contains("Arc<"));
-    let inner = if borrows_value { "&*v.inner" } else { "&v.inner" };
-    format!("{name}.as_ref().map(|v| {inner})")
-}
-
 /// Per-parameter call-argument expressions, before joining. Use this when callers must pair each
 /// expression with its source param (e.g. building `field: <expr>` struct literals) so there is no
 /// need to re-split a comma-joined string. [`gen_call_args`] is `gen_call_args_vec(..).join(", ")`.
 pub fn gen_call_args_vec(params: &[ParamDef], opaque_types: &AHashSet<String>) -> Vec<String> {
-    gen_call_args_vec_inner(params, opaque_types, true)
+    gen_call_args_vec_inner(params, opaque_types, true, true)
 }
 
-fn gen_call_args_vec_inner(params: &[ParamDef], opaque_types: &AHashSet<String>, promote: bool) -> Vec<String> {
+fn gen_call_args_vec_inner(
+    params: &[ParamDef],
+    opaque_types: &AHashSet<String>,
+    promote: bool,
+    json_is_text: bool,
+) -> Vec<String> {
     params
         .iter()
         .enumerate()
@@ -237,6 +239,11 @@ fn gen_call_args_vec_inner(params: &[ParamDef], opaque_types: &AHashSet<String>,
                     return argument;
                 }
                 if let Some(argument) = named_map_argument(p, opaque_types, promoted) {
+                    return argument;
+                }
+                if (json_is_text || !holds_json(&p.ty))
+                    && let Some(argument) = element_argument(p, promoted, HostNumbers::default())
+                {
                     return argument;
                 }
                 if p.newtype_wrapper.is_some() {
@@ -337,15 +344,7 @@ fn gen_call_args_vec_inner(params: &[ParamDef], opaque_types: &AHashSet<String>,
                             format!("std::time::Duration::from_millis({})", p.name)
                         }
                     }
-                    TypeRef::Json => {
-                        if p.optional {
-                            format!("{}.as_ref().and_then(|s| serde_json::from_str(s).ok())", p.name)
-                        } else if promoted {
-                            format!("serde_json::from_str(&{}{}).unwrap_or_default()", p.name, unwrap_suffix)
-                        } else {
-                            format!("serde_json::from_str(&{}).unwrap_or_default()", p.name)
-                        }
-                    }
+                    TypeRef::Json => json_argument(p, &unwrap_suffix, promoted),
                     TypeRef::Vec(inner) => {
                         if matches!(inner.as_ref(), TypeRef::Named(_)) {
                             if p.optional {
@@ -434,6 +433,10 @@ pub fn gen_call_args_cfg(
         .zip(base_args)
         .map(|((idx, p), base)| {
             let promoted = crate::codegen::shared::is_promoted_optional(params, idx);
+            let numbers = HostNumbers::new(cast_uints_to_i32, cast_large_ints_to_f64);
+            if let Some(argument) = element_argument(p, promoted, numbers) {
+                return crate::codegen::borrow_shapes::rewrap(p, opaque_types, argument);
+            }
             if let TypeRef::Primitive(prim) = &p.ty {
                 let needs_cast =
                     (cast_uints_to_i32 && needs_i32_cast(prim)) || (cast_large_ints_to_f64 && needs_f64_cast(prim));
@@ -550,6 +553,12 @@ fn gen_call_args_with_let_bindings_inner(
                 if let Some(argument) = named_map_argument(p, opaque_types, promoted) {
                     return argument;
                 }
+                let numbers = HostNumbers::new(cast_uints_to_i32, cast_large_ints_to_f64);
+                if (json_from_str || !holds_json(&p.ty))
+                    && let Some(argument) = element_argument(p, promoted, numbers)
+                {
+                    return argument;
+                }
                 if let TypeRef::Primitive(prim) = &p.ty {
                     let needs_cast =
                         (cast_uints_to_i32 && needs_i32_cast(prim)) || (cast_large_ints_to_f64 && needs_f64_cast(prim));
@@ -657,15 +666,7 @@ fn gen_call_args_with_let_bindings_inner(
                             format!("std::time::Duration::from_millis({})", p.name)
                         }
                     }
-                    TypeRef::Json if json_from_str => {
-                        if p.optional {
-                            format!("{}.as_ref().and_then(|s| serde_json::from_str(s).ok())", p.name)
-                        } else if promoted {
-                            format!("serde_json::from_str(&{}{}).unwrap_or_default()", p.name, unwrap_suffix)
-                        } else {
-                            format!("serde_json::from_str(&{}).unwrap_or_default()", p.name)
-                        }
-                    }
+                    TypeRef::Json if json_from_str => json_argument(p, &unwrap_suffix, promoted),
                     TypeRef::Vec(inner) => {
                         if matches!(inner.as_ref(), TypeRef::String) && p.sanitized && p.original_type.is_some() {
                             if p.optional && p.is_ref {

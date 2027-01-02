@@ -1,6 +1,6 @@
 //! Instance methods of opaque Magnus classes, split out of the class generators.
 
-use super::build_method_preamble;
+use super::{build_method_preamble, value_method_arguments};
 use crate::backends::magnus::gen_bindings::functions::{ASYNC_RETURN_IS_FALLIBLE, gen_magnus_unimplemented_body};
 use crate::backends::magnus::gen_bindings::required_params::require_promoted;
 use crate::backends::magnus::trait_bridge::method_params::{self, BridgedTraits};
@@ -10,6 +10,25 @@ use crate::codegen::shared::function_params;
 use crate::codegen::type_mapper::TypeMapper;
 use crate::core::ir::{MethodDef, ReceiverKind, TypeDef, TypeRef};
 use ahash::AHashSet;
+
+/// The statements an opaque method converts its parameters with, and the arguments it passes on. A
+/// list of structs or enums is converted element by element, as for a value method.
+fn opaque_method_arguments(method: &MethodDef, opaque_types: &AHashSet<String>, core_import: &str) -> (String, String) {
+    if method.params.iter().any(generators::is_named_list) {
+        return value_method_arguments(method, opaque_types, core_import);
+    }
+    let preamble = build_method_preamble(&method.params, opaque_types, core_import);
+    let call_args = if preamble.is_empty() {
+        generators::gen_call_args_no_promote(&method.params, opaque_types)
+    } else {
+        crate::codegen::str_slices::lend_optional_bindings(
+            generators::gen_call_args_with_let_bindings_json_str_no_promote(&method.params, opaque_types),
+            &method.params,
+            opaque_types,
+        )
+    };
+    (preamble, call_args)
+}
 
 /// Generate an opaque sync instance method for Magnus (delegates to self.inner).
 #[allow(clippy::too_many_arguments)]
@@ -49,17 +68,7 @@ pub(super) fn gen_opaque_instance_method(
 
     let mut same_object = String::new();
     let body = if can_delegate {
-        let preamble = build_method_preamble(&method.params, opaque_types, core_import);
-        let needs_let_bindings = !preamble.is_empty();
-        let call_args = if needs_let_bindings {
-            crate::codegen::str_slices::lend_optional_bindings(
-                generators::gen_call_args_with_let_bindings_json_str_no_promote(&method.params, opaque_types),
-                &method.params,
-                opaque_types,
-            )
-        } else {
-            generators::gen_call_args_no_promote(&method.params, opaque_types)
-        };
+        let (preamble, call_args) = opaque_method_arguments(method, opaque_types, core_import);
         let refs_preamble = preamble;
         let is_owned_receiver = matches!(method.receiver, Some(ReceiverKind::Owned));
         let has_mut_methods = typ
@@ -239,17 +248,7 @@ pub(super) fn gen_opaque_async_instance_method(
         && shared::is_delegatable_return(&method.return_type);
 
     let body = if can_delegate {
-        let preamble = build_method_preamble(&method.params, opaque_types, core_import);
-        let needs_let_bindings = !preamble.is_empty();
-        let call_args = if needs_let_bindings {
-            crate::codegen::str_slices::lend_optional_bindings(
-                generators::gen_call_args_with_let_bindings_json_str_no_promote(&method.params, opaque_types),
-                &method.params,
-                opaque_types,
-            )
-        } else {
-            generators::gen_call_args_no_promote(&method.params, opaque_types)
-        };
+        let (preamble, call_args) = opaque_method_arguments(method, opaque_types, core_import);
         let refs_preamble = preamble;
         let has_mut_methods = typ
             .methods

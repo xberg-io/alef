@@ -294,6 +294,15 @@ impl Backend for ExtendrBackend {
             api.types.iter().filter(|typ| !typ.is_trait).collect();
         types_for_struct_emission.sort_by(|a, b| a.name.cmp(&b.name));
         for typ in types_for_struct_emission {
+            if !(typ.is_opaque && arc_incompatible_opaque.contains(&typ.name)) {
+                trait_bridge_wrappers::warn_omitted_methods(typ, |m| {
+                    method_references_arc_incompatible(m)
+                        || method_references_enum(m)
+                        || method_references_map(m)
+                        || method_return_unsupported(m)
+                        || method_params_use_extendr_incompatible(m)
+                });
+            }
             if typ.is_opaque {
                 if arc_incompatible_opaque.contains(&typ.name) {
                     continue;

@@ -7,6 +7,7 @@ mod return_wrapping;
 mod runtime;
 mod secret_errors;
 mod struct_conversion;
+mod text_args;
 
 #[allow(unused_imports)]
 pub(crate) use enum_defaults::{gen_convertible_enum_tainted, gen_enum_tainted_from_binding_to_core};
@@ -25,6 +26,7 @@ pub(crate) use return_wrapping::php_wrap_return;
 pub(crate) use runtime::gen_tokio_runtime;
 pub(crate) use secret_errors::json_error_closure;
 pub(crate) use struct_conversion::gen_php_lossy_binding_to_core_fields;
+pub(crate) use text_args::warn_omitted;
 
 /// Whether the extension generates `from_json` on `typ`: every serde struct gets one, unless a
 /// hand-written static `new` suppresses the generated constructors.

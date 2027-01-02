@@ -11,6 +11,7 @@ use crate::core::ir::{CoreWrapper, ParamDef, PrimitiveType, TypeRef};
 use ahash::AHashSet;
 
 use super::primitives::{core_prim_str, needs_i64_cast};
+use super::text_args::{json_argument, json_list_as_text, text_element_argument};
 use crate::codegen::checked_int::{checked_int_expr, checked_millis_expr};
 
 /// Return true if any field of the type (recursively through Optional/Vec) is a Named type
@@ -316,7 +317,8 @@ pub(crate) fn gen_php_function_params(
     params
         .iter()
         .map(|p| {
-            let base_ty = mapper.map_type(&p.ty);
+            let as_text = json_list_as_text(&p.ty);
+            let base_ty = mapper.map_type(as_text.as_ref().unwrap_or(&p.ty));
             let ty = match &p.ty {
                 TypeRef::Named(name) => {
                     if bridge_type_aliases.contains(name.as_str()) {
@@ -493,6 +495,9 @@ pub(crate) fn gen_php_call_args_vec(
                 if let Some(argument) = map_argument(p, &php_name, true) {
                     return argument;
                 }
+                if let Some(argument) = text_element_argument(p, &php_name) {
+                    return argument;
+                }
                 match &p.ty {
                     TypeRef::Primitive(prim) if needs_i64_cast(prim) => {
                         let core_ty = core_prim_str(prim);
@@ -620,7 +625,7 @@ pub(crate) fn gen_php_call_args_vec(
                             checked_millis_expr(&php_name, &p.name)
                         }
                     }
-                    TypeRef::Json => php_json_decode_expr(&php_name, &p.name, p.optional),
+                    TypeRef::Json => json_argument(p, &php_name),
                     _ => php_name,
                 }
             })();
@@ -774,6 +779,9 @@ pub(crate) fn gen_php_call_args_with_let_bindings_vec(
                 if let Some(argument) = map_argument(p, &php_name, true) {
                     return argument;
                 }
+                if let Some(argument) = text_element_argument(p, &php_name) {
+                    return argument;
+                }
                 match &p.ty {
                     TypeRef::Primitive(prim) if needs_i64_cast(prim) => {
                         let core_ty = core_prim_str(prim);
@@ -918,7 +926,7 @@ pub(crate) fn gen_php_call_args_with_let_bindings_vec(
                             checked_millis_expr(&php_name, &p.name)
                         }
                     }
-                    TypeRef::Json => php_json_decode_expr(&php_name, &p.name, p.optional),
+                    TypeRef::Json => json_argument(p, &php_name),
                     _ => php_name,
                 }
             })();

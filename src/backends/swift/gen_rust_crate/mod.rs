@@ -682,8 +682,13 @@ fn emit_lib_rs(
             out.push('\n');
         }
 
-        let dto_wrappers =
-            wrappers::emit_first_class_dto_method_wrappers(ty, &source_crate, &type_paths, &unit_enum_names);
+        let dto_wrappers = wrappers::emit_first_class_dto_method_wrappers(
+            ty,
+            &source_crate,
+            &type_paths,
+            &enum_names,
+            &unit_enum_names,
+        );
         if !dto_wrappers.is_empty() {
             out.push_str(&dto_wrappers);
         }

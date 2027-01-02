@@ -70,6 +70,27 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- R: a struct method that extendr cannot bind is reported with a warning instead of left out silently (#1651).
+- **Breaking** (Node): a map with integer or `bool` keys is a map with string keys on the binding; a key the
+  core type cannot hold is rejected (#1633).
+- **Breaking** (R): a map keeps its integer key type, a `Duration` inside a map is a number of milliseconds, and a
+  function returning a map returns it as JSON text. The package compiles with such fields (#1634, #1635).
+- R: struct methods and functions taking lists of unsigned integers compile instead of emitting `compile_error!`
+  (#1636, #1637).
+- **Breaking** (R): `Vec<bool>` arguments are R logical vectors, and nested lists and maps with number keys are JSON
+  text, so the package compiles (#1646).
+- PHP: static methods taking a struct, a list or a map are generated, and a method that still cannot be bound is
+  reported with a warning. Methods taking a borrowed struct or enum, and client methods taking a list of structs or
+  enums, compile (#1638, #1647).
+- `char`, path, `Duration` and JSON list arguments and `&serde_json::Value` compile in Python, Ruby, Node, PHP, R,
+  Elixir, the C FFI, Dart and WASM. Text that is not one character is rejected (#1645).
+- Python, Ruby, PHP and WASM functions and methods returning `Duration` or `char`, Node functions returning
+  `Option<Duration>`, and Ruby client methods taking a list of structs or enums compile (#1647).
+- Swift: value-type methods taking a struct, unit enum, bytes or `Duration`, and free functions taking `Duration`,
+  compile (#1647).
+- Swift: a free function taking a JSON value is declared instead of left out, and throws for invalid JSON (#1643).
+- **Breaking** (Swift): a type constructor with a sanitized field is a throwing static function and rejects invalid
+  JSON for that field instead of keeping the default (#1644).
 - The Swift package compiles for a client class with a static method (left out, as the bridge has no function for
   it), for a method that mixes a string with an enum, map or string list parameter, for a string list or optional map
   parameter, and for a unit enum in a crate without an error type (#1528).

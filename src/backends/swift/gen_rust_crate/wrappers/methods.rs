@@ -8,9 +8,11 @@
 //! Enum wrappers live in `enums.rs`.
 
 use crate::backends::swift::gen_rust_crate::bridge_error::result_type;
+use crate::backends::swift::gen_rust_crate::extern_block::dto_method_param_type;
 use crate::backends::swift::gen_rust_crate::json_params::{
     bind_decoded, is_json_container, json_argument, string_argument,
 };
+use crate::backends::swift::gen_rust_crate::shims::swift_call_arg;
 use crate::backends::swift::gen_rust_crate::type_bridge::{
     apply_return_newtype, bridge_result_ok_type_with_handles, enum_from_string_fn_name,
     forces_fallible_argument_bridge, method_bridge_param_type, needs_json_bridge, needs_json_bridge_with_handles,
@@ -493,7 +495,8 @@ pub(crate) fn emit_first_class_dto_method_wrappers(
     ty: &TypeDef,
     source_crate: &str,
     type_paths: &HashMap<String, String>,
-    _unit_enum_names: &HashSet<&str>,
+    enum_names: &HashSet<&str>,
+    unit_enum_names: &HashSet<&str>,
 ) -> String {
     if ty.is_opaque {
         return String::new();
@@ -504,6 +507,7 @@ pub(crate) fn emit_first_class_dto_method_wrappers(
         return String::new();
     }
 
+    let tagged_enum_names: HashSet<&str> = enum_names.difference(unit_enum_names).copied().collect();
     let type_name = &ty.name;
     let type_snake = type_name.to_snake_case();
     let core_ty = type_paths
@@ -518,21 +522,11 @@ pub(crate) fn emit_first_class_dto_method_wrappers(
 
         let mut params = vec!["json: String".to_string()];
         for p in &method.params {
-            let base_ty = match &p.ty {
-                TypeRef::Primitive(prim) => format!("{:?}", prim).to_lowercase(),
-                TypeRef::String => "String".to_string(),
-                TypeRef::Named(n) => n.clone(),
-                TypeRef::Bytes => "Vec<u8>".to_string(),
-                _ => "String".to_string(),
-            };
-            // `#[swift_bridge::bridge]` declaration and this impl stay in agreement.
-            let ty_str = if p.optional && !needs_json_bridge(&p.ty) && !is_json_container(&p.ty) {
-                format!("Option<{base_ty}>")
-            } else {
-                base_ty
-            };
-            let name = p.name.to_snake_case();
-            params.push(format!("{name}: {ty_str}"));
+            params.push(format!(
+                "{}: {}",
+                p.name.to_snake_case(),
+                dto_method_param_type(p, enum_names)
+            ));
         }
 
         out.push_str(&crate::backends::swift::template_env::render(
@@ -609,22 +603,14 @@ pub(crate) fn emit_first_class_dto_method_wrappers(
                 if is_json_container(&p.ty) {
                     return json_argument(p, &name, &redact, false, &mut pre_call_bindings);
                 }
-                if let Some(argument) = string_argument(p, &name, &redact, &mut pre_call_bindings) {
-                    return argument;
-                }
-                match &p.ty {
-                    TypeRef::Path if p.optional && p.is_ref => {
-                        format!("{name}.as_ref().map(::std::path::Path::new)")
-                    }
-                    TypeRef::Path if p.optional => format!("{name}.map(::std::path::PathBuf::from)"),
-                    TypeRef::Path if p.is_ref => format!("::std::path::Path::new(&{name})"),
-                    TypeRef::Path => format!("::std::path::PathBuf::from({name})"),
-                    TypeRef::String if p.optional && p.is_ref => format!("{name}.as_deref()"),
-                    TypeRef::String if p.is_ref => format!("&{name}"),
-                    TypeRef::Named(_) if p.optional && p.is_ref => format!("{name}.as_ref()"),
-                    TypeRef::Named(_) if p.is_ref => format!("&{name}"),
-                    _ => name,
-                }
+                // Every other shape converts as a free function's argument does. ~keep
+                swift_call_arg(
+                    p,
+                    unit_enum_names,
+                    &tagged_enum_names,
+                    type_paths,
+                    &mut pre_call_bindings,
+                )
             })
             .collect();
         for binding in pre_call_bindings {
