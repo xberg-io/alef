@@ -55,7 +55,7 @@ pub(super) struct ResultShape {
 }
 
 /// The facade tags the result of a fallible or async function. A trait bridge's lifecycle NIF
-/// answers with a bare `:ok | :error` instead. An override states otherwise, and the call config
+/// answers `:ok | {:error, message}` instead, never `{:ok, _}`. An override states otherwise, and the call config
 /// answers for a function the facade does not take from the IR. ~keep
 pub(super) fn result_shape(
     call: &CallConfig,
