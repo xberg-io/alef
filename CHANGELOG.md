@@ -80,6 +80,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Java `NativeLib` compiles for a large API: above 256 downcall handles, each one is linked by a method of its own, so
+  the static initializer stays inside the JVM's 64 KiB method limit (#1668).
 - R wrappers give a parameter the default `<Type>$default()` only when the type binds `default`. A type that only
   derives `Default` has no such binding, so the argument is now required instead of failing with
   `attempt to apply non-function` (#1654).

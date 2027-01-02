@@ -14,6 +14,8 @@ use super::marshal::{
 };
 use super::result_presence::presence_handle_declaration;
 
+mod split;
+
 /// Returns true if the FFI backend exports a `{type_name}_to_json` symbol for this type.
 /// This matches the predicate in `src/backends/ffi/gen_bindings/mod.rs`:
 /// - Opaque types do NOT get `_to_json` (they are handles, not serializable values)
@@ -990,6 +992,8 @@ pub(crate) fn gen_native_lib(
             ),
         },
     );
+
+    let class_body = split::split_handle_initializers(class_body);
 
     let mut out = String::with_capacity(class_body.len() + 512);
     out.push_str(&hash::header(CommentStyle::DoubleSlash));
