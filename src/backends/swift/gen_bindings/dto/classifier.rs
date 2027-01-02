@@ -40,6 +40,7 @@ pub(crate) struct FirstClassClassifier {
     /// Candidates removed from `known` because they have a required field the struct cannot store.
     pruned: HashSet<String>,
     enum_default_cases: HashMap<String, String>,
+    default_documents: HashMap<String, String>,
 }
 
 impl FirstClassClassifier {
@@ -73,6 +74,7 @@ impl FirstClassClassifier {
 
         let mut classifier = Self {
             enum_default_cases,
+            default_documents: HashMap::new(),
             known: HashSet::new(),
             enum_names,
             candidate_names,
@@ -85,12 +87,23 @@ impl FirstClassClassifier {
         let (known, pruned) = classifier.prune_required_unrepresentable(types, &recursion);
         classifier.known = known;
         classifier.pruned = pruned;
+        let surface = super::default_documents::Surface { types, enums };
+        classifier.default_documents = types
+            .iter()
+            .filter(|ty| classifier.is_first_class_struct(ty))
+            .filter_map(|ty| Some((ty.name.clone(), surface.document(&ty.name)?)))
+            .collect();
         classifier
     }
 
     /// The Swift case of each enum's own `Default` variant, where it is a unit variant.
     pub(crate) fn enum_default_cases(&self) -> &HashMap<String, String> {
         &self.enum_default_cases
+    }
+
+    /// The wire form of each first-class struct's `Default`, where it is recorded exactly.
+    pub(crate) fn default_documents(&self) -> &HashMap<String, String> {
+        &self.default_documents
     }
 
     /// The types emitted as first-class Codable values: serde enums and admitted structs.

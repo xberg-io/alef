@@ -118,10 +118,58 @@ fn sample_api() -> ApiSurface {
         ("mode".to_string(), DefaultValue::EnumVariant("Heading".into())),
     ]
     .into();
+    // `Default` picks values the memberwise initializer cannot default to.
+    let required = |name: &str, ty: TypeRef, value: DefaultValue| FieldDef {
+        name: name.into(),
+        ty,
+        typed_default: Some(value),
+        ..Default::default()
+    };
+    let limits = TypeDef {
+        name: "Limits".into(),
+        rust_path: "sample::Limits".into(),
+        has_serde: true,
+        has_default: true,
+        serde_rename_all: Some("camelCase".into()),
+        fields: vec![
+            required(
+                "max_depth",
+                TypeRef::Primitive(PrimitiveType::U32),
+                DefaultValue::IntLiteral(5),
+            ),
+            required("label", TypeRef::String, DefaultValue::StringLiteral("a \"b\"#".into())),
+            required(
+                "kind",
+                TypeRef::Named("Kind".into()),
+                DefaultValue::EnumVariant("Heading".into()),
+            ),
+            required("flags", TypeRef::Named("Flags".into()), DefaultValue::Empty),
+        ],
+        ..Default::default()
+    };
+    let mut flags = TypeDef {
+        name: "Flags".into(),
+        rust_path: "sample::Flags".into(),
+        has_serde: true,
+        has_default: true,
+        fields: vec![
+            required("enabled", TypeRef::Primitive(PrimitiveType::Bool), DefaultValue::Empty),
+            required("kind", TypeRef::Named("Kind".into()), DefaultValue::Empty),
+        ],
+        ..Default::default()
+    };
+    flags.serde_deserialization.derived_default = true;
+    let holder = TypeDef {
+        name: "Holder".into(),
+        rust_path: "sample::Holder".into(),
+        has_serde: true,
+        fields: vec![bare("limits", TypeRef::Named("Limits".into()), None)],
+        ..Default::default()
+    };
     ApiSurface {
         crate_name: "sample".into(),
         enums: enums.to_vec(),
-        types: vec![chunk, options, settings],
+        types: vec![chunk, options, settings, limits, flags, holder],
         ..Default::default()
     }
 }
@@ -166,6 +214,9 @@ fn generated_program() -> String {
         "public struct Chunk:",
         "public struct Options:",
         "public struct Settings:",
+        "public struct Limits:",
+        "public struct Flags:",
+        "public struct Holder:",
         "public enum JSONValue:",
     ] {
         program.push_str(declaration(source, marker));
@@ -180,6 +231,9 @@ print(options.kind == .heading)
 let settings = try JSONDecoder().decode(Settings.self, from: Data("{}".utf8))
 print(settings.initial == nil, settings.root == nil, settings.extra == .null, settings.wait == nil)
 print(settings.level, settings.retries, settings.mode == .heading)
+let holder = try JSONDecoder().decode(Holder.self, from: Data("{}".utf8))
+print(holder.limits.maxDepth, holder.limits.label, holder.limits.kind == .heading)
+print(holder.limits.flags.enabled, holder.limits.flags.kind == .unknown)
 "##,
     );
     program
@@ -200,6 +254,6 @@ fn should_decode_a_document_that_omits_defaulted_enum_fields() {
     );
     assert_eq!(
         String::from_utf8_lossy(&output.stdout),
-        "true true\ntrue\ntrue true true true\n0 3 true\n"
+        "true true\ntrue\ntrue true true true\n0 3 true\n5 a \"b\"# true\nfalse true\n"
     );
 }

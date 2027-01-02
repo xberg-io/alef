@@ -120,6 +120,7 @@ pub(super) fn emit_decoder_init(
             enum_defaults: super::field_defaults::EnumDefaults {
                 own_cases: setup.enum_default_cases,
                 serde_container_default: ty.serde_container_default,
+                default_documents: setup.default_documents,
             },
         },
     );

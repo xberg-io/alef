@@ -1,5 +1,6 @@
 mod aliases;
 mod decoder;
+mod default_documents;
 pub(super) mod ffi_initializer;
 mod field_defaults;
 #[cfg(test)]
@@ -461,6 +462,7 @@ pub(super) fn emit_first_class_struct(
                 wire_key_type,
                 flatten: flatten.as_ref(),
                 enum_default_cases: classifier.enum_default_cases(),
+                default_documents: classifier.default_documents(),
             },
             &mut decoder_init,
         )?;

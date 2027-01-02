@@ -11,6 +11,8 @@ pub(super) struct EnumDefaults<'a> {
     pub(super) own_cases: &'a HashMap<String, String>,
     /// Whether the owner carries a container-level `#[serde(default)]`.
     pub(super) serde_container_default: bool,
+    /// [`super::FirstClassClassifier::default_documents`].
+    pub(super) default_documents: &'a HashMap<String, String>,
 }
 
 impl EnumDefaults<'_> {
@@ -30,6 +32,18 @@ impl EnumDefaults<'_> {
             }
             _ => None,
         }
+    }
+
+    /// Decodes a struct's `Default` from its wire form, for a type with no `Type()`.
+    fn document_fallback(self, field: &FieldDef, swift_type: &str) -> Option<String> {
+        let TypeRef::Named(name) = &field.ty else {
+            return None;
+        };
+        let document = self.default_documents.get(name)?;
+        let document = crate::e2e::escape::escape_swift(document);
+        Some(format!(
+            "try JSONDecoder().decode({swift_type}.self, from: Data(\"{document}\".utf8))"
+        ))
     }
 }
 
@@ -86,5 +100,9 @@ pub(super) fn non_optional_fallback(
         zero_arg_named_default(&default, &field.ty, swift_type, zero_arg_constructible_names)
             .or_else(|| swift_type_based_default(&field.ty))
             .or_else(|| (field.has_bare_serde_default() && field.ty == TypeRef::Json).then(|| ".null".to_string()))
+            .or_else(|| {
+                let bare = field.has_bare_serde_default() && default == Some(DefaultValue::Empty);
+                bare.then(|| enums.document_fallback(field, swift_type)).flatten()
+            })
     })
 }

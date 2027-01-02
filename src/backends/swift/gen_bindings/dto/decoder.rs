@@ -33,6 +33,7 @@ pub(crate) fn emit_decoder_init(
             enum_defaults: EnumDefaults {
                 own_cases: &Default::default(),
                 serde_container_default: false,
+                default_documents: &Default::default(),
             },
         },
     );
@@ -53,6 +54,7 @@ pub(super) struct DecoderSetup<'a> {
     pub(super) wire_key_type: &'a str,
     pub(super) flatten: Option<&'a FlattenSpec>,
     pub(super) enum_default_cases: &'a std::collections::HashMap<String, String>,
+    pub(super) default_documents: &'a std::collections::HashMap<String, String>,
 }
 
 /// A `#[serde(flatten)]` field: the Swift property that receives the bag and
