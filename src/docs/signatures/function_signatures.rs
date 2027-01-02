@@ -744,6 +744,72 @@ fn a_swift_call_whose_argument_the_bridge_rejects_is_documented_as_throwing() {
     assert!(example.contains("try "), "{example}");
 }
 
+#[test]
+fn a_swift_example_uses_try_whenever_its_signature_throws() {
+    let api = crate::core::ir::ApiSurface {
+        types: vec![crate::core::ir::TypeDef {
+            name: "Options".to_string(),
+            has_serde: true,
+            fields: vec![crate::core::ir::FieldDef {
+                name: "label".to_string(),
+                ty: TypeRef::String,
+                ..Default::default()
+            }],
+            ..Default::default()
+        }],
+        ..Default::default()
+    };
+    let dto = || TypeRef::Named("Options".to_string());
+    for (params, return_type) in [
+        (vec![make_param("options", dto(), false)], TypeRef::Unit),
+        (vec![], dto()),
+    ] {
+        let method = make_method("apply", params.clone(), return_type.clone(), false, false, None);
+        let sig = render_method_signature_with_override(
+            &method,
+            "Engine",
+            Language::Swift,
+            TEST_PREFIX,
+            TEST_CRATE_NAME,
+            None,
+            &api,
+        );
+        assert!(sig.contains(" throws"), "{sig}");
+        let example = crate::docs::examples::render_method_example_with_override(
+            &method,
+            "Engine",
+            Language::Swift,
+            TEST_PREFIX,
+            None,
+            &api,
+        );
+        assert!(example.contains("try "), "{example}");
+
+        let func = make_function("apply", params, return_type, false, None);
+        let sig = render_swift_fn_sig(&func, TEST_PREFIX, &api);
+        assert!(sig.contains(" throws"), "{sig}");
+        let example = crate::docs::examples::render_function_example_with_api(
+            &func,
+            Language::Swift,
+            TEST_PREFIX,
+            "demo",
+            &api,
+            "",
+        );
+        assert!(example.contains("try "), "{example}");
+    }
+}
+
+#[test]
+fn a_swift_async_example_awaits_after_try() {
+    let func = make_function("fetch", vec![], TypeRef::String, true, None);
+    let example = crate::docs::examples::render_function_example(&func, Language::Swift, TEST_PREFIX, "demo");
+    assert!(example.contains("let result = try await "), "{example}");
+    let method = make_method("fetch", vec![], TypeRef::String, true, false, None);
+    let example = crate::docs::examples::render_method_example(&method, "Engine", Language::Swift, TEST_PREFIX);
+    assert!(example.contains("let result = try await "), "{example}");
+}
+
 /// ~keep Same unconditional `Future<T>` wrap as `render_dart_fn_sig` -- see that test's note.
 /// flutter_rust_bridge dispatches instance methods across the FFI boundary the same way it
 /// dispatches free functions, so this is not gated on `method.is_async` either.

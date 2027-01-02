@@ -70,6 +70,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Docs: a Swift client method that is `throws` only because its returned value is decoded is documented so, and
+  Swift examples write `try` for DTO conversions and `try await` for async calls (#1640).
 - JNI: a `u64` map key above `Long.MAX_VALUE` in a typed error field no longer merges with another one or breaks
   decoding. It keeps its 64 bits and reads as a negative `Long` (`toULong()` gives the Rust value), also inside named
   structs and newtype keys, and text keys stay as written. The JNI manifest declares `serde` when a field needs it

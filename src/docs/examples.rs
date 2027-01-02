@@ -53,6 +53,7 @@ pub(crate) fn render_positional_elixir_example(func: &FunctionDef, ffi_prefix: &
 /// Whether the example call of a function or method has to handle a failure.
 fn example_can_fail(
     params: &[ParamDef],
+    return_type: &TypeRef,
     error_type: Option<&String>,
     is_async: bool,
     lang: Language,
@@ -60,7 +61,8 @@ fn example_can_fail(
 ) -> bool {
     match lang {
         Language::Swift => {
-            crate::backends::swift::gen_bindings::bridge_call_can_fail(params, error_type, is_async, api)
+            crate::backends::swift::gen_bindings::declared_effects(params, return_type, error_type, is_async, api)
+                .contains("throws")
         }
         _ => error_type.is_some(),
     }
@@ -72,7 +74,14 @@ fn function_example(func: &FunctionDef, lang: Language, ffi_prefix: &str, api: &
         render_call_statement(
             call,
             &func.return_type,
-            example_can_fail(&func.params, func.error_type.as_ref(), func.is_async, lang, api),
+            example_can_fail(
+                &func.params,
+                &func.return_type,
+                func.error_type.as_ref(),
+                func.is_async,
+                lang,
+                api,
+            ),
             // Every generated Dart function returns a `Future`, whatever the Rust one does.
             func.is_async || lang == Language::Dart,
             lang,
@@ -111,7 +120,14 @@ pub(crate) fn render_method_example_with_override(
         render_call_statement(
             &call,
             &method.return_type,
-            example_can_fail(&method.params, method.error_type.as_ref(), method.is_async, lang, api),
+            example_can_fail(
+                &method.params,
+                &method.return_type,
+                method.error_type.as_ref(),
+                method.is_async,
+                lang,
+                api,
+            ),
             method.is_async,
             lang,
             ffi_prefix,

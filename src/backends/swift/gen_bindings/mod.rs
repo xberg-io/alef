@@ -1160,7 +1160,20 @@ sources = ["src/lib.rs"]
     }
 }
 
-pub(crate) use client::bridge_call_can_fail;
+pub(crate) use client::client_method_throws;
+
+/// The `async`/`throws` words a caller sees on a function or method, for callers outside the
+/// backend.
+pub(crate) fn declared_effects(
+    params: &[crate::core::ir::ParamDef],
+    return_type: &crate::core::ir::TypeRef,
+    error_type: Option<&String>,
+    is_async: bool,
+    api: &crate::core::ir::ApiSurface,
+) -> &'static str {
+    let can_fail = client::bridge_call_can_fail(params, error_type, is_async, api);
+    effects_clause(params, return_type, can_fail, is_async, &throwing_dto_names(api))
+}
 
 /// The DTO names whose Swift conversion can throw, for callers outside the backend.
 pub(crate) fn throwing_dto_names(api: &crate::core::ir::ApiSurface) -> std::collections::HashSet<String> {
