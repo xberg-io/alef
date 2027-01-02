@@ -106,7 +106,8 @@ fn runtime_rows(kind: &str) -> Vec<serde_json::Value> {
     let wrappers = emitted_wrappers(&api);
     assert_eq!(CONSUMER.matches("__DIRECT_FIELD_INITS__").count(), 1);
     let consumer = CONSUMER.replace("__DIRECT_FIELD_INITS__", &direct_field_initializers(&api));
-    let source = ["mod sample_core {", SOURCE, "}", &wrappers, &consumer].join("\n");
+    let stubs = super::map_field_constructor_tests::bridge_stubs(&wrappers);
+    let source = ["mod sample_core {", SOURCE, "}", &stubs, &wrappers, &consumer].join("\n");
     let source_path = directory.path().join("probe.rs");
     let binary = directory.path().join(if cfg!(windows) { "probe.exe" } else { "probe" });
     std::fs::write(&source_path, source).unwrap();

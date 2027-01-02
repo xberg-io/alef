@@ -41,7 +41,7 @@ fn main() {
         "s".to_string(),
         Some("o".to_string()),
         "w".to_string(),
-    )
+    ).built()
     .0;
     assert_eq!(config.name, "a");
     assert_eq!(config.alias.as_deref(), Some("b"));
@@ -379,7 +379,7 @@ fn assert_shapes_construct(derives: &str) {
         };
         let consumer = format!(
             "#[allow(unused_imports)]\nuse sample_core::{{Index, Root, Tag, Wait}};\nfn main() {{\n    \
-             let config = Config::new({});\n    {read}\n    assert!(config.0.value == {});\n}}\n",
+             let config = Config::new({}).built();\n    {read}\n    assert!(config.0.value == {});\n}}\n",
             shape.argument, shape.expected
         );
         let directory = tempfile::tempdir().unwrap();

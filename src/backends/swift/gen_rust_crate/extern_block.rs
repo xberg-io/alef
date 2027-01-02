@@ -94,6 +94,23 @@ pub(crate) fn has_constructor_extern(
     !needs_default_construction || ty.has_default
 }
 
+/// Whether a constructor over `fields` parses host text, and so returns a `Result`.
+///
+/// JSON text and a `char` can be rejected. The extern declaration and the wrapper `fn` both ask
+/// here, so they cannot disagree.
+pub(crate) fn constructor_rejects(fields: &[&FieldDef]) -> bool {
+    fn parses(ty: &TypeRef) -> bool {
+        match ty {
+            TypeRef::Json | TypeRef::Char => true,
+            TypeRef::Optional(inner) | TypeRef::Vec(inner) => parses(inner),
+            _ => false,
+        }
+    }
+    fields
+        .iter()
+        .any(|field| field_needs_json_bridge(&field.ty, field.optional) || parses(&field.ty))
+}
+
 /// Whether a constructor is declared and defined for `ty`, whose fields are one signature's.
 ///
 /// The extern declaration and the wrapper `fn` both gate on this, so they cannot disagree.

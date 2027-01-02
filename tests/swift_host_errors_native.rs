@@ -32,6 +32,12 @@ pub fn retune(shape: &mut Shape) {
 }
 
 #[derive(Default)]
+pub struct Options {
+    pub weights: std::collections::HashMap<String, u32>,
+    pub initial: char,
+}
+
+#[derive(Default)]
 pub struct Runner {
     offset: u32,
 }
@@ -75,6 +81,17 @@ mod probe {
     }
 
     #[test]
+    fn a_constructor_rejects_text_it_cannot_parse() {
+        let weights = || r#"{"a":1}"#.to_string();
+        let initial = || "a".to_string();
+        let message = rejection(super::Options::new("nope".to_string(), initial()));
+        assert!(message.contains("valid JSON for weights"), "{message}");
+        let message = rejection(super::Options::new(weights(), "ab".to_string()));
+        assert!(message.contains("one character for initial"), "{message}");
+        assert!(super::Options::new(weights(), initial()).is_ok());
+    }
+
+    #[test]
     fn a_mutably_borrowed_data_enum_comes_back_updated() {
         let circle = r#"{"kind":"circle","radius":1}"#.to_string();
         let Ok(updated) = super::retune(circle) else {
@@ -87,7 +104,7 @@ mod probe {
 
 #[test]
 #[ignore = "requires Cargo swift-bridge dependencies"]
-fn should_return_an_error_for_a_gated_variant_and_write_back_a_data_enum() {
+fn should_return_an_error_for_rejected_input_and_write_back_a_data_enum() {
     let root = tempfile::tempdir().expect("tempdir");
     let core = format!("{GATED_CORE}{SHAPES}");
     let manifest = binding_compile::generate(root.path(), Language::Swift, &SwiftBackend, &core);
@@ -113,5 +130,5 @@ fn should_return_an_error_for_a_gated_variant_and_write_back_a_data_enum() {
         "{stdout}\n{}",
         String::from_utf8_lossy(&output.stderr)
     );
-    assert!(stdout.contains("2 passed"), "{stdout}");
+    assert!(stdout.contains("3 passed"), "{stdout}");
 }

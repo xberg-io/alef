@@ -160,7 +160,7 @@ fn a_text_argument_that_reads_as_json_is_kept() {
     ] {
         run(
             &config(SERDE, declared),
-            &format!("assert!(Config::new({argument}).0.value == {expected});"),
+            &format!("assert!(Config::new({argument}).built().0.value == {expected});"),
         );
     }
 }
@@ -183,9 +183,9 @@ fn a_locked_string_argument_that_reads_as_non_string_json_is_kept() {
                 run(
                     &locked_config(declared),
                     &format!(
-                        "let config = Config::new({argument});\n    \
+                        "let config = Config::new({argument}).built();\n    \
                          assert_eq!(*{value}.{read}().unwrap(), {text:?});\n    \
-                         let copy = Config::new(config.value());\n    \
+                         let copy = Config::new(config.value()).built();\n    \
                          assert_eq!(copy.value(), config.value());"
                     ),
                 );
@@ -199,7 +199,7 @@ fn a_locked_string_argument_that_reads_as_non_string_json_is_kept() {
 fn a_locked_path_argument_that_reads_as_json_is_kept() {
     run(
         &locked_config("Box<std::sync::Mutex<std::path::PathBuf>>"),
-        "let config = Config::new(\"123\".to_string());\n    \
+        "let config = Config::new(\"123\".to_string()).built();\n    \
          assert_eq!(*config.0.value.lock().unwrap(), std::path::PathBuf::from(\"123\"));",
     );
 }
@@ -222,7 +222,7 @@ fn a_sanitized_getter_value_round_trips_through_the_initializer() {
             &source,
             &format!(
                 "let original = Config(sample_core::Config {{ value: {value} }});\n    \
-                 let copy = Config::new(original.value());\n    assert_eq!(copy.0.value, original.0.value);"
+                 let copy = Config::new(original.value()).built();\n    assert_eq!(copy.0.value, original.0.value);"
             ),
         );
     }
@@ -259,7 +259,7 @@ fn a_boxed_locked_string_getter_value_round_trips_through_the_initializer() {
             &locked_config(declared),
             &format!(
                 "let original = Config(sample_core::Config {{ value: {value} }});\n    \
-                 let copy = Config::new(original.value());\n    assert_eq!({}, \"a\");",
+                 let copy = Config::new(original.value()).built();\n    assert_eq!({}, \"a\");",
                 read("copy")
             ),
         );
@@ -273,7 +273,7 @@ fn a_direct_initializer_wraps_shared_scalar_newtypes() {
 
     run(
         &source,
-        "let config = Config::new(vec![7]);\n    assert_eq!(config.0.value, [Arc::new(Index(7))]);",
+        "let config = Config::new(vec![7]).built();\n    assert_eq!(config.0.value, [Arc::new(Index(7))]);",
     );
 }
 
@@ -281,7 +281,7 @@ fn a_direct_initializer_wraps_shared_scalar_newtypes() {
 fn a_list_of_durations_or_json_values_keeps_its_elements() {
     run(
         &config(SERDE, "Vec<std::time::Duration>"),
-        "let config = Config::new(vec![5]);\n    \
+        "let config = Config::new(vec![5]).built();\n    \
          assert_eq!(config.0.value, [std::time::Duration::from_millis(5)]);\n    \
          assert_eq!(config.value(), vec![5]);",
     );

@@ -7,7 +7,8 @@ use heck::ToLowerCamelCase;
 use super::forwarders::{EnumParamTypes, ForwarderParamTypes, data_enum_from_bridge, enum_container_suffix};
 use super::streaming::render_streaming_chunk_decode;
 use crate::backends::swift::gen_rust_crate::type_bridge::{
-    forces_fallible_argument_bridge, needs_json_bridge_with_handles, result_ok_needs_json_bridge_with_handles,
+    forces_fallible_argument_bridge, needs_json_bridge, needs_json_bridge_with_handles,
+    result_ok_needs_json_bridge_with_handles,
 };
 
 pub(super) fn emit_doc_comment(doc: &str, indent: &str, out: &mut String) {
@@ -21,6 +22,13 @@ pub(super) fn emit_doc_comment(doc: &str, indent: &str, out: &mut String) {
             lines => doc.lines().collect::<Vec<_>>(),
         },
     ));
+}
+
+fn unwrap_optional(ty: &TypeRef) -> &TypeRef {
+    match ty {
+        TypeRef::Optional(inner) => inner,
+        ty => ty,
+    }
 }
 
 pub(super) fn first_param_is(func_def: &FunctionDef, ty: &TypeRef) -> bool {
@@ -143,26 +151,45 @@ impl<'a> ClientReturnTypes<'a> {
         self
     }
 
-    /// The setup line and argument of a parameter that crosses the bridge as text: an enum, or a
-    /// map or nested list. `None` for any other parameter.
-    fn text_argument(&self, param: &crate::core::ir::ParamDef, swift_name: &str) -> Option<(Option<String>, String)> {
-        let (enums, _) = self.bridge?;
-        let ty = match &param.ty {
-            TypeRef::Optional(inner) => inner.as_ref(),
-            ty => ty,
+    /// Whether `param` needs a conversion before the bridge takes it: an enum, map or nested list
+    /// crosses as text, and a string list as a `RustVec`.
+    fn needs_conversion(&self, param: &crate::core::ir::ParamDef) -> bool {
+        let Some((enums, _)) = self.bridge else {
+            return false;
         };
         let is_enum = |ty: &TypeRef| matches!(ty, TypeRef::Named(name) if enums.all.contains(name));
-        let crosses_as_text = match ty {
+        match unwrap_optional(&param.ty) {
             TypeRef::Map(_, _) => true,
-            TypeRef::Vec(item) => is_enum(item) || matches!(item.as_ref(), TypeRef::Vec(_) | TypeRef::Map(_, _)),
+            TypeRef::Vec(item) => {
+                is_enum(item) || matches!(item.as_ref(), TypeRef::String | TypeRef::Vec(_) | TypeRef::Map(_, _))
+            }
             ty => is_enum(ty),
-        };
-        if !crosses_as_text {
+        }
+    }
+
+    /// The setup line and argument of a parameter that the bridge takes in another form. `None` for
+    /// any other parameter.
+    ///
+    /// swift-bridge gives all string parameters of a function one generic type, so once one of them
+    /// is a `RustString` the plain strings of the same method have to be too.
+    fn text_argument(
+        &self,
+        method: &MethodDef,
+        param: &crate::core::ir::ParamDef,
+        swift_name: &str,
+    ) -> Option<(Option<String>, String)> {
+        let (enums, _) = self.bridge?;
+        let joins_converted_strings = matches!(unwrap_optional(&param.ty), TypeRef::String | TypeRef::Path)
+            && method.params.iter().any(|other| self.needs_conversion(other));
+        if !self.needs_conversion(param) && !joins_converted_strings {
             return None;
         }
         let owned = std::collections::HashSet::new();
+        // A method takes an optional map or nested list as a plain `String`, with `null` for none.
+        let mut param = param.clone();
+        param.optional &= !needs_json_bridge(&param.ty);
         let (_, argument) = super::forwarders::prepared_param_signature(
-            param,
+            &param,
             swift_name,
             ForwarderParamTypes {
                 known_dto_names: self.dto_names,
@@ -261,7 +288,8 @@ pub(super) fn emit_client_class(
 
     let mut methods_body = String::new();
     for method in methods {
-        if method.sanitized {
+        // The bridge has no function for a static method. ~keep
+        if method.sanitized || method.is_static {
             continue;
         }
         let method_snake = method.name.to_snake_case();
@@ -289,7 +317,7 @@ pub(super) fn emit_client_class(
             .iter()
             .filter_map(|p| {
                 return_types
-                    .text_argument(p, &swift_ident(&p.name.to_lower_camel_case()))?
+                    .text_argument(method, p, &swift_ident(&p.name.to_lower_camel_case()))?
                     .0
             })
             .collect();
@@ -311,7 +339,7 @@ pub(super) fn emit_client_class(
                             format!("try {swift_name}.intoRust()")
                         }
                     }
-                    _ => match return_types.text_argument(p, &swift_name) {
+                    _ => match return_types.text_argument(method, p, &swift_name) {
                         Some((_, argument)) => argument,
                         None => return_types.argument(method, p, swift_name),
                     },

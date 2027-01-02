@@ -84,6 +84,10 @@ pub(super) static TEMPLATES: &[(&str, &str)] = &[
         include_str!("../templates/swift_structural_flatten_encode.swift.jinja"),
     ),
     (
+        "swift_validation_error.swift.jinja",
+        include_str!("../templates/swift_validation_error.swift.jinja"),
+    ),
+    (
         "swift_struct_property.swift.jinja",
         include_str!("../templates/swift_struct_property.swift.jinja"),
     ),

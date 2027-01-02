@@ -27,7 +27,7 @@ fn construct(kind: &str, input: Option<&str>) -> serde_json::Value {
         "default" => serde_json::to_value(DefaultText::new(
             text, optional_text, json.clone(), Some(json), path.clone(), Some(path),
             projected.clone(), Some(projected),
-        ).0).unwrap(),
+        ).built().0).unwrap(),
         "internal_direct_field_inits" => serde_json::to_value(DirectText::probe_direct_field_inits(
             text, optional_text, json.clone(), Some(json), path.clone(), Some(path),
             projected.clone(), Some(projected),

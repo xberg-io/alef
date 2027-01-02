@@ -1,0 +1,152 @@
+use serde::{Deserialize, Serialize};
+use std::collections::HashMap;
+
+#[derive(Clone, PartialEq, Serialize, Deserialize)]
+pub enum Mode {
+    Fast,
+    Thorough,
+}
+
+#[derive(Clone, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum Shape {
+    Circle { radius: u32 },
+}
+
+#[derive(Clone, Serialize, Deserialize)]
+pub struct Bag {
+    pub label: String,
+    pub meta: serde_json::Value,
+    pub shapes: HashMap<String, Shape>,
+    pub groups: Vec<Vec<String>>,
+    pub mode: Mode,
+}
+
+/// Its constructor takes the map and the value as JSON text.
+#[derive(Clone, Default, Serialize, Deserialize)]
+pub struct Options {
+    pub weights: HashMap<String, u32>,
+    pub extra: serde_json::Value,
+    pub initial: char,
+}
+
+pub fn tag(labels: HashMap<String, String>) -> u32 {
+    labels.len() as u32
+}
+
+pub fn counts(values: HashMap<String, u32>) -> u32 {
+    values.len() as u32
+}
+
+pub fn maybe_tag(labels: Option<HashMap<String, String>>) -> u32 {
+    labels.map_or(0, |l| l.len() as u32)
+}
+
+pub fn describe(name: String, mode: Mode, labels: HashMap<String, String>) -> u32 {
+    let _ = (name, mode);
+    labels.len() as u32
+}
+
+pub fn select(name: Option<String>, modes: Vec<Mode>, names: Vec<String>) -> u32 {
+    let _ = (name, modes);
+    names.len() as u32
+}
+
+pub async fn describe_later(name: String, shape: Shape, names: Vec<String>) -> u32 {
+    let _ = (name, shape);
+    names.len() as u32
+}
+
+pub fn fallible_shape() -> Result<Option<Shape>, String> {
+    Ok(None)
+}
+
+pub fn maybe_shape() -> Option<Shape> {
+    None
+}
+
+pub fn shapes() -> Vec<Shape> {
+    Vec::new()
+}
+
+pub fn fallible_shapes() -> Result<Vec<Shape>, String> {
+    Ok(Vec::new())
+}
+
+#[derive(Default)]
+pub struct Session {
+    token: String,
+}
+
+impl Session {
+    pub fn new(token: String) -> Self {
+        Self { token }
+    }
+
+    pub fn analyze(&self, input: String, mode: Mode) -> Result<String, String> {
+        let _ = (input, mode);
+        Err("unimplemented".to_string())
+    }
+
+    pub fn pick(&self, mode: Option<Mode>, modes: Vec<Mode>) -> u32 {
+        let _ = mode;
+        modes.len() as u32
+    }
+
+    pub fn draw(&self, shape: Shape, shapes: Vec<Shape>, maybe: Option<Shape>) -> u32 {
+        let _ = (shape, maybe);
+        shapes.len() as u32
+    }
+
+    pub fn label(&self, labels: HashMap<String, String>, names: Vec<String>) -> u32 {
+        let _ = names;
+        labels.len() as u32
+    }
+
+    pub fn names(&self, names: Vec<String>) -> u32 {
+        names.len() as u32
+    }
+
+    pub fn greet(&self, name: String, title: Option<String>) -> String {
+        let _ = title;
+        name
+    }
+
+    pub fn relabel(&self, name: String, labels: Option<HashMap<String, String>>, note: Option<String>) -> u32 {
+        let _ = (name, labels, note);
+        0
+    }
+
+    pub async fn send(&self, name: String, mode: Mode) -> u32 {
+        let _ = (name, mode);
+        0
+    }
+
+    pub fn fill(&self, bag: Bag) -> u32 {
+        bag.groups.len() as u32
+    }
+
+    pub fn mode(&self) -> Mode {
+        Mode::Fast
+    }
+
+    pub fn last_mode(&self) -> Option<Mode> {
+        None
+    }
+
+    pub fn shape(&self) -> Result<Option<Shape>, String> {
+        Ok(None)
+    }
+
+    pub fn modes(&self) -> Vec<Mode> {
+        Vec::new()
+    }
+
+    pub fn all_shapes(&self) -> Vec<Shape> {
+        Vec::new()
+    }
+
+    pub async fn next_shape(&self) -> Option<Shape> {
+        None
+    }
+}

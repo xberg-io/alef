@@ -636,6 +636,14 @@ impl Backend for SwiftBackend {
 
         forwarders::emit_trait_bridge_forwarders(config, &mut body);
 
+        // A crate without errors still rejects an unknown unit-enum raw value. ~keep
+        if api.errors.is_empty() && body.contains(&format!("{forwarder_error_type_name}.validation(")) {
+            body.push_str(&crate::backends::swift::template_env::render(
+                "swift_validation_error.swift.jinja",
+                crate::alef_context! { name => &forwarder_error_type_name },
+            ));
+        }
+
         client::emit_streaming_free_functions(
             config,
             &first_class_types,

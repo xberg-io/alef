@@ -43,6 +43,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   together (#1539).
 - **Breaking** (Swift): client-class methods that take an enum, map or list argument, or return an enum, are `throws`
   (#1528).
+- **Breaking** (Swift): a `RustBridge` type constructor that takes JSON text or a `char` is a throwing static
+  function, `try Type.new(...)`, not an initializer (#1528).
 - **Breaking** (PHP): `from_json` decodes through the Rust type, so omitted and supplied fields mean what they
   mean in Rust, including `#[serde(default)]` values, flattened fields and tagged enums. It rejects a missing
   required field and other values the Rust type rejects. camelCase keys and a `Duration` as integer milliseconds are
@@ -51,6 +53,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- The Swift package compiles for a client class with a static method (left out, as the bridge has no function for
+  it), for a method that mixes a string with an enum, map or string list parameter, for a string list or optional map
+  parameter, and for a unit enum in a crate without an error type (#1528).
+- Swift: a `RustBridge` type constructor throws for text it cannot parse instead of aborting the process (#1528).
 - A `#[serde(default = "path")]` naming a std constructor, such as `Vec::new`, `String::new` or `Default::default`,
   is read as the field type's empty value, and for an enum as its default variant (#1618).
   For a newtype whose own `Default` is not zero, such a default is left unread.
