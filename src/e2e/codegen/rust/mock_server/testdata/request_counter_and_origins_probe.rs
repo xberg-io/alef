@@ -540,8 +540,10 @@ mod request_counter_and_origins_probe {
 
     /// Read a paced stream to its end and return the time each body chunk arrived.
     async fn chunk_arrival_times(url: &str) -> (Vec<std::time::Duration>, String) {
+        // ~keep Building the client loads the system roots, which alone can exceed the unpaced bound.
+        let client = reqwest::Client::new();
         let started = std::time::Instant::now();
-        let mut response = reqwest::Client::new().get(url).send().await.expect("stream request");
+        let mut response = client.get(url).send().await.expect("stream request");
         let mut arrivals = Vec::new();
         let mut text = String::new();
         while let Some(chunk) = response.chunk().await.expect("stream chunk") {
