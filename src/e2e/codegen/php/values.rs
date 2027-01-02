@@ -299,6 +299,8 @@ pub(super) fn json_to_php_camel_keys_with_types(
     type_defs: &[crate::core::ir::TypeDef],
 ) -> String {
     match value {
+        // `[]` encodes as a JSON array, which `from_json` refuses where the field is a struct. ~keep
+        serde_json::Value::Object(map) if map.is_empty() => "(object) []".to_string(),
         serde_json::Value::Object(map) => {
             let items: Vec<String> = map
                 .iter()
@@ -506,5 +508,21 @@ mod wire_name_tests {
         );
 
         assert_eq!(rendered, "[\"tools\" => [[\"toolType\" => \"function\"]]]");
+    }
+
+    /// `[]` encodes as a JSON array, which `from_json` refuses where the field is a struct.
+    #[test]
+    fn an_empty_object_stays_an_object_in_a_json_document() {
+        let rendered = json_to_php_camel_keys_with_types(
+            &serde_json::json!({"metadata": {}, "items": [{}], "tags": []}),
+            None,
+            None,
+            &[],
+        );
+
+        assert_eq!(
+            rendered,
+            "[\"items\" => [(object) []], \"metadata\" => (object) [], \"tags\" => []]"
+        );
     }
 }

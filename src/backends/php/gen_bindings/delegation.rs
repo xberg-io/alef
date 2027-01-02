@@ -263,6 +263,10 @@ fn enum_walk(enum_def: &EnumDef, walkable: &AHashSet<String>) -> (Vec<String>, V
 }
 
 fn match_tag(tag: &str, arms: &[(String, String)]) -> String {
+    // A `match` of one arm is `clippy::single_match` in the generated crate. ~keep
+    if let [(wire, body)] = arms {
+        return format!("if value.get({tag:?}).and_then(Value::as_str) == Some({wire:?}) {{ {body} }}");
+    }
     let arms: Vec<String> = arms
         .iter()
         .map(|(wire, body)| format!("Some({wire:?}) => {{ {body} }}"))
@@ -406,5 +410,16 @@ mod tests {
             config("Leaf", vec![field("a", TypeRef::String)]),
         ];
         assert_eq!(delegated(types), ["Flat", "Holder", "Leaf", "Timed"]);
+    }
+
+    #[test]
+    fn a_tag_with_one_variant_to_walk_is_tested_not_matched() {
+        let one = [("tokenizer".to_string(), "walk(value);".to_string())];
+        assert_eq!(
+            match_tag("type", &one),
+            "if value.get(\"type\").and_then(Value::as_str) == Some(\"tokenizer\") { walk(value); }"
+        );
+        let two = [one[0].clone(), ("words".to_string(), "walk(value);".to_string())];
+        assert!(match_tag("type", &two).starts_with("match value.get(\"type\")"));
     }
 }
