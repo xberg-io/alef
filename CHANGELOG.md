@@ -51,6 +51,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **Breaking:** Rustler trait bridge `register_fn`, `unregister_fn` and `clear_fn` return
+  `{:error, message}` with the core's error message instead of a bare `:error`. Match `{:error, _}`
+  where Elixir code matched `:error` (#1628).
 - Dart and Zig e2e test backends read a registration name nested under any argument, as every other
   language does (#1627).
 - R builds struct and `u64` values in maps keyed by a newtype, and a struct with a map of structs;

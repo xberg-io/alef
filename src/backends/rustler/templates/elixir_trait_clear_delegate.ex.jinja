@@ -1,5 +1,5 @@
   @doc "Clear all {{ trait_name }} plugins from the global registry."
-  @spec {{ func_name }}() :: :ok | :error
+  @spec {{ func_name }}() :: :ok | {:error, String.t()}
   def {{ func_name }} do
     {{ native_mod }}.{{ func_name }}()
   end

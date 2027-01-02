@@ -42,6 +42,11 @@ pub(super) fn facade_function<'a>(
     functions.iter().find(|function| !replaced && function.name == name)
 }
 
+/// The assertion that a bare value is not a failure: `nil`, `:error` or `{:error, message}`.
+pub(super) fn refutes_failure(value: &str) -> String {
+    format!("refute match?({{:error, _}}, {value}) or {value} in [nil, :error]")
+}
+
 pub(super) struct ResultShape {
     /// The call returns `{:ok, value} | {:error, reason}`.
     pub returns_result: bool,
