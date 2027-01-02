@@ -228,6 +228,21 @@ fn a_sanitized_getter_value_round_trips_through_the_initializer() {
     }
 }
 
+#[test]
+fn a_sanitized_field_rejects_invalid_json_in_the_initializer() {
+    const LABEL: &str = "macro_rules! label {\n    () => {\n        \
+                         #[derive(Clone, Debug, Default, serde::Serialize, serde::Deserialize)]\n        \
+                         pub struct Label { pub n: u32 }\n    };\n}\nlabel!();\n";
+    for (declared, argument) in [
+        ("Label", r#""{".to_string()"#),
+        ("Option<Label>", r#"Some("{".to_string())"#),
+    ] {
+        let source = format!("{LABEL}{}", config(SERDE, declared));
+
+        run(&source, &format!("assert!(Config::new({argument}).is_err());"));
+    }
+}
+
 /// A config that cannot derive `Clone`, as a lock is not `Clone`.
 fn locked_config(declared: &str) -> String {
     format!("#[derive(Default{SERDE})]\npub struct Config {{\n    pub value: {declared},\n}}\n")
