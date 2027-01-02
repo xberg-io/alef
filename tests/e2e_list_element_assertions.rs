@@ -334,12 +334,12 @@ fn generated_c_element_assertions_compile_and_check_the_element() {
         let root = directory.join("e2e/c");
         write(
             &root.join("mylib.h"),
-            "char *rerank(void);\nchar *embed_texts(void);\nvoid mylib_free_string(char *value);\n",
+            "char *mylib_rerank(void);\nchar *mylib_embed_texts(void);\nvoid mylib_free_string(char *value);\n",
         );
         let stub = format!(
             "#include <stdlib.h>\n#include <string.h>\n#include \"mylib.h\"\n\
-             char *rerank(void) {{ return strdup({:?}); }}\n\
-             char *embed_texts(void) {{ return strdup({:?}); }}\n\
+             char *mylib_rerank(void) {{ return strdup({:?}); }}\n\
+             char *mylib_embed_texts(void) {{ return strdup({:?}); }}\n\
              void mylib_free_string(char *value) {{ free(value); }}\n",
             values.reranked, values.embeddings
         );
