@@ -3,6 +3,7 @@ use crate::backends::napi::gen_bindings::transparent_newtypes::text_keyed_return
 use crate::backends::napi::wide_ints::wrap_core_value;
 use crate::codegen::conversions::cast_f32_leaves;
 use crate::codegen::generators;
+use crate::codegen::generators::map_return;
 use crate::core::ir::TypeRef;
 use ahash::AHashSet;
 
@@ -63,6 +64,9 @@ pub(in crate::backends::napi::gen_bindings) fn napi_wrap_return(
         return wrapped;
     }
     if let Some(wrapped) = f32_map_return(expr, return_type, returns_ref) {
+        return wrapped;
+    }
+    if let Some(wrapped) = map_return(expr, return_type, opaque_types, returns_ref, false) {
         return wrapped;
     }
     match return_type {
@@ -229,6 +233,9 @@ pub(in crate::backends::napi::gen_bindings) fn napi_wrap_return_fn(
         return wrapped;
     }
     if let Some(wrapped) = f32_map_return(expr, return_type, returns_ref) {
+        return wrapped;
+    }
+    if let Some(wrapped) = map_return(expr, return_type, opaque_types, returns_ref, false) {
         return wrapped;
     }
     match return_type {

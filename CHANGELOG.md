@@ -80,6 +80,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Functions and methods returning a `BTreeMap` compile in Python, Ruby, Elixir, PHP, Node and Dart (#1648).
 - Swift free functions returning a JSON value, a byte buffer, an option of either or a list of JSON values are no
   longer left out. A JSON value is returned as its text (#1650).
 - Async methods on plain structs are bound: PHP no longer leaves them out, the Python dataclass in `options.py` forwards

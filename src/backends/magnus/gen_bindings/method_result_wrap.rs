@@ -1,3 +1,4 @@
+use crate::codegen::generators::map_return;
 use crate::core::ir::{FunctionDef, MethodDef, TypeRef};
 
 /// A byte return crosses as a Ruby `String`, not a `Vec<u8>` (`Array` of integers). Returns the
@@ -50,11 +51,15 @@ fn wrap_optional_method_result(method: &MethodDef, inner: &TypeRef) -> String {
 }
 
 fn wrap_map(method: &MethodDef) -> String {
-    if method.returns_ref || method.returns_cow {
-        ".iter().map(|(k, v)| (k.clone(), v.clone())).collect()".to_string()
-    } else {
-        String::new()
-    }
+    // `map_return` of an empty expression is the suffix that converts the call. ~keep
+    map_return(
+        "",
+        &method.return_type,
+        &Default::default(),
+        method.returns_ref,
+        method.returns_cow,
+    )
+    .unwrap_or_default()
 }
 
 fn wrap_optional_named(method: &MethodDef) -> String {

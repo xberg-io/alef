@@ -35,6 +35,7 @@ pub use let_bindings::{
     gen_named_let_bindings_with_augmented, gen_serde_let_bindings,
 };
 pub use lossy_fields::{gen_lossy_binding_to_core_fields, gen_lossy_binding_to_core_fields_mut};
+pub(crate) use returns::map_return;
 pub use returns::{
     apply_return_newtype_unwrap, primitive_return_cast_suffix, wrap_return, wrap_return_with_mutex,
     wrap_return_with_mutex_mapped,

@@ -2,7 +2,7 @@ use crate::codegen::generators::binding_helpers::resolve_err_conv;
 use crate::codegen::generators::binding_helpers::{
     apply_return_newtype_unwrap, gen_async_body_with_error_type as gen_async_body, gen_call_args, gen_call_args_cfg,
     gen_call_args_with_let_bindings_mutex_json_str, gen_named_let_bindings, gen_named_let_bindings_by_ref,
-    gen_serde_let_bindings, gen_unimplemented_body, has_named_params,
+    gen_serde_let_bindings, gen_unimplemented_body, has_named_params, map_return,
 };
 use crate::codegen::generators::{AdapterBodies, AsyncPattern, RustBindingConfig};
 use crate::codegen::mut_writeback;
@@ -410,6 +410,9 @@ pub fn gen_function_with_mutex(
                 ) {
                     return cast;
                 }
+                if let Some(map) = map_return(expr, &func.return_type, opaque_types, returns_ref, func.returns_cow) {
+                    return map;
+                }
                 match &func.return_type {
                     TypeRef::Vec(inner) => match inner.as_ref() {
                         TypeRef::Named(_) => {
@@ -655,6 +658,9 @@ pub fn gen_function_with_mutex(
         let wrap_return = |expr: &str| -> String {
             let unwrapped = apply_return_newtype_unwrap(expr, &func.return_newtype_wrapper);
             let expr = unwrapped.as_str();
+            if let Some(map) = map_return(expr, &func.return_type, opaque_types, returns_ref, func.returns_cow) {
+                return map;
+            }
             match &func.return_type {
                 TypeRef::Named(name) if opaque_types.contains(name.as_str()) => {
                     let mapped_name = mapper.named(name);

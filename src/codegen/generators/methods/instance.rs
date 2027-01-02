@@ -6,6 +6,7 @@ use crate::codegen::generators::binding_helpers::{
     gen_unimplemented_body, has_named_params, is_container_binding_param, resolve_err_conv,
     wrap_return_with_mutex_mapped,
 };
+use crate::codegen::generators::map_return;
 use crate::codegen::generators::{AdapterBodies, AsyncPattern, RustBindingConfig};
 use crate::codegen::shared::{function_params_vec, function_sig_defaults};
 use crate::codegen::type_mapper::TypeMapper;
@@ -422,7 +423,16 @@ pub fn gen_method(
                 )
                 .to_string()
             };
+            // `map_return` of an empty expression is the suffix that converts the call. ~keep
+            let map_suffix = map_return(
+                "",
+                &method.return_type,
+                opaque_types,
+                method.returns_ref,
+                method.returns_cow,
+            );
             let result_wrap = match &method.return_type {
+                _ if map_suffix.is_some() => map_suffix.unwrap_or_default(),
                 TypeRef::Named(n) if n == type_name && (method.returns_cow || method.returns_ref) => {
                     ".into_owned().into()".to_string()
                 }
@@ -485,13 +495,6 @@ pub fn gen_method(
                     }
                     _ => String::new(),
                 },
-                TypeRef::Map(_, _) => {
-                    if method.returns_ref {
-                        ".iter().map(|(k, v)| (k.clone(), v.clone())).collect()".to_string()
-                    } else {
-                        String::new()
-                    }
-                }
                 // For `&[T]` (returns_ref=true) use `.iter()` to avoid clippy::into_iter_on_ref.
                 TypeRef::Vec(inner) if matches!(inner.as_ref(), TypeRef::Named(_)) => {
                     if method.returns_ref {

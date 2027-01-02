@@ -296,9 +296,38 @@ pub(super) enum Held {
     BorrowedReturn,
 }
 
-/// The suffix converting a returned container of widened numbers, or `None` for every shape the
-/// callers convert directly.
+/// The suffix collecting a returned map, which the core may hold as a `BTreeMap`, into the
+/// `HashMap` FRB carries.
+fn map_return_suffix(ty: &TypeRef, returns_ref: bool) -> Option<String> {
+    let (map, optional) = match ty {
+        TypeRef::Optional(inner) => (inner.as_ref(), true),
+        other => (other, false),
+    };
+    let TypeRef::Map(_, value) = map else {
+        return None;
+    };
+    let owned = if returns_ref { ".to_owned()" } else { "" };
+    let convert = if holds_named(value) {
+        format!(".map(|(k, v)| (k, {}))", to_frb(value, "v", Held::Owned))
+    } else {
+        String::new()
+    };
+    let collect = format!("{owned}.into_iter(){convert}.collect::<std::collections::HashMap<_, _>>()");
+    Some(if optional {
+        format!(".map(|map| map{collect})")
+    } else {
+        collect
+    })
+}
+
+/// The suffix converting a returned container of widened numbers or a returned map, or `None` for
+/// every shape the callers convert directly.
 pub(super) fn nested_return_suffix(ty: &TypeRef, returns_ref: bool) -> Option<String> {
+    if !needs_widening(ty)
+        && let Some(suffix) = map_return_suffix(ty, returns_ref)
+    {
+        return Some(suffix);
+    }
     let nested = match ty {
         TypeRef::Map(_, _) => true,
         TypeRef::Vec(element) => match element.as_ref() {

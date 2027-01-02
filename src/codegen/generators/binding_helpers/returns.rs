@@ -105,6 +105,47 @@ pub fn wrap_return_with_mutex(
     )
 }
 
+/// The binding's `HashMap` collected from the core value `expr` of the map type `ty`, or of an
+/// optional map. The core may declare another kind of map, such as a `BTreeMap`, which the return
+/// type alone does not tell. `None` for any other type, and for a map of opaque handles.
+pub(crate) fn map_return(
+    expr: &str,
+    ty: &TypeRef,
+    opaque_types: &AHashSet<String>,
+    returns_ref: bool,
+    returns_cow: bool,
+) -> Option<String> {
+    match ty {
+        TypeRef::Map(_, value) => {
+            let owned = if returns_cow {
+                format!("{expr}.into_owned()")
+            } else if returns_ref {
+                format!("{expr}.to_owned()")
+            } else {
+                expr.to_string()
+            };
+            let item = match value.as_ref() {
+                TypeRef::Named(name) if opaque_types.contains(name.as_str()) => return None,
+                TypeRef::Named(_) => Some("v.into()".to_string()),
+                TypeRef::Json => Some("v.to_string()".to_string()),
+                TypeRef::Vec(element) if matches!(element.as_ref(), TypeRef::Named(_)) => {
+                    Some("v.into_iter().map(Into::into).collect::<Vec<_>>()".to_string())
+                }
+                other => map_return("v", other, opaque_types, false, false),
+            };
+            let convert = item.map_or_else(String::new, |item| format!(".map(|(k, v)| (k, {item}))"));
+            Some(format!(
+                "{owned}.into_iter(){convert}.collect::<std::collections::HashMap<_, _>>()"
+            ))
+        }
+        TypeRef::Optional(inner) => {
+            let map = map_return("map", inner, opaque_types, returns_ref, returns_cow)?;
+            Some(format!("{expr}.map(|map| {map})"))
+        }
+        _ => None,
+    }
+}
+
 #[allow(clippy::too_many_arguments)]
 pub fn wrap_return_with_mutex_mapped(
     expr: &str,
@@ -117,8 +158,9 @@ pub fn wrap_return_with_mutex_mapped(
     returns_cow: bool,
     mapper: &dyn TypeMapper,
 ) -> String {
-    let self_arc = arc_wrap("", type_name, mutex_types);
-    let _ = self_arc;
+    if let Some(collected) = map_return(expr, return_type, opaque_types, returns_ref, returns_cow) {
+        return collected;
+    }
     match return_type {
         TypeRef::Named(n) if n == type_name && self_is_opaque => {
             if expr_is_already_arc(expr) {

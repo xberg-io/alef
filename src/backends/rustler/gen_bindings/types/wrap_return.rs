@@ -1,6 +1,7 @@
 //! The expression converting a core call's result into the binding's return type.
 
 use super::*;
+use crate::codegen::generators::map_return;
 
 /// Wrap a return expression for Rustler (opaque types get ResourceArc wrapping).
 pub(in crate::backends::rustler::gen_bindings) fn gen_rustler_wrap_return(
@@ -11,6 +12,10 @@ pub(in crate::backends::rustler::gen_bindings) fn gen_rustler_wrap_return(
     returns_ref: bool,
     returns_cow: bool,
 ) -> String {
+    let bytes_map = matches!(return_type, TypeRef::Map(_, value) if matches!(value.as_ref(), TypeRef::Bytes));
+    if !bytes_map && let Some(map) = map_return(expr, return_type, opaque_types, returns_ref, returns_cow) {
+        return map;
+    }
     match return_type {
         TypeRef::Named(n) if opaque_types.contains(n.as_str()) => {
             if returns_ref {
@@ -79,13 +84,6 @@ pub(in crate::backends::rustler::gen_bindings) fn gen_rustler_wrap_return(
                 format!("{expr}.iter().map(|(k, v)| (k.clone(), v.to_vec().into())).collect()")
             } else {
                 format!("{expr}.into_iter().map(|(k, v)| (k, v.into())).collect()")
-            }
-        }
-        TypeRef::Map(_, _) => {
-            if returns_ref {
-                format!("{expr}.iter().map(|(k, v)| (k.clone(), v.clone())).collect()")
-            } else {
-                expr.to_string()
             }
         }
         TypeRef::Optional(inner) => match inner.as_ref() {

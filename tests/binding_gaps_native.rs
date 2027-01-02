@@ -159,3 +159,6 @@ const JSON_AND_BYTES_RETURNS: &str = include_str!("fixtures/binding_gaps/json_an
 fn should_compile_the_swift_binding_returning_json_and_bytes() {
     binding_compile::compile(Language::Swift, &SwiftBackend, JSON_AND_BYTES_RETURNS, None);
 }
+
+const RETURNED_MAPS: &str = include_str!("fixtures/binding_gaps/returned_maps.rs");
+compile_tests!(returned_maps, RETURNED_MAPS, r: R, ExtendrBackend, "requires R with development headers");

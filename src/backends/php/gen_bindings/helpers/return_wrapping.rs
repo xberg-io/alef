@@ -1,4 +1,5 @@
 use crate::codegen::conversions::containers::{Ints, converts_elements, mapped, rekeyed};
+use crate::codegen::generators::map_return;
 use crate::core::ir::TypeRef;
 
 use super::primitives::needs_i64_cast;
@@ -69,6 +70,9 @@ pub(crate) fn php_wrap_return(
 ) -> String {
     if let Some(converted) = container_return(expr, return_type, returns_ref, returns_cow, string_enum_names) {
         return converted;
+    }
+    if let Some(map) = map_return(expr, return_type, opaque_types, returns_ref, returns_cow) {
+        return map;
     }
     match return_type {
         TypeRef::Char => format!("{expr}.to_string()"),
@@ -234,15 +238,6 @@ pub(crate) fn php_wrap_return(
                 )
             }
         },
-        TypeRef::Map(_, _) => {
-            if returns_ref {
-                format!(
-                    "{expr}.iter().map(|(k, v)| (k.clone(), v.clone())).collect::<std::collections::HashMap<_, _>>()"
-                )
-            } else {
-                format!("{expr}.into_iter().collect::<std::collections::HashMap<_, _>>()")
-            }
-        }
         TypeRef::Vec(inner) => match inner.as_ref() {
             TypeRef::Primitive(p) if needs_i64_cast(p) => {
                 format!("{expr}.into_iter().map(|v| v as i64).collect()")
