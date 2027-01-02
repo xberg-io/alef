@@ -60,6 +60,22 @@ args = [
   { name = "roles", field = "input.roles", type = "json_object", element_type = "Role" },
 ]
 
+[crates.e2e.calls.route_all]
+function = "route_all"
+module = "Sample"
+args = [
+  { name = "text", field = "input.text", type = "string" },
+  { name = "modes", field = "input.modes", type = "json_object" },
+]
+
+[crates.e2e.calls.route]
+function = "route"
+module = "Sample"
+args = [
+  { name = "text", field = "input.text", type = "string" },
+  { name = "mode", field = "input.mode", type = "json_object", element_type = "Mode" },
+]
+
 [crates.e2e.calls.embed]
 function = "embed"
 module = "Sample"
@@ -89,6 +105,24 @@ fn function(name: &str, params: Vec<ParamDef>) -> FunctionDef {
 
 fn generate(fixture: serde_json::Value) -> String {
     let functions = [
+        function(
+            "route_all",
+            vec![
+                param("text", TypeRef::String, false),
+                param(
+                    "modes",
+                    TypeRef::Vec(Box::new(TypeRef::Named("Mode".to_string()))),
+                    false,
+                ),
+            ],
+        ),
+        function(
+            "route",
+            vec![
+                param("text", TypeRef::String, false),
+                param("mode", TypeRef::Named("Mode".to_string()), false),
+            ],
+        ),
         function(
             "embed_all",
             vec![
@@ -126,13 +160,19 @@ fn generate(fixture: serde_json::Value) -> String {
             .into(),
         ..Default::default()
     };
+    // The same variants, internally tagged.
+    let mode = EnumDef {
+        name: "Mode".to_string(),
+        serde_tag: Some("type".to_string()),
+        ..role.clone()
+    };
     crate::e2e::codegen::test_support::generate_files_with_enums(
         &ElixirCodegen,
         CONFIG,
         &[fixture],
         &types,
         &functions,
-        &[role],
+        &[role, mode],
     )
     .into_iter()
     .filter(|file| file.path.to_string_lossy().ends_with("_test.exs"))
@@ -189,4 +229,18 @@ fn a_list_of_unit_enums_stays_a_list_of_wire_names() {
             "{call}: {test}"
         );
     }
+
+    // A tagged enum goes through the facade's `encode_mode/1`, which takes atoms and no strings.
+    let test = generate(json!({ "id": "routes", "description": "route", "call": "route_all",
+        "input": { "text": "a", "modes": ["query", "document"] }, "assertions": [{ "type": "not_error" }] }));
+    assert!(test.contains("Sample.route_all(\"a\", [:query, :document])"), "{test}");
+}
+
+/// A scalar tagged enum reaches the NIF's own decoder, which takes the atom.
+#[test]
+fn a_tagged_unit_enum_argument_is_an_atom() {
+    let test = generate(json!({ "id": "routes", "description": "route", "call": "route",
+        "input": { "text": "a", "mode": "document" }, "assertions": [{ "type": "not_error" }] }));
+
+    assert!(test.contains("Sample.route(\"a\", :document)"), "{test}");
 }

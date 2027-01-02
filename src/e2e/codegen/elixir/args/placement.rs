@@ -61,8 +61,9 @@ impl Placement {
     }
 }
 
-/// A unit enum argument as the atom its `NifUnitEnum` decodes. A list of them stays the wire
-/// names: the facade passes it through `Jason.encode!` for the core to deserialize.
+/// A unit enum argument as the atom its NIF decoder takes. A list of them stays the wire names,
+/// which the facade passes through `Jason.encode!` for the core to deserialize, unless the enum is
+/// serde-tagged: the facade first maps such a list through `encode_<enum>/1`, which takes atoms.
 pub(super) fn unit_enum_argument(
     arg: &crate::e2e::config::ArgMapping,
     v: &serde_json::Value,
@@ -90,6 +91,10 @@ pub(super) fn unit_enum_argument(
         Some(match_unit_enum_atom(value, enum_def).unwrap_or_else(|| format!(":{}", text.to_snake_case())))
     };
     match v {
+        serde_json::Value::Array(items) if enum_def.serde_tag.is_some() => {
+            let atoms = items.iter().map(atom).collect::<Option<Vec<_>>>()?;
+            Some(format!("[{}]", atoms.join(", ")))
+        }
         serde_json::Value::Array(items) => items
             .iter()
             .all(serde_json::Value::is_string)
