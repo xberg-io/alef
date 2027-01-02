@@ -80,6 +80,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Swift free functions returning a JSON value, a byte buffer, an option of either or a list of JSON values are no
+  longer left out. A JSON value is returned as its text (#1650).
 - Async methods on plain structs are bound: PHP no longer leaves them out, the Python dataclass in `options.py` forwards
   them as `async def`, and Node async static methods await the core call. A PHP async call with a JSON argument now
   compiles (#1657).

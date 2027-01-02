@@ -231,3 +231,59 @@ impl Stamp {
 pub fn restamp(stamp: Stamp) -> Stamp {
     stamp
 }
+
+pub fn make_json() -> serde_json::Value {
+    serde_json::Value::Null
+}
+
+pub fn maybe_made() -> Option<serde_json::Value> {
+    None
+}
+
+pub fn made_list() -> Vec<serde_json::Value> {
+    Vec::new()
+}
+
+pub fn try_made() -> Result<Option<serde_json::Value>, String> {
+    Ok(None)
+}
+
+pub fn try_listed() -> Result<Vec<serde_json::Value>, String> {
+    Ok(Vec::new())
+}
+
+pub async fn maybe_soon() -> Option<serde_json::Value> {
+    None
+}
+
+pub async fn listed_soon() -> Vec<serde_json::Value> {
+    Vec::new()
+}
+
+pub async fn maybe_bytes_soon() -> Option<Vec<u8>> {
+    None
+}
+
+pub fn try_json() -> Result<serde_json::Value, String> {
+    Ok(serde_json::Value::Null)
+}
+
+pub fn make_bytes() -> Vec<u8> {
+    Vec::new()
+}
+
+pub fn maybe_bytes() -> Option<Vec<u8>> {
+    None
+}
+
+pub fn try_bytes() -> Result<Vec<u8>, String> {
+    Ok(Vec::new())
+}
+
+pub async fn json_soon() -> serde_json::Value {
+    serde_json::Value::Null
+}
+
+pub async fn bytes_soon() -> Vec<u8> {
+    Vec::new()
+}

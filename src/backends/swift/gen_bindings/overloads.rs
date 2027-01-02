@@ -789,8 +789,8 @@ mod tests {
         );
     }
 
-    /// Regression test (#977): `append_polygon_annotation` returns `Vec<u8>` (`TypeRef::Bytes`),
-    /// so `gen_rust_crate::shims::is_bridgeable_fn` skips its `extern "Rust"` declaration. The
+    /// Regression test (#977): `append_polygon_annotation` returns a type the bridge does not
+    /// have, so `gen_rust_crate::shims::is_bridgeable_fn` skips its `extern "Rust"` declaration. The
     /// typed forwarder and the JSON-string overload used to be emitted regardless, producing a
     /// `RustBridge.appendPolygonAnnotation` reference the shim never declared. A function named
     /// in `[crates.swift] exclude_functions` had the matching problem: the forwarder was
@@ -816,7 +816,7 @@ mod tests {
                 ty: TypeRef::Named("PolygonAnnotationInput".to_string()),
                 ..ParamDef::default()
             }],
-            return_type: TypeRef::Bytes,
+            return_type: TypeRef::Named("Body".to_string()),
             ..FunctionDef::default()
         });
         api.functions.push(FunctionDef {
@@ -851,7 +851,7 @@ mod tests {
                 ty: TypeRef::Bytes,
                 ..ParamDef::default()
             }],
-            return_type: TypeRef::Bytes,
+            return_type: TypeRef::Named("Body".to_string()),
             ..FunctionDef::default()
         });
 
@@ -893,7 +893,7 @@ mod tests {
 
         assert!(
             !out.contains("appendPolygonAnnotation"),
-            "a Bytes-returning function the shim cannot bridge must get neither a typed \
+            "a function the shim cannot bridge must get neither a typed \
              forwarder nor a JSON overload. Got:\n{out}"
         );
         assert!(

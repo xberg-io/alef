@@ -150,3 +150,12 @@ fn should_rename_an_elixir_parameter_named_like_its_function() {
 
 const ASYNC_STRUCT_METHODS: &str = include_str!("fixtures/binding_gaps/async_struct_methods.rs");
 compile_tests!(async_struct_methods, ASYNC_STRUCT_METHODS, r: R, ExtendrBackend, "requires R with development headers");
+
+const JSON_AND_BYTES_RETURNS: &str = include_str!("fixtures/binding_gaps/json_and_bytes_returns.rs");
+
+// Only Swift: the other backends have their own gaps with returned JSON containers.
+#[test]
+#[ignore = "requires Cargo swift-bridge dependencies"]
+fn should_compile_the_swift_binding_returning_json_and_bytes() {
+    binding_compile::compile(Language::Swift, &SwiftBackend, JSON_AND_BYTES_RETURNS, None);
+}

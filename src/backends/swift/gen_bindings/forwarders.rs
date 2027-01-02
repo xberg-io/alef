@@ -621,7 +621,8 @@ pub(super) fn emit_single_free_function_forwarder(
 
     // A rejected argument turns the return into a `Result`, whose `Ok` value crosses as JSON text
     // for more types than a bare return does. ~keep
-    let decodes_json = return_uses_json_bridge(&func.return_type)
+    // A bare JSON value already crosses as its own text, which is what the facade returns. ~keep
+    let decodes_json = return_uses_json_bridge(&func.return_type) && !matches!(func.return_type, TypeRef::Json)
         || fallible && result_ok_needs_json_bridge_with_handles(&func.return_type, context.handle_returned_types);
     let body = if fallible && decodes_json {
         let decode_ty = forwarder_return_type(&func.return_type);
@@ -800,9 +801,17 @@ pub(super) fn emit_async_free_function_forwarder(
                 ),
             )
         }
-        TypeRef::String => (
+        TypeRef::String | TypeRef::Json => (
             bridged_call(&format!("RustBridge.{swift_name}({args})"), true, true),
             "        return result.toString()".to_string(),
+        ),
+        TypeRef::Bytes => (
+            bridged_call(&format!("RustBridge.{swift_name}({args})"), true, true),
+            "        return result.map { $0 }".to_string(),
+        ),
+        TypeRef::Vec(inner) if matches!(inner.as_ref(), TypeRef::Json) => (
+            bridged_call(&format!("RustBridge.{swift_name}({args})"), true, true),
+            "        return result.map { $0.as_str().toString() }".to_string(),
         ),
         _ => (
             bridged_call(&format!("RustBridge.{swift_name}({args})"), true, true),
@@ -998,10 +1007,10 @@ pub(super) fn forwarder_return_conversion_suffix_with_throws(
 
 fn forwarder_return_conversion_suffix_inner(ty: &TypeRef, known_dto_names: &HashSet<String>, _throws: bool) -> String {
     match ty {
-        TypeRef::String => ".toString()".to_string(),
+        TypeRef::String | TypeRef::Json => ".toString()".to_string(),
         TypeRef::Bytes => ".map { $0 }".to_string(),
         TypeRef::Vec(inner) => match inner.as_ref() {
-            TypeRef::String => ".map { $0.as_str().toString() }".to_string(),
+            TypeRef::String | TypeRef::Json => ".map { $0.as_str().toString() }".to_string(),
             TypeRef::Primitive(_) => ".map { $0 }".to_string(),
             TypeRef::Named(name) => {
                 let struct_name = swift_ident(name);
@@ -1051,7 +1060,10 @@ pub(super) fn non_throwing_optional_string_uses_json_bridge(ty: &TypeRef, throws
     if throws {
         return false;
     }
-    matches!(ty, TypeRef::Optional(inner) if matches!(inner.as_ref(), TypeRef::String | TypeRef::Primitive(_)))
+    matches!(ty, TypeRef::Optional(inner) if matches!(
+        inner.as_ref(),
+        TypeRef::String | TypeRef::Primitive(_) | TypeRef::Json | TypeRef::Bytes
+    ))
 }
 
 fn swift_type_name(ty: &TypeRef) -> String {

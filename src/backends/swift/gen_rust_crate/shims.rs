@@ -54,16 +54,6 @@ fn collect_named_types<'a>(ty: &'a TypeRef, out: &mut Vec<&'a str>) {
     }
 }
 
-/// Whether a `TypeRef` contains a `Json` or `Bytes` value anywhere.
-fn contains_json_or_bytes(ty: &TypeRef) -> bool {
-    match ty {
-        TypeRef::Json | TypeRef::Bytes => true,
-        TypeRef::Optional(inner) | TypeRef::Vec(inner) => contains_json_or_bytes(inner),
-        TypeRef::Map(key, value) => contains_json_or_bytes(key) || contains_json_or_bytes(value),
-        _ => false,
-    }
-}
-
 pub(crate) fn is_bridgeable_fn(
     f: &FunctionDef,
     unit_enum_names: &std::collections::HashSet<&str>,
@@ -136,14 +126,7 @@ pub(crate) fn is_bridgeable_fn(
     if named_types.iter().any(|name| !bridgeable_type_names.contains(*name)) {
         return false;
     }
-    // ~keep `Json`/`Bytes` return values have no faithful swift-bridge mapping for a top-level
-    // free function: the backend emits them as `String`/`Vec<u8>` without the serialize (or
-    // `Bytes`->`Vec<u8>`) step the real function needs. Skip such functions rather than emit code
-    // that does not compile. A `Json` parameter crosses as text and is decoded, as for a method. ~keep
-    if contains_json_or_bytes(&f.return_type) {
-        return false;
-    }
-    true
+    returns_supported_json_and_bytes(&f.return_type)
 }
 
 /// `is_bridgeable_fn`'s inputs, derived once from the IR and the same exclusion and feature
@@ -230,6 +213,44 @@ impl<'a> BridgeabilityFilter<'a> {
                 &self.bridgeable_type_names,
                 &self.handle_returned_types,
             )
+    }
+}
+
+/// `source` converted where the bridge cannot take the core's own value of `ty`: a byte buffer
+/// becomes a `Vec<u8>` and a JSON value its text, also inside an option or a list.
+fn owned_value(source: &str, ty: &TypeRef, borrowed: bool) -> Option<String> {
+    let items = if borrowed { "iter" } else { "into_iter" };
+    match ty {
+        TypeRef::Bytes => Some(format!("{source}.to_vec()")),
+        TypeRef::Json => Some(format!("{source}.to_string()")),
+        TypeRef::Optional(inner) => {
+            let item = owned_value("item", inner, borrowed)?;
+            Some(format!("{source}.map(|item| {item})"))
+        }
+        TypeRef::Vec(inner) => {
+            let item = owned_value("item", inner, borrowed)?;
+            Some(format!("{source}.{items}().map(|item| {item}).collect::<Vec<_>>()"))
+        }
+        _ => None,
+    }
+}
+
+/// Whether the facade can convert a return of `ty`: a JSON value or byte buffer bare or optional,
+/// and a list of JSON values. A map or a nested container of them has no conversion.
+fn returns_supported_json_and_bytes(ty: &TypeRef) -> bool {
+    fn holds(ty: &TypeRef) -> bool {
+        match ty {
+            TypeRef::Json | TypeRef::Bytes => true,
+            TypeRef::Optional(inner) | TypeRef::Vec(inner) => holds(inner),
+            TypeRef::Map(key, value) => holds(key) || holds(value),
+            _ => false,
+        }
+    }
+    match ty {
+        TypeRef::Json | TypeRef::Bytes => true,
+        TypeRef::Optional(inner) if matches!(inner.as_ref(), TypeRef::Json | TypeRef::Bytes) => true,
+        TypeRef::Vec(inner) if matches!(inner.as_ref(), TypeRef::Json) => true,
+        _ => !holds(ty),
     }
 }
 
@@ -750,6 +771,7 @@ pub(crate) fn emit_function_shim(f: &FunctionDef, context: &FunctionShimContext<
         _ => None,
     };
     let unwrap_return = |source: &str| apply_return_newtype(source, &f.return_newtype_wrapper, &f.return_type);
+    let owned = |source: &str| owned_value(source, &f.return_type, f.returns_ref);
     let value_map_string: String = if f.return_newtype_wrapper.is_some() {
         let converted = unwrap_return("v");
         if json_wrap_ok {
@@ -757,7 +779,7 @@ pub(crate) fn emit_function_shim(f: &FunctionDef, context: &FunctionShimContext<
         } else {
             format!(".map(|v| {converted})")
         }
-    } else if json_wrap_ok {
+    } else if json_wrap_ok && owned("v").is_none() {
         ".map(|v| serde_json::to_string(&v).expect(\"serializable return\"))".to_string()
     } else {
         match &wrap_shape {
@@ -771,6 +793,14 @@ pub(crate) fn emit_function_shim(f: &FunctionDef, context: &FunctionShimContext<
                     )
                 } else {
                     format!(".map(|v| v.into_iter().map({}).collect::<Vec<_>>())", wrap_named(t))
+                }
+            }
+            None if owned("v").is_some() => {
+                let converted = owned("v").unwrap_or_default();
+                if json_wrap_ok {
+                    format!(".map(|v| serde_json::to_string(&({converted})).expect(\"serializable return\"))")
+                } else {
+                    format!(".map(|v| {converted})")
                 }
             }
             None => {
@@ -800,7 +830,11 @@ pub(crate) fn emit_function_shim(f: &FunctionDef, context: &FunctionShimContext<
             };
         }
         if json_wrap_ok {
-            return format!("serde_json::to_string(&({source})).expect(\"serializable return\")");
+            let value = owned(&source).unwrap_or(source);
+            return format!("serde_json::to_string(&({value})).expect(\"serializable return\")");
+        }
+        if let Some(converted) = owned(&source) {
+            return converted;
         }
         match &wrap_shape {
             Some(WrapShape::Direct(t)) => wrap_named_direct(t, &source),
