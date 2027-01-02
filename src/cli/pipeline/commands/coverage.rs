@@ -33,6 +33,9 @@ const TEST_SOURCE_PREFIX: &str = "alef_wrapper";
 /// Vitest's report directory for the WebAssembly package.
 const WASM_RESULTS: &str = "wasm-vitest";
 
+/// The gcov notes, data and reports of the Zig test binaries, one directory each.
+const ZIG_RESULTS: &str = "zig-gcov";
+
 /// Per-file hit counts by line.
 type Files = BTreeMap<String, BTreeMap<u32, u64>>;
 
@@ -60,7 +63,10 @@ pub fn remove_reports(config: &ResolvedCrateConfig, base_dir: &Path, lang: Langu
         let entry = entry.with_context(|| format!("failed to read {}", dir.display()))?;
         let name = entry.file_name().to_string_lossy().into_owned();
         let remove = || format!("failed to remove {}", entry.path().display());
-        if (name == CSHARP_RESULTS && lang == Language::Csharp) || (name == WASM_RESULTS && lang == Language::Wasm) {
+        if (name == CSHARP_RESULTS && lang == Language::Csharp)
+            || (name == WASM_RESULTS && lang == Language::Wasm)
+            || (name == ZIG_RESULTS && lang == Language::Zig)
+        {
             std::fs::remove_dir_all(entry.path()).with_context(remove)?;
         } else if name.starts_with(&report) || (name.starts_with(&profile) && name.ends_with(".coverprofile")) {
             std::fs::remove_file(entry.path()).with_context(remove)?;
@@ -91,6 +97,7 @@ pub fn default_e2e_coverage(config: &ResolvedCrateConfig, lang: Language) -> Opt
         Language::Dart => commands::dart(config),
         Language::Swift => commands::swift(config),
         Language::Elixir => commands::elixir(config),
+        Language::Zig => commands::zig(config),
         _ => None,
     }
 }
@@ -221,6 +228,34 @@ fn jvm_source(config: &ResolvedCrateConfig, base_dir: &Path, lang: Language, fil
     }
 }
 
+/// The lcov report of the Zig binding sources under `sources`, from the gcov reports of every test
+/// binary. None when no line ran: the binary that only references the binding lists them all. ~keep
+fn zig_lcov(results: &Path, base_dir: &Path, sources: &str) -> anyhow::Result<Option<String>> {
+    let read_dir = |dir: &Path| std::fs::read_dir(dir).with_context(|| format!("failed to read {}", dir.display()));
+    let mut reports = Vec::new();
+    for suite in read_dir(results)? {
+        for entry in read_dir(&suite?.path())? {
+            let path = entry?.path();
+            if path.extension().is_some_and(|extension| extension == "gcov") {
+                reports.push(path);
+            }
+        }
+    }
+    reports.sort();
+    let mut lcov = String::new();
+    for path in &reports {
+        let report = std::fs::read_to_string(path).with_context(|| format!("failed to read {}", path.display()))?;
+        lcov.push_str(&convert::gcov_to_lcov(&report)?);
+    }
+    let mut files = Files::new();
+    read_lcov(
+        &convert::under(&convert::repository_paths(&lcov, base_dir, None), sources),
+        &mut files,
+    )?;
+    let ran = files.values().flat_map(BTreeMap::values).any(|hits| *hits > 0);
+    Ok(ran.then(|| write_lcov(&files)))
+}
+
 /// Write `<language>.lcov` from the reports that are not lcov under a repository path yet.
 fn convert_reports(config: &ResolvedCrateConfig, base_dir: &Path, dir: &Path) -> anyhow::Result<()> {
     let read =
@@ -268,6 +303,14 @@ fn convert_reports(config: &ResolvedCrateConfig, base_dir: &Path, dir: &Path) ->
         let kept = convert::under(&mapped, &commands::wasm_package(config));
         if !kept.is_empty() {
             write("wasm.lcov", &kept)?;
+        }
+    }
+
+    let results = dir.join(ZIG_RESULTS);
+    if results.is_dir() {
+        let sources = format!("{}/src", config.package_dir(Language::Zig));
+        if let Some(lcov) = zig_lcov(&results, base_dir, &sources)? {
+            write("zig.lcov", &lcov)?;
         }
     }
 
@@ -693,6 +736,37 @@ package = "com.example"
         for lang in languages {
             remove_reports(&bindings(), workspace.path(), lang).expect("remove");
         }
+        assert_eq!(std::fs::read_dir(&dir).expect("coverage directory").count(), 0);
+    }
+
+    #[test]
+    fn zig_coverage_counts_the_binding_and_nothing_when_no_test_reached_it() {
+        let workspace = tempfile::tempdir().expect("temporary workspace");
+        let dir = workspace.path().join(COVERAGE_DIR).join("lib");
+        let report = |suite: &str, first: &str| {
+            let suite = dir.join(ZIG_RESULTS).join(suite);
+            std::fs::create_dir_all(&suite).expect("coverage directory");
+            let source = workspace.path().join("packages/zig/src/lib.zig");
+            let content = format!(
+                "        -:    0:Source:{}\n    {first}:    1:a\n    #####:    2:b\n",
+                source.display()
+            );
+            std::fs::write(suite.join("lib.gcov"), content).expect("write report");
+        };
+
+        report("alef_coverage_refs", "#####");
+        let rows = collect(&config(""), workspace.path(), &[Language::Zig]).expect("collect");
+        assert_eq!(
+            (rows[0].covered, rows[0].total),
+            (0, 0),
+            "references alone measure nothing"
+        );
+
+        report("basic_test", "4");
+        let rows = collect(&config(""), workspace.path(), &[Language::Zig]).expect("collect");
+        assert_eq!((rows[0].covered, rows[0].total), (1, 2));
+
+        remove_reports(&config(""), workspace.path(), Language::Zig).expect("remove");
         assert_eq!(std::fs::read_dir(&dir).expect("coverage directory").count(), 0);
     }
 }

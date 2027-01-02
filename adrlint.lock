@@ -135,3 +135,8 @@ blake3 = "ae00b7c44fe0827c2797a559a2296cbecf2c44330ebca06123e4453d1c5715e2"
 number = 44
 status = "accepted"
 blake3 = "1002afd63d8b136a74c2be57de97dba24f45aa4cb99de6645a9c8bb5bef848a2"
+
+[adrs."adrs/0045-measure-zig-binding-coverage-with-llvm-s-gcov-pass.md"]
+number = 45
+status = "accepted"
+blake3 = "e6f455a2f5e04537180768b42e38f16bbca50692b60c546f738558cf3ebb5d87"

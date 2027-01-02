@@ -1,3 +1,4 @@
+use super::build_coverage;
 use super::*;
 
 pub(super) fn render_build_zig_zon(
@@ -242,6 +243,10 @@ pub fn build(b: *std.Build) void {
     content.push_str("    const target = b.standardTargetOptions(.{});\n");
     content.push_str("    const optimize = b.standardOptimizeOption(.{});\n");
     content.push_str("    const test_step = b.step(\"test\", \"Run tests\");\n");
+    let measurable = matches!(dep_mode, crate::e2e::config::DependencyMode::Local);
+    if measurable {
+        content.push_str(build_coverage::OPTIONS_LINE);
+    }
     // A dedicated `smoke` step runs only `smoke_test.zig`, unchained from the
     // serial suite, so `zig build smoke` is a fast published-package sanity
     // check. Zig 0.16's `zig build` has no `--test-filter`, so the isolation
@@ -449,11 +454,16 @@ pub fn build(b: *std.Build) void {
         // LLVM backend, which keeps the emitted binary at the path the RunStep
         // expects. Other Zig backends (x86_64 macOS/Linux) already default to
         // LLVM, so this is a no-op there.
-        content.push_str(&format!("    const {test_name}_tests = b.addTest(.{{\n"));
+        let (covered, end) = if measurable {
+            ("alefCovered(b, coverage, ", ")")
+        } else {
+            ("", "")
+        };
+        content.push_str(&format!("    const {test_name}_tests = {covered}b.addTest(.{{\n"));
         content.push_str(&format!("        .name = \"{test_name}_test\",\n"));
         content.push_str(&format!("        .root_module = {test_name}_module,\n"));
         content.push_str("        .use_llvm = true,\n");
-        content.push_str("    });\n");
+        content.push_str(&format!("    }}){end};\n"));
         // Add rpath support for macOS dylib runtime linking in test artifacts (Local mode only).
         // The test binary itself needs an rpath in its load commands to locate the FFI dylib when run.
         if matches!(dep_mode, crate::e2e::config::DependencyMode::Local) {
@@ -477,6 +487,10 @@ pub fn build(b: *std.Build) void {
         // was compiled successfully and exists in the zig cache.
         let run_name = format!("{test_name}_run");
         push_run_step_creation(&mut content, &run_name, test_name, needs_mock_server, alt_host);
+        if measurable {
+            // A cached run would write no coverage data. ~keep
+            content.push_str(&format!("    {run_name}.has_side_effects = coverage != null;\n"));
+        }
         push_run_step_config(
             &mut content,
             &run_name,
@@ -514,7 +528,13 @@ pub fn build(b: *std.Build) void {
         }
     }
 
+    if measurable {
+        content.push_str(&build_coverage::refs_step(module_name));
+    }
     content.push_str("}\n");
+    if measurable {
+        content.push_str(build_coverage::FUNCTIONS);
+    }
     if needs_mock_server {
         content.push_str(MOCK_FOREIGN_EXECUTOR_FN);
     }

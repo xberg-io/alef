@@ -45,6 +45,54 @@ pub(super) fn jacoco_to_lcov(report: &str, source_path: impl Fn(&str) -> Option<
     Ok(lcov)
 }
 
+/// Turn one `llvm-cov gcov` text report into an lcov record. Lines read `<count>:<line>:<text>`,
+/// where `-` marks a line without code and `#####` one that never ran.
+pub(super) fn gcov_to_lcov(report: &str) -> anyhow::Result<String> {
+    let mut source = None;
+    let mut records = String::new();
+    for line in report.lines() {
+        let mut fields = line.splitn(3, ':');
+        let (Some(count), Some(number), Some(text)) = (fields.next(), fields.next(), fields.next()) else {
+            continue;
+        };
+        let Ok(number) = number.trim().parse::<u32>() else {
+            continue;
+        };
+        if number == 0 {
+            if let Some(path) = text.strip_prefix("Source:") {
+                source = Some(normalized(path));
+            }
+            continue;
+        }
+        let count = match count.trim() {
+            "-" => continue,
+            "#####" | "=====" => 0,
+            count => count
+                .trim_end_matches('*')
+                .parse::<u64>()
+                .with_context(|| format!("unexpected gcov count in `{line}`"))?,
+        };
+        records.push_str(&format!("DA:{number},{count}\n"));
+    }
+    let source = source.context("gcov report without a `Source:` line")?;
+    Ok(format!("TN:\nSF:{source}\n{records}end_of_record\n"))
+}
+
+/// `path` without its `.` and `..` components, which Zig keeps for a module outside the suite.
+fn normalized(path: &str) -> String {
+    let mut parts: Vec<&str> = Vec::new();
+    for part in path.split('/') {
+        match part {
+            "." => {}
+            ".." if parts.last().is_some_and(|last| !last.is_empty() && *last != "..") => {
+                parts.pop();
+            }
+            part => parts.push(part),
+        }
+    }
+    parts.join("/")
+}
+
 /// The records of an lcov report whose source lies under the repository directory `dir`.
 pub(super) fn under(report: &str, dir: &str) -> String {
     let prefix = format!("SF:{dir}/");
@@ -141,6 +189,25 @@ mod tests {
         assert_eq!(
             relative_to(report, "e2e/wasm"),
             "SF:crates/lib-wasm/pkg/nodejs/lib.js\nDA:1,1\nSF:e2e/wasm/helper.js\n"
+        );
+    }
+
+    #[test]
+    fn a_gcov_report_becomes_an_lcov_record_of_its_executable_lines() {
+        let report = "        -:    0:Source:/repo/e2e/zig/../../packages/zig/src/a.zig\n\
+                      function a.add called 1 returned 100% blocks executed 66%\n\
+                      \x20       3:    1:pub fn add() void {\n\
+                      branch  0 taken 100%\n\
+                      \x20   #####:    2:    return;\n\
+                      \x20       -:    3:}\n";
+
+        assert_eq!(
+            gcov_to_lcov(report).expect("converts"),
+            "TN:\nSF:/repo/packages/zig/src/a.zig\nDA:1,3\nDA:2,0\nend_of_record\n"
+        );
+        assert!(
+            gcov_to_lcov("        1:    1:x\n").is_err(),
+            "a report without a source"
         );
     }
 

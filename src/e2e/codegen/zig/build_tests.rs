@@ -586,3 +586,37 @@ fn launched_foreign_test_binaries_get_the_zig_executor_prefix() {
     }
     assert!(!render_mock_suite(&BTreeMap::new(), false).contains("addForeignExecutorArgs"));
 }
+
+#[test]
+fn only_a_local_suite_takes_the_coverage_options() {
+    let build = |mode| {
+        render_build_zig(
+            &["basic_test.zig".to_string()],
+            "demo",
+            "demo",
+            "demo_ffi",
+            "demo.h",
+            "../../crates/demo-ffi",
+            ZigBuildFlags {
+                has_file_fixtures: false,
+                needs_mock_server: false,
+            },
+            "test_documents",
+            mode,
+            false,
+            &BTreeMap::new(),
+            &[],
+            &[],
+            "localhost",
+        )
+    };
+
+    let local = build(DependencyMode::Local);
+    assert!(
+        local.contains("const basic_tests = alefCovered(b, coverage, b.addTest(.{"),
+        "{local}"
+    );
+    assert!(local.contains(".name = \"alef_coverage_refs\""), "{local}");
+    let registry = build(DependencyMode::Registry);
+    assert!(!registry.contains("alefCover"), "{registry}");
+}

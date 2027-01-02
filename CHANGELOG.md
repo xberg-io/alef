@@ -21,7 +21,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   coverage, and the WebAssembly package's JavaScript with Vitest's V8 provider.
   The Rust languages rebuild their crate through the suite's own `before` or `e2e` commands and fail when it was not
   compiled or nothing of it ran. Their libraries (untracked, regular files only) are removed before that rebuild,
-  so that a step which skips on existing outputs runs again. Zig is still not instrumented (#1297).
+  so that a step which skips on existing outputs runs again (#1297).
+- `alef test --e2e --coverage` measures the Zig binding package. The generated `build.zig` takes `-Dcoverage`, and a
+  new `src/alef_coverage_refs.zig` references every public declaration so that a function no test calls counts as
+  uncovered; generic functions are not counted. It needs the Rust toolchain's `llvm-tools` component and replaces the
+  configured `e2e` command. Regenerate the e2e suite (#1297).
 - The generated `e2e/wasm/package.json` declares `@vitest/coverage-v8` in the version of `vitest`; regenerate and
   refresh its lockfile (#1297).
 - Rust, C# and Go e2e suites run a fixture's `setup` calls, and the new `cleanup` call of each `setup` entry also

@@ -78,6 +78,7 @@ mod assertion_mock_capture;
 mod assertion_runtime;
 mod assertions;
 mod build;
+mod build_coverage;
 mod enum_field_config;
 #[cfg(test)]
 mod equals_exact_string_tests;
@@ -517,6 +518,15 @@ impl E2eCodegen for ZigE2eCodegen {
                     + "\n\n"
                     + &crate::e2e::template_env::render("zig/mock_server_launcher.zig.jinja", crate::alef_context! {}),
                 generated_header: false,
+            });
+        }
+
+        // The registry build script fetches a published package, whose sources are not the repository's.
+        if e2e_config.dep_mode == crate::e2e::config::DependencyMode::Local && !test_filenames.is_empty() {
+            files.push(GeneratedFile {
+                path: output_base.join("src").join(build_coverage::REFS_FILE),
+                content: build_coverage::refs_source(&module_name),
+                generated_header: true,
             });
         }
 

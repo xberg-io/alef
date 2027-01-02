@@ -1,7 +1,7 @@
 //! Instrumented e2e commands for the suites whose coverage option lives on the command line, so that
 //! the environment cannot add it. They replace the configured e2e command.
 
-use super::{BUILT_IN_REPORT, WASM_RESULTS, coverage_dir};
+use super::{BUILT_IN_REPORT, WASM_RESULTS, ZIG_RESULTS, coverage_dir};
 use crate::core::config::shell::quote_word;
 use crate::core::config::{Language, ResolvedCrateConfig};
 
@@ -121,6 +121,31 @@ pub(super) fn elixir(config: &ResolvedCrateConfig) -> Option<Vec<String>> {
         enter(config, &dir),
         quote_word(&script),
     )])
+}
+
+/// The generated `build.zig` instruments the test binaries with rustup's `llvm-tools`, which also
+/// ship the profile runtime, then `llvm-cov gcov` reads each binary's data.
+pub(super) fn zig(config: &ResolvedCrateConfig) -> Option<Vec<String>> {
+    if config.e2e.as_ref()?.dep_mode != crate::e2e::config::DependencyMode::Local {
+        return None;
+    }
+    let dir = suite_dir(config, "zig")?;
+    let results = format!("{}/{ZIG_RESULTS}", coverage_dir(config));
+    let toolchain = "lib=\"$(rustc --print sysroot)/lib/rustlib/$(rustc -vV | sed -n 's/^host: //p')\"";
+    Some(vec![
+        format!(
+            "mkdir -p {results} && out=\"$PWD\"/{results} && {toolchain} && \
+             profiler=\"$(ls \"$lib\"/lib/libprofiler_builtins-*.rlib)\" && cd {dir} && \
+             zig build test -Dcoverage=\"$out\" -Dllvm-tools=\"$lib/bin\" -Dprofiler-runtime=\"$profiler\"",
+            results = quote_word(&results),
+            dir = quote_word(&dir),
+        ),
+        format!(
+            "{toolchain} && for suite in {}/*/; do \
+             (cd \"$suite\" && \"$lib/bin/llvm-cov\" gcov -p -x ./*.gcno >/dev/null) || exit 1; done",
+            quote_word(&results),
+        ),
+    ])
 }
 
 #[cfg(test)]

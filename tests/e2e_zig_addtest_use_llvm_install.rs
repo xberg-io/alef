@@ -261,8 +261,9 @@ fn every_test_artifact_runs_via_addrunartifact_directly() {
         "build.zig must not register test artifacts under getInstallStep:\n{content}"
     );
 
+    // The coverage helper sets the directory of `opt`, not of a test run. ~keep
     assert!(
-        !content.contains("setCwd"),
+        !content.contains(".setCwd(b.path("),
         "build.zig must NOT emit setCwd for mock-server-only consumers \
          that have no test_documents/ directory:\n{content}"
     );
@@ -278,7 +279,7 @@ fn every_test_artifact_runs_via_addrunartifact_directly() {
             .unwrap_or_else(|| panic!("missing `{needle}` in:\n{content}"))
     };
     assert!(
-        position("const redirect_tests = b.addTest(") < position(run_step)
+        position("const redirect_tests = alefCovered(b, coverage, b.addTest(") < position(run_step)
             && position(run_step) < position(artifact_arg)
             && position(artifact_arg) < position(depend),
         "expected addTest -> addRunArtifact -> addArtifactArg -> test_step.dependOn(run) order:\n{content}"
@@ -304,7 +305,7 @@ fn set_cwd_emitted_only_for_file_fixture_consumers() {
     }];
     let content_mock = render_build_zig(groups_mock);
     assert!(
-        !content_mock.contains("setCwd"),
+        !content_mock.contains(".setCwd(b.path("),
         "build.zig for mock-server-only consumer must NOT emit setCwd \
          (no test_documents/ directory exists):\n{content_mock}"
     );
