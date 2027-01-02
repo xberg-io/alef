@@ -365,3 +365,77 @@ fn a_thrown_error_class_reads_introspection_values_from_the_bridge_exception() {
         "{out}"
     );
 }
+
+fn typed(name: &str, ty: TypeRef) -> FieldDef {
+    FieldDef {
+        ty,
+        ..field(name, false)
+    }
+}
+
+#[test]
+fn a_field_never_stands_in_for_a_value_the_rust_method_supplies() {
+    use crate::core::ir::PrimitiveType;
+    let method = |name: &str, return_type: TypeRef| MethodDef {
+        name: name.to_string(),
+        return_type,
+        ..Default::default()
+    };
+    let mut error = error_with("", vec![]);
+    error.methods = vec![
+        method("status_code", TypeRef::Primitive(PrimitiveType::U16)),
+        method("is_transient", TypeRef::Primitive(PrimitiveType::Bool)),
+        method("error_type", TypeRef::String),
+        method("retry_after", TypeRef::Optional(Box::new(TypeRef::Duration))),
+    ];
+    error.variants = vec![variant(
+        "Odd",
+        "odd",
+        vec![
+            typed("status", TypeRef::Primitive(PrimitiveType::U16)),
+            typed("status_code", TypeRef::Primitive(PrimitiveType::U16)),
+            typed("is_transient", TypeRef::Primitive(PrimitiveType::Bool)),
+            typed("error_type", TypeRef::String),
+            typed("retry_after_ms", TypeRef::Primitive(PrimitiveType::U64)),
+        ],
+    )];
+    let out = thrown_class(&error);
+    let class = &out[out.find("data class Odd").expect(&out)..out.find(" : AuthError(\"odd\")").expect(&out)];
+
+    assert!(!class.contains("override"), "{class}");
+    for renamed in [
+        "statusValue",
+        "statusCodeValue",
+        "isTransientValue",
+        "errorTypeValue",
+        "retryAfterMsValue",
+    ] {
+        assert!(class.contains(&format!("val {renamed}:")), "{renamed}: {class}");
+    }
+}
+
+#[test]
+fn unsigned_fields_of_a_thrown_variant_are_wide_enough_for_every_value() {
+    use crate::core::ir::PrimitiveType;
+    let mut error = error_with("", vec![]);
+    error.variants = vec![variant(
+        "Sizes",
+        "sizes",
+        vec![
+            typed("small", TypeRef::Primitive(PrimitiveType::U8)),
+            typed("port", TypeRef::Primitive(PrimitiveType::U16)),
+            typed("count", TypeRef::Primitive(PrimitiveType::U32)),
+            typed("ports", TypeRef::Vec(Box::new(TypeRef::Primitive(PrimitiveType::U16)))),
+        ],
+    )];
+    let out = thrown_class(&error);
+
+    for declared in [
+        "val small: Short",
+        "val port: Int",
+        "val count: Long",
+        "val ports: List<Int>",
+    ] {
+        assert!(out.contains(declared), "{declared}: {out}");
+    }
+}

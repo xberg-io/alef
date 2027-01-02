@@ -1,7 +1,8 @@
 use crate::core::config::Language;
-use crate::core::ir::{PrimitiveType, TypeRef};
+use crate::core::ir::{ApiSurface, PrimitiveType, TypeRef};
 use crate::docs::type_mapping::{doc_type, java_boxed_type};
 use heck::ToPascalCase;
+use std::borrow::Cow;
 
 /// ~keep The C ABI's on-error return value depends on the function's return shape, not a
 /// single fixed sentinel -- traced from `backends/ffi/gen_bindings/functions/orchestration.rs`
@@ -25,6 +26,22 @@ fn ffi_error_return_phrase(return_type: &TypeRef) -> String {
         TypeRef::Primitive(_) | TypeRef::Duration => "Returns `0` on error.".to_string(),
         TypeRef::Optional(inner) => ffi_error_return_phrase(inner),
     }
+}
+
+/// The class a binding documents as thrown for `error_type`. Kotlin Android has one per error in
+/// `api.errors` only; any other error type reaches the caller as the bridge exception.
+pub(crate) fn thrown_error_type<'a>(
+    error_type: &'a str,
+    lang: Language,
+    crate_name: &str,
+    api: &ApiSurface,
+) -> Cow<'a, str> {
+    let short = error_type.rsplit("::").next().unwrap_or(error_type);
+    let declared = !error_type.starts_with("anyhow::") && api.errors.iter().any(|error| error.name == short);
+    if lang == Language::KotlinAndroid && !declared {
+        return Cow::Owned(format!("{}Exception", crate::core::jni::bridge_class_name(crate_name)));
+    }
+    Cow::Borrowed(error_type)
 }
 
 /// Format the error/exception phrase for a function that can fail.

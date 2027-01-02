@@ -50,7 +50,7 @@ pub(crate) fn carried_error_field(
     }
     let wrapper_serializes = matches!(
         field.core_wrapper,
-        CoreWrapper::None | CoreWrapper::Cow | CoreWrapper::Arc
+        CoreWrapper::None | CoreWrapper::Cow | CoreWrapper::Arc | CoreWrapper::Box | CoreWrapper::StaticStr
     );
     (wrapper_serializes && serializes(ty, serde_types)).then_some(CarriedField::Serde)
 }
@@ -107,5 +107,16 @@ mod tests {
         };
         assert_eq!(carried(sanitized.clone(), true), Some(CarriedField::Source));
         assert_eq!(carried(sanitized, false), None);
+    }
+
+    #[test]
+    fn borrowed_and_boxed_text_is_carried() {
+        for core_wrapper in [CoreWrapper::StaticStr, CoreWrapper::Box] {
+            let text = FieldDef {
+                core_wrapper,
+                ..field("a", TypeRef::String)
+            };
+            assert_eq!(carried(text, false), Some(CarriedField::Serde));
+        }
     }
 }

@@ -1,5 +1,6 @@
 use crate::core::config::Language;
 use crate::core::ir::{ApiSurface, FunctionDef, MethodDef, TypeRef};
+use crate::docs::formatting::thrown_error_type;
 use crate::docs::formatting::{IdentifierPosition, report_identifier_violation};
 use crate::docs::naming::{field_name, method_name, param_name, to_camel_case, type_name};
 use crate::docs::rust_types::{rust_param_type_in, rust_receiver, rust_return_type_in};
@@ -27,7 +28,17 @@ pub(crate) fn render_function_signature(
         Language::R => render_r_fn_sig(func),
         Language::Csharp => render_csharp_fn_sig(func, ffi_prefix),
         Language::Rust => render_rust_fn_sig_with_api(func, ffi_prefix, api),
-        Language::Kotlin | Language::KotlinAndroid => render_kotlin_fn_sig(func, ffi_prefix),
+        Language::Kotlin => render_kotlin_fn_sig(func, ffi_prefix),
+        Language::KotlinAndroid => render_kotlin_fn_sig(
+            &FunctionDef {
+                error_type: func
+                    .error_type
+                    .as_deref()
+                    .map(|error_type| thrown_error_type(error_type, lang, crate_name, api).into_owned()),
+                ..func.clone()
+            },
+            ffi_prefix,
+        ),
         Language::Swift => render_swift_fn_sig(func, ffi_prefix, api),
         Language::Dart => render_dart_fn_sig(func, ffi_prefix, api),
         Language::Zig => render_zig_fn_sig(func, ffi_prefix, api),
@@ -472,7 +483,8 @@ pub(crate) fn render_method_signature_with_override(
             let throws = method
                 .error_type
                 .as_ref()
-                .map(|e| format!("@Throws({}::class)\n", type_name(e, lang, ffi_prefix)))
+                .map(|e| thrown_error_type(e, lang, crate_name, api))
+                .map(|e| format!("@Throws({}::class)\n", type_name(&e, lang, ffi_prefix)))
                 .unwrap_or_default();
             let ret_part = if ret == "Unit" {
                 String::new()

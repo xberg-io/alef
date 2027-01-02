@@ -1,5 +1,5 @@
 use crate::codegen::error_gen::carried_error_field;
-use crate::core::ir::{ErrorDef, ErrorVariant, FieldDef, MethodDef};
+use crate::core::ir::{ErrorDef, ErrorVariant, FieldDef, MethodDef, PrimitiveType, TypeRef};
 use ahash::AHashSet;
 use std::collections::BTreeSet;
 
@@ -166,6 +166,33 @@ fn native_getter(method: &MethodDef, ty: &str, imports: &mut BTreeSet<String>) -
     }
 }
 
+/// Whether a method of `error` supplies the bridge exception member `name`.
+fn supplies_member(error: &ErrorDef, name: &str) -> bool {
+    let method = match name {
+        "status" => "status_code",
+        "isTransient" => "is_transient",
+        "errorType" => "error_type",
+        "retryAfterMs" => "retry_after",
+        _ => return false,
+    };
+    error.methods.iter().any(|m| !m.sanitized && m.name == method)
+}
+
+/// The signed type that holds every value of an unsigned one: Kotlin reads a `u16` of 50000 as an
+/// overflow of `Short`. A `u64` stays a `Long`, which the native layer saturates.
+fn widen_unsigned(ty: &TypeRef) -> TypeRef {
+    let wrap = |inner: &TypeRef| Box::new(widen_unsigned(inner));
+    match ty {
+        TypeRef::Primitive(PrimitiveType::U8) => TypeRef::Primitive(PrimitiveType::I16),
+        TypeRef::Primitive(PrimitiveType::U16) => TypeRef::Primitive(PrimitiveType::I32),
+        TypeRef::Primitive(PrimitiveType::U32) => TypeRef::Primitive(PrimitiveType::I64),
+        TypeRef::Optional(inner) => TypeRef::Optional(wrap(inner)),
+        TypeRef::Vec(inner) => TypeRef::Vec(wrap(inner)),
+        TypeRef::Map(key, value) => TypeRef::Map(wrap(key), wrap(value)),
+        ty => ty.clone(),
+    }
+}
+
 /// One constructor property of a variant class.
 struct VariantProperty {
     name: String,
@@ -179,6 +206,7 @@ struct VariantProperty {
 /// position: it names positional fields (`field{idx}`) and is the one the message template's
 /// `{n}` placeholders address.
 fn variant_properties(
+    error: &ErrorDef,
     variant: &ErrorVariant,
     native: Option<&NativeThrow<'_>>,
     properties: &[Property],
@@ -194,8 +222,12 @@ fn variant_properties(
                 return None;
             }
             let crosses = native.is_none_or(|native| carried_error_field(variant, f, native.serde_types).is_some());
+            let declared_ty = match native {
+                Some(_) => widen_unsigned(&f.ty),
+                None => f.ty.clone(),
+            };
             // A value the native layer does not carry is `null`, never a made-up one. ~keep
-            let mut ty = kotlin_type_with_string_imports(&f.ty, f.optional || !crosses, imports);
+            let mut ty = kotlin_type_with_string_imports(&declared_ty, f.optional || !crosses, imports);
             let mut name = kotlin_field_name(&f.name, idx);
             // ~keep A variant field that shares a name and type with an `open val` error
             // accessor declared on the sealed base must override it, or kotlinc rejects
@@ -204,25 +236,31 @@ fn variant_properties(
             let mut is_override = accessor.is_some_and(|property| property.ty == ty) || name == "message";
             // A thrown exception's `message` is the core error's whole text. A field of that name
             // keeps it only when the two are the same value. ~keep
-            if native.is_some() && name == "message" && !(crosses && whole_message) {
-                name.push_str("Value");
-                is_override = false;
-            } else if native.is_some() && !is_override {
-                let member = base_member_type(&name);
-                let widened = match (member, ty.trim_end_matches('?')) {
-                    (Some("Int"), "Byte" | "Short") => Some("Int"),
-                    (Some("Long"), "Byte" | "Short" | "Int") => Some("Long"),
-                    _ => None,
-                };
-                if let Some(wide) = widened {
-                    ty = ty.replace(ty.trim_end_matches('?'), wide);
-                }
-                // `kind` is the variant's name, which no field stands in for. ~keep
-                let stands_in = name != "kind" && member.is_some_and(|member| member == ty.trim_end_matches('?'));
-                if accessor.is_none() && stands_in {
-                    is_override = true;
-                } else if accessor.is_some() || member.is_some() {
+            if native.is_some() && name == "message" {
+                if !(crosses && whole_message) {
                     name.push_str("Value");
+                    is_override = false;
+                }
+            } else if native.is_some() {
+                // A value a Rust method supplies is the method's, never a same-named field's. ~keep
+                let supplied =
+                    accessor.is_some_and(|property| property.getter.is_some()) || supplies_member(error, &name);
+                let member = base_member_type(&name);
+                if !supplied && accessor.is_none() {
+                    let widened = match (member, ty.trim_end_matches('?')) {
+                        (Some("Int"), "Byte" | "Short") => Some("Int"),
+                        (Some("Long"), "Byte" | "Short" | "Int") => Some("Long"),
+                        _ => None,
+                    };
+                    if let Some(wide) = widened {
+                        ty = ty.replace(ty.trim_end_matches('?'), wide);
+                    }
+                    // `kind` is the variant's name, which no field stands in for. ~keep
+                    is_override = name != "kind" && member.is_some_and(|member| member == ty.trim_end_matches('?'));
+                }
+                if supplied || (!is_override && (accessor.is_some() || member.is_some())) {
+                    name.push_str("Value");
+                    is_override = false;
                 }
             }
             Some(VariantProperty { name, ty, is_override })
@@ -242,7 +280,7 @@ fn emit_error_variant(
     let declared = if variant.is_unit {
         Vec::new()
     } else {
-        variant_properties(variant, native, properties, imports)
+        variant_properties(error, variant, native, properties, imports)
     };
     let fields: &[FieldDef] = if variant.is_unit { &[] } else { &variant.fields };
     let names: Vec<String> = declared

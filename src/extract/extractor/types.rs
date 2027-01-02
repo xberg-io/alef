@@ -9,14 +9,14 @@ use super::helpers::extract_binding_exclusion_reason;
 use crate::extract::type_resolver;
 
 use super::helpers::{
-    build_rust_path, detect_core_wrapper, extract_alef_error_code, extract_alef_transparent_string,
-    extract_cfg_condition, extract_doc_comments, extract_enum_variant, extract_error_message_template, extract_field,
-    extract_field_binding_exclusion_reason, extract_field_type_rust_path, extract_serde_container_conversion,
-    extract_serde_deserialization_policy, extract_serde_rename_all, extract_serde_rename_all_fields,
-    extract_serde_skip, extract_serde_skip_serializing_if, extract_variant_field_aliases,
-    extract_variant_write_only_fields, extract_version_annotation, has_alef_sensitive, has_cfg_attribute,
-    has_container_serde_default, has_derive, has_field_attr, has_serde_deny_unknown_fields, has_serde_untagged, is_pub,
-    is_static_str_ref, parse_alef_transparent_string, syn_type_is_boxed,
+    build_rust_path, detect_core_wrapper, detect_vec_inner_core_wrapper, extract_alef_error_code,
+    extract_alef_transparent_string, extract_cfg_condition, extract_doc_comments, extract_enum_variant,
+    extract_error_message_template, extract_field, extract_field_binding_exclusion_reason,
+    extract_field_type_rust_path, extract_serde_container_conversion, extract_serde_deserialization_policy,
+    extract_serde_rename_all, extract_serde_rename_all_fields, extract_serde_skip, extract_serde_skip_serializing_if,
+    extract_variant_field_aliases, extract_variant_write_only_fields, extract_version_annotation, has_alef_sensitive,
+    has_cfg_attribute, has_container_serde_default, has_derive, has_field_attr, has_serde_deny_unknown_fields,
+    has_serde_untagged, is_pub, is_static_str_ref, parse_alef_transparent_string, syn_type_is_boxed,
 };
 
 pub(crate) fn validate_transparent_string_struct(item: &syn::ItemStruct) -> Result<Option<(String, String)>, String> {
@@ -366,12 +366,13 @@ pub(crate) fn extract_error_enum(item: &syn::ItemEnum, crate_name: &str, module_
                                 typed_default: None,
                                 core_wrapper: if is_static_str_ref(&f.ty) {
                                     CoreWrapper::StaticStr
-                                } else if detect_core_wrapper(&f.ty) == CoreWrapper::Cow {
-                                    CoreWrapper::Cow
                                 } else {
-                                    CoreWrapper::None
+                                    match detect_core_wrapper(&f.ty) {
+                                        wrapper @ (CoreWrapper::Cow | CoreWrapper::Arc) => wrapper,
+                                        _ => CoreWrapper::None,
+                                    }
                                 },
-                                vec_inner_core_wrapper: CoreWrapper::None,
+                                vec_inner_core_wrapper: detect_vec_inner_core_wrapper(&f.ty),
                                 newtype_wrapper: None,
                                 is_set: false,
                                 serde_rename: None,
@@ -450,5 +451,23 @@ mod tests {
         assert!(!error.variants[0].fields[1].sensitive);
         assert!(error.variants[1].fields[0].sensitive);
         assert!(!error.variants[1].fields[1].sensitive);
+    }
+
+    #[test]
+    fn tuple_error_fields_record_their_shared_pointers() {
+        let item: syn::ItemEnum = syn::parse_quote! {
+            enum RequestError {
+                Shared(std::sync::Arc<Config>),
+                Maybe(Option<std::sync::Arc<String>>),
+                Many(Vec<std::sync::Arc<Config>>),
+            }
+        };
+
+        let error = extract_error_enum(&item, "sample", "errors").expect("error enum must extract");
+
+        let field = |variant: usize| &error.variants[variant].fields[0];
+        assert_eq!(field(0).core_wrapper, super::CoreWrapper::Arc);
+        assert_eq!(field(1).core_wrapper, super::CoreWrapper::Arc);
+        assert_eq!(field(2).vec_inner_core_wrapper, super::CoreWrapper::Arc);
     }
 }

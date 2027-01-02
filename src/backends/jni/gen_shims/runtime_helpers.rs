@@ -150,6 +150,15 @@ fn jni_error_contexts(api: &ApiSurface, core_import: &str) -> Vec<JniErrorContex
         .collect()
 }
 
+/// Whether the values of `ty` can exceed what a Kotlin `Long` holds.
+fn is_wider_than_long(ty: &TypeRef) -> bool {
+    match ty {
+        TypeRef::Primitive(PrimitiveType::U64 | PrimitiveType::Usize) => true,
+        TypeRef::Optional(inner) => is_wider_than_long(inner),
+        _ => false,
+    }
+}
+
 /// The `match` arm that writes the fields of `variant` the Kotlin error class takes, or `None`
 /// when none crosses.
 fn jni_error_field_arm(
@@ -169,9 +178,18 @@ fn jni_error_field_arm(
         };
         let local = format!("f{index}");
         let key = &field.name;
+        let optional = field.optional || matches!(field.ty, TypeRef::Optional(_));
         if carried == CarriedField::Source {
+            let source = "std::error::Error::source(e).map(|s| s.to_string())";
+            // `#[error(transparent)]`, which has no template, forwards `source()` past the
+            // wrapped error, whose text is the error's own. ~keep
+            let value = match &variant.message_template {
+                _ if optional => source.to_string(),
+                Some(_) => format!("{source}.unwrap_or_else(|| e.to_string())"),
+                None => "e.to_string()".to_string(),
+            };
             inserts.push(format!(
-                "fields.insert({key:?}.to_string(), serde_json::Value::from(std::error::Error::source(e).map(|s| s.to_string())));"
+                "fields.insert({key:?}.to_string(), serde_json::Value::from({value}));"
             ));
             continue;
         }
@@ -184,7 +202,6 @@ fn jni_error_field_arm(
             bindings.push(format!("{name}: {local}"));
         }
         let millis = "u64::try_from(d.as_millis()).unwrap_or(u64::MAX)";
-        let optional = field.optional || matches!(field.ty, TypeRef::Optional(_));
         inserts.push(match carried {
             CarriedField::Duration if optional => {
                 format!(
@@ -196,11 +213,19 @@ fn jni_error_field_arm(
             }
             _ => {
                 let value = match field.core_wrapper {
+                    crate::core::ir::CoreWrapper::Arc if optional => format!("{local}.as_deref()"),
                     crate::core::ir::CoreWrapper::Arc => format!("&**{local}"),
                     _ => local.clone(),
                 };
+                // A Kotlin `Long` stops at `i64::MAX`, and a larger number would lose the typed
+                // class. ~keep
+                let clamp = if is_wider_than_long(&field.ty) {
+                    "let value = if value.as_u64().is_some_and(|v| i64::try_from(v).is_err()) { serde_json::Value::from(i64::MAX) } else { value }; "
+                } else {
+                    ""
+                };
                 format!(
-                    "if let Ok(value) = serde_json::to_value({value}) {{ fields.insert({key:?}.to_string(), value); }}"
+                    "if let Ok(value) = serde_json::to_value({value}) {{ {clamp}fields.insert({key:?}.to_string(), value); }}"
                 )
             }
         });

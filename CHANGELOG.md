@@ -50,10 +50,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   value unchanged. Structs holding an opaque or sanitized field that serde reads keep the previous decoding (#1540).
 - **Breaking** (Kotlin Android): the error classes changed shape so that the native layer can throw them. A variant
   without fields is a `class`, not an `object`. A `message` field whose `#[error]` text is not just `{message}` is
-  `messageValue`, and `message` is the whole error text. A field that clashes with a bridge exception member is renamed
-  with a `Value` suffix, such as `kindValue`, and an integer `status` field is an `Int`. A field that cannot cross JNI
-  (sensitive, bytes, a type without serde) is nullable and `null`. `<Crate>BridgeException` is `open`. Regenerate the
-  JNI crate and the Kotlin sources together (#1589).
+  `messageValue`, and `message` is the whole error text. A field that clashes with a bridge exception member, or with a
+  value a Rust method supplies (`statusCode`, `isTransient`, `errorType`, `retryAfter`), is renamed with a `Value`
+  suffix, such as `kindValue`. Unsigned fields are a wider type (`u16` is an `Int`, `u32` a `Long`), and a `u64` above
+  `Long.MAX_VALUE` arrives as `Long.MAX_VALUE`. A field that cannot cross JNI (sensitive, bytes, a type without serde)
+  is nullable and `null`. `<Crate>BridgeException` is `open`. Regenerate the JNI crate and the Kotlin sources together
+  (#1589).
 
 ### Fixed
 
@@ -143,6 +145,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   FetchError.NotFound` match, with the variant's fields and the `statusCode`, `isTransient`, `errorType` and
   `retryAfter` values of the Rust error. The classes extend `<Crate>BridgeException`, so catching that still works
   (#1589, #1539).
+- The Kotlin Android reference names the bridge exception, not `Error` or `String`, for a function whose error type has
+  no generated class (#1589).
 - The Python `api.py` converters pass a native constructor the keyword it declares for a field with a serde rename,
   a configured alias or a Python keyword name, such as `type`. Enum, nested struct, list and visitor arguments, and
   the streaming request built from its first field, passed the Rust field name and raised `TypeError` (#1583).

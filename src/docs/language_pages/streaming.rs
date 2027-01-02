@@ -669,13 +669,11 @@ pub(super) fn render_method(
             api,
         },
     );
-    push_errors(
-        &mut out,
-        method.error_type.as_deref(),
-        &method.return_type,
-        lang,
-        crate_name,
-    );
+    let thrown = method
+        .error_type
+        .as_deref()
+        .map(|error_type| crate::docs::formatting::thrown_error_type(error_type, lang, crate_name, api));
+    push_errors(&mut out, thrown.as_deref(), &method.return_type, lang, crate_name);
 
     out
 }

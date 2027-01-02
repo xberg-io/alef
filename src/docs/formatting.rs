@@ -13,7 +13,7 @@ pub(crate) use defaults::{field_host_type_optional, format_field_default_for_typ
 pub(crate) use identifiers::{
     IdentifierPosition, IdentifierViolation, identifier_violation, report_identifier_violation,
 };
-pub(crate) use type_shapes::{doc_type_with_optional, format_error_phrase};
+pub(crate) use type_shapes::{doc_type_with_optional, format_error_phrase, thrown_error_type};
 
 pub(crate) fn check_identifier(
     name: &str,
