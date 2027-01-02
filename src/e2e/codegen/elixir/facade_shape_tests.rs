@@ -244,3 +244,16 @@ fn a_tagged_unit_enum_argument_is_an_atom() {
 
     assert!(test.contains("Sample.route(\"a\", :document)"), "{test}");
 }
+
+/// `{"type":"Document"}` is the serde wire form of a unit variant of an internally tagged enum.
+#[test]
+fn the_object_form_of_a_tagged_unit_enum_is_an_atom() {
+    let test = generate(json!({ "id": "routes", "description": "route", "call": "route",
+        "input": { "text": "a", "mode": { "type": "Document" } }, "assertions": [{ "type": "not_error" }] }));
+    assert!(test.contains("Sample.route(\"a\", :document)"), "{test}");
+
+    let test = generate(json!({ "id": "routes", "description": "route", "call": "route_all",
+        "input": { "text": "a", "modes": [{ "type": "Query" }, "document"] },
+        "assertions": [{ "type": "not_error" }] }));
+    assert!(test.contains("Sample.route_all(\"a\", [:query, :document])"), "{test}");
+}

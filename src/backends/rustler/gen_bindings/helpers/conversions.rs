@@ -679,7 +679,7 @@ pub(crate) fn gen_elixir_enum_module_with_known_types(
         ));
         for variant in &declared_variants {
             // The runtime atom Rustler actually produces is always
-            // `pascal_to_snake(variant.name)` -- serde_rename never influences it (serde and
+            // `rustler_variant_atom(variant.name)` -- serde_rename never influences it (serde and
             // rustler attributes are independent proc macros over the same variant; see
             // `emit_tagged_enum_encoder` in `public_api_args.rs`, which relies on the exact
             // same fact to build its Elixir-input-to-wire-JSON encoder). Matching a
@@ -876,7 +876,7 @@ pub(crate) fn gen_elixir_enum_module_with_known_types(
         if !constructors.is_empty() {
             out.push('\n');
             for ctor in &constructors {
-                let atom = elixir_safe_atom(&ctor.snake_name);
+                let atom = elixir_variant_atom(ctor.variant_name);
                 let fn_name = elixir_safe_param_name(&ctor.snake_name);
                 let params: Vec<String> = ctor.params.iter().map(|p| elixir_safe_param_name(&p.name)).collect();
                 let map_entries: Vec<String> = ctor
@@ -911,7 +911,7 @@ pub(crate) fn gen_elixir_enum_module_with_known_types(
         ));
         for variant in &declared_variants {
             // The runtime atom Rustler actually produces is always
-            // `pascal_to_snake(variant.name)` -- serde_rename never influences it (serde and
+            // `rustler_variant_atom(variant.name)` -- serde_rename never influences it (serde and
             // rustler attributes are independent proc macros over the same variant; see
             // `emit_tagged_enum_encoder` in `public_api_args.rs`, which relies on the exact
             // same fact to build its Elixir-input-to-wire-JSON encoder). Matching a

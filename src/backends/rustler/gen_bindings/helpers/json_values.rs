@@ -120,7 +120,7 @@ pub(crate) fn elixir_safe_param_name(name: &str) -> String {
 /// One expression, used by every surface of the generated enum module that names a variant: the
 /// `@type t` union, the `@variant` attribute's value, and `wire_value/1`'s clause heads. They must
 /// agree, and the value they must agree ON is fixed by Rustler, not by us -- a `NifUnitEnum`
-/// decodes to `pascal_to_snake(variant.name)`, because serde and rustler are independent proc
+/// decodes to `rustler_variant_atom(variant.name)`, because serde and rustler are independent proc
 /// macros over the same variant and `serde_rename` never reaches the rustler one.
 ///
 /// Spelling any of these surfaces from `serde_rename` instead makes the module contradict itself.
@@ -133,7 +133,7 @@ pub(crate) fn elixir_safe_param_name(name: &str) -> String {
 /// `centralized-naming` rule, `serde_rename` defines wire names only; `wire_value/1` is where the
 /// wire name is exposed, and it maps FROM this atom TO that string. ~keep
 pub(in crate::backends::rustler::gen_bindings) fn elixir_variant_atom(rust_variant_name: &str) -> String {
-    elixir_safe_atom(&crate::codegen::naming::pascal_to_snake(rust_variant_name))
+    elixir_safe_atom(&crate::codegen::naming::rustler_variant_atom(rust_variant_name))
 }
 
 /// Return an Elixir atom value (without leading `:`, as the template adds it).
@@ -359,7 +359,7 @@ pub(in crate::backends::rustler::gen_bindings) fn elixir_field_default(
             DefaultValue::IntLiteral(i) => elixir_format_integer(*i),
             DefaultValue::FloatLiteral(f) => format!("{f}"),
             DefaultValue::EnumVariant(v) => {
-                let atom = crate::codegen::naming::pascal_to_snake(v);
+                let atom = crate::codegen::naming::rustler_variant_atom(v);
                 match ty {
                     TypeRef::Named(name) => elixir_named_enum_default(name, &atom, app_module, enum_defaults)
                         .unwrap_or_else(|| format!(":{atom}")),
@@ -430,7 +430,7 @@ fn elixir_scalar_default(
         DefaultValue::IntLiteral(i) => Some(elixir_format_integer(*i)),
         DefaultValue::FloatLiteral(f) => Some(format!("{f}")),
         DefaultValue::EnumVariant(v) => {
-            let atom = crate::codegen::naming::pascal_to_snake(v);
+            let atom = crate::codegen::naming::rustler_variant_atom(v);
             match element_ty.and_then(elixir_element_named_type) {
                 Some(name) => elixir_named_enum_default(name, &atom, app_module, enum_defaults),
                 None => Some(format!(":{atom}")),

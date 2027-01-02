@@ -2,7 +2,7 @@
 
 use super::{field_type_for_rustler, rustler_flat_variant_kept, tagged_codec, variant_wire_name};
 use crate::backends::rustler::template_env;
-use crate::codegen::naming::{internal_rust_identifier, pascal_to_snake};
+use crate::codegen::naming::{internal_rust_identifier, pascal_to_snake, rustler_variant_atom};
 use crate::core::ir::{EnumDef, EnumVariant};
 
 /// Emit `{Enum}::from_term` and the `Decoder` that delegates to it, so every place that decodes the
@@ -72,7 +72,7 @@ fn unit_arms(unit: &[&EnumVariant], wires: &[String], is_host_enum: bool) -> Vec
     unit.iter()
         .zip(wires)
         .map(|(variant, wire)| {
-            let atom = pascal_to_snake(&variant.name);
+            let atom = rustler_variant_atom(&variant.name);
             let alias = (!seen.contains(&atom)).then(|| {
                 seen.push(atom.clone());
                 format!("{atom:?}")

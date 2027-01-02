@@ -87,8 +87,7 @@ pub(super) fn unit_enum_argument(
         .iter()
         .find(|def| def.name == type_name && def.variants.iter().all(|variant| variant.fields.is_empty()))?;
     let atom = |value: &serde_json::Value| {
-        let text = value.as_str()?;
-        Some(match_unit_enum_atom(value, enum_def).unwrap_or_else(|| format!(":{}", text.to_snake_case())))
+        match_unit_enum_atom(value, enum_def).or_else(|| Some(format!(":{}", value.as_str()?.to_snake_case())))
     };
     match v {
         serde_json::Value::Array(items) if enum_def.serde_tag.is_some() => {

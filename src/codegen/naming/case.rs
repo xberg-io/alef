@@ -99,6 +99,14 @@ pub fn to_constant_name(name: &str) -> String {
 /// is, so `2` is the threshold rather than `1` or `3`. ~keep
 const MIN_TRAILING_WORD_LEN: usize = 2;
 
+/// The atom Rustler gives the variant `rust_name` of a `NifUnitEnum` or `NifTaggedEnum`.
+///
+/// Its derive macros use `heck`, which splits some acronym names where [`pascal_to_snake`] does not
+/// (`RDFa` is `rd_fa`). Every Elixir surface that names a variant atom must use this. ~keep
+pub fn rustler_variant_atom(rust_name: &str) -> String {
+    heck::ToSnakeCase::to_snake_case(rust_name)
+}
+
 /// Convert a PascalCase or mixed-case name to snake_case with correct acronym handling.
 ///
 /// Use this instead of `heck::ToSnakeCase` when the input is a PascalCase Rust type or

@@ -269,16 +269,11 @@ fn render_unit_enum_value(value: &serde_json::Value, enum_def: &EnumDef, mock_ba
         serde_json::Value::Array(items) => {
             let rendered: Vec<String> = items
                 .iter()
-                .map(|item| match item.as_str() {
-                    Some(text) => {
-                        match_unit_enum_atom(item, enum_def).unwrap_or_else(|| format!(":{}", text.to_snake_case()))
-                    }
-                    None => render_elixir_value(item, mock_base_var),
-                })
+                .map(|item| render_unit_enum_value(item, enum_def, mock_base_var))
                 .collect();
             format!("[{}]", rendered.join(", "))
         }
-        other => render_elixir_value(other, mock_base_var),
+        other => match_unit_enum_atom(other, enum_def).unwrap_or_else(|| render_elixir_value(other, mock_base_var)),
     }
 }
 
