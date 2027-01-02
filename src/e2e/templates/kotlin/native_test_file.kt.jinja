@@ -1,0 +1,45 @@
+package {{ package }}.e2e
+
+import {{ package }}.*
+{% for name in imports %}
+import kotlin.test.{{ name }}
+{% endfor %}
+
+class {{ class_name }} {
+{% for test in tests %}
+    /** {{ test.description }} */
+    @Test
+{% if test.reason %}
+    @Ignore // {{ test.reason }}
+    fun test{{ test.name }}() {
+    }
+{% else %}
+    fun test{{ test.name }}() {
+{% if test.teardown %}
+        try {
+{% for line in test.body %}
+            {{ line }}
+{% endfor %}
+        } finally {
+{% for line in test.teardown %}
+            {{ line }}
+{% endfor %}
+        }
+{% else %}
+{% for line in test.body %}
+        {{ line }}
+{% endfor %}
+{% endif %}
+    }
+{% endif %}
+
+{% endfor %}
+}
+{% for stub in stubs %}
+
+private class {{ stub.class_name }} : {{ stub.interfaces | join(", ") }} {
+{% for member in stub.members %}
+    override fun {{ member }}
+{% endfor %}
+}
+{% endfor %}

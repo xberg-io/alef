@@ -2,6 +2,30 @@ use minijinja::Environment;
 
 static TEMPLATES: &[(&str, &str)] = &[
     (
+        "trait_bridge_expect.jinja",
+        include_str!("templates/trait_bridge_expect.jinja"),
+    ),
+    (
+        "trait_bridge_jvm.jinja",
+        include_str!("templates/trait_bridge_jvm.jinja"),
+    ),
+    (
+        "trait_bridge_jvm_runtime.jinja",
+        include_str!("templates/trait_bridge_jvm_runtime.jinja"),
+    ),
+    (
+        "trait_bridge_interface.jinja",
+        include_str!("templates/trait_bridge_interface.jinja"),
+    ),
+    (
+        "trait_bridge_object.jinja",
+        include_str!("templates/trait_bridge_object.jinja"),
+    ),
+    (
+        "trait_bridge_runtime.jinja",
+        include_str!("templates/trait_bridge_runtime.jinja"),
+    ),
+    (
         "untagged_primitive_variant.jinja",
         include_str!("templates/untagged_primitive_variant.jinja"),
     ),

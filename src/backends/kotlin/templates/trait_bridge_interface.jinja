@@ -1,0 +1,20 @@
+/** A `{{ trait_name }}` implemented in Kotlin. Structured values cross as JSON text. */
+interface {{ interface }} {
+{% if lifecycle %}
+    fun name(): String
+    fun version(): String
+    fun initialize() {}
+    fun shutdown() {}
+{% endif %}
+{% for signature in required %}
+    {{ signature }}
+{% endfor %}
+}
+
+{% for method in optional %}
+/** Implement beside [{{ interface }}] to replace the Rust default of `{{ method.rust_name }}`. */
+interface {{ method.interface }} {
+    {{ method.signature }}
+}
+
+{% endfor %}

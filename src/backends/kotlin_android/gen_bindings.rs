@@ -36,6 +36,21 @@ use crate::core::config::ResolvedCrateConfig;
 use crate::core::ir::ApiSurface;
 use crate::core::jni::bridge_class_name;
 
+/// [`module_facade::desktop_module_sources`] for the `kotlin` backend's JNI mode.
+pub(crate) fn desktop_module_sources(
+    api: &ApiSurface,
+    config: &ResolvedCrateConfig,
+    package: &str,
+    functions: &[&crate::core::ir::FunctionDef],
+) -> Vec<(String, String)> {
+    module_facade::desktop_module_sources(api, config, package, functions)
+}
+
+/// Whether [`desktop_module_sources`] needs the shared JSON mapper.
+pub(crate) fn desktop_module_needs_json_mapper(api: &ApiSurface, functions: &[&crate::core::ir::FunctionDef]) -> bool {
+    module_facade::needs_json_mapper(api, functions)
+}
+
 /// Type names this emitter drops from the AAR's public surface: `[crates.kotlin_android]
 /// exclude_types`, trait-bridge aliases excluded for this language (or whose bridging
 /// function is excluded), and generic opaque types.

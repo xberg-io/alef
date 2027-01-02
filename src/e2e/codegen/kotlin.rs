@@ -26,6 +26,8 @@ mod call_field_resolver;
 mod discriminated;
 mod http;
 mod imports;
+mod jni;
+mod native;
 mod not_error;
 mod project;
 pub(crate) mod snippet;
@@ -42,6 +44,8 @@ mod assertion_wildcard_element_tests;
 mod collection_field_classification_tests;
 #[cfg(test)]
 mod enum_field_classification_tests;
+#[cfg(test)]
+mod gradle_tests;
 #[cfg(test)]
 mod mock_capture_gate_tests;
 #[cfg(test)]
@@ -87,6 +91,12 @@ impl E2eCodegen for KotlinE2eCodegen {
         functions: &[crate::core::ir::FunctionDef],
         errors: &[crate::core::ir::ErrorDef],
     ) -> Result<Vec<GeneratedFile>> {
+        if let Some(layout) = native::layout(config) {
+            return native::generate(layout, groups, e2e_config, config, type_defs, enums, functions);
+        }
+        let jni = jni::is_jni_binding(config);
+        let adapted = jni.then(|| jni::adapted(e2e_config, config));
+        let e2e_config = adapted.as_ref().unwrap_or(e2e_config);
         let lang = self.language_name();
         let output_base = PathBuf::from(e2e_config.effective_output()).join(lang);
 
@@ -120,7 +130,11 @@ impl E2eCodegen for KotlinE2eCodegen {
             .and_then(|p| p.path.as_ref())
             .cloned()
             .unwrap_or_else(|| "../../packages/kotlin".to_string());
-        let kotlin_pkg_id = config.kotlin_package();
+        let kotlin_pkg_id = if jni {
+            crate::core::jni::jni_package(config)
+        } else {
+            config.kotlin_package()
+        };
 
         // Detect whether any fixture has HTTP requests (server-pattern SUT).
         let has_http_fixtures = groups
@@ -136,6 +150,7 @@ impl E2eCodegen for KotlinE2eCodegen {
                 &kotlin_pkg_id,
                 &kotlin_version,
                 e2e_config.dep_mode,
+                jni,
                 has_http_fixtures,
                 &e2e_config.test_documents_relative_from(0),
             ),
@@ -217,7 +232,12 @@ impl E2eCodegen for KotlinE2eCodegen {
             }
 
             let class_file_name = format!("{}Test.kt", sanitize_filename(&group.category).to_upper_camel_case());
-            let content = test_file::render_test_file(
+            let render = if jni {
+                test_file::render_test_file_android
+            } else {
+                test_file::render_test_file
+            };
+            let content = render(
                 &group.category,
                 &active,
                 &class_name,
@@ -253,12 +273,20 @@ impl E2eCodegen for KotlinE2eCodegen {
         type_defs: &[crate::core::ir::TypeDef],
         enums: &[crate::core::ir::EnumDef],
     ) -> Result<String> {
+        if jni::is_jni_binding(config) {
+            let adapted = jni::adapted(e2e_config, config);
+            return snippet::render_snippet_body(fixture, &adapted, config, type_defs, enums, true);
+        }
         snippet::render_snippet_body(fixture, e2e_config, config, type_defs, enums, false)
     }
 
-    forward_snippet_rendering!(|fixture, e2e_config, config, session| snippet::render_in_session(
-        fixture, e2e_config, config, session, false
-    ));
+    forward_snippet_rendering!(|fixture, e2e_config, config, session| {
+        if jni::is_jni_binding(config) {
+            let adapted = jni::adapted(e2e_config, config);
+            return snippet::render_in_session(fixture, &adapted, config, session, true);
+        }
+        snippet::render_in_session(fixture, e2e_config, config, session, false)
+    });
 
     fn renders_client_config(&self) -> bool {
         true

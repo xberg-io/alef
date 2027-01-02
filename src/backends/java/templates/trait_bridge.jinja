@@ -201,7 +201,15 @@ public final class {{ bridge_class }} implements AutoCloseable {
 
 {% endfor %}
 {% if has_default_methods %}
+    /** Implemented by a host that decides at run time which defaulted methods it provides. */
+    public interface OptionalMethods {
+        boolean provides(String methodName);
+    }
+
     private boolean isOverridden(String methodName) {
+        if (impl instanceof OptionalMethods optional) {
+            return optional.provides(methodName);
+        }
         for (Method method : I{{ trait_pascal }}.class.getMethods()) {
             if (method.getName().equals(methodName)) {
                 try {

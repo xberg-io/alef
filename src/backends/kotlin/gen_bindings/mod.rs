@@ -942,7 +942,20 @@ fn generate_jni(api: &ApiSurface, config: &ResolvedCrateConfig) -> anyhow::Resul
         }
     }
     let errors_decode = crate::backends::kotlin_android::gen_bindings::errors_carry_fields(&exported);
-    if emitted_dispatcher || errors_decode {
+    let functions = jni_emitter::kotlin_visible_functions(&exported, config);
+    let facade_decodes =
+        crate::backends::kotlin_android::gen_bindings::desktop_module_needs_json_mapper(&exported, &functions);
+    let facade =
+        crate::backends::kotlin_android::gen_bindings::desktop_module_sources(&exported, config, &package, &functions);
+    let has_facade = !facade.is_empty();
+    for (filename, content) in facade {
+        files.push(GeneratedFile {
+            path: jni_emitter::jni_output_path(config, &filename),
+            content,
+            generated_header: true,
+        });
+    }
+    if emitted_dispatcher || errors_decode || facade_decodes {
         let mapper_object = format!("{}Json", bridge_class_name(&config.name));
         files.push(GeneratedFile {
             path: jni_emitter::jni_output_path(config, &format!("{mapper_object}.kt")),
@@ -953,9 +966,9 @@ fn generate_jni(api: &ApiSurface, config: &ResolvedCrateConfig) -> anyhow::Resul
             generated_header: true,
         });
     }
-    // The client's methods, the `I<Trait>` signatures and the error fields name the binding's data
-    // classes and enums.
-    if has_client || emitted_dispatcher || errors_decode {
+    // The client's methods, the facade, the `I<Trait>` signatures and the error fields name the
+    // binding's data classes and enums.
+    if has_client || has_facade || emitted_dispatcher || errors_decode {
         for (filename, content) in
             crate::backends::kotlin_android::gen_bindings::data_type_sources(&exported, config, &package, &excluded)
         {

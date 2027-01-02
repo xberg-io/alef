@@ -1,0 +1,20 @@
+private val alefBridgeMapper = com.fasterxml.jackson.databind.ObjectMapper().findAndRegisterModules()
+
+/** An argument of the Java bridge as the text the common interface takes. */
+private fun alefBridgeText(value: Any): String =
+    when (value) {
+        is String, is Char, is java.nio.file.Path -> value.toString()
+        else -> alefBridgeMapper.writeValueAsString(value)
+    }
+
+/** `value` as the type the Java `method` returns. */
+private fun alefBridgeConvert(value: Any?, method: java.lang.reflect.Method): Any? =
+    value?.let { alefBridgeMapper.convertValue<Any>(it, alefBridgeMapper.constructType(method.genericReturnType)) }
+
+/** The JSON `value` read as the type the Java `method` returns; that type may be the text itself. */
+private fun alefBridgeRead(value: String?, method: java.lang.reflect.Method): Any? =
+    if (value == null || method.returnType == String::class.java) {
+        value
+    } else {
+        alefBridgeMapper.readValue<Any>(value, alefBridgeMapper.constructType(method.genericReturnType))
+    }

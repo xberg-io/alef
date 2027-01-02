@@ -13,6 +13,7 @@ mod methods;
 pub(crate) mod native_build_gradle;
 pub(crate) mod native_types;
 mod result_presence;
+pub(crate) mod trait_bridges;
 
 pub(crate) use codec::Records;
 pub(crate) use marshal::{ReturnKind, classify_return, enum_variants, peel};
@@ -119,10 +120,12 @@ fn emit_kotlin_source(api: &ApiSurface, config: &ResolvedCrateConfig) -> anyhow:
         body.push('\n');
     }
 
+    let bridges = trait_bridges::bridges(&api.types, config);
+    let bridged = trait_bridges::managed_functions(&bridges);
     let visible_functions: Vec<&crate::core::ir::FunctionDef> = api
         .functions
         .iter()
-        .filter(|f| !exclude_functions.contains(f.name.as_str()))
+        .filter(|f| !exclude_functions.contains(f.name.as_str()) && !bridged.contains(f.name.as_str()))
         .collect();
 
     body.push_str(&emit_native_object(
@@ -133,6 +136,11 @@ fn emit_kotlin_source(api: &ApiSurface, config: &ResolvedCrateConfig) -> anyhow:
         target,
         config,
     ));
+
+    for bridge in &bridges {
+        body.push_str(&trait_bridges::emit_interfaces(bridge));
+    }
+    body.push_str(&trait_bridges::emit_objects(&bridges, "", config));
 
     let mut content = String::new();
     content.push_str(crate::core::hash::SELF_MARKING_HEADER_LINE);

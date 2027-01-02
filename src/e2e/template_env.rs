@@ -524,6 +524,14 @@ static TEMPLATES: &[(&str, &str)] = &[
         include_str!("templates/csharp/wrapped_collection_literal.jinja"),
     ),
     (
+        "kotlin/native_test_file.kt.jinja",
+        include_str!("templates/kotlin/native_test_file.kt.jinja"),
+    ),
+    (
+        "kotlin/native_build.gradle.kts.jinja",
+        include_str!("templates/kotlin/native_build.gradle.kts.jinja"),
+    ),
+    (
         "kotlin/snippet_body.jinja",
         include_str!("templates/kotlin/snippet_body.jinja"),
     ),

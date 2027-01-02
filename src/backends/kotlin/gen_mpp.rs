@@ -10,7 +10,7 @@
 
 use crate::core::backend::GeneratedFile;
 use crate::core::config::ResolvedCrateConfig;
-use crate::core::ir::{ApiSurface, EnumDef, FunctionDef, TypeRef};
+use crate::core::ir::{ApiSurface, EnumDef, FunctionDef, TypeDef, TypeRef};
 use crate::core::template_versions;
 use std::collections::BTreeSet;
 use std::path::PathBuf;
@@ -18,9 +18,10 @@ use std::path::PathBuf;
 use crate::backends::kotlin::gen_bindings::{to_lower_camel, to_pascal_case};
 use crate::backends::kotlin::gen_mpp_jvm;
 use crate::backends::kotlin::gen_native::{
-    FILE_OPT_IN, cinterop_def, emit_actual_object, native_build_gradle, native_types, peel, visible_enums,
-    wrapper_signature,
+    FILE_OPT_IN, cinterop_def, emit_actual_object, native_build_gradle, native_types, peel, trait_bridges,
+    visible_enums, wrapper_signature,
 };
+use crate::codegen::generators::trait_bridge::bridge_targets_language;
 
 const BRIDGE_ALIAS: &str = "Bridge";
 
@@ -88,7 +89,7 @@ pub fn emit(api: &ApiSurface, config: &ResolvedCrateConfig) -> anyhow::Result<Ve
 }
 
 /// The common package. It differs from the Java facade's, whose class names it would repeat.
-fn mpp_package(config: &ResolvedCrateConfig) -> String {
+pub(crate) fn mpp_package(config: &ResolvedCrateConfig) -> String {
     let package = config.kotlin_package();
     if package == config.java_package() {
         format!("{package}.kt")
@@ -97,8 +98,16 @@ fn mpp_package(config: &ResolvedCrateConfig) -> String {
     }
 }
 
+/// The trait bridges every target registers: Kotlin/Native through the C ABI, the JVM through the
+/// Java bridge.
+pub(crate) fn mpp_bridges<'a>(types: &'a [TypeDef], config: &'a ResolvedCrateConfig) -> Vec<trait_bridges::Bridge<'a>> {
+    let mut bridges = trait_bridges::bridges(types, config);
+    bridges.retain(|bridge| bridge_targets_language(bridge.config, &["java"]));
+    bridges
+}
+
 /// Why a function cannot be declared for every target, or `None` when it can.
-fn omission(f: &FunctionDef, enums: &[EnumDef], config: &ResolvedCrateConfig) -> Option<String> {
+pub(crate) fn omission(f: &FunctionDef, enums: &[EnumDef], config: &ResolvedCrateConfig) -> Option<String> {
     let excluded_by = |functions: Option<&Vec<String>>| functions.is_some_and(|names| names.contains(&f.name));
     if excluded_by(config.ffi.as_ref().map(|c| &c.exclude_functions)) {
         return Some("the FFI crate excludes it".to_owned());
@@ -133,9 +142,15 @@ fn split_functions<'a>(
         .kotlin
         .as_ref()
         .map_or(&[][..], |kotlin| &kotlin.exclude_functions);
+    let bridges = mpp_bridges(&api.types, config);
+    let bridged = trait_bridges::managed_functions(&bridges);
     let mut supported = Vec::new();
     let mut omitted = String::new();
-    for f in api.functions.iter().filter(|f| !excluded.contains(&f.name)) {
+    for f in api
+        .functions
+        .iter()
+        .filter(|f| !excluded.contains(&f.name) && !bridged.contains(f.name.as_str()))
+    {
         match omission(f, enums, config) {
             None => supported.push(f),
             Some(reason) => {
@@ -182,6 +197,10 @@ fn emit_common(api: &ApiSurface, config: &ResolvedCrateConfig) -> String {
             body.push('\n');
         }
         body.push_str("}\n");
+    }
+    for bridge in mpp_bridges(&api.types, config) {
+        body.push_str(&trait_bridges::emit_interfaces(&bridge));
+        body.push_str(&trait_bridges::emit_expect(&bridge));
     }
 
     render_kt_file(&mpp_package(config), &BTreeSet::new(), &body)
@@ -246,6 +265,7 @@ fn emit_jvm_actual(api: &ApiSurface, config: &ResolvedCrateConfig) -> String {
         body.push_str("}\n\n");
         body.push_str(&gen_mpp_jvm::enum_helpers(&functions, &enums, &java_package));
     }
+    body.push_str(&gen_mpp_jvm::bridges(&mpp_bridges(&api.types, config), &java_package));
 
     render_kt_file(&mpp_package(config), &imports, &body)
 }
@@ -281,7 +301,12 @@ fn emit_native_actual(api: &ApiSurface, config: &ResolvedCrateConfig) -> String 
     imports.insert("import kotlinx.cinterop.*".to_string());
     imports.insert(format!("import {}.*", cinterop_def::package_name(config)));
 
-    let body = emit_actual_object(&functions, &enums, api, config);
+    let mut body = emit_actual_object(&functions, &enums, api, config);
+    body.push_str(&trait_bridges::emit_objects(
+        &mpp_bridges(&api.types, config),
+        "actual",
+        config,
+    ));
 
     // The opt-ins go below the generated-file marker, which must stay the first line.
     let mut content = render_kt_file(&mpp_package(config), &imports, &body);

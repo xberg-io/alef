@@ -9,6 +9,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Desktop Kotlin with `ffi_style = "jni"` emits the public facade object for top-level functions, with the data types
+  and JSON mapper it needs (#1403).
+- Kotlin/Native and Multiplatform bindings register trait implementations: an `I<Trait>` interface, one
+  `I<Trait><Method>` interface per Rust-defaulted method, and `<Trait>Bridge.register/unregister/clearAll`. Native
+  targets fill the C vtable; the Multiplatform JVM target goes through the Java bridge, whose class gains an
+  `OptionalMethods` interface when the trait has defaulted methods (#1403).
+- Kotlin e2e suites for `ffi_style = "jni"`, Kotlin/Native and Multiplatform call the binding and register authored
+  trait stubs, where they were disabled placeholders. Native and Multiplatform suites render fixtures outside text and
+  scalar values as `@Ignore` with the reason (#1403, #1656).
+
 - **Breaking** (Rust API): `SetupCall` gains the public field `cleanup` (#1554).
 - `[[workspace.poly.file-safety-jobs]]` scopes poly's `file_safety` checks in the generated `poly.toml`, so a file can
   be exempt from one check and keep the others (#1514).
@@ -31,6 +41,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **Breaking**: Kotlin/Native and Multiplatform no longer declare the configured trait `register_fn`, `unregister_fn`
+  and `clear_fn` as functions of the module object; call `<Trait>Bridge` (#1403).
 - **Breaking** (Rust API): `SerdeDeserializationPolicy` gains the public fields `path_default_values`,
   `nonzero_newtype_fields` and `derived_default` (#1618, #1620).
 - **Breaking**: `alef test --e2e --coverage` runs a built-in command for Dart, Swift and Elixir in place of the

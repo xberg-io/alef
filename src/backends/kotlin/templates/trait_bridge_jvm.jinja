@@ -1,0 +1,39 @@
+/** Registers Kotlin implementations of `{{ trait_name }}` through the Java bridge. */
+actual object {{ object }} {
+    actual fun {{ register_method }}({{ register_params }}) {
+        {{ java_bridge }}.{{ java_register }}({{ adapter }}(impl){{ name_arg }})
+    }
+{% if java_unregister %}
+
+    actual fun {{ unregister_method }}(name: String) {
+        {{ java_bridge }}.{{ java_unregister }}(name)
+    }
+{% endif %}
+{% if java_clear %}
+
+    actual fun {{ clear_method }}() {
+        {{ java_bridge }}.{{ java_clear }}()
+    }
+{% endif %}
+}
+
+private fun {{ adapter }}(impl: {{ interface }}): {{ java_interface }} =
+    java.lang.reflect.Proxy.newProxyInstance(
+        {{ java_interface }}::class.java.classLoader,
+{% if has_optional_methods %}
+        arrayOf({{ java_interface }}::class.java, {{ java_bridge }}.OptionalMethods::class.java),
+{% else %}
+        arrayOf({{ java_interface }}::class.java),
+{% endif %}
+    ) { proxy, method, args ->
+        when (method.name) {
+{% for arm in arms %}
+            "{{ arm.name }}" -> {{ arm.body }}
+{% endfor %}
+            "equals" -> proxy === args[0]
+            "hashCode" -> System.identityHashCode(proxy)
+            "toString" -> impl.toString()
+            else -> throw UnsupportedOperationException(method.name)
+        }
+    } as {{ java_interface }}
+

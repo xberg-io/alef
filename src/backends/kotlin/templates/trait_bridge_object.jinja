@@ -1,0 +1,50 @@
+/** Registers Kotlin implementations of `{{ trait_name }}`. */
+{{ modifier }}object {{ object }} {
+    {{ modifier }}fun {{ register_method }}({{ register_params }}) {
+        val userData = StableRef.create(impl)
+        try {
+            memScoped {
+                val vtable = alloc<{{ vtable }}>()
+                vtable.struct_size = sizeOf<{{ vtable }}>().toULong()
+{% for slot in slots %}
+                vtable.{{ slot.field }} = {{ slot.value }}
+{% endfor %}
+                alefBridgeCall { outError ->
+                    {{ register_symbol }}({{ name }}, vtable.ptr, userData.asCPointer(), outError)
+                }
+            }
+        } catch (e: Throwable) {
+            // A failed registration leaves the user data with the caller.
+            userData.dispose()
+            throw e
+        }
+    }
+{% if unregister_symbol %}
+
+    {{ modifier }}fun {{ unregister_method }}(name: String) {
+        memScoped {
+            alefBridgeCall { outError -> {{ unregister_symbol }}(name, outError) }
+        }
+    }
+{% endif %}
+{% if clear_symbol %}
+
+    {{ modifier }}fun {{ clear_method }}() {
+        memScoped {
+            alefBridgeCall { outError -> {{ clear_symbol }}(outError) }
+        }
+    }
+{% endif %}
+}
+
+{% for callback in callbacks %}
+private fun {{ callback.name }}({{ callback.params }}): {{ callback.returns }} =
+{% if callback.status %}
+    alefBridgeStatus(alefOutError) {
+{% else %}
+    alefBridgeGuard("{{ callback.method }}", {{ callback.fallback }}) {
+{% endif %}
+        {{ callback.body }}
+    }
+
+{% endfor %}

@@ -1,0 +1,82 @@
+/** A NUL-terminated copy of `value`, which the library releases through `free_string`. */
+private fun alefBridgeString(value: String): CPointer<ByteVar> {
+    val bytes = value.encodeToByteArray()
+    val copy = nativeHeap.allocArray<ByteVar>(bytes.size + 1)
+    for (index in bytes.indices) copy[index] = bytes[index]
+    copy[bytes.size] = 0
+    return copy
+}
+
+private fun alefBridgeBytes(data: CPointer<UByteVar>?, length: ULong): ByteArray =
+    ByteArray(length.toInt()) { data!![it].toByte() }
+
+/** Hands `value` to the library. Absent is a null pointer, so an empty value still allocates. */
+private fun alefBridgeResult(
+    value: ByteArray?,
+    result: CPointer<CPointerVar<UByteVar>>?,
+    length: CPointer<ULongVar>?,
+) {
+    if (value == null) {
+        result!!.pointed.value = null
+        length!!.pointed.value = 0uL
+        return
+    }
+    val copy = nativeHeap.allocArray<UByteVar>(maxOf(value.size, 1))
+    for (index in value.indices) copy[index] = value[index].toUByte()
+    result!!.pointed.value = copy
+    length!!.pointed.value = value.size.toULong()
+}
+
+private fun alefBridgeFreeString(pointer: CPointer<ByteVar>?) {
+    if (pointer != null) nativeHeap.free(pointer)
+}
+
+private fun alefBridgeFreeUserData(userData: COpaquePointer?) {
+    userData?.asStableRef<Any>()?.dispose()
+}
+
+/** The status of one callback. No exception may cross into C. */
+private fun alefBridgeStatus(outError: CPointer<CPointerVar<ByteVar>>?, call: () -> Unit): Int =
+    try {
+        call()
+        0
+    } catch (e: Throwable) {
+        outError?.pointed?.value = alefBridgeString(e.message ?: e.toString())
+        1
+    }
+
+/** A callback with no error channel. */
+private fun <T> alefBridgeGuard(method: String, fallback: T, call: () -> T): T =
+    try {
+        call()
+    } catch (e: Throwable) {
+        println("host '$method' threw: ${e.message ?: e.toString()}")
+        fallback
+    }
+
+/** Calls a registry function and throws the error it reports. */
+private fun MemScope.alefBridgeCall(call: (CPointer<CPointerVar<ByteVar>>) -> Int) {
+    val outError = alloc<CPointerVar<ByteVar>>()
+    outError.value = null
+    if (call(outError.ptr) != 0) {
+        val message = outError.value?.toKString() ?: "trait registry call failed"
+        outError.value?.let { {{ free_string }}(it) }
+        throw RuntimeException(message)
+    }
+}
+{% if quotes %}
+
+/** `value` as a JSON string. */
+private fun alefBridgeQuote(value: String): String =
+    buildString {
+        append('"')
+        for (character in value) {
+            when {
+                character == '"' || character == '\\' -> append('\\').append(character)
+                character < ' ' -> append("\\u").append(character.code.toString(16).padStart(4, '0'))
+                else -> append(character)
+            }
+        }
+        append('"')
+    }
+{% endif %}

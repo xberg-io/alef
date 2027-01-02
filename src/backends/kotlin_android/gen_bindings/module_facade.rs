@@ -61,10 +61,51 @@ pub(super) fn emit_module_kt(
     package: &str,
     files: &mut Vec<GeneratedFile>,
 ) {
+    emit_module(
+        api,
+        config,
+        kotlin_source_dir,
+        package,
+        &visible_functions(api, config),
+        files,
+    );
+}
+
+/// The facade and handle wrappers of a desktop `ffi_style = "jni"` binding, which share the
+/// Android layout but take `functions` from the `[crates.kotlin]` exclusions.
+pub(super) fn desktop_module_sources(
+    api: &ApiSurface,
+    config: &ResolvedCrateConfig,
+    package: &str,
+    functions: &[&FunctionDef],
+) -> Vec<(String, String)> {
+    let mut files = Vec::new();
+    emit_module(api, config, Path::new(""), package, functions, &mut files);
+    files
+        .into_iter()
+        .map(|file| (file.path.to_string_lossy().into_owned(), file.content))
+        .collect()
+}
+
+/// Whether the facade over `functions` decodes JSON through the shared mapper.
+pub(super) fn needs_json_mapper(api: &ApiSurface, functions: &[&FunctionDef]) -> bool {
+    let opaque = opaque_type_names(api);
+    functions
+        .iter()
+        .any(|function| facade_functions::function_needs_jackson(function, &opaque))
+}
+
+fn emit_module(
+    api: &ApiSurface,
+    config: &ResolvedCrateConfig,
+    kotlin_source_dir: &Path,
+    package: &str,
+    visible_functions: &[&FunctionDef],
+    files: &mut Vec<GeneratedFile>,
+) {
     let module_name = kotlin_android_wrapper_object_name(&config.name);
     let bridge_name = crate::core::jni::bridge_class_name(&config.name);
     let opaque_type_names = opaque_type_names(api);
-    let visible_functions = visible_functions(api, config);
 
     handle_wrappers::emit_handle_wrappers(
         api,
@@ -75,7 +116,7 @@ pub(super) fn emit_module_kt(
             bridge_name: &bridge_name,
         },
         files,
-        &visible_functions,
+        visible_functions,
     );
     if visible_functions.is_empty() {
         return;
@@ -88,7 +129,7 @@ pub(super) fn emit_module_kt(
             module_name: &module_name,
             bridge_name: &bridge_name,
             opaque_types: &opaque_type_names,
-            functions: &visible_functions,
+            functions: visible_functions,
         },
         files,
     );

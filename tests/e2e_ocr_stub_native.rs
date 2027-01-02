@@ -8,10 +8,11 @@ mod ffi_cancel;
 use alef::backends::csharp::CsharpBackend;
 use alef::backends::go::GoBackend;
 use alef::backends::java::JavaBackend;
+use alef::backends::jni::JniBackend;
 use alef::backends::kotlin::KotlinBackend;
 use alef::core::backend::Backend;
-use alef::core::config::KotlinTarget;
 use alef::core::config::e2e::E2eConfig;
+use alef::core::config::{KotlinFfiStyle, KotlinTarget};
 use alef::core::config::{Language, ResolvedCrateConfig};
 use alef::core::ir::ApiSurface;
 use ffi_cancel::write;
@@ -132,10 +133,32 @@ struct Suite {
     library: PathBuf,
 }
 
+/// The registry functions the JNI shims call; the C ABI reaches the registry through
+/// `registry_getter` instead.
+const REGISTRY_FUNCTIONS: &str = r#"
+pub fn register_backend(backend: std::sync::Arc<dyn OcrBackend>) -> Result<(), OcrError> {
+    registry().write().register(backend)
+}
+
+pub fn unregister_backend(name: &str) -> Result<(), OcrError> {
+    registry().write().remove(name)
+}
+"#;
+
 /// The core crate and its built FFI library.
 fn native() -> Suite {
+    native_with("")
+}
+
+/// [`native`], with `extra` appended to the core crate.
+fn native_with(extra: &str) -> Suite {
+    native_core(&format!("{CORE}{extra}"))
+}
+
+/// [`native`] over `core` in place of [`CORE`].
+fn native_core(core: &str) -> Suite {
     let root = tempfile::tempdir().expect("native fixture");
-    let (mut api, mut config) = ffi_cancel::prepare_with(root.path(), CORE, CONFIG);
+    let (mut api, mut config) = ffi_cancel::prepare_with(root.path(), core, CONFIG);
     // The e2e projects name the package after this version.
     config.workspace_root = Some(root.path().to_path_buf());
     config.version_from = "crates/sample-core/Cargo.toml".to_string();
@@ -145,7 +168,9 @@ fn native() -> Suite {
     config.package_metadata.get_or_insert_default().authors = vec!["Sample Authors".to_string()];
     api.types
         .retain(|typ| !["Lock", "Registry"].contains(&typ.name.as_str()));
-    api.functions.retain(|function| function.name != "registry");
+    let hidden = ["registry", "register_backend", "unregister_backend"];
+    api.functions
+        .retain(|function| !hidden.contains(&function.name.as_str()));
     let built = ffi_cancel::build_library(root.path(), &api, &config);
     let linked = format!(
         "{}sample_ffi{}",
@@ -465,6 +490,409 @@ fn generated_kotlin_suite_reaches_the_authored_stub() {
             .current_dir(project);
         command
     });
+}
+
+/// The Maven dependencies of the JNI-mode Kotlin binding and its generated suite.
+const JNI_POM: &str = r#"<project xmlns="http://maven.apache.org/POM/4.0.0">
+  <modelVersion>4.0.0</modelVersion>
+  <groupId>sample</groupId>
+  <artifactId>classpath</artifactId>
+  <version>1</version>
+  <dependencies>
+    <dependency><groupId>com.fasterxml.jackson.core</groupId><artifactId>jackson-databind</artifactId><version>JACKSON</version></dependency>
+    <dependency><groupId>com.fasterxml.jackson.datatype</groupId><artifactId>jackson-datatype-jdk8</artifactId><version>JACKSON</version></dependency>
+    <dependency><groupId>com.fasterxml.jackson.module</groupId><artifactId>jackson-module-kotlin</artifactId><version>JACKSON</version></dependency>
+    <dependency><groupId>org.jetbrains.kotlinx</groupId><artifactId>kotlinx-coroutines-core-jvm</artifactId><version>COROUTINES</version></dependency>
+  </dependencies>
+</project>
+"#;
+
+#[test]
+#[ignore = "requires Cargo JNI dependencies, a JDK 25, Maven and kotlinc"]
+fn generated_kotlin_jni_suite_reaches_the_authored_stub() {
+    let mut suite = native_with(REGISTRY_FUNCTIONS);
+    let kotlin = suite.config.kotlin.as_mut().expect("kotlin config");
+    kotlin.target = KotlinTarget::Jvm;
+    kotlin.ffi_style = KotlinFfiStyle::Jni;
+    suite.config.languages.push(Language::Jni);
+    let root = suite.root.path();
+    scaffold(&suite, Language::Jni);
+    for file in JniBackend
+        .generate_bindings(&suite.api, &suite.config)
+        .expect("JNI shims")
+    {
+        write(&root.join(&file.path), &file.content);
+    }
+    let crate_dir = root.join("crates/sample-core-jni");
+    let manifest = crate_dir.join("Cargo.toml");
+    let content = std::fs::read_to_string(&manifest).expect("JNI manifest");
+    write(&manifest, &format!("{content}\n[workspace]\n"));
+    ffi_cancel::run(
+        Command::new("cargo")
+            .arg("build")
+            .current_dir(&crate_dir)
+            .env("CARGO_TARGET_DIR", crate_dir.join("target"))
+            .env("CARGO_INCREMENTAL", "0")
+            .env("RUSTC_WRAPPER", ""),
+    );
+    let libraries = crate_dir.join("target/debug");
+
+    let binding: Vec<PathBuf> = KotlinBackend
+        .generate_bindings(&suite.api, &suite.config)
+        .expect("bindings")
+        .into_iter()
+        .map(|file| {
+            let path = root.join(&file.path);
+            write(&path, &file.content);
+            path
+        })
+        .filter(|path| path.extension().is_some_and(|extension| extension == "kt"))
+        .collect();
+
+    let maven = root.join("maven");
+    write(
+        &maven.join("pom.xml"),
+        &JNI_POM
+            .replace("JACKSON", alef::core::template_versions::maven::JACKSON)
+            .replace(
+                "COROUTINES",
+                alef::core::template_versions::maven::KOTLINX_COROUTINES_CORE,
+            ),
+    );
+    let dependencies = root.join("classpath.txt");
+    ffi_cancel::run(
+        alef::core::tool_command("mvn")
+            .args(["--batch-mode", "--quiet", "dependency:build-classpath"])
+            .arg(format!("-Dmdep.outputFile={}", dependencies.display()))
+            .current_dir(&maven),
+    );
+    let classpath = std::fs::read_to_string(&dependencies).expect("classpath");
+    let stand_ins: Vec<PathBuf> = KOTLIN_STAND_INS
+        .iter()
+        .filter(|(name, _)| *name != "Coroutines.kt")
+        .map(|(name, content)| {
+            let path = root.join("stand-ins").join(name);
+            write(&path, content);
+            path
+        })
+        .collect();
+
+    suite.check("kotlin", |project| {
+        let tests = files_under(&project.join("src/test/kotlin"), "kt");
+        assert!(!tests.is_empty(), "no Kotlin sources under {project:?}");
+        let sources = [&binding[..], &stand_ins[..]].concat();
+        let jar = kotlin_probe(project, &sources, &tests, &classpath, &[]);
+        let property = format!("-Djava.library.path={}", libraries.display());
+        jvm(project, &property, &[jar, classpath.clone()])
+    });
+}
+
+fn files_under(directory: &Path, extension: &str) -> Vec<PathBuf> {
+    let mut pending = vec![directory.to_path_buf()];
+    let mut found = Vec::new();
+    while let Some(directory) = pending.pop() {
+        for entry in std::fs::read_dir(directory).into_iter().flatten().flatten() {
+            if entry.path().is_dir() {
+                pending.push(entry.path());
+            } else if entry.path().extension().is_some_and(|found| found == extension) {
+                found.push(entry.path());
+            }
+        }
+    }
+    found.sort();
+    found
+}
+
+/// A jar that runs the `invokes_backend` test of the generated class in `tests`.
+fn kotlin_probe(project: &Path, sources: &[PathBuf], tests: &[PathBuf], classpath: &str, options: &[String]) -> String {
+    let package = std::fs::read_to_string(&tests[0])
+        .expect("test source")
+        .lines()
+        .find_map(|line| line.strip_prefix("package "))
+        .expect("package clause")
+        .to_string();
+    write(
+        &project.join("Probe.kt"),
+        &format!("fun main() {{\n    {package}.ContractTest().testInvokesBackend()\n}}\n"),
+    );
+    let jar = project.join("probe.jar");
+    ffi_cancel::run(
+        alef::core::tool_command("kotlinc")
+            .args(sources)
+            .args(tests)
+            .arg(project.join("Probe.kt"))
+            .args(options)
+            .args([
+                "-jvm-target",
+                "21",
+                "-include-runtime",
+                "-Xallow-kotlin-package",
+                "-cp",
+                classpath,
+                "-d",
+            ])
+            .arg(&jar),
+    );
+    jar.display().to_string()
+}
+
+fn jvm(project: &Path, library_property: &str, classpath: &[String]) -> Command {
+    let separator = if cfg!(windows) { ";" } else { ":" };
+    let mut command = alef::core::tool_command("java");
+    command
+        .arg(library_property)
+        .args(["--enable-native-access=ALL-UNNAMED", "-cp"])
+        .arg(classpath.join(separator))
+        .arg("ProbeKt")
+        .current_dir(project);
+    command
+}
+
+/// Rust-defaulted methods of every shape the vtable passes differently. Only `suffix` is called.
+const DEFAULTED_METHODS: &str = r#"    fn suffix(&self) -> String {
+        String::new()
+    }
+    fn describe(&self, note: Option<String>, data: Vec<u8>, count: u32, small: u8, big: u64) -> Result<Vec<String>, OcrError> {
+        let _ = (note, data, count, small, big);
+        Ok(Vec::new())
+    }
+    fn scale(&self, ratio: f64, factor: f32, flag: bool, offset: i16, total: usize) -> f64 {
+        let _ = (factor, flag, offset, total);
+        ratio
+    }
+    fn label(&self) -> Option<String> {
+        None
+    }
+    fn payload(&self) -> Vec<u8> {
+        Vec::new()
+    }
+    fn priority(&self) -> i32 {
+        0
+    }
+    fn weight(&self) -> u32 {
+        0
+    }
+    fn ready(&self) -> bool {
+        true
+    }
+    fn limit(&self, max: Option<u32>) -> Option<u32> {
+        max
+    }
+    fn warm_up(&self) {}
+    fn annotate(&self, document: &mut Document) {
+        let _ = document;
+    }"#;
+
+/// [`CORE`] with [`DEFAULTED_METHODS`]. The receipt must not change, although the core calls
+/// `suffix`: a binding that fills the slot for a host which does not implement it fails the call.
+fn core_with_defaulted_method() -> String {
+    let core = CORE
+        .replace(
+            "fn supports_language(&self, language: String) -> bool;",
+            &format!("fn supports_language(&self, language: String) -> bool;\n{DEFAULTED_METHODS}"),
+        )
+        .replace(
+            "Ok(backend.process_image(path)?.content),",
+            "Ok(backend.process_image(path)?.content + &backend.suffix()),",
+        );
+    assert_eq!(core.matches("suffix").count(), 2, "the core fixture changed shape");
+    core
+}
+
+/// `kotlin.test`, reduced to what the generated common test calls.
+const COMMON_TEST_STAND_INS: &str = r#"package kotlin.test
+
+annotation class Test
+
+annotation class Ignore
+
+fun assertEquals(expected: Any?, actual: Any?) {
+    if (expected != actual) throw AssertionError("expected $expected, got $actual")
+}
+"#;
+
+#[test]
+#[ignore = "requires Cargo FFI dependencies, a JDK 25, Maven and kotlinc"]
+fn generated_kotlin_multiplatform_suite_reaches_the_authored_stub_on_the_jvm() {
+    let mut suite = native_core(&core_with_defaulted_method());
+    suite.config.kotlin.as_mut().expect("kotlin config").target = KotlinTarget::Multiplatform;
+    let root = suite.root.path();
+    java_binding(&suite);
+    let binding = kotlin_binding(&suite);
+    let jvm_sources: Vec<PathBuf> = binding
+        .iter()
+        .filter(|path| path.extension().is_some_and(|extension| extension == "kt"))
+        .filter(|path| !path.to_string_lossy().contains("/nativeMain/"))
+        .cloned()
+        .collect();
+    let dependencies = root.join("classpath.txt");
+    ffi_cancel::run(
+        alef::core::tool_command("mvn")
+            .args(["--batch-mode", "--quiet", "dependency:build-classpath"])
+            .arg(format!("-Dmdep.outputFile={}", dependencies.display()))
+            .current_dir(root.join("packages/java")),
+    );
+    let separator = if cfg!(windows) { ";" } else { ":" };
+    let classpath = [
+        std::fs::read_to_string(&dependencies).expect("classpath"),
+        root.join("packages/java/target/classes").display().to_string(),
+    ]
+    .join(separator);
+    let stand_in = root.join("stand-ins/KotlinTest.kt");
+    write(&stand_in, COMMON_TEST_STAND_INS);
+    // The binding's `suspend` functions use coroutines, which these tests do not call.
+    let (name, content) = KOTLIN_STAND_INS
+        .iter()
+        .find(|(name, _)| *name == "Coroutines.kt")
+        .expect("coroutines stand-in");
+    let coroutines = root.join("stand-ins").join(name);
+    write(&coroutines, content);
+    let library = suite.library.display().to_string();
+    suite.check("kotlin", |project| {
+        let tests = files_under(&project.join("src/commonTest/kotlin"), "kt");
+        assert!(!tests.is_empty(), "no common tests under {project:?}");
+        let common: Vec<String> = jvm_sources
+            .iter()
+            .filter(|path| path.to_string_lossy().contains("/commonMain/"))
+            .chain(&tests)
+            .chain([&stand_in])
+            .map(|path| path.display().to_string())
+            .collect();
+        let options = [
+            "-Xmulti-platform".to_string(),
+            "-Xexpect-actual-classes".to_string(),
+            format!("-Xcommon-sources={}", common.join(",")),
+        ];
+        let mut sources = jvm_sources.clone();
+        sources.extend([stand_in.clone(), coroutines.clone()]);
+        let jar = kotlin_probe(project, &sources, &tests, &classpath, &options);
+        let property = format!("-Dsample_ffi.library.path={library}");
+        jvm(project, &property, &[jar, classpath.clone()])
+    });
+}
+
+/// The generated Kotlin bindings, written to the suite, without their build files.
+fn kotlin_binding(suite: &Suite) -> Vec<PathBuf> {
+    let mut sources = Vec::new();
+    for file in KotlinBackend
+        .generate_bindings(&suite.api, &suite.config)
+        .expect("bindings")
+    {
+        let path = suite.root.path().join(&file.path);
+        write(&path, &file.content);
+        if path
+            .extension()
+            .is_some_and(|extension| extension == "kt" || extension == "def")
+        {
+            sources.push(path);
+        }
+    }
+    sources
+}
+
+/// A tool of the Kotlin/Native distribution: from `KOTLIN_NATIVE_HOME` when set, else from `PATH`.
+fn native_tool(name: &str) -> Command {
+    let mut command = match std::env::var_os("KOTLIN_NATIVE_HOME") {
+        Some(home) => Command::new(PathBuf::from(home).join("bin").join(name)),
+        None => Command::new(name),
+    };
+    if let Some(target) = std::env::var_os("KOTLIN_NATIVE_TARGET") {
+        command.arg("-target").arg(target);
+    }
+    command
+}
+
+/// Compiles the bindings and the generated tests with the trait stub to a klib, for
+/// `KOTLIN_NATIVE_TARGET` or the host. A Linux x86_64 host building for itself also links the
+/// tests and runs them; elsewhere nothing is linked or run.
+#[test]
+#[ignore = "requires Cargo FFI dependencies and a Kotlin/Native distribution"]
+fn generated_kotlin_native_suites_compile() {
+    let runs_here =
+        cfg!(all(target_os = "linux", target_arch = "x86_64")) && std::env::var_os("KOTLIN_NATIVE_TARGET").is_none();
+    for (target, test_set) in [
+        (KotlinTarget::Native, "nativeTest"),
+        (KotlinTarget::Multiplatform, "commonTest"),
+    ] {
+        let mut suite = native_core(&core_with_defaulted_method());
+        suite.config.kotlin.as_mut().expect("kotlin config").target = target;
+        let root = suite.root.path();
+        let binding = kotlin_binding(&suite);
+        // One stub with the defaulted method authored, so its optional interface is compiled.
+        let authored = fixture("extract_file").replace(
+            r#""supports_language":true,"#,
+            r#""supports_language":true,"suffix":"","#,
+        );
+        let project = suite.generate("kotlin", &authored);
+        let tests = files_under(&project.join("src").join(test_set), "kt");
+        assert!(!tests.is_empty(), "{target:?}: no tests under {project:?}");
+        let test = std::fs::read_to_string(&tests[0]).expect("test source");
+        assert!(
+            test.contains("OcrBackendBridge.register(") && test.contains("IOcrBackendSuffix"),
+            "{test}"
+        );
+        assert!(!test.contains("@Ignore"), "{test}");
+
+        let definition = binding
+            .iter()
+            .find(|path| path.extension().is_some_and(|extension| extension == "def"))
+            .expect("cinterop definition");
+        ffi_cancel::run(
+            native_tool("cinterop")
+                .arg("-def")
+                .arg(definition)
+                .arg("-compiler-option")
+                .arg(format!("-I{}", root.join("crates/sample-core-ffi/include").display()))
+                .arg("-o")
+                .arg(root.join("sample"))
+                .current_dir(root),
+        );
+        native_compile(root, &binding, &tests, &["-p", "library"], &root.join("suite"));
+        if !runs_here {
+            continue;
+        }
+        let libraries = suite.library_directory().to_path_buf();
+        suite.check("kotlin", |project| {
+            let tests = files_under(&project.join("src").join(test_set), "kt");
+            let program = project.join("suite");
+            let linker = format!("-L{} --allow-shlib-undefined", libraries.display());
+            let options = ["-generate-test-runner", "-linker-options", &linker];
+            native_compile(root, &binding, &tests, &options, &program);
+            let mut command = Command::new(program.with_extension("kexe"));
+            command.env("LD_LIBRARY_PATH", &libraries);
+            command
+        });
+    }
+}
+
+/// Compile the Kotlin of `binding` and `tests` for the native target, against `sample.klib` in `root`.
+fn native_compile(root: &Path, binding: &[PathBuf], tests: &[PathBuf], options: &[&str], output: &Path) {
+    let (common, native): (Vec<&PathBuf>, Vec<&PathBuf>) = binding
+        .iter()
+        .filter(|path| path.extension().is_some_and(|extension| extension == "kt"))
+        .filter(|path| !path.to_string_lossy().contains("/jvmMain/"))
+        .chain(tests)
+        .partition(|path| {
+            let path = path.to_string_lossy();
+            path.contains("/commonMain/") || path.contains("/commonTest/")
+        });
+    let mut konanc = native_tool("konanc");
+    if !common.is_empty() {
+        let list: Vec<String> = common.iter().map(|path| path.display().to_string()).collect();
+        konanc.args(["-Xmulti-platform", "-Xexpect-actual-classes"]);
+        konanc.arg(format!("-Xcommon-sources={}", list.join(",")));
+    }
+    ffi_cancel::run(
+        konanc
+            .args(&common)
+            .args(&native)
+            .arg("-library")
+            .arg(root.join("sample.klib"))
+            .args(options)
+            .arg("-o")
+            .arg(output)
+            .current_dir(root),
+    );
 }
 
 #[test]

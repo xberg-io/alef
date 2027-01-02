@@ -1,0 +1,87 @@
+{{ marker }}
+
+plugins {
+    kotlin("multiplatform") version "{{ kotlin_version }}"
+}
+
+repositories {
+    mavenCentral()
+}
+
+kotlin {
+{% if jvm %}
+    // The Java facade the JVM target calls uses the foreign function API.
+    jvmToolchain({{ java_target }})
+
+    jvm()
+
+{% endif %}
+{% for target in targets %}
+    {{ target }} {
+        compilations["main"].cinterops {
+            create("{{ crate_name }}") {
+                defFile(project.file("{{ binding }}/{{ crate_name }}.def"))
+                includeDirs(project.file("../../{{ ffi_dir }}/include"))
+            }
+        }
+        binaries.all {
+            linkerOpts("-L${project.file("../../target/release")}"{% if target == "linuxX64" %}, "--allow-shlib-undefined"{% endif %})
+        }
+    }
+
+{% endfor %}
+    sourceSets {
+        val commonMain by getting {
+{% if jvm %}
+            kotlin.srcDir("{{ binding }}/src/commonMain/kotlin")
+{% endif %}
+        }
+        val commonTest by getting {
+            dependencies {
+                implementation(kotlin("test"))
+            }
+        }
+{% if jvm %}
+        val jvmMain by getting {
+            kotlin.srcDir("{{ binding }}/src/jvmMain/kotlin")
+            dependencies {
+{% for dependency in jvm_dependencies %}
+                implementation("{{ dependency }}")
+{% endfor %}
+            }
+        }
+{% endif %}
+        val nativeMain by creating {
+            dependsOn(commonMain)
+            kotlin.srcDir("{{ binding }}/src/nativeMain/kotlin")
+        }
+        val nativeTest by creating {
+            dependsOn(commonTest)
+        }
+{% for target in targets %}
+        val {{ target }}Main by getting {
+            dependsOn(nativeMain)
+        }
+        val {{ target }}Test by getting {
+            dependsOn(nativeTest)
+        }
+{% endfor %}
+    }
+}
+
+tasks.withType<org.jetbrains.kotlin.gradle.targets.native.tasks.KotlinNativeTest>().configureEach {
+    environment("LD_LIBRARY_PATH", project.file("../../target/release").path)
+    environment("DYLD_LIBRARY_PATH", project.file("../../target/release").path)
+}
+{% if jvm %}
+
+// The alef Java backend writes the facade to `packages/java`.
+java.sourceSets.named("jvmMain") {
+    java.srcDir("../../packages/java")
+}
+
+tasks.withType<Test>().configureEach {
+    systemProperty("java.library.path", project.file("../../target/release").path)
+    jvmArgs("--enable-native-access=ALL-UNNAMED")
+}
+{% endif %}

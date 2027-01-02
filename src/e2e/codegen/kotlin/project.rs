@@ -13,6 +13,7 @@ pub(crate) fn render_build_gradle(
     kotlin_pkg_id: &str,
     pkg_version: &str,
     dep_mode: crate::e2e::config::DependencyMode,
+    jni: bool,
     has_http_fixtures: bool,
     test_documents_path: &str,
 ) -> String {
@@ -55,6 +56,12 @@ pub(crate) fn render_build_gradle(
             let jackson_annotations = maven::JACKSON_ANNOTATIONS;
             let jspecify = maven::JSPECIFY;
             let coroutines = maven::KOTLINX_COROUTINES_CORE;
+            // The shared mapper of the JNI bridge is a Kotlin one. ~keep
+            let jackson_kotlin = if jni {
+                format!("\n    testImplementation(\"com.fasterxml.jackson.module:jackson-module-kotlin:{jackson}\")")
+            } else {
+                String::new()
+            };
             format!(
                 r#"    testImplementation(files("../../packages/kotlin/build/libs/{jar}"))
     testImplementation("net.java.dev.jna:jna:{jna}")
@@ -62,7 +69,7 @@ pub(crate) fn render_build_gradle(
     testImplementation("com.fasterxml.jackson.core:jackson-databind:{jackson}")
     testImplementation("com.fasterxml.jackson.datatype:jackson-datatype-jdk8:{jackson}")
     testImplementation("org.jspecify:jspecify:{jspecify}")
-    testImplementation("org.jetbrains.kotlinx:kotlinx-coroutines-core:{coroutines}")"#
+    testImplementation("org.jetbrains.kotlinx:kotlinx-coroutines-core:{coroutines}"){jackson_kotlin}"#
             )
         }
     };
@@ -334,6 +341,7 @@ mod tests {
             "0.15.6-rc.3",
             crate::e2e::config::DependencyMode::Local,
             false,
+            false,
             "../../test_documents",
         );
         let annotations_line = out
@@ -360,6 +368,7 @@ mod tests {
             "dev.sample_router",
             "0.15.6",
             crate::e2e::config::DependencyMode::Local,
+            false,
             false,
             "../../test_documents",
         );

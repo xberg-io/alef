@@ -1,0 +1,6 @@
+/** Registers Kotlin implementations of `{{ trait_name }}`. */
+expect object {{ object }} {
+{% for member in members %}
+    fun {{ member.name }}({{ member.params }})
+{% endfor %}
+}
