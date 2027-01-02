@@ -88,8 +88,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Kotlin Android: a `status_code`, `is_transient`, `error_type` or `retry_after` method of another return type than
   the bridge exception's returns the core error's value instead of zero, and a non-null `Duration` property no longer
   defaults to `null`, which did not compile (#1539).
-- **Breaking** (Kotlin/Native and Multiplatform): every error variant is thrown as its typed class, not only a unit
-  variant with an `error_code`; the others were a `RuntimeException`. The message is the Rust error's own text. A unit
+- **Breaking** (Kotlin/Native, including Multiplatform native targets): every error variant is thrown as its typed
+  class, not only a unit variant with an `error_code`; the others were a `RuntimeException`. The Multiplatform JVM
+  target still throws the Java facade's exceptions. The message is the Rust error's own text. A unit
   variant is a `class`, and a variant's fields are nullable and `null` on a thrown error, except a `String` that is the
   whole message; a field named `message` that is not is `messageValue` (#1539).
 - Kotlin/Native and Multiplatform error classes compile again, and interpolate placeholders such as `{provider}` into
