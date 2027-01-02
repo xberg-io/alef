@@ -4,10 +4,10 @@ use crate::core::ir::{
 };
 use ahash::{AHashMap, AHashSet};
 
-/// Drops the resolved newtypes, first forgetting every `#[serde(default = "path")]` value read as
-/// the zero of one whose own default is not known to be zero: `Timeout::default` returning
-/// `Timeout(30)` would otherwise become `0` once the field is a plain integer. The field goes back
-/// to naming the uncalled function. ~keep
+/// Drops the resolved newtypes, first recording the fields of those whose own default is not known
+/// to be zero: `Default` returning `Timeout(30)` would otherwise read as `0` once the field is a
+/// plain integer. A `#[serde(default = "path")]` field read as zero goes back to naming the uncalled
+/// function. ~keep
 pub(super) fn remove_newtypes(surface: &mut ApiSurface, resolved_paths: &AHashSet<String>) {
     let nonzero: AHashSet<String> = surface
         .types
@@ -23,6 +23,12 @@ pub(super) fn remove_newtypes(surface: &mut ApiSurface, resolved_paths: &AHashSe
             let TypeRef::Named(name) = &field.ty else {
                 continue;
             };
+            if field.optional || !nonzero.contains(name) {
+                continue;
+            }
+            typ.serde_deserialization
+                .nonzero_newtype_fields
+                .insert(field.name.clone());
             let Some(path) = field
                 .default
                 .as_deref()
@@ -31,9 +37,6 @@ pub(super) fn remove_newtypes(surface: &mut ApiSurface, resolved_paths: &AHashSe
             else {
                 continue;
             };
-            if field.optional || !nonzero.contains(name) {
-                continue;
-            }
             if typ.serde_deserialization.path_default_values.get(&field.name) == Some(&DefaultValue::Empty) {
                 typ.serde_deserialization.path_default_values.remove(&field.name);
             }

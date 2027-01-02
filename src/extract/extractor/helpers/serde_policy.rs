@@ -88,6 +88,7 @@ pub(crate) fn extract_serde_deserialization_policy(item: &syn::ItemStruct) -> Se
         wrapped_value_fields: fields_where(item, holds_wrapped_value),
         // Filled once the module's default functions are folded. ~keep
         path_default_values: Default::default(),
+        nonzero_newtype_fields: Default::default(),
     }
 }
 

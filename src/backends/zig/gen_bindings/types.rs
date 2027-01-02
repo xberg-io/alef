@@ -140,6 +140,9 @@ fn zig_serde_default(owner: &TypeDef, field: &crate::core::ir::FieldDef, enums: 
             OmittedDefault::Call(_) => return None,
         }
     };
+    if *value == DefaultValue::Empty && owner.serde_deserialization.nonzero_newtype_fields.contains(&field.name) {
+        return None;
+    }
     super::constructor_defaults::render(&field.ty, value, enums)
 }
 

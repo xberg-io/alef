@@ -20,7 +20,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
-- **Breaking** (Rust API): `SerdeDeserializationPolicy` gains the public field `path_default_values` (#1618).
+- **Breaking** (Rust API): `SerdeDeserializationPolicy` gains the public fields `path_default_values` and
+  `nonzero_newtype_fields` (#1618).
 - A field that a `..base` expression fills in `impl Default` has an unreadable default, not the type's zero, so
   generation reports `unreadable_field_default` for it (#1618).
 - **Breaking** (Elixir): the atom of an enum variant is the one the NIF takes, also for acronym names (`RDFa` is
@@ -53,6 +54,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - A `#[serde(default = "path")]` naming a std constructor, such as `Vec::new`, `String::new` or `Default::default`,
   is read as the field type's empty value, and for an enum as its default variant (#1618).
   For a newtype whose own `Default` is not zero, such a default is left unread.
+- Zig no longer gives `0` to a `#[serde(default)]` field, field or container level, whose newtype has a non-zero
+  `Default`; the field is required (#1618).
 - Zig: a field serde fills when its key is absent has a default also when the struct implements `Default`, for
   `#[serde(default)]`, `#[serde(default = "path")]` and a container-level `#[serde(default)]`. A `default = "path"`
   field takes the value of that function, and stays required when alef cannot read it (#1618).

@@ -319,3 +319,73 @@ test "newtype defaults" {
 "#,
     );
 }
+
+#[test]
+fn should_require_a_serde_default_newtype_field_whose_own_default_is_not_zero() {
+    run_zig(
+        r#"
+#[derive(serde::Serialize, serde::Deserialize)]
+pub struct Timeout(pub u64);
+
+impl Default for Timeout {
+    fn default() -> Self {
+        Self(30)
+    }
+}
+
+#[derive(Default, serde::Serialize, serde::Deserialize)]
+pub struct Retries(pub u32);
+
+#[derive(serde::Serialize, serde::Deserialize)]
+pub struct Plain {
+    #[serde(default)]
+    pub timeout: Timeout,
+}
+
+#[derive(Default, serde::Serialize, serde::Deserialize)]
+pub struct Bare {
+    #[serde(default)]
+    pub timeout: Timeout,
+}
+
+#[derive(Default, serde::Serialize, serde::Deserialize)]
+#[serde(default)]
+pub struct Contained {
+    pub timeout: Timeout,
+}
+
+#[derive(serde::Serialize, serde::Deserialize)]
+#[serde(default)]
+pub struct Written {
+    pub timeout: Timeout,
+}
+
+impl Default for Written {
+    fn default() -> Self {
+        Self { timeout: Timeout::default() }
+    }
+}
+
+#[derive(Default, serde::Serialize, serde::Deserialize)]
+#[serde(default)]
+pub struct Zeroed {
+    pub retries: Retries,
+    #[serde(default)]
+    pub again: Retries,
+}
+"#,
+        r#"
+const std = @import("std");
+const bindings = @import("bindings.zig");
+test "newtype serde defaults" {
+    inline for (.{ bindings.Plain, bindings.Bare, bindings.Contained, bindings.Written }) |T| {
+        try std.testing.expectError(error.MissingField, std.json.parseFromSlice(T, std.testing.allocator, "{}", .{}));
+    }
+    const zeroed = try std.json.parseFromSlice(bindings.Zeroed, std.testing.allocator, "{}", .{});
+    defer zeroed.deinit();
+    try std.testing.expectEqual(@as(u32, 0), zeroed.value.retries);
+    try std.testing.expectEqual(@as(u32, 0), zeroed.value.again);
+}
+"#,
+    );
+}
