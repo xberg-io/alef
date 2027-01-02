@@ -728,6 +728,95 @@ pub struct Zeroed {
     secret: u32,
 }
 
+fn some_number() -> Option<u32> {
+    Some(0)
+}
+
+#[derive(Default, serde::Serialize, serde::Deserialize)]
+pub struct Number {
+    #[serde(default)]
+    pub flag: bool,
+    #[doc(hidden)]
+    #[serde(default = "some_number")]
+    pub hidden: Option<u32>,
+}
+
+#[derive(serde::Serialize, serde::Deserialize)]
+pub struct NumberOwner {
+    #[serde(default)]
+    pub field: Number,
+}
+
+fn some_switch() -> Option<bool> {
+    Some(false)
+}
+
+#[derive(Default, serde::Serialize, serde::Deserialize)]
+pub struct Switch {
+    #[serde(default)]
+    pub flag: bool,
+    #[doc(hidden)]
+    #[serde(default = "some_switch")]
+    pub hidden: Option<bool>,
+}
+
+#[derive(serde::Serialize, serde::Deserialize)]
+pub struct SwitchOwner {
+    #[serde(default)]
+    pub field: Switch,
+}
+
+fn some_text() -> Option<String> {
+    Some(String::new())
+}
+
+#[derive(Default, serde::Serialize, serde::Deserialize)]
+pub struct Text {
+    #[serde(default)]
+    pub flag: bool,
+    #[doc(hidden)]
+    #[serde(default = "some_text")]
+    pub hidden: Option<String>,
+}
+
+#[derive(serde::Serialize, serde::Deserialize)]
+pub struct TextOwner {
+    #[serde(default)]
+    pub field: Text,
+}
+
+fn some_fallback() -> Option<u32> {
+    Some(Default::default())
+}
+
+#[derive(Default, serde::Serialize, serde::Deserialize)]
+pub struct Fallback {
+    #[serde(default)]
+    pub flag: bool,
+    #[doc(hidden)]
+    #[serde(default = "some_fallback")]
+    pub hidden: Option<u32>,
+}
+
+#[derive(serde::Serialize, serde::Deserialize)]
+pub struct FallbackOwner {
+    #[serde(default)]
+    pub field: Fallback,
+}
+
+fn no_number() -> Option<u32> {
+    None
+}
+
+#[derive(Default, serde::Serialize, serde::Deserialize)]
+pub struct Unset {
+    #[serde(default)]
+    pub flag: bool,
+    #[doc(hidden)]
+    #[serde(default = "no_number")]
+    pub hidden: Option<u32>,
+}
+
 #[derive(serde::Serialize, serde::Deserialize)]
 pub struct First {
     #[serde(default)]
@@ -752,19 +841,25 @@ pub struct Kept {
     pub contained: Contained,
     #[serde(default)]
     pub zeroed: Zeroed,
+    #[serde(default)]
+    pub unset: Unset,
 }
 "#,
         r#"
 const std = @import("std");
 const bindings = @import("bindings.zig");
 test "unbound members" {
-    inline for (.{ bindings.First, bindings.Second, bindings.Third }) |T| {
+    inline for (.{
+        bindings.First,       bindings.Second,      bindings.Third,         bindings.NumberOwner,
+        bindings.SwitchOwner, bindings.TextOwner,   bindings.FallbackOwner,
+    }) |T| {
         try std.testing.expectError(error.MissingField, std.json.parseFromSlice(T, std.testing.allocator, "{}", .{}));
     }
     const kept = try std.json.parseFromSlice(bindings.Kept, std.testing.allocator, "{}", .{});
     defer kept.deinit();
     try std.testing.expectEqual(true, kept.value.contained.flag);
     try std.testing.expectEqual(false, kept.value.zeroed.flag);
+    try std.testing.expectEqual(false, kept.value.unset.flag);
 }
 "#,
     );

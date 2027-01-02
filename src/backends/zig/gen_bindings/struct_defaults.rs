@@ -77,19 +77,21 @@ fn serde_fills_as_default(owner: &TypeDef, field: &FieldDef, value: Option<&Defa
         return false;
     };
     let policy = &owner.serde_deserialization;
-    let type_zero = is_type_zero(value) && !policy.nonzero_newtype_fields.contains(&field.name);
-    let type_default = *value == DefaultValue::Empty || type_zero;
-    if is_path_default(field) {
-        return policy
-            .path_default_values
-            .get(&field.name)
-            .is_some_and(|serde| serde == value || (is_type_zero(serde) && type_zero));
-    }
-    // An `Empty` that a hand-written `Default` gives an optional field may be `Some`. ~keep
+    let serde_path = is_path_default(field).then(|| policy.path_default_values.get(&field.name));
+    // `None` is not `Some` of a zero, and an `Empty` that is not a derived `Default` may be either. ~keep
     if field.optional {
-        return *value == DefaultValue::None || (policy.derived_default && *value == DefaultValue::Empty);
+        let default_is_none = *value == DefaultValue::None || (policy.derived_default && *value == DefaultValue::Empty);
+        return match serde_path {
+            None => default_is_none,
+            Some(Some(DefaultValue::None)) => default_is_none,
+            Some(serde) => *value != DefaultValue::Empty && serde == Some(value),
+        };
     }
-    (field.has_bare_serde_default() || field.serde_skip) && type_default
+    let type_zero = is_type_zero(value) && !policy.nonzero_newtype_fields.contains(&field.name);
+    if let Some(serde) = serde_path {
+        return serde.is_some_and(|serde| serde == value || (is_type_zero(serde) && type_zero));
+    }
+    (field.has_bare_serde_default() || field.serde_skip) && (*value == DefaultValue::Empty || type_zero)
 }
 
 fn is_type_zero(value: &DefaultValue) -> bool {
