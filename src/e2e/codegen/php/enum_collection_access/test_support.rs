@@ -116,6 +116,9 @@ fn verify_cases(
             .arg(file)
             .arg(payload.to_string())
             .current_dir(directory)
+            // A `GEM_HOME` that several Rubies share holds native extensions built for only one.
+            .env_remove("GEM_HOME")
+            .env_remove("GEM_PATH")
             .output()
             .expect("execute native probe");
         let evidence = format!(

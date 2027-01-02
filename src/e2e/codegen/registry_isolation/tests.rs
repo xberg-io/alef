@@ -147,10 +147,17 @@ fn wasm_puts_the_clearing_case_in_its_own_test_file() {
     assert!(content(&files, "sample_isolated.test.ts").contains("clearValidators"));
 }
 
+/// `program` without an inherited `GEM_HOME`: one that several Rubies share holds native
+/// extensions built for only one of them. The other runners never read it.
+fn command(program: &str, args: &[&str]) -> std::process::Command {
+    let mut command = std::process::Command::new(program);
+    command.args(args).env_remove("GEM_HOME").env_remove("GEM_PATH");
+    command
+}
+
 /// Run `program` in `directory` and return whether it succeeded, with its output.
 fn run(program: &str, args: &[&str], directory: &std::path::Path, env: &[(&str, &str)]) -> (bool, String) {
-    let output = std::process::Command::new(program)
-        .args(args)
+    let output = command(program, args)
         .envs(env.iter().copied())
         .current_dir(directory)
         .output()
@@ -160,8 +167,7 @@ fn run(program: &str, args: &[&str], directory: &std::path::Path, env: &[(&str, 
 }
 
 fn available(program: &str, args: &[&str]) -> bool {
-    std::process::Command::new(program)
-        .args(args)
+    command(program, args)
         .output()
         .is_ok_and(|output| output.status.success())
 }

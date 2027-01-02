@@ -82,6 +82,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Tests that compile probes with `rustc` pick `serde` and `serde_json` libraries that link together, and no longer run
   in a directory another test may delete.
+- The Ruby suite and enum-collection tests ignore an inherited `GEM_HOME`.
 - The snippet gap check no longer reports a documented `docs.coverage_exceptions` cell as a missing language variant,
   which failed `alef all` with `snippet gap validation failed` (#1653).
 - Swift decoders fill an omitted key with what serde gives it: the `#[serde(default = "path")]` value where alef can
