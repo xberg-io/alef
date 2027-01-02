@@ -395,7 +395,7 @@ pub(super) fn gen_extendr_wrappers_r(
             continue;
         }
         let params: Vec<String> = func.params.iter().map(|p| sanitize_r_param_name(&p.name)).collect();
-        let params_sig = r_wrapper_params_signature(&func.params, api, &excluded);
+        let params_sig = r_wrapper_params_signature(&func.params, api, &excluded, bridges);
         let mut call_args = vec![format!("\"wrap__{}\"", func.name)];
         for p in &params {
             call_args.push(p.clone());
@@ -693,11 +693,21 @@ pub(super) fn r_wrapper_params_signature(
     params: &[ParamDef],
     api: &ApiSurface,
     excluded_types: &ahash::AHashSet<String>,
+    bridges: &[TraitBridgeConfig],
 ) -> String {
+    // `<Type>$default` is bound only for a `default` method of the API, not for `#[derive(Default)]`. ~keep
     let default_types: ahash::AHashSet<&str> = api
         .types
         .iter()
         .filter(|t| t.has_default && !t.fields.is_empty() && !excluded_types.contains(&t.name))
+        .filter(|t| {
+            t.methods.iter().any(|m| {
+                m.name == "default"
+                    && m.is_static
+                    && m.params.is_empty()
+                    && !method_is_excluded_from_impl(m, api, bridges)
+            })
+        })
         .map(|t| t.name.as_str())
         .collect();
     params

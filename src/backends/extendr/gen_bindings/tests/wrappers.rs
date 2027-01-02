@@ -1,4 +1,5 @@
 use super::*;
+use crate::core::ir::MethodDef;
 
 #[test]
 fn generates_extendr_module_registration() {
@@ -247,7 +248,12 @@ fn extendr_wrappers_default_required_config_objects_in_r() {
                 ty: TypeRef::Primitive(crate::core::ir::PrimitiveType::Bool),
                 ..Default::default()
             }],
-            methods: vec![],
+            methods: vec![MethodDef {
+                name: "default".to_string(),
+                return_type: TypeRef::Named("ExtractionConfig".to_string()),
+                is_static: true,
+                ..Default::default()
+            }],
             is_opaque: false,
             is_clone: true,
             is_copy: false,
