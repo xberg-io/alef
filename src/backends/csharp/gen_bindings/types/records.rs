@@ -173,7 +173,11 @@ pub(in crate::backends::csharp::gen_bindings) fn gen_record_type_with_plan(
         } else {
             // Prefer the explicit `#[serde(rename = "...")]` value over the field name —
             // e.g. core `tool_type` with `#[serde(rename = "type")]` round-trips as
-            let json_name = field.serde_rename.clone().unwrap_or_else(|| field.name.clone());
+            let json_name = crate::codegen::naming::wire_field_name(
+                &field.name,
+                field.serde_rename.as_deref(),
+                typ.serde_rename_all.as_deref(),
+            );
             out.push_str(&render(
                 "json_property_name_attr.jinja",
                 crate::alef_context! { json_name },

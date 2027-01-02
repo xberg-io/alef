@@ -1,6 +1,8 @@
 use crate::backends::java::type_map::{java_boxed_type, java_type};
 use crate::codegen::java_literal::escape_java_string_literal;
-use crate::codegen::naming::{field_is_flattened_json_bag, field_uses_duration_map_wire, to_class_name};
+use crate::codegen::naming::{
+    field_is_flattened_json_bag, field_uses_duration_map_wire, to_class_name, wire_field_name,
+};
 use crate::codegen::shared::binding_fields;
 use crate::core::config::{JavaBuilderMode, TraitBridgeConfig};
 use crate::core::ir::{DefaultValue, PrimitiveType, TypeDef, TypeRef};
@@ -276,8 +278,12 @@ pub(super) fn gen_builder_nested_class(
         let wire_name: Option<String> = if is_flattened_json {
             None
         } else {
-            let wire = field.serde_rename.clone().unwrap_or_else(|| field.name.clone());
-            if field.serde_rename.is_some() || field_name != wire {
+            let wire = wire_field_name(
+                &field.name,
+                field.serde_rename.as_deref(),
+                typ.serde_rename_all.as_deref(),
+            );
+            if field.serde_rename.is_some() || typ.serde_rename_all.is_some() || field_name != wire {
                 Some(wire)
             } else {
                 None
@@ -388,8 +394,12 @@ pub(super) fn gen_builder_nested_class(
         let setter_wire_name: Option<String> = if is_flattened_json {
             None
         } else {
-            let wire = field.serde_rename.clone().unwrap_or_else(|| field.name.clone());
-            if field.serde_rename.is_some() || field_name != wire {
+            let wire = wire_field_name(
+                &field.name,
+                field.serde_rename.as_deref(),
+                typ.serde_rename_all.as_deref(),
+            );
+            if field.serde_rename.is_some() || typ.serde_rename_all.is_some() || field_name != wire {
                 Some(wire)
             } else {
                 None
@@ -401,7 +411,11 @@ pub(super) fn gen_builder_nested_class(
             let wire = if let Some(w) = &setter_wire_name {
                 w.clone()
             } else {
-                field.serde_rename.clone().unwrap_or_else(|| field.name.clone())
+                wire_field_name(
+                    &field.name,
+                    field.serde_rename.as_deref(),
+                    typ.serde_rename_all.as_deref(),
+                )
             };
             body.push_str("        @JsonProperty(\"");
             body.push_str(&escape_java_string_literal(&wire));

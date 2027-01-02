@@ -1,6 +1,8 @@
 use crate::backends::java::type_map::{java_boxed_type, java_type};
 use crate::codegen::java_literal::escape_java_string_literal;
-use crate::codegen::naming::{field_is_flattened_json_bag, field_uses_base64_wire, field_uses_duration_map_wire};
+use crate::codegen::naming::{
+    field_is_flattened_json_bag, field_uses_base64_wire, field_uses_duration_map_wire, wire_field_name,
+};
 use crate::codegen::shared::binding_fields;
 use crate::core::config::{JavaBuilderMode, TraitBridgeConfig};
 use crate::core::hash::{self, CommentStyle};
@@ -113,10 +115,13 @@ pub(crate) fn gen_record_type(
         let needs_duration_serde = field_uses_duration_map_wire(f);
 
         // 1. The field has an explicit `#[serde(rename = "...")]` attribute.
-        let json_property_name = f.serde_rename.clone().unwrap_or_else(|| f.name.clone());
+        let json_property_name = wire_field_name(&f.name, f.serde_rename.as_deref(), typ.serde_rename_all.as_deref());
         let needs_builder = should_emit_builder(typ, builder_mode);
-        let has_json_property =
-            f.serde_rename.is_some() || jname != json_property_name || (needs_builder && !is_visitor_field);
+        // The mapper's snake_case naming strategy would override a `rename_all` wire name. ~keep
+        let has_json_property = f.serde_rename.is_some()
+            || typ.serde_rename_all.is_some()
+            || jname != json_property_name
+            || (needs_builder && !is_visitor_field);
         // Emit @Nullable for optional fields and for non-optional fields with #[serde(default)] —
         // except a `Vec`/`Map` field that qualifies for `serde_default_collection_default`: the
         // compact constructor restores `null` to that same literal, so the component can never

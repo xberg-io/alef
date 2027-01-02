@@ -135,7 +135,8 @@ pub(crate) fn emit_type_with_imports(
         field_strings.push(format!("val {name}: {effective_ty_str}{default_suffix}"));
     }
 
-    let has_field_annotations = visible_fields.iter().any(|(_, f)| f.serde_rename.is_some())
+    let has_field_annotations = ty.serde_rename_all.is_some()
+        || visible_fields.iter().any(|(_, f)| f.serde_rename.is_some())
         || field_sealed_annotations.iter().any(Option::is_some)
         || field_names
             .iter()
@@ -219,8 +220,11 @@ pub(crate) fn emit_type_with_imports(
                 .serde_rename
                 .clone()
                 .or_else(|| {
-                    (kotlin_property_name_defeats_bean_introspection(name) || shares_ignored_property(name))
-                        .then(|| wire_field_name(&field.name, None, ty.serde_rename_all.as_deref()))
+                    // The mapper's snake_case naming strategy would override a `rename_all` wire name. ~keep
+                    (ty.serde_rename_all.is_some()
+                        || kotlin_property_name_defeats_bean_introspection(name)
+                        || shares_ignored_property(name))
+                    .then(|| wire_field_name(&field.name, None, ty.serde_rename_all.as_deref()))
                 })
                 .filter(|_| !is_flattened_map);
             if let Some(wire_name) = &wire_name {
@@ -541,6 +545,39 @@ mod tests {
         assert!(
             !out.contains("\n    @com.fasterxml.jackson.annotation.JsonProperty("),
             "the annotation must not be emitted with no explicit use-site target: {out}"
+        );
+    }
+
+    /// The mapper's `SNAKE_CASE` naming strategy writes `max_depth` unless the field names the
+    /// container's `rename_all` wire name.
+    #[test]
+    fn container_rename_all_names_the_wire_field() {
+        let ty = TypeDef {
+            name: "Camel".to_string(),
+            fields: vec![make_field(
+                "max_depth",
+                TypeRef::Primitive(crate::core::ir::PrimitiveType::U32),
+                None,
+            )],
+            serde_rename_all: Some("camelCase".to_string()),
+            has_serde: true,
+            ..Default::default()
+        };
+
+        let mut out = String::new();
+        emit_type_with_imports(
+            &ty,
+            &mut out,
+            &mut std::collections::BTreeSet::new(),
+            &std::collections::HashMap::new(),
+            &std::collections::HashSet::new(),
+            &std::collections::HashSet::new(),
+            None,
+        );
+
+        assert!(
+            out.contains("@param:com.fasterxml.jackson.annotation.JsonProperty(\"maxDepth\")"),
+            "{out}"
         );
     }
 

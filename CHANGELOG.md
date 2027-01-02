@@ -80,6 +80,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Java, C# and Kotlin name struct fields on the wire by the struct's `serde(rename_all)` (#1670).
 - Zig wrappers compile for a parameter named `value`, `slice` or `owned`: the locals of a converted return are
   `_value`, `_slice` and `_owned` (#1672).
 - Java `NativeLib` compiles for a large API: above 256 downcall handles, each one is linked by a method of its own, so
