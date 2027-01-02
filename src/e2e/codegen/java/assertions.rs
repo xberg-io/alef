@@ -346,17 +346,22 @@ pub(super) fn render_assertion(
                 streaming_item_type,
             )
         {
+            let count = if crate::e2e::codegen::streaming_assertions::is_event_count_field(f) {
+                expr.clone()
+            } else {
+                format!("{expr}.size()")
+            };
             let line = match assertion.assertion_type.as_str() {
                 "count_min" => {
                     if let Some(n) = assertion.value.as_ref().and_then(|v| v.as_u64()) {
-                        format!("        assertTrue({expr}.size() >= {n}, \"expected >= {n} chunks\");\n")
+                        format!("        assertTrue({count} >= {n}, \"expected >= {n} chunks\");\n")
                     } else {
                         streaming_assertion_value_skip_line("        ", "//", f, &assertion.assertion_type) + "\n"
                     }
                 }
                 "count_equals" => {
                     if let Some(n) = assertion.value.as_ref().and_then(|v| v.as_u64()) {
-                        format!("        assertEquals({n}, {expr}.size());\n")
+                        format!("        assertEquals({n}, {count});\n")
                     } else {
                         streaming_assertion_value_skip_line("        ", "//", f, &assertion.assertion_type) + "\n"
                     }
@@ -966,6 +971,45 @@ mod tests {
         let out = render_bare(&is_true_assertion("active"));
         assert_eq!(out, "        assertTrue(result.active(), \"expected true\");\n");
     }
+    /// The event count is already a number, so a count assertion must not count it again.
+    #[test]
+    fn a_stream_event_count_is_not_counted_twice() {
+        for (assertion_type, expected) in [
+            (
+                "count_min",
+                "        assertTrue(chunks.size() >= 2, \"expected >= 2 chunks\");\n",
+            ),
+            ("count_equals", "        assertEquals(2, chunks.size());\n"),
+        ] {
+            let assertion = Assertion {
+                assertion_type: assertion_type.to_string(),
+                field: Some("stream.event_count_min".to_string()),
+                value: Some(serde_json::json!(2)),
+                ..Default::default()
+            };
+            let resolver = make_resolver(HashSet::new(), HashSet::new());
+            let mut out = String::new();
+            render_assertion(
+                &mut out,
+                &assertion,
+                "result",
+                "Result",
+                &resolver,
+                false,
+                false,
+                false,
+                true,
+                None,
+                &HashSet::new(),
+                &HashMap::new(),
+                false,
+                &HashSet::new(),
+                true,
+            );
+            assert_eq!(out, expected);
+        }
+    }
+
     #[cfg(test)]
     #[path = "wildcard_tests.rs"]
     mod wildcard_tests;

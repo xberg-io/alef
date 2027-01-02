@@ -1563,6 +1563,46 @@ pub(crate) mod tests {
         );
     }
 
+    /// The event count is already a number, so a count assertion must not count it again.
+    #[test]
+    fn a_stream_event_count_is_not_counted_twice() {
+        for (assertion_type, expected) in [
+            (
+                "count_min",
+                "    assert!(chunks.len() >= 2 as usize, \"expected >= 2 chunks\");\n",
+            ),
+            (
+                "count_equals",
+                "    assert_eq!(chunks.len(), 2 as usize, \"expected exactly 2 chunks\");\n",
+            ),
+        ] {
+            let resolver = empty_resolver();
+            let assertion = make_assertion(
+                assertion_type,
+                Some("stream.event_count_min"),
+                Some(serde_json::json!(2)),
+            );
+            let mut out = String::new();
+            render_assertion(
+                &mut out,
+                &assertion,
+                "result",
+                "my_mod",
+                "dep",
+                false,
+                &[],
+                &resolver,
+                false,
+                false,
+                false,
+                false,
+                true,
+                None,
+            );
+            assert_eq!(out, expected);
+        }
+    }
+
     #[test]
     fn streaming_not_empty_still_renders_real_assertion() {
         let resolver = empty_resolver();

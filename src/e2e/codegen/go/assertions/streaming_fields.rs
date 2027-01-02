@@ -58,6 +58,11 @@ pub(super) fn render_streaming_field_assertion(
         }
         let numeric_expr = expr.clone();
         let is_stream_scoped = crate::e2e::codegen::streaming_assertions::is_stream_scoped_field(f);
+        let count = if crate::e2e::codegen::streaming_assertions::is_event_count_field(f) {
+            expr.clone()
+        } else {
+            format!("len({expr})")
+        };
         match assertion.assertion_type.as_str() {
             "count_min" => {
                 if let Some(val) = &assertion.value
@@ -65,7 +70,7 @@ pub(super) fn render_streaming_field_assertion(
                 {
                     let _ = writeln!(
                         out,
-                        "\tassert.GreaterOrEqual(t, len({expr}), {n}, \"expected >= {n} chunks\")"
+                        "\tassert.GreaterOrEqual(t, {count}, {n}, \"expected >= {n} chunks\")"
                     );
                 } else {
                     let _ = writeln!(out, "{}", value_skip());
@@ -75,10 +80,7 @@ pub(super) fn render_streaming_field_assertion(
                 if let Some(val) = &assertion.value
                     && let Some(n) = val.as_u64()
                 {
-                    let _ = writeln!(
-                        out,
-                        "\tassert.Equal(t, {n}, len({expr}), \"expected exactly {n} chunks\")"
-                    );
+                    let _ = writeln!(out, "\tassert.Equal(t, {n}, {count}, \"expected exactly {n} chunks\")");
                 } else {
                     let _ = writeln!(out, "{}", value_skip());
                 }

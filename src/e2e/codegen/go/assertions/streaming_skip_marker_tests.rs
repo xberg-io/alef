@@ -122,3 +122,25 @@ fn an_unrenderable_streaming_assertion_type_emits_a_counted_marker() {
         "got: {out}"
     );
 }
+
+/// The event count is already a number, so a count assertion must not count it again.
+#[test]
+fn a_stream_event_count_is_not_counted_twice() {
+    for (assertion_type, expected) in [
+        (
+            "count_min",
+            "\tassert.GreaterOrEqual(t, len(chunks), 2, \"expected >= 2 chunks\")\n",
+        ),
+        (
+            "count_equals",
+            "\tassert.Equal(t, 2, len(chunks), \"expected exactly 2 chunks\")\n",
+        ),
+    ] {
+        let out = render_streaming(&streaming_assertion(
+            assertion_type,
+            "stream.event_count_min",
+            Some(serde_json::json!(2)),
+        ));
+        assert_eq!(out, expected);
+    }
+}

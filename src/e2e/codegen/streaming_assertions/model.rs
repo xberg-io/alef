@@ -106,6 +106,12 @@ pub fn is_streaming_call_field(field: &str) -> bool {
     is_streaming_virtual_field(field) || is_stream_scoped_field(field)
 }
 
+/// Whether the accessor for `field` is already a count, unlike the other stream fields, which are
+/// lists: a count assertion compares it as it is.
+pub fn is_event_count_field(field: &str) -> bool {
+    field == "stream.event_count_min"
+}
+
 /// Returns `true` when `field` is a streaming-virtual field name, including
 /// deep-nested paths that start with a known streaming-virtual root.
 ///

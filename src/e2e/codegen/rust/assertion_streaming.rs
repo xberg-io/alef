@@ -54,20 +54,19 @@ pub(super) fn try_render_streaming_virtual_field_assertion(
         // `String`-typed chain is an unannotatable `AsRef<T>` call (E0282), not a no-op. ~keep
         let option_wrapper_survives = field_resolver.is_optional(f)
             && StreamingFieldResolver::accessor_is_collected_var_passthrough(f, "rust", "chunks");
+        let count = if crate::e2e::codegen::streaming_assertions::is_event_count_field(f) {
+            expr.clone()
+        } else if option_wrapper_survives {
+            format!("{expr}.as_ref().map_or(0, |v| v.len())")
+        } else {
+            format!("{expr}.len()")
+        };
         match assertion.assertion_type.as_str() {
             "count_min" => {
                 if let Some(val) = &assertion.value
                     && let Some(n) = val.as_u64()
                 {
-                    let expr_for_len = if option_wrapper_survives {
-                        format!("{expr}.as_ref().map_or(0, |v| v.len())")
-                    } else {
-                        format!("{expr}.len()")
-                    };
-                    let _ = writeln!(
-                        out,
-                        "    assert!({expr_for_len} >= {n} as usize, \"expected >= {n} chunks\");"
-                    );
+                    let _ = writeln!(out, "    assert!({count} >= {n} as usize, \"expected >= {n} chunks\");");
                 } else {
                     panic!(
                         "Rust e2e generator: streaming field '{f}' assertion 'count_min' requires a numeric value in the fixture, got {:?}",
@@ -79,14 +78,9 @@ pub(super) fn try_render_streaming_virtual_field_assertion(
                 if let Some(val) = &assertion.value
                     && let Some(n) = val.as_u64()
                 {
-                    let expr_for_len = if option_wrapper_survives {
-                        format!("{expr}.as_ref().map_or(0, |v| v.len())")
-                    } else {
-                        format!("{expr}.len()")
-                    };
                     let _ = writeln!(
                         out,
-                        "    assert_eq!({expr_for_len}, {n} as usize, \"expected exactly {n} chunks\");"
+                        "    assert_eq!({count}, {n} as usize, \"expected exactly {n} chunks\");"
                     );
                 } else {
                     panic!(
