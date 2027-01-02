@@ -43,6 +43,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- The Swift package compiles again when error cases carry introspection values: those values have defaults, so the
+  `validation` error Swift raises for an unknown enum raw value needs only its message and source (#1612).
 - PHP: a `Duration` map with `u64` or `usize` keys, or an `AHashMap` of `Cow<str>` keys, no longer breaks the binding
   build. Keys outside the Rust range are rejected (#1600).
 - PHP: maps with integer keys, and maps with `u64` or `usize` values, no longer break the binding build. PHP
