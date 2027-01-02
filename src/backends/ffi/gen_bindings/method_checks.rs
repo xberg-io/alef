@@ -18,7 +18,7 @@ pub(super) fn ensure_accessor_stands_in(
         return Ok(());
     }
     // Nothing calls a static method with a handle, so leaving it out is safe (#1652). ~keep
-    if method.shadowed_by_field_accessor(&typ.fields) {
+    if method.is_static {
         tracing::warn!(type_name = %typ.name, method = %method.name, "static method left out of the C ABI: \
              its symbol is the field accessor");
         return Ok(());

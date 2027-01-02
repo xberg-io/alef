@@ -14,6 +14,7 @@
 //! renderers (which must name symbols a reader can actually link against) derive their
 //! names from these functions, so a rename cannot land on one side only.
 
+pub(crate) mod field_accessor;
 mod service;
 mod trait_bridge;
 

@@ -18,6 +18,7 @@ pub(crate) use codec::Records;
 pub(crate) use marshal::{ReturnKind, classify_return, enum_variants, peel};
 
 use crate::codegen::c_consumer;
+use crate::codegen::c_consumer::field_accessor::FieldAccessors;
 use crate::core::backend::GeneratedFile;
 use crate::core::config::ResolvedCrateConfig;
 use crate::core::ir::{ApiSurface, EnumDef, FunctionDef, ParamDef, TypeDef, TypeRef};
@@ -99,7 +100,8 @@ fn emit_kotlin_source(api: &ApiSurface, config: &ResolvedCrateConfig) -> anyhow:
         enums: &enums,
         records: &records,
     };
-    let methods = methods::emit(api, &excluded, &config.adapters, target);
+    let accessors = FieldAccessors::new(api, config);
+    let methods = methods::emit(api, &excluded, &config.adapters, &accessors, target);
 
     let mut body = String::new();
 

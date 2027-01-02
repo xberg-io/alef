@@ -1,3 +1,4 @@
+use crate::codegen::c_consumer::field_accessor::FieldAccessors;
 use crate::codegen::shared::binding_fields;
 use crate::core::config::{Language, ResolvedCrateConfig};
 use crate::core::ir::{ApiSurface, MethodDef, ReceiverKind, TypeDef, TypeRef};
@@ -195,15 +196,18 @@ pub(super) fn render_type(
     push_field_table(&mut out, ty, lang, api, ffi_prefix);
 
     let synthetic_close_method = java_opaque_close_method(ty, lang);
+    let accessors = FieldAccessors::new(api, config);
+    let calls_c_abi = matches!(
+        lang,
+        Language::Go | Language::Csharp | Language::Zig | Language::Ffi | Language::C
+    );
     let mut methods: Vec<&MethodDef> = if methods_bound_in_lang(ty, lang) {
         ty.methods
             .iter()
             .filter(|method| method_visible_in_lang(config, method, &ty.name, lang))
             .filter(|method| !is_doc_hidden(&method.binding_exclusion_reason))
             .filter(|method| !is_phantom_default_method(ty, method, lang))
-            .filter(|method| {
-                !(matches!(lang, Language::Go | Language::Csharp) && method.shadowed_by_field_accessor(&ty.fields))
-            })
+            .filter(|method| !(calls_c_abi && accessors.shadows(ty, method)))
             .collect()
     } else {
         Vec::new()

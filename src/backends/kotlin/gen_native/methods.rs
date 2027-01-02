@@ -6,7 +6,7 @@
 use super::codec::Records;
 use super::{Callable, Crate, Receiver, emit_wrapper};
 use crate::backends::kotlin::gen_bindings::to_lower_camel;
-use crate::codegen::c_consumer;
+use crate::codegen::c_consumer::{self, field_accessor::FieldAccessors};
 use crate::core::config::{AdapterConfig, AdapterPattern};
 use crate::core::ir::{ApiSurface, FunctionDef, MethodDef, ReceiverKind, TypeDef};
 
@@ -24,7 +24,13 @@ pub(super) struct Methods {
     pub(super) statics: std::collections::BTreeSet<String>,
 }
 
-pub(super) fn emit(api: &ApiSurface, excluded: &[String], adapters: &[AdapterConfig], target: Crate<'_>) -> Methods {
+pub(super) fn emit(
+    api: &ApiSurface,
+    excluded: &[String],
+    adapters: &[AdapterConfig],
+    accessors: &FieldAccessors,
+    target: Crate<'_>,
+) -> Methods {
     let mut methods = Methods::default();
     for ty in api
         .types
@@ -46,7 +52,12 @@ pub(super) fn emit(api: &ApiSurface, excluded: &[String], adapters: &[AdapterCon
             if streams || !target.records.exports(&symbol) {
                 continue;
             }
-            if let Err(reason) = emit_one(ty, method, symbol, opaque, target, &mut methods) {
+            let emitted = if accessors.takes_symbol_of(ty, &method.name) {
+                Err("its C symbol is the field accessor".to_owned())
+            } else {
+                emit_one(ty, method, symbol, opaque, target, &mut methods)
+            };
+            if let Err(reason) = emitted {
                 tracing::warn!(type_name = %ty.name, method = %method.name, %reason, "method omitted");
                 methods.code.push_str(&format!(
                     "// `{}.{}` is not generated: {reason}.\n\n",
@@ -69,9 +80,6 @@ fn emit_one(
     let name = to_lower_camel(&method.name);
     if TAKEN.contains(&name.as_str()) || (opaque && name == "close") {
         return Err("its name is already a member of the class".to_owned());
-    }
-    if ty.fields.iter().any(|field| field.name == method.name) {
-        return Err("its C symbol is the field accessor".to_owned());
     }
     let receiver = receiver(ty, method, opaque, target.records)?;
     let signature = FunctionDef {
