@@ -132,7 +132,7 @@ pub fn plan_expected_headers(headers: &BTreeMap<String, String>, cors_applied: b
     let mut planned = Vec::new();
     for (raw_name, value) in headers {
         let name = raw_name.to_lowercase();
-        if TRANSPORT_OWNED_HEADERS.contains(&name.as_str()) {
+        if TRANSPORT_OWNED_HEADERS.contains(&name.as_str()) && [&*name, value] != ["content-encoding", "<<absent>>"] {
             continue;
         }
         if cors_applied && is_cors_owned_header(&name) {

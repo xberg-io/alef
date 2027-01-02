@@ -52,9 +52,6 @@ pub(super) fn render_test_file(category: &str, fixtures: &[&Fixture], context: G
         crate_facts,
     } = context;
     let mut out = String::new();
-    let emits_executable_test =
-        |fixture: &Fixture| fixture.is_http_test() || fixture_has_go_callable(fixture, e2e_config);
-
     out.push_str(&hash::e2e_header(CommentStyle::DoubleSlash));
     let _ = writeln!(out);
 
@@ -69,61 +66,6 @@ pub(super) fn render_test_file(category: &str, fixtures: &[&Fixture], context: G
         .any(|f| fixture_has_go_callable(f, e2e_config) || f.is_http_test() || f.visitor.is_some());
 
     let needs_filepath = false;
-
-    let needs_json = fixtures.iter().any(|f| {
-        if let Some(http) = &f.http {
-            let body_needs_json = http
-                .expected_response
-                .body
-                .as_ref()
-                .is_some_and(|b| matches!(b, serde_json::Value::Object(_) | serde_json::Value::Array(_)));
-            let partial_needs_json = http.expected_response.body_partial.is_some();
-            let ve_needs_json = http
-                .expected_response
-                .validation_errors
-                .as_ref()
-                .is_some_and(|v| !v.is_empty());
-            if body_needs_json || partial_needs_json || ve_needs_json {
-                return true;
-            }
-        }
-        if !emits_executable_test(f) {
-            return false;
-        }
-
-        let call =
-            e2e_config.resolve_call_for_fixture(f.call.as_deref(), &f.id, &f.resolved_category(), &f.tags, &f.input);
-        let recipe = crate::e2e::codegen::recipe::ResolvedE2eCallRecipe::resolve("go", f, call, type_defs);
-        let call_args = recipe.args;
-        let has_handle = call_args.iter().any(|a| a.arg_type == "handle") && {
-            call_args.iter().filter(|a| a.arg_type == "handle").any(|a| {
-                let v = f.resolve_field(&a.field);
-                !(v.is_null() || v.is_object() && v.as_object().is_some_and(|o| o.is_empty()))
-                    && super::resolve_handle_config_type(a, recipe.options_type, type_defs).is_some()
-            })
-        };
-        let go_override = call.overrides.get("go");
-        let opts_type = go_override.and_then(|o| o.options_type.as_deref()).or_else(|| {
-            e2e_config
-                .call
-                .overrides
-                .get("go")
-                .and_then(|o| o.options_type.as_deref())
-        });
-        let has_json_obj = call_args.iter().any(|a| {
-            if a.arg_type != "json_object" {
-                return false;
-            }
-            let v = f.resolve_field(&a.field);
-            if v.is_array() {
-                return true;
-            }
-            opts_type.is_some() && v.is_object() && !v.as_object().is_some_and(|o| o.is_empty())
-        });
-        has_handle
-            || has_json_obj
-            || crate::e2e::codegen::client_factory::client_options_json_call(f, e2e_config, call, "go").is_some()
-    });
 
     let needs_fmt = fixtures.iter().any(|f| {
         f.visitor.as_ref().is_some_and(|v| {
@@ -144,27 +86,6 @@ pub(super) fn render_test_file(category: &str, fixtures: &[&Fixture], context: G
                 .iter()
                 .any(|a| a.field.as_deref().is_some_and(|field| field.contains("[].")))
         });
-
-    let has_http_fixtures = fixtures.iter().any(|f| f.is_http_test());
-    // Shadowed below with `|| mock_helper_emitted` once the mock-request-count helper (alef
-    // issue #443) has decided whether it needs `net/http`/`io` too -- a fixture with a `mock.*`
-    // assertion but no HTTP test still needs both for the helper's own `http.Get`/`io.ReadAll`.
-    let needs_http = has_http_fixtures;
-    let needs_io = has_http_fixtures;
-
-    let needs_reflect = fixtures.iter().any(|f| {
-        if let Some(http) = &f.http {
-            let body_needs_reflect = http
-                .expected_response
-                .body
-                .as_ref()
-                .is_some_and(|b| matches!(b, serde_json::Value::Object(_) | serde_json::Value::Array(_)));
-            let partial_needs_reflect = http.expected_response.body_partial.is_some();
-            body_needs_reflect || partial_needs_reflect
-        } else {
-            false
-        }
-    });
 
     let mut body = String::new();
     let computed_facts;
@@ -271,10 +192,10 @@ pub(super) fn render_test_file(category: &str, fixtures: &[&Fixture], context: G
     // second, independent source of `fmt.` usage the upfront `needs_fmt` prediction never
     // accounts for, so it is OR'd in directly rather than folded into that prediction.
     let needs_fmt = (needs_fmt && code_references(&body, "fmt.")) || mock_helper_emitted;
-    // `net/http`/`io` have no prediction to narrow -- `has_http_fixtures` is already exact for
-    // the pre-existing HTTP-test caller, so the mock helper's own need is a plain OR.
-    let needs_http = needs_http || mock_helper_emitted;
-    let needs_io = needs_io || mock_helper_emitted;
+    // A skipped HTTP test calls nothing, so these follow the body like the rest. ~keep
+    let needs_http = code_references(&body, "http.");
+    let needs_io = code_references(&body, "io.");
+    let needs_reflect = code_references(&body, "reflect.");
     // `strconv` has exactly one caller in this backend: the mock-request-count helper.
     let needs_strconv = mock_helper_emitted || code_references(&body, "big.Rat");
 
@@ -288,8 +209,7 @@ pub(super) fn render_test_file(category: &str, fixtures: &[&Fixture], context: G
     if code_references(&body, "base64.") {
         let _ = writeln!(out, "\t\"encoding/base64\"");
     }
-    let needs_json = needs_json || code_references(&body, "json.");
-    if needs_json || needs_reflect {
+    if code_references(&body, "json.") {
         let _ = writeln!(out, "\t\"encoding/json\"");
     }
     if code_references(&body, "errors.As(") {
@@ -317,13 +237,16 @@ pub(super) fn render_test_file(category: &str, fixtures: &[&Fixture], context: G
     if needs_reflect || code_references(&body, "big.Rat") {
         let _ = writeln!(out, "\t\"reflect\"");
     }
+    if code_references(&body, "regexp.") {
+        let _ = writeln!(out, "\t\"regexp\"");
+    }
     if needs_strconv {
         let _ = writeln!(out, "\t\"strconv\"");
     }
     if needs_strings {
         let _ = writeln!(out, "\t\"strings\"");
     }
-    if code_references(&body, "slices.Contains(") {
+    if code_references(&body, "slices.Contains(") || code_references(&body, "slices.Sort(") {
         let _ = writeln!(out, "\t\"slices\"");
     }
     let _ = writeln!(out, "\t\"testing\"");

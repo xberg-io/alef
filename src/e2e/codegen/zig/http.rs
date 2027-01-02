@@ -35,6 +35,11 @@ impl client::TestClientRenderer for ZigTestClientRenderer {
     /// `std.http.Client` handles gzip but rejects an encoding it does not know while parsing
     /// the response head, so an unsupported encoding fails inside `receiveHead` before a body
     /// exists to assert on. No brotli decoder exists in the standard library.
+    /// Header expectations are written as comments, so none of them is checked.
+    fn asserts_content_encoding(&self, _expected: &str) -> bool {
+        false
+    }
+
     fn decodable_content_encodings(&self) -> &'static [&'static str] {
         &["gzip"]
     }

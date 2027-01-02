@@ -17,6 +17,8 @@
 use crate::e2e::fixture::{Fixture, HttpExpectedResponse, HttpRequest, ValidationErrorExpectation};
 use std::collections::BTreeMap;
 
+#[cfg(test)]
+pub(crate) mod header_probe;
 pub mod http_call;
 #[cfg(test)]
 mod request_wire_tests;
@@ -36,6 +38,9 @@ pub struct CallCtx<'a> {
     pub body: Option<&'a serde_json::Value>,
     pub content_type: Option<&'a str>,
     pub response_var: &'a str,
+    /// The fixture expects no `content-encoding`, so a client that removes the header while
+    /// decoding has to leave the response as it arrived.
+    pub keep_content_encoding: bool,
 }
 
 impl<'a> CallCtx<'a> {
@@ -49,7 +54,16 @@ impl<'a> CallCtx<'a> {
             body: req.body.as_ref(),
             content_type: req.content_type.as_deref(),
             response_var,
+            keep_content_encoding: false,
         }
+    }
+}
+
+/// Ask for compressed encodings, unless the fixture names its own, where the response has to
+/// stay encoded: a server only compresses for a client that says it accepts it.
+pub fn accept_encodings_when_kept(headers: &mut BTreeMap<String, String>, keep: bool) {
+    if keep && !headers.keys().any(|name| name.eq_ignore_ascii_case("accept-encoding")) {
+        headers.insert("Accept-Encoding".to_string(), "gzip, br".to_string());
     }
 }
 
@@ -125,6 +139,13 @@ pub trait TestClientRenderer {
     /// transparently. ~keep
     fn decodable_content_encodings(&self) -> &'static [&'static str] {
         &["gzip", "br"]
+    }
+
+    /// Whether a `content-encoding` header expectation can be checked. A client that decodes
+    /// a body may remove the header, so by default only `<<absent>>`, which that can never
+    /// fail wrongly, reaches [`Self::render_assert_header`].
+    fn asserts_content_encoding(&self, expected: &str) -> bool {
+        expected == "<<absent>>"
     }
 
     /// Convert a fixture id (`my_test_id`) to a language-valid identifier.

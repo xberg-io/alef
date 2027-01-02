@@ -174,7 +174,7 @@ pub(in crate::e2e::codegen::typescript::test_file) fn render_http_test_case(out:
     let mut header_assertions: Vec<minijinja::Value> = Vec::new();
     for (header_name, header_value) in &http.expected_response.headers {
         let lower_name = header_name.to_lowercase();
-        if lower_name == "content-encoding" {
+        if lower_name == "content-encoding" && header_value != "<<absent>>" {
             continue;
         }
         let escaped_name = escape_js(&lower_name);
@@ -282,4 +282,25 @@ fn synthesize_multipart_body_from_schema(schema: &Option<serde_json::Value>) -> 
     // RFC 2388: final boundary must be terminated with `--` and CRLF
     body.push_str(&format!("--{}--\r\n", boundary));
     serde_json::Value::String(body)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::render_http_test_case;
+
+    #[test]
+    fn an_absent_content_encoding_is_asserted() {
+        let fixture: crate::e2e::fixture::Fixture = serde_json::from_value(serde_json::json!({
+            "id": "plain", "category": "headers", "description": "plain body",
+            "http": {
+                "handler": {"route": "/", "method": "GET"},
+                "request": {"method": "GET", "path": "/"},
+                "expected_response": {"status_code": 200, "headers": {"Content-Encoding": "<<absent>>"}}
+            }
+        }))
+        .expect("HTTP fixture");
+        let mut out = String::new();
+        render_http_test_case(&mut out, &fixture);
+        assert!(out.contains("content-encoding"), "{out}");
+    }
 }

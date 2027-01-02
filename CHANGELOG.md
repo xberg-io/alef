@@ -80,6 +80,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Go e2e HTTP tests assert a header expected to be `<<absent>>`, `<<present>>` or `<<uuid>>` instead of skipping it,
+  and read `Transfer-Encoding` and `Trailer` where Go's client puts them (#1631).
+- Generated HTTP tests assert a `content-encoding` header expected to be `<<absent>>` instead of dropping it; Go also
+  asserts `<<present>>` (#1631). The Ruby, C# and PHP tests keep the response encoded for `<<absent>>`, which their
+  clients otherwise removed with the decoding.
+- Python HTTP tests look response headers up regardless of case, so `<<absent>>` no longer passes for a header the
+  server did send (#1631).
+- The generated mock server serves gzip for a `content-encoding` of `<<present>>` instead of failing the request, and
+  generation refuses `<<uuid>>` there (#1658).
+- A Go test file whose HTTP tests are all skipped compiles (#1660).
+- A fixture expecting a `content-encoding` of `<<present>>` is treated as gzip: Python and Elixir tests decode the
+  body, and languages whose test client cannot decode it skip the test (#1658). Python tests compare a repeated
+  header by its first value. Elixir tests do not assert `content-length` on a response they decode.
 - The snippet gap check no longer reports a documented `docs.coverage_exceptions` cell as a missing language variant,
   which failed `alef all` with `snippet gap validation failed` (#1653).
 - Swift decoders fill an omitted key with what serde gives it: the `#[serde(default = "path")]` value where alef can

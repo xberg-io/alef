@@ -165,6 +165,9 @@ pub(super) fn finalize_stdlib_and_bare_imports(
     if needs.needs_base64_import {
         stdlib_imports.push("import base64".to_string());
     }
+    if references_identifier(fixtures_body, "gzip.decompress") {
+        stdlib_imports.push("import gzip".to_string());
+    }
     if needs_json_import {
         stdlib_imports.push("import json".to_string());
     }

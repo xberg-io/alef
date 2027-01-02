@@ -688,3 +688,44 @@ fn a_later_invocations_identical_diagnostic_is_reported_again() {
 
 #[path = "lang_scope_tests.rs"]
 mod lang_scope;
+
+/// The mock server cannot produce an encoding that is a UUID, so the fixture is refused here
+/// instead of failing its request at test time.
+#[test]
+fn generate_e2e_rejects_a_content_encoding_the_mock_server_cannot_serve() {
+    let directory = tempfile::tempdir().expect("temporary fixture directory");
+    std::fs::write(
+        directory.path().join("encoded.json"),
+        serde_json::json!({
+            "id": "encoded",
+            "description": "compressed",
+            "http": {
+                "handler": {"route": "/", "method": "GET"},
+                "request": {"method": "GET", "path": "/"},
+                "expected_response": {"status_code": 200, "headers": {"Content-Encoding": "<<uuid>>"}}
+            }
+        })
+        .to_string(),
+    )
+    .expect("write fixture");
+    let e2e_config = E2eConfig {
+        fixtures: directory.path().display().to_string(),
+        ..E2eConfig::default()
+    };
+
+    let error = generate_e2e(
+        &ResolvedCrateConfig::default(),
+        &e2e_config,
+        Some(&[]),
+        &[],
+        &[],
+        &[],
+        &[],
+    )
+    .expect_err("a <<uuid>> content-encoding must fail generation");
+    let message = format!("{error:#}");
+    assert!(
+        message.contains("'encoded'") && message.contains("cannot be served"),
+        "{message}"
+    );
+}

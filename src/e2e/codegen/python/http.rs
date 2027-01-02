@@ -155,7 +155,7 @@ pub(super) fn render_http_test_function(out: &mut String, fixture: &Fixture) {
     header_names.sort();
     for name in header_names {
         let value = &http.expected_response.headers[name];
-        if name.eq_ignore_ascii_case("content-encoding") {
+        if name.eq_ignore_ascii_case("content-encoding") && value != "<<absent>>" {
             continue;
         }
         let escaped_name = escape_python(&name.to_lowercase());
@@ -197,7 +197,13 @@ pub(super) fn render_http_test_function(out: &mut String, fixture: &Fixture) {
         (false, Vec::new())
     };
 
+    // urllib decodes nothing, and `<<present>>` is served as gzip. ~keep
+    let gzip_body = http.expected_response.headers.iter().any(|(name, value)| {
+        name.eq_ignore_ascii_case("content-encoding") && (value == "<<present>>" || value.eq_ignore_ascii_case("gzip"))
+    });
+
     let ctx = crate::alef_context! {
+        gzip_body => gzip_body,
         fn_name => fn_name,
         description => desc_with_period,
         method => method,
@@ -394,4 +400,27 @@ mod tests {
         );
         assert!(!out.contains("E704"), "got: {out}");
     }
+
+    #[test]
+    fn render_http_test_function_asserts_an_absent_content_encoding() {
+        let fixture: Fixture = serde_json::from_value(serde_json::json!({
+            "id": "plain", "category": "headers", "description": "plain body",
+            "http": {
+                "handler": {"route": "/", "method": "GET"},
+                "request": {"method": "GET", "path": "/"},
+                "expected_response": {"status_code": 200, "headers": {"Content-Encoding": "<<absent>>"}}
+            }
+        }))
+        .expect("HTTP fixture");
+        let mut out = String::new();
+        render_http_test_function(&mut out, &fixture);
+        assert!(
+            out.contains("assert resp_headers.get(\"content-encoding\") is None"),
+            "{out}"
+        );
+    }
 }
+
+#[cfg(test)]
+#[path = "header_probe_tests.rs"]
+mod header_probe_tests;

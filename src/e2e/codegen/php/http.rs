@@ -89,7 +89,12 @@ impl client::TestClientRenderer for PhpTestClientRenderer {
         {
             header_pairs.push(format!("\"Content-Type\" => \"{}\"", escape_php(ct)));
         }
-        for (k, v) in &client::headers_with_cookies(ctx.headers, ctx.cookies) {
+        let mut request_headers = client::headers_with_cookies(ctx.headers, ctx.cookies);
+        client::accept_encodings_when_kept(&mut request_headers, ctx.keep_content_encoding);
+        if ctx.keep_content_encoding {
+            opts.push("'decode_content' => false".to_string());
+        }
+        for (k, v) in &request_headers {
             header_pairs.push(format!("\"{}\" => \"{}\"", escape_php(k), escape_php(v)));
         }
         if !header_pairs.is_empty() {
@@ -359,6 +364,7 @@ mod tests {
             body: None,
             content_type: None,
             response_var: "response",
+            keep_content_encoding: false,
         }
     }
 

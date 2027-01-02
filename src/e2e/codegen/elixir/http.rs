@@ -24,6 +24,8 @@ pub(super) struct ElixirTestClientRenderer<'a> {
     fixture_id: &'a str,
     /// Expected response status, needed to disable Req's redirect-following for 3xx.
     expected_status: u16,
+    /// Whether the response is expected to arrive encoded.
+    encoded_response: bool,
 }
 
 fn request_header_pairs(ctx: &client::CallCtx<'_>, is_raw_body: bool) -> Vec<String> {
@@ -64,6 +66,11 @@ fn query_params_opt(ctx: &client::CallCtx<'_>) -> Option<String> {
 impl<'a> client::TestClientRenderer for ElixirTestClientRenderer<'a> {
     fn language_name(&self) -> &'static str {
         "elixir"
+    }
+
+    /// `:compressed` decodes gzip with what Erlang ships; brotli needs a package the suite does not depend on.
+    fn decodable_content_encodings(&self) -> &'static [&'static str] {
+        &["gzip"]
     }
 
     /// Emit `describe "{fn_name}" do` + inner `test "METHOD PATH - description" do`.
@@ -136,6 +143,11 @@ impl<'a> client::TestClientRenderer for ElixirTestClientRenderer<'a> {
             opts.push(params);
         }
 
+        // Req decodes only when asked, and removes `content-encoding` when it does. ~keep
+        if self.encoded_response {
+            opts.push("compressed: true".to_string());
+        }
+
         // When the expected response is a redirect (3xx), disable automatic redirect
         // following so the test can assert the redirect status and Location header.
         if (300..400).contains(&self.expected_status) {
@@ -175,6 +187,10 @@ impl<'a> client::TestClientRenderer for ElixirTestClientRenderer<'a> {
         let header_key = name.to_lowercase();
         // Req (via Mint) strips hop-by-hop headers; asserting on them is meaningless.
         if header_key == "connection" {
+            return;
+        }
+        // Req deletes `content-length` from a response it decodes. ~keep
+        if header_key == "content-length" && self.encoded_response {
             return;
         }
         let key_lit = format!("\"{}\"", escape_elixir(&header_key));
@@ -282,6 +298,9 @@ pub(super) fn render_http_test_case(out: &mut String, fixture: &Fixture, http: &
     let renderer = ElixirTestClientRenderer {
         fixture_id: &fixture.id,
         expected_status: http.expected_response.status_code,
+        encoded_response: http.expected_response.headers.iter().any(|(name, value)| {
+            name.eq_ignore_ascii_case("content-encoding") && !matches!(value.as_str(), "<<absent>>" | "<<uuid>>")
+        }),
     };
     client::http_call::render_http_test(out, &renderer, fixture);
 }
@@ -296,6 +315,7 @@ mod tests {
         ElixirTestClientRenderer {
             fixture_id: "fx",
             expected_status: 200,
+            encoded_response: false,
         }
     }
 
@@ -318,6 +338,7 @@ mod tests {
             body: Some(&body),
             content_type: None,
             response_var: "response",
+            keep_content_encoding: false,
         };
 
         let mut out = String::new();
@@ -351,6 +372,7 @@ mod tests {
             body: Some(&body),
             content_type: Some("multipart/form-data; boundary=alef-boundary"),
             response_var: "response",
+            keep_content_encoding: false,
         };
 
         let mut out = String::new();
@@ -382,6 +404,7 @@ mod tests {
             body: Some(&body),
             content_type: None,
             response_var: "response",
+            keep_content_encoding: false,
         };
 
         let mut out = String::new();
@@ -410,6 +433,7 @@ mod tests {
             body: None,
             content_type: None,
             response_var: "response",
+            keep_content_encoding: false,
         };
 
         let mut out = String::new();
@@ -422,5 +446,38 @@ mod tests {
             "expected request header preserved, got: {out}"
         );
         assert!(out.contains("Cookie"), "expected cookie header preserved, got: {out}");
+    }
+
+    #[test]
+    fn a_response_expected_encoded_is_decoded_by_req() {
+        for (encoding, decodes) in [("gzip", true), ("<<present>>", true), ("<<absent>>", false)] {
+            let fixture: Fixture = serde_json::from_value(serde_json::json!({
+                "id": "fx",
+                "description": "encoded",
+                "http": {
+                    "handler": {"route": "/", "method": "GET"},
+                    "request": {"method": "GET", "path": "/"},
+                    "expected_response": {"status_code": 200, "headers": {"content-encoding": encoding}}
+                }
+            }))
+            .expect("HTTP fixture");
+            let mut out = String::new();
+            super::render_http_test_case(&mut out, &fixture, fixture.http.as_ref().expect("http"));
+            assert_eq!(out.contains("compressed: true"), decodes, "{encoding}: {out}");
+        }
+    }
+
+    /// Req drops `content-length` along with the encoding when it decodes.
+    #[test]
+    fn content_length_is_not_asserted_on_a_response_req_decodes() {
+        for (encoded, asserted) in [(true, false), (false, true)] {
+            let renderer = ElixirTestClientRenderer {
+                encoded_response: encoded,
+                ..renderer()
+            };
+            let mut out = String::new();
+            renderer.render_assert_header(&mut out, "response", "Content-Length", "7");
+            assert_eq!(out.contains("content-length"), asserted, "encoded={encoded}: {out}");
+        }
     }
 }

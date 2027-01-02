@@ -58,6 +58,8 @@ impl client::TestClientRenderer for RubyTestClientRenderer {
             request_headers.insert("Content-Type".to_string(), content_type.to_string());
         }
 
+        client::accept_encodings_when_kept(&mut request_headers, ctx.keep_content_encoding);
+
         let headers: Vec<minijinja::Value> = request_headers
             .iter()
             .filter(|(k, _)| {
@@ -483,3 +485,7 @@ pub(super) fn http_method_class(method: &str) -> String {
         Some(first) => first.to_uppercase().collect::<String>() + &chars.as_str().to_lowercase(),
     }
 }
+
+#[cfg(test)]
+#[path = "header_probe_tests.rs"]
+mod header_probe_tests;

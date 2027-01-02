@@ -332,11 +332,16 @@ fn generate_e2e_with_extensions(
     }
     let assertion_recipe_errors: Vec<_> = diagnostics
         .iter()
-        .filter(|diag| diag.severity == Severity::Error && diag.message.contains("requires assertion recipe"))
+        .filter(|diag| {
+            diag.severity == Severity::Error
+                && ["requires assertion recipe", "cannot be served"]
+                    .iter()
+                    .any(|reason| diag.message.contains(reason))
+        })
         .collect();
     if !assertion_recipe_errors.is_empty() {
         bail!(
-            "e2e fixture assertion recipe validation failed: {}",
+            "e2e fixture validation failed: {}",
             assertion_recipe_errors
                 .iter()
                 .map(|diag| format!("{}: {}", diag.file, diag.message))

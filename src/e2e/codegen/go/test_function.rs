@@ -8,6 +8,7 @@ use heck::{ToSnakeCase, ToUpperCamelCase};
 use std::fmt::Write as FmtWrite;
 
 mod client_options;
+mod header_assertion;
 
 use super::assertions::render_assertion;
 use super::client;
@@ -890,24 +891,13 @@ impl client::TestClientRenderer for GoTestClientRenderer {
         let _ = writeln!(out, "\t}}");
     }
 
+    fn asserts_content_encoding(&self, expected: &str) -> bool {
+        // `resp.Uncompressed` records the header Go removed while decoding.
+        matches!(expected, "<<absent>>" | "<<present>>")
+    }
+
     fn render_assert_header(&self, out: &mut String, _response_var: &str, name: &str, expected: &str) {
-        if matches!(expected, "<<absent>>" | "<<present>>" | "<<uuid>>") {
-            return;
-        }
-        if name.eq_ignore_ascii_case("connection") {
-            return;
-        }
-        let escaped_name = go_string_literal(name);
-        let escaped_value = go_string_literal(expected);
-        let _ = writeln!(
-            out,
-            "\tif !strings.Contains(resp.Header.Get({escaped_name}), {escaped_value}) {{"
-        );
-        let _ = writeln!(
-            out,
-            "\t\tt.Fatalf(\"header %s mismatch: got %q want to contain %q\", {escaped_name}, resp.Header.Get({escaped_name}), {escaped_value})"
-        );
-        let _ = writeln!(out, "\t}}");
+        header_assertion::render(out, name, expected);
     }
 
     fn render_assert_json_body(&self, out: &mut String, _response_var: &str, expected: &serde_json::Value) {
