@@ -214,19 +214,45 @@ fn a_php_suite_measures_the_extension_crate() {
     assert!(row.contains("| 3 / 6 |"), "{row}");
 }
 
-/// The R package links the crate's static library into its own shared object, as the scaffolded
-/// `Makevars` does.
+/// The R package as `alef scaffold` writes it: its `Makevars` runs Cargo only when the static
+/// library is missing, and the crate is also an `rlib`.
 #[test]
 #[ignore = "requires cargo, the llvm-tools component, R and crates.io"]
-fn an_r_suite_measures_the_extendr_crate() {
+fn an_r_suite_measures_the_extendr_crate_behind_the_generated_makevars() {
     let dir = tempfile::tempdir().expect("workspace");
     let root = dir.path();
     workspace(root, None);
+    // The generated `PKG_LIBS` names R's Fortran libraries, which nothing here needs and which an
+    // R installation without its compiler cannot link.
+    write(root, "Makevars.user", "FLIBS =\n");
+    let install = "mkdir -p e2e/r/library && R_MAKEVARS_USER=$PWD/Makevars.user R CMD INSTALL -l e2e/r/library \
+                   packages/r";
+    configure(root, "r", install, "cd e2e/r && Rscript suite.R");
+    let config = std::fs::read_to_string(root.join("alef.toml")).expect("config");
+    let config = config.replace(
+        "sources = [\"src/lib.rs\"]\n",
+        "sources = [\"src/lib.rs\"]\n[crates.scaffold]\nauthors = [\"A <a@example.com>\"]\ndescription = \"Lib.\"\n\
+         repository = \"https://example.com/lib\"\nlicense = \"MIT\"\n[crates.r]\npackage_name = \"libr\"\n",
+    );
+    write(root, "alef.toml", &config);
+    write(root, "LICENSE", "MIT\n");
+    write(
+        root,
+        "Cargo.toml",
+        "[package]\nname = \"lib\"\nversion = \"0.1.0\"\nedition = \"2024\"\n\n\
+         [workspace]\nexclude = [\"packages/r/src/rust\"]\n",
+    );
+    let scaffold = alef(root, &["scaffold", "--lang", "r"]);
+    assert!(scaffold.status.success(), "{}", text(&scaffold));
+    let makevars = std::fs::read_to_string(root.join("packages/r/src/Makevars")).expect("generated Makevars");
+    assert!(makevars.contains("\n$(STATLIB):\n"), "{makevars}");
+
+    // The generated manifest depends on the core crate; this one keeps its name and crate types.
     crate_at(
         root,
         "packages/r/src/rust",
-        "lib_r",
-        "\"staticlib\"",
+        "lib-r",
+        "\"staticlib\", \"lib\"",
         "extendr-api = \"0.9\"\n[workspace]",
         "use extendr_api::prelude::*;\n\n#[extendr]\nfn used() -> i32 {\n    1\n}\n\n#[extendr]\n\
          fn unused() -> i32 {\n    2\n}\n\nextendr_module! {\n    mod libr;\n    fn used;\n    fn unused;\n}\n",
@@ -239,27 +265,17 @@ fn an_r_suite_measures_the_extendr_crate() {
     write(root, "packages/r/NAMESPACE", "useDynLib(libr, .registration = TRUE)\n");
     write(
         root,
-        "packages/r/src/entrypoint.c",
-        "void R_init_libr_extendr(void *dll);\nvoid R_init_libr(void *dll) { R_init_libr_extendr(dll); }\n",
-    );
-    write(
-        root,
-        "packages/r/src/Makevars",
-        "PKG_LIBS = rust/target/release/liblib_r.a\n\n$(SHLIB): rust_library\n\n\
-         rust_library:\n\tcargo build -q --release --manifest-path rust/Cargo.toml\n",
-    );
-    write(
-        root,
         "e2e/r/suite.R",
         "library(libr, lib.loc = \"library\")\nstopifnot(.Call(\"wrap__used\", PACKAGE = \"libr\") == 1L)\n",
     );
-    let install = "mkdir -p e2e/r/library && R CMD INSTALL --preclean -l e2e/r/library packages/r";
-    configure(root, "r", install, "cd e2e/r && Rscript suite.R");
 
-    let row = measure(root, "r");
+    // The second run finds the outputs of the first, which `make` would not rebuild.
+    let first = measure(root, "r");
+    let second = measure(root, "r");
 
     // `used` and the module registration run; the three lines of `unused` do not.
-    assert!(row.contains("| 5 / 8 |"), "{row}");
+    assert_eq!(first, second);
+    assert!(first.contains("| 5 / 8 |"), "{first}");
 }
 
 /// The WebAssembly package is measured through its JavaScript. The module stands in for

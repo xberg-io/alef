@@ -97,20 +97,25 @@ esac
 # Only a link produces something to report on, not `cargo check`.
 case "$*" in *--emit=*link*) ;; *) exit 0 ;; esac
 stem=$name$extra
-for library in "$out/lib$stem.rlib" "$out/lib$stem.dylib" "$out/lib$stem.so"; do
-    if [ -f "$library" ]; then printf '%s\n' "$library" >>"$ALEF_COVERAGE_OBJECTS"; break; fi
-done
-case $kinds in *staticlib*) ;; *) exit 0 ;; esac
 archive=$out/lib$stem.a
-# `llvm-cov` cannot read the archive, so a crate built only as one is reported from its objects.
 members=$out/lib$stem.alef-objects
 rm -rf "$members" && mkdir "$members" || exit
-if [ ! -f "$out/lib$stem.rlib" ] && [ ! -f "$out/lib$stem.dylib" ] && [ ! -f "$out/lib$stem.so" ]; then
-    (cd "$members" && ar x "$archive") || exit
-    for object in "$members/$stem".*.o; do
-        if grep -q __llvm_covmap "$object"; then printf '%s\n' "$object" >>"$ALEF_COVERAGE_OBJECTS"; fi
+linked=
+for library in "$out/lib$stem.dylib" "$out/lib$stem.so"; do
+    if [ -f "$library" ]; then printf '%s\n' "$library" >>"$ALEF_COVERAGE_OBJECTS"; linked=1; break; fi
+done
+# `llvm-cov` reads no archive, `rlib` or static, so such a crate is reported from its objects.
+if [ -z "$linked" ]; then
+    for library in "$archive" "$out/lib$stem.rlib"; do
+        [ -f "$library" ] || continue
+        (cd "$members" && ar x "$library") || exit
+        for object in "$members/$stem".*.o; do
+            if grep -q __llvm_covmap "$object"; then printf '%s\n' "$object" >>"$ALEF_COVERAGE_OBJECTS"; fi
+        done
+        break
     done
 fi
+case $kinds in *staticlib*) ;; *) exit 0 ;; esac
 libdir=$("$rustc" --print target-libdir ${{target:+--target "$target"}}) &&
     runtime=$(mktemp -d) &&
     (cd "$runtime" && ar x "$libdir"/libprofiler_builtins-*.rlib && rm -f lib.rmeta*) &&
@@ -128,6 +133,56 @@ fn profile_pattern(lang: Language) -> &'static str {
     } else {
         "%p-%m.profraw"
     }
+}
+
+/// The name of the library Cargo builds from the manifest in `crate_dir`.
+fn library_name(crate_dir: &Path) -> anyhow::Result<Option<String>> {
+    let path = crate_dir.join("Cargo.toml");
+    let manifest: toml::Table = std::fs::read_to_string(&path)
+        .with_context(|| format!("failed to read {}", path.display()))?
+        .parse()
+        .with_context(|| format!("failed to parse {}", path.display()))?;
+    let name = |table: &str| manifest.get(table)?.get("name")?.as_str();
+    Ok(name("lib")
+        .or_else(|| name("package"))
+        .map(|name| name.replace('-', "_")))
+}
+
+/// Where Cargo builds the crate, which `CARGO_TARGET_DIR` or a config file may have moved.
+fn cargo_target_dir(crate_dir: &Path) -> Option<PathBuf> {
+    let output = Command::new("cargo")
+        .args(["metadata", "--no-deps", "--format-version=1"])
+        .current_dir(crate_dir)
+        .output()
+        .ok()?;
+    let metadata: serde_json::Value = serde_json::from_slice(&output.stdout).ok()?;
+    metadata["target_directory"].as_str().map(PathBuf::from)
+}
+
+/// The entries of `dir`, none when it does not exist.
+fn entries(dir: &Path) -> anyhow::Result<Vec<std::fs::DirEntry>> {
+    let read = match std::fs::read_dir(dir) {
+        Ok(read) => read,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
+        Err(error) => return Err(error).with_context(|| format!("failed to read {}", dir.display())),
+    };
+    read.collect::<std::io::Result<_>>()
+        .with_context(|| format!("failed to read {}", dir.display()))
+}
+
+fn directories(dir: &Path) -> anyhow::Result<Vec<PathBuf>> {
+    let entries = entries(dir)?.into_iter().map(|entry| entry.path());
+    Ok(entries.filter(|path| path.is_dir()).collect())
+}
+
+fn remove_files(dir: &Path, matches: impl Fn(&str) -> bool) -> anyhow::Result<()> {
+    for entry in entries(dir)? {
+        if matches(&entry.file_name().to_string_lossy()) {
+            std::fs::remove_file(entry.path())
+                .with_context(|| format!("failed to remove {}", entry.path().display()))?;
+        }
+    }
+    Ok(())
 }
 
 fn make_executable(path: &Path) -> anyhow::Result<()> {
@@ -222,10 +277,11 @@ fn run(mut command: Command) -> anyhow::Result<Vec<u8>> {
 }
 
 impl RustGlue {
-    /// Before the suite's build: forget the last run's data and make Cargo compile the crate again,
-    /// so that the list of artifacts describes this run.
+    /// Before the suite's build: forget the last run's data, and make the build compile the crate
+    /// again so that the list of artifacts describes this run.
     pub fn start(&self) -> anyhow::Result<()> {
         self.discard_counts()?;
+        self.remove_outputs()?;
         std::fs::write(&self.objects, "").with_context(|| format!("failed to write {}", self.objects.display()))?;
         let lib = self.base_dir.join(&self.crate_dir).join("src/lib.rs");
         std::fs::File::options()
@@ -233,6 +289,41 @@ impl RustGlue {
             .open(&lib)
             .and_then(|file| file.set_modified(SystemTime::now()))
             .with_context(|| format!("failed to touch {}", lib.display()))
+    }
+
+    /// Remove what an earlier build of the crate left for the suite to load. A build step that skips
+    /// on an existing output, as the generated R `Makevars` does on its static library, would
+    /// otherwise keep the uninstrumented one and never run Cargo.
+    fn remove_outputs(&self) -> anyhow::Result<()> {
+        let crate_dir = self.base_dir.join(&self.crate_dir);
+        match self.language {
+            Language::Node => remove_files(&crate_dir, |name| name.ends_with(".node"))?,
+            Language::R => {
+                if let Some(src) = crate_dir.parent() {
+                    remove_files(src, |name| name.ends_with(".so") || name.ends_with(".dll"))?;
+                }
+            }
+            _ => {}
+        }
+        let Some(library) = library_name(&crate_dir)? else {
+            return Ok(());
+        };
+        let outputs: Vec<String> = ["a", "so", "dylib", "rlib"]
+            .iter()
+            .map(|kind| format!("lib{library}.{kind}"))
+            .chain(["dll", "lib"].iter().map(|kind| format!("{library}.{kind}")))
+            .collect();
+        let mut targets = BTreeSet::from([self.base_dir.join("target"), crate_dir.join("target")]);
+        targets.extend(cargo_target_dir(&crate_dir));
+        for target in targets {
+            // `<profile>`, and `<triple>/<profile>` for a build with `--target`.
+            for first in directories(&target)? {
+                for dir in directories(&first)?.into_iter().chain([first.clone()]) {
+                    remove_files(&dir, |name| outputs.iter().any(|output| output == name))?;
+                }
+            }
+        }
+        Ok(())
     }
 
     /// Forget the counts written so far: a build that loads what it built, as `R CMD INSTALL` does,
@@ -364,6 +455,39 @@ mod tests {
         assert!(!flags(Language::R, "macos").contains("ld -r -o"));
         assert_eq!(profile_pattern(Language::Node), "%c%p-%m.profraw");
         assert_eq!(profile_pattern(Language::Ffi), "%p-%m.profraw");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn the_outputs_a_build_step_could_skip_on_are_removed_and_other_files_stay() {
+        let workspace = tempfile::tempdir().expect("workspace");
+        let root = workspace.path();
+        let write = |path: &str, content: &str| {
+            let path = root.join(path);
+            std::fs::create_dir_all(path.parent().expect("parent")).expect("directory");
+            std::fs::write(path, content).expect("file");
+        };
+        write("packages/r/src/rust/Cargo.toml", "[package]\nname = \"lib-r\"\n");
+        write("packages/r/src/rust/src/lib.rs", "");
+        let outputs = [
+            "packages/r/src/rust/target/release/liblib_r.a",
+            "packages/r/src/rust/target/x86_64-pc-windows-gnu/release/lib_r.lib",
+            "packages/r/src/libr.so",
+        ];
+        let others = [
+            "packages/r/src/rust/target/release/libother.a",
+            "packages/r/src/entrypoint.c",
+        ];
+        for path in outputs.iter().chain(&others) {
+            write(path, "");
+        }
+
+        let prepared = instrumentation(&config(""), root, root, Language::R).expect("prepare");
+        let glue = prepared.and_then(|prepared| prepared.rust_glue).expect("glue");
+        glue.start().expect("start");
+
+        assert_eq!(outputs.map(|path| root.join(path).exists()), [false; 3]);
+        assert_eq!(others.map(|path| root.join(path).exists()), [true; 2]);
     }
 
     #[cfg(unix)]
