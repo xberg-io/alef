@@ -38,19 +38,83 @@ fn matches_rust_default(typ: &TypeDef, api: &ApiSurface, seen: &mut Vec<String>)
             rust_default(typ, field, api, seen)
                 .is_some_and(|rust| super::types::zig_default(typ, field, api, seen) == Ok(Some(rust)))
         })
+        && typ
+            .fields
+            .iter()
+            .filter(|field| field.binding_excluded)
+            .all(|field| serde_fills_as_default(typ, field, derived_value(typ, field)))
+        && typ.private_fields.iter().all(|field| {
+            // Only a derived `Default` says what a private field holds. ~keep
+            let value = typ
+                .serde_deserialization
+                .derived_default
+                .then_some(&DefaultValue::Empty);
+            serde_fills_as_default(typ, field, value)
+        })
 }
 
-/// What the struct's `Default` gives the field, as Zig spells it.
-fn rust_default(owner: &TypeDef, field: &FieldDef, api: &ApiSurface, seen: &mut Vec<String>) -> Option<String> {
-    let policy = &owner.serde_deserialization;
-    // A derived `Default` never calls the field's serde function. ~keep
-    let value = if policy.derived_default_path_fields.contains(&field.name) {
-        &DefaultValue::Empty
+/// What the struct's `Default` gives the field, when alef knows it. A derived `Default` never calls
+/// the field's serde function. ~keep
+fn derived_value<'a>(owner: &TypeDef, field: &'a FieldDef) -> Option<&'a DefaultValue> {
+    if owner.serde_deserialization.derived_default && is_path_default(field) {
+        Some(&DefaultValue::Empty)
     } else {
-        field.typed_default.as_ref()?
+        field.typed_default.as_ref()
+    }
+}
+
+fn is_path_default(field: &FieldDef) -> bool {
+    field.default.is_some() && !field.has_bare_serde_default()
+}
+
+/// Whether serde gives a field Zig does not send the value `Default` gives it, `value`.
+fn serde_fills_as_default(owner: &TypeDef, field: &FieldDef, value: Option<&DefaultValue>) -> bool {
+    // A container default takes the field from `Default` itself. ~keep
+    if owner.serde_container_default && field.default.is_none() {
+        return true;
+    }
+    let Some(value) = value else {
+        return false;
     };
-    if field.optional && matches!(value, DefaultValue::Empty | DefaultValue::None) {
-        return Some("null".to_string());
+    let policy = &owner.serde_deserialization;
+    let type_zero = is_type_zero(value) && !policy.nonzero_newtype_fields.contains(&field.name);
+    let type_default = *value == DefaultValue::Empty || type_zero;
+    if is_path_default(field) {
+        return policy
+            .path_default_values
+            .get(&field.name)
+            .is_some_and(|serde| serde == value || (is_type_zero(serde) && type_zero));
+    }
+    // An `Empty` that a hand-written `Default` gives an optional field may be `Some`. ~keep
+    if field.optional {
+        return *value == DefaultValue::None || (policy.derived_default && *value == DefaultValue::Empty);
+    }
+    (field.has_bare_serde_default() || field.serde_skip) && type_default
+}
+
+fn is_type_zero(value: &DefaultValue) -> bool {
+    match value {
+        DefaultValue::Empty | DefaultValue::None | DefaultValue::BoolLiteral(false) | DefaultValue::IntLiteral(0) => {
+            true
+        }
+        DefaultValue::StringLiteral(value) => value.is_empty(),
+        DefaultValue::FloatLiteral(value) => *value == 0.0,
+        DefaultValue::ListLiteral(items) => items.is_empty(),
+        _ => false,
+    }
+}
+
+/// What the struct's `Default` gives a member of the Zig struct, as Zig spells it.
+fn rust_default(owner: &TypeDef, field: &FieldDef, api: &ApiSurface, seen: &mut Vec<String>) -> Option<String> {
+    let value = derived_value(owner, field)?;
+    let policy = &owner.serde_deserialization;
+    if field.optional {
+        // `Some(Default::default())` folds to `Empty` too, so only a derived `Empty` is `None`. ~keep
+        match value {
+            DefaultValue::None => return Some("null".to_string()),
+            DefaultValue::Empty => return policy.derived_default.then(|| "null".to_string()),
+            _ => {}
+        }
     }
     if field.sanitized || (*value == DefaultValue::Empty && policy.nonzero_newtype_fields.contains(&field.name)) {
         return None;

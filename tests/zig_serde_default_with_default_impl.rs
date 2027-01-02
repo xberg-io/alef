@@ -580,3 +580,192 @@ test "required structs" {
 "#,
     );
 }
+
+/// `Some(Default::default())` folds like `Default::default()`, which is `None` in an optional field.
+#[test]
+fn should_require_a_struct_whose_default_fills_an_optional_member() {
+    run_zig(
+        r#"
+#[derive(serde::Serialize, serde::Deserialize)]
+#[serde(default)]
+pub struct Numbered {
+    pub limit: Option<u32>,
+}
+
+impl Default for Numbered {
+    fn default() -> Self {
+        Self { limit: Some(Default::default()) }
+    }
+}
+
+#[derive(serde::Serialize, serde::Deserialize)]
+#[serde(default)]
+pub struct Listed {
+    pub tags: Option<Vec<String>>,
+}
+
+impl Default for Listed {
+    fn default() -> Self {
+        Self { tags: Some(Vec::new()) }
+    }
+}
+
+#[derive(serde::Serialize, serde::Deserialize)]
+#[serde(default)]
+pub struct Absent {
+    pub tags: Option<Vec<String>>,
+}
+
+impl Default for Absent {
+    fn default() -> Self {
+        Self { tags: None }
+    }
+}
+
+#[derive(serde::Serialize, serde::Deserialize)]
+pub struct Owner {
+    #[serde(default)]
+    pub numbered: Numbered,
+}
+
+#[derive(serde::Serialize, serde::Deserialize)]
+pub struct Other {
+    #[serde(default)]
+    pub listed: Listed,
+}
+
+#[derive(serde::Serialize, serde::Deserialize)]
+pub struct Kept {
+    #[serde(default)]
+    pub absent: Absent,
+}
+"#,
+        r#"
+const std = @import("std");
+const bindings = @import("bindings.zig");
+test "optional members" {
+    inline for (.{ bindings.Owner, bindings.Other }) |T| {
+        try std.testing.expectError(error.MissingField, std.json.parseFromSlice(T, std.testing.allocator, "{}", .{}));
+    }
+    const kept = try std.json.parseFromSlice(bindings.Kept, std.testing.allocator, "{}", .{});
+    defer kept.deinit();
+    try std.testing.expect(kept.value.absent.tags == null);
+}
+"#,
+    );
+}
+
+/// Zig leaves a skipped or private member out, so serde fills it without asking the parent's `Default`.
+#[test]
+fn should_require_a_struct_whose_unbound_member_is_not_filled_as_its_default_fills_it() {
+    run_zig(
+        r#"
+#[derive(serde::Serialize, serde::Deserialize)]
+pub struct Skipped {
+    #[serde(default)]
+    pub flag: bool,
+    #[doc(hidden)]
+    #[serde(default)]
+    pub hidden: u32,
+}
+
+impl Default for Skipped {
+    fn default() -> Self {
+        Self { flag: false, hidden: 5 }
+    }
+}
+
+#[derive(serde::Serialize, serde::Deserialize)]
+pub struct Private {
+    #[serde(default)]
+    pub flag: bool,
+    #[serde(default)]
+    secret: u32,
+}
+
+impl Default for Private {
+    fn default() -> Self {
+        Self { flag: false, secret: 5 }
+    }
+}
+
+fn seven() -> u32 {
+    7
+}
+
+#[derive(Default, serde::Serialize, serde::Deserialize)]
+pub struct Pathed {
+    #[serde(default)]
+    pub flag: bool,
+    #[doc(hidden)]
+    #[serde(default = "seven")]
+    pub hidden: u32,
+}
+
+#[derive(serde::Serialize, serde::Deserialize)]
+#[serde(default)]
+pub struct Contained {
+    pub flag: bool,
+    #[doc(hidden)]
+    pub hidden: u32,
+    secret: u32,
+}
+
+impl Default for Contained {
+    fn default() -> Self {
+        Self { flag: true, hidden: 5, secret: 5 }
+    }
+}
+
+#[derive(Default, serde::Serialize, serde::Deserialize)]
+pub struct Zeroed {
+    #[serde(default)]
+    pub flag: bool,
+    #[doc(hidden)]
+    #[serde(default)]
+    pub hidden: u32,
+    #[serde(default)]
+    secret: u32,
+}
+
+#[derive(serde::Serialize, serde::Deserialize)]
+pub struct First {
+    #[serde(default)]
+    pub field: Skipped,
+}
+
+#[derive(serde::Serialize, serde::Deserialize)]
+pub struct Second {
+    #[serde(default)]
+    pub field: Private,
+}
+
+#[derive(serde::Serialize, serde::Deserialize)]
+pub struct Third {
+    #[serde(default)]
+    pub field: Pathed,
+}
+
+#[derive(serde::Serialize, serde::Deserialize)]
+pub struct Kept {
+    #[serde(default)]
+    pub contained: Contained,
+    #[serde(default)]
+    pub zeroed: Zeroed,
+}
+"#,
+        r#"
+const std = @import("std");
+const bindings = @import("bindings.zig");
+test "unbound members" {
+    inline for (.{ bindings.First, bindings.Second, bindings.Third }) |T| {
+        try std.testing.expectError(error.MissingField, std.json.parseFromSlice(T, std.testing.allocator, "{}", .{}));
+    }
+    const kept = try std.json.parseFromSlice(bindings.Kept, std.testing.allocator, "{}", .{});
+    defer kept.deinit();
+    try std.testing.expectEqual(true, kept.value.contained.flag);
+    try std.testing.expectEqual(false, kept.value.zeroed.flag);
+}
+"#,
+    );
+}

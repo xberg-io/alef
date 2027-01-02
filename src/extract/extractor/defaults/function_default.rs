@@ -76,27 +76,16 @@ pub(crate) fn fold_constant_default_functions(
     }
 }
 
-/// The names of the `#[serde(default = "path")]` fields.
-pub(crate) fn path_default_fields(fields: &[FieldDef]) -> std::collections::BTreeSet<String> {
-    fields
-        .iter()
-        .filter(|field| is_path_default(field))
-        .map(|field| field.name.clone())
-        .collect()
-}
-
-fn is_path_default(field: &FieldDef) -> bool {
-    field
-        .default
-        .as_deref()
-        .is_some_and(|default| default.starts_with("serde(default = "))
-}
-
 /// The values [`fold_constant_default_functions`] read for `#[serde(default = "path")]` fields.
 pub(crate) fn path_default_values(fields: &[FieldDef]) -> std::collections::BTreeMap<String, DefaultValue> {
     fields
         .iter()
-        .filter(|field| is_path_default(field))
+        .filter(|field| {
+            field
+                .default
+                .as_deref()
+                .is_some_and(|default| default.starts_with("serde(default = "))
+        })
         .filter_map(|field| match field.typed_default.as_ref()? {
             DefaultValue::FunctionCall(_) | DefaultValue::Unresolved(_) => None,
             value => Some((field.name.clone(), value.clone())),

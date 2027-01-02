@@ -21,7 +21,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Changed
 
 - **Breaking** (Rust API): `SerdeDeserializationPolicy` gains the public fields `path_default_values`,
-  `nonzero_newtype_fields` and `derived_default_path_fields` (#1618, #1620).
+  `nonzero_newtype_fields` and `derived_default` (#1618, #1620).
 - A field that a `..base` expression fills in `impl Default` has an unreadable default, not the type's zero, so
   generation reports `unreadable_field_default` for it (#1618).
 - **Breaking** (Elixir): the atom of an enum variant is the one the NIF takes, also for acronym names (`RDFa` is
