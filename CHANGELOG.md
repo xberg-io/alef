@@ -51,6 +51,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Dart and Zig e2e test backends read a registration name nested under any argument, as every other
+  language does (#1627).
 - R builds struct and `u64` values in maps keyed by a newtype, and a struct with a map of structs;
   its constructor leaves such a map at its default (#1625).
 - Dart and Swift build an `Arc<HashMap<..>>` field keyed by a newtype (#1622).

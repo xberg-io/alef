@@ -118,18 +118,6 @@ fn zig_json_default_for_type(return_type: &crate::core::ir::TypeRef) -> String {
     }
 }
 
-/// The name the stub registers under: `input.backend.name`, `input.name`, or `test`.
-pub(super) fn backend_name(fixture: &crate::e2e::fixture::Fixture) -> String {
-    fixture
-        .input
-        .get("backend")
-        .and_then(|backend| backend.get("name"))
-        .or_else(|| fixture.input.get("name"))
-        .and_then(|value| value.as_str())
-        .unwrap_or("test")
-        .to_string()
-}
-
 /// The Zig expression for a method whose return the fixture authors, or whose named type needs
 /// the IR to have a default. `None` keeps the type's plain default. ~keep
 fn authored_return(
@@ -209,7 +197,7 @@ pub(super) fn insert_unregister_defers(
             let defer = format!(
                 "    defer {module_name}.unregister_{}(\"{}\") catch {{}};\n",
                 bridge.trait_name.to_snake_case(),
-                crate::e2e::escape::escape_zig(&backend_name(&call_fixture))
+                crate::e2e::escape::escape_zig(&crate::e2e::codegen::stub_returns::backend_name(&call_fixture))
             );
             if !defers.contains(&defer) {
                 defers.push(defer);
@@ -294,7 +282,7 @@ fn emit_test_backend_inner(
     let var_name = format!("stub_{id_snake}");
     let vtable_var = format!("vtable_{id_snake}");
     let trait_snake = trait_bridge.trait_name.to_snake_case();
-    let backend_name = crate::e2e::escape::escape_zig(&backend_name(fixture));
+    let backend_name = crate::e2e::escape::escape_zig(&crate::e2e::codegen::stub_returns::backend_name(fixture));
 
     let mut setup = String::new();
 
@@ -783,6 +771,30 @@ mod tests_trait_bridge {
                 .setup_block
                 .contains("pub fn notify(_: *@This(), _: [*c]const u8) !void {}"),
             "a non-write-back unit method must keep the void stub, got:\n{}",
+            emission.setup_block
+        );
+    }
+}
+
+#[cfg(test)]
+mod nested_name_tests {
+    #[test]
+    fn should_register_under_a_name_nested_in_any_argument() {
+        let fixture: crate::e2e::fixture::Fixture = serde_json::from_value(serde_json::json!({
+            "id": "registers", "description": "d", "input": { "validator": { "name": "sample-validator" } }
+        }))
+        .expect("fixture");
+        let bridge = crate::core::config::TraitBridgeConfig {
+            trait_name: "Validator".to_string(),
+            super_trait: Some("Plugin".to_string()),
+            ..Default::default()
+        };
+
+        let emission = super::emit_test_backend(&bridge, &[], &fixture);
+
+        assert!(
+            emission.setup_block.contains("\"sample-validator\""),
+            "{}",
             emission.setup_block
         );
     }

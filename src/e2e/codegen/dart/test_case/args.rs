@@ -17,8 +17,9 @@ use crate::e2e::codegen::scalar_element::{ScalarElement, scalar_element};
 use crate::e2e::config::ArgMapping;
 use crate::e2e::fixture::Fixture;
 
-use super::super::stubs::{backend_name, emit_typed_test_backend};
+use super::super::stubs::emit_typed_test_backend;
 use super::super::values::{dart_scalar_list, escape_dart, mime_from_extension, type_name_to_create_from_json_dart};
+use crate::e2e::codegen::stub_returns::backend_name;
 
 /// Read-only context threaded through per-argument Dart e2e call-arg rendering. Every field is
 /// exactly the free variable the extracted-from `render_test_case` loop closed over; grouping

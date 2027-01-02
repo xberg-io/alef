@@ -41,7 +41,7 @@ pub(super) fn emit_typed_test_backend(
 
     // Prefer the fixture's input "name" field (e.g. "test-extractor") over the
     // fixture id, which is a snake_case internal identifier not a backend name.
-    let plugin_name = backend_name(fixture);
+    let plugin_name = crate::e2e::codegen::stub_returns::backend_name(fixture);
 
     let defaults = language_defaults("dart");
     let mapper = DartMapper;
@@ -219,18 +219,6 @@ pub(super) fn collect_test_stub_classes(
             let _ = writeln!(out);
         }
     }
-}
-
-/// The name the stub registers under: `input.backend.name`, `input.name`, or the fixture id.
-pub(super) fn backend_name(fixture: &Fixture) -> String {
-    fixture
-        .input
-        .get("backend")
-        .and_then(|backend| backend.get("name"))
-        .or_else(|| fixture.input.get("name"))
-        .and_then(|value| value.as_str())
-        .unwrap_or(&fixture.id)
-        .to_string()
 }
 
 /// What the stub's `method` returns: the authored value written as Dart, else a trivial default.
@@ -463,4 +451,28 @@ fn dart_enum_default(enum_def: &crate::core::ir::EnumDef) -> Option<String> {
     } else {
         format!("{}.{variant_name}()", enum_def.name)
     })
+}
+
+#[cfg(test)]
+mod nested_name_tests {
+    #[test]
+    fn should_register_under_a_name_nested_in_any_argument() {
+        let fixture: crate::e2e::fixture::Fixture = serde_json::from_value(serde_json::json!({
+            "id": "registers", "description": "d", "input": { "validator": { "name": "sample-validator" } }
+        }))
+        .expect("fixture");
+        let bridge = crate::core::config::TraitBridgeConfig {
+            trait_name: "Validator".to_string(),
+            super_trait: Some("Plugin".to_string()),
+            ..Default::default()
+        };
+
+        let emission = super::emit_typed_test_backend(&bridge, &[], &fixture, &[], &[]);
+
+        assert!(
+            emission.setup_block.contains("sample-validator"),
+            "{}",
+            emission.setup_block
+        );
+    }
 }
