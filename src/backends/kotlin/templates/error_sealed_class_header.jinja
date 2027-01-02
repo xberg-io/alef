@@ -1,4 +1,12 @@
 sealed class {{ name }}(message: String) : {{ base }}(message) {
+{% if carries_message %}
+    internal var thrownMessage: String? = null
+
+    /** The whole text of the Rust error for a thrown one. */
+    override val message: String?
+        get() = thrownMessage ?: super.message
+
+{% endif %}
 {% if thrown %}
     // A data class would otherwise print its properties instead of the message.
     final override fun toString(): String = super.toString()

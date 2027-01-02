@@ -85,12 +85,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Kotlin error messages escape quotes, backslashes and `$` from the Rust `#[error]` text. A variant field named
   `cause` is declared as `causeValue`, and Kotlin/Native messages name a renamed field by its new name; the classes
   did not compile otherwise (#1539).
-- Kotlin Android: error properties of methods beyond `statusCode`, `isTransient`, `errorType` and `retryAfter`
-  return the core error's values instead of zero, and a non-null `Duration` property no longer defaults to `null`,
-  which did not compile (#1539).
+- Kotlin Android: a `status_code`, `is_transient`, `error_type` or `retry_after` method of another return type than
+  the bridge exception's returns the core error's value instead of zero, and a non-null `Duration` property no longer
+  defaults to `null`, which did not compile (#1539).
+- **Breaking** (Kotlin/Native, including Multiplatform native targets): every error variant is thrown as its typed
+  class, not only a unit variant with an `error_code`; the others were a `RuntimeException`. The Multiplatform JVM
+  target still throws the Java facade's exceptions. The message is the Rust error's own text. A unit
+  variant is a `class`, and a variant's fields are nullable and `null` on a thrown error, except a `String` that is the
+  whole message; a field named `message` that is not is `messageValue` (#1539).
 - Kotlin/Native and Multiplatform error classes compile again, and interpolate placeholders such as `{provider}` into
-  their messages. An error class whose Rust type has introspection methods carries their values on a thrown unit
-  variant, which is then a `class` instead of an `object` (#1642, #1539).
+  their messages. A thrown error carries the values of its `status_code`, `is_transient`, `error_type` and
+  `retry_after` methods (#1642, #1539).
 - Docs: a Swift client method that is `throws` only because its returned value is decoded is documented so, and
   Swift examples write `try` for DTO conversions and `try await` for async calls (#1640).
 - JNI: a `u64` map key above `Long.MAX_VALUE` in a typed error field no longer merges with another one or breaks

@@ -1,0 +1,54 @@
+
+#[derive(Debug, thiserror::Error)]
+pub enum ShapeError {
+    #[error("the \"gate\" at C:\\tmp is closed, costs $5")]
+    Closed,
+    #[cfg_attr(alef, alef(error_code = 1200))]
+    #[error("denied")]
+    Denied,
+    #[error("{0}")]
+    Other(String),
+    #[error("bad pair {0} and {1}")]
+    Pair(u32, String),
+    #[error("HTTP {status_code}: {message}")]
+    Http { status_code: u16, message: String },
+    #[error("wrapped: {cause}")]
+    Wrapped { cause: String, attempts: Option<u64> },
+}
+
+impl ShapeError {
+    pub fn status_code(&self) -> u16 {
+        418
+    }
+    pub fn is_transient(&self) -> bool {
+        true
+    }
+    pub fn error_type(&self) -> &'static str {
+        "shape"
+    }
+    pub fn retry_after(&self) -> Option<std::time::Duration> {
+        None
+    }
+}
+
+#[derive(Debug, thiserror::Error)]
+pub enum PlainError {
+    #[error("gone")]
+    Gone,
+}
+
+pub fn shape(kind: u32) -> Result<u32, ShapeError> {
+    match kind {
+        0 => Ok(0),
+        1 => Err(ShapeError::Closed),
+        _ => Err(ShapeError::Other("other".to_string())),
+    }
+}
+
+pub async fn shape_later(kind: u32) -> Result<u32, ShapeError> {
+    shape(kind)
+}
+
+pub fn plain() -> Result<(), PlainError> {
+    Err(PlainError::Gone)
+}
