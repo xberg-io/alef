@@ -76,6 +76,23 @@ pub(crate) fn fold_constant_default_functions(
     }
 }
 
+/// The values [`fold_constant_default_functions`] read for `#[serde(default = "path")]` fields.
+pub(crate) fn path_default_values(fields: &[FieldDef]) -> std::collections::BTreeMap<String, DefaultValue> {
+    fields
+        .iter()
+        .filter(|field| {
+            field
+                .default
+                .as_deref()
+                .is_some_and(|default| default.starts_with("serde(default = "))
+        })
+        .filter_map(|field| match field.typed_default.as_ref()? {
+            DefaultValue::FunctionCall(_) | DefaultValue::Unresolved(_) => None,
+            value => Some((field.name.clone(), value.clone())),
+        })
+        .collect()
+}
+
 /// Resolve `path` — a bare free-function name (`default_page_number`) or a path ending in
 /// `Owner::method` (`Settings::default_retry_limit`, `crate::settings::Settings::default_retry_limit`)
 /// — to the function it names, and fold that function's body.

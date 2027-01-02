@@ -31,6 +31,45 @@ impl Default for Manual {
     }
 }
 
+fn computed() -> u32 {
+    let base = 2;
+    base * 2
+}
+
+#[derive(serde::Serialize, serde::Deserialize)]
+pub struct Disagreeing {
+    #[serde(default = "default_true")]
+    pub tables: bool,
+    #[serde(default = "computed")]
+    pub width: u32,
+}
+
+impl Default for Disagreeing {
+    fn default() -> Self {
+        Self { tables: false, width: 9 }
+    }
+}
+
+#[derive(serde::Serialize, serde::Deserialize)]
+#[serde(default)]
+pub struct Based {
+    pub named: u32,
+    pub rest: u32,
+}
+
+impl Based {
+    fn base() -> Self {
+        let seven = 7;
+        Self { named: seven, rest: seven }
+    }
+}
+
+impl Default for Based {
+    fn default() -> Self {
+        Self { named: 1, ..Self::base() }
+    }
+}
+
 #[derive(serde::Serialize, serde::Deserialize)]
 #[serde(default)]
 pub struct Container {
@@ -78,6 +117,17 @@ test "omitted fields" {
     // A bare field default is the field type's, not the struct's `Default`.
     try std.testing.expectEqualStrings("", manual.value.label);
     try std.testing.expectError(error.MissingField, std.json.parseFromSlice(bindings.Manual, allocator, "{}", .{}));
+
+    // serde reads the path function, whatever `Default` says.
+    const disagreeing = try std.json.parseFromSlice(bindings.Disagreeing, allocator, "{\"width\":1}", .{});
+    defer disagreeing.deinit();
+    try std.testing.expectEqual(true, disagreeing.value.tables);
+    // A path function alef cannot read, and a field left to `..base`, have no Zig default.
+    try std.testing.expectError(error.MissingField, std.json.parseFromSlice(bindings.Disagreeing, allocator, "{}", .{}));
+    try std.testing.expectError(error.MissingField, std.json.parseFromSlice(bindings.Based, allocator, "{}", .{}));
+    const based = try std.json.parseFromSlice(bindings.Based, allocator, "{\"rest\":5}", .{});
+    defer based.deinit();
+    try std.testing.expectEqual(@as(u32, 1), based.value.named);
 
     const container = try std.json.parseFromSlice(bindings.Container, allocator, "{}", .{});
     defer container.deinit();

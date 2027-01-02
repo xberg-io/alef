@@ -314,6 +314,8 @@ fn extract_items(
                         &constructors,
                         &literal_consts,
                     );
+                    // Before a `Default` impl overwrites `typed_default`. ~keep
+                    td.serde_deserialization.path_default_values = defaults::path_default_values(&td.fields);
                     if !serde_defaults.is_empty() {
                         pending_serde_defaults.insert(td.rust_path.clone(), serde_defaults);
                     }

@@ -145,15 +145,17 @@ fn zig_serde_default(owner: &TypeDef, field: &crate::core::ir::FieldDef, enums: 
 
 /// [`omitted_default`] for a struct that implements `Default`.
 ///
-/// A bare field-level `#[serde(default)]` is the field type's own default. Otherwise the field is
-/// filled by a container-level default, whose value is the one `Default` gives, or by a
-/// `default = "path"` function, whose value `Default` is taken to repeat. ~keep
-fn default_impl_owner_value<'a>(owner: &TypeDef, field: &'a crate::core::ir::FieldDef) -> Option<&'a DefaultValue> {
+/// A bare field-level `#[serde(default)]` is the field type's own default, and a `default = "path"`
+/// field takes what that function returns, never what `Default` gives. A container-level default
+/// gives the value of `Default`. ~keep
+fn default_impl_owner_value<'a>(owner: &'a TypeDef, field: &'a crate::core::ir::FieldDef) -> Option<&'a DefaultValue> {
     if field.binding_excluded || field.sanitized {
         None
     } else if field.has_bare_serde_default() {
         Some(&DefaultValue::Empty)
-    } else if field.default.is_some() || owner.serde_container_default {
+    } else if field.default.is_some() {
+        owner.serde_deserialization.path_default_values.get(&field.name)
+    } else if owner.serde_container_default {
         field.typed_default.as_ref()
     } else {
         None

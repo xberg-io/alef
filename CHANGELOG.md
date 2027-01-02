@@ -20,6 +20,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **Breaking** (Rust API): `SerdeDeserializationPolicy` gains the public field `path_default_values` (#1618).
+- A field that a `..base` expression fills in `impl Default` has an unreadable default, not the type's zero, so
+  generation reports `unreadable_field_default` for it (#1618).
 - **Breaking** (Elixir): the atom of an enum variant is the one the NIF takes, also for acronym names (`RDFa` is
   `:rd_fa`, not `:rdfa`). Module functions, struct defaults, typespecs, tagged enum encoders, docs and e2e tests spelled
   it differently and raised `:invalid_variant` or `ArgumentError`; code that passed `:rdfa` to a list of a tagged enum
@@ -48,8 +51,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 
 - Zig: a field serde fills when its key is absent has a default also when the struct implements `Default`, for
-  `#[serde(default)]`, `#[serde(default = "path")]` and a container-level `#[serde(default)]`. With a hand-written
-  `Default`, a `default = "path"` field takes the value of `Default` (#1618).
+  `#[serde(default)]`, `#[serde(default = "path")]` and a container-level `#[serde(default)]`. A `default = "path"`
+  field takes the value of that function, and stays required when alef cannot read it (#1618).
 - Ruby: a variant-level `#[serde(untagged)]` catch-all is kept, so a custom name serde accepts no longer raises
   `TypeError` (#1619).
 - Elixir e2e tests and snippets render the object form of a tagged unit enum as an atom (#1613).
