@@ -43,6 +43,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Ruby: a variant-level `#[serde(untagged)]` catch-all is kept, so a custom name serde accepts no longer raises
+  `TypeError` (#1619).
 - Zig: a field serde fills when its key is absent has a default also when the struct implements `Default`, for
   `#[serde(default)]`, `#[serde(default = "path")]` and a container-level `#[serde(default)]`. With a hand-written
   `Default`, a `default = "path"` field takes the value of `Default` (#1618).
