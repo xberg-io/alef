@@ -14,7 +14,7 @@ pub(crate) fn dart_param_is_optional(param: &ParamDef, api: &ApiSurface) -> bool
 }
 
 pub(crate) fn elixir_shape(params: &[ParamDef], api: &ApiSurface) -> crate::backends::rustler::ElixirParamShape {
-    crate::backends::rustler::elixir_param_shape(params, api)
+    crate::backends::rustler::elixir_param_shape(params, &api.types)
 }
 
 pub(crate) fn param_is_optional(params: &[ParamDef], index: usize, lang: Language, api: &ApiSurface) -> bool {

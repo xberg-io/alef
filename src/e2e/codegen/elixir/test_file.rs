@@ -1,5 +1,6 @@
-use crate::core::config::ResolvedCrateConfig;
+use crate::core::config::{Language, ResolvedCrateConfig};
 use crate::core::hash::{self, CommentStyle};
+use crate::e2e::codegen::registry_isolation::{clears_a_registry, isolate_elixir_test};
 use crate::e2e::config::E2eConfig;
 use crate::e2e::field_access::FieldResolver;
 use crate::e2e::fixture::Fixture;
@@ -214,8 +215,9 @@ pub(super) fn render_test_file(
         if let Some(http) = &fixture.http {
             http::render_http_test_case(&mut out, fixture, http);
         } else {
+            let mut case = String::new();
             test_case::render_test_case(
-                &mut out,
+                &mut case,
                 fixture,
                 e2e_config,
                 module_path,
@@ -234,6 +236,10 @@ pub(super) fn render_test_file(
                 errors,
                 functions,
             );
+            if clears_a_registry(fixture, e2e_config, config, Language::Elixir, "elixir") {
+                case = isolate_elixir_test(&case, &fixture.id);
+            }
+            out.push_str(&case);
             // ~keep Elixir's error path asserts `{:error, _}` and returns, so every other
             // assertion on an error fixture — most often an `equals` against `error.status_code`
             // — leaves no trace in the generated file. The marker sits after the emitted `test`

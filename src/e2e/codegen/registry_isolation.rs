@@ -69,6 +69,40 @@ pub(crate) fn isolate_php_test(rendered: &str) -> String {
     open_with(rendered, "public function test_", &guard)
 }
 
+/// Make an ExUnit test re-run itself alone in a child `mix test`. The child's own marker line
+/// proves that the case ran there: a filter that selects nothing also exits zero.
+pub(crate) fn isolate_elixir_test(rendered: &str, fixture_id: &str) -> String {
+    let Some((head, body)) = rendered
+        .find("test \"")
+        .and_then(|start| rendered[start..].find(" do\n").map(|at| start + at + 4))
+        .map(|at| rendered.split_at(at))
+    else {
+        return rendered.to_string();
+    };
+    let Some((body, tail)) = body.rfind("\n  end").map(|at| body.split_at(at + 1)) else {
+        return rendered.to_string();
+    };
+    let body: String = body
+        .lines()
+        .map(|line| {
+            if line.is_empty() {
+                "\n".to_string()
+            } else {
+                format!("  {line}\n")
+            }
+        })
+        .collect();
+    let guard = crate::e2e::template_env::render(
+        "elixir/isolated_test_guard.exs.jinja",
+        crate::alef_context! {
+            variable => ISOLATED_TEST_ENV,
+            id => crate::e2e::escape::escape_elixir(fixture_id),
+            body => body,
+        },
+    );
+    format!("  @tag timeout: 600_000\n{head}{guard}\n{tail}")
+}
+
 /// Make a Go test re-run itself alone in a child copy of the test binary.
 pub(crate) fn isolate_go_test(rendered: &str) -> String {
     let guard = format!(

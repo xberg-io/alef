@@ -110,6 +110,7 @@ pub(super) fn render_in_session(
             config,
             type_defs,
             force_keyword_args: super::call_shape::keyword_args(e2e_config, call, lang),
+            facade: super::call_shape::facade_function(e2e_config, call, config, session.functions()),
         },
     );
     if let Some(visitor) = &fixture.visitor {

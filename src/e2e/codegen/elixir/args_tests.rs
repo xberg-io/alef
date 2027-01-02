@@ -148,6 +148,7 @@ fn should_render_an_ir_declared_unit_enum_field_as_an_atom_without_enum_fields_c
             config: &config,
             type_defs: &type_defs,
             force_keyword_args: false,
+            facade: None,
         },
     );
 
@@ -265,6 +266,7 @@ fn should_render_nested_dto_and_flat_enum_fields_as_decodable_literals() {
             config: &config,
             type_defs: &type_defs,
             force_keyword_args: false,
+            facade: None,
         },
     );
 
@@ -362,6 +364,7 @@ fn should_keep_top_level_config_out_of_the_whole_input_struct() {
             config: &config,
             type_defs: &type_defs,
             force_keyword_args: false,
+            facade: None,
         },
     );
 
@@ -411,6 +414,7 @@ fn run_args(run: ArgsRun<'_>) -> (Vec<String>, String) {
             config: &config,
             type_defs: run.type_defs,
             force_keyword_args: false,
+            facade: None,
         },
     );
     (setup, call_args)

@@ -5,8 +5,9 @@
 
 use crate::core::backend::GeneratedFile;
 use crate::core::config::AdapterPattern;
-use crate::core::config::ResolvedCrateConfig;
+use crate::core::config::{Language, ResolvedCrateConfig};
 use crate::core::template_versions::toolchain;
+use crate::e2e::codegen::registry_isolation::clears_a_registry;
 use crate::e2e::config::E2eConfig;
 use crate::e2e::escape::{escape_zig, sanitize_filename};
 use crate::e2e::field_access::FieldResolver;
@@ -476,28 +477,37 @@ impl E2eCodegen for ZigE2eCodegen {
                 continue;
             }
 
-            let filename = format!("{}_test.zig", sanitize_filename(&group.category));
-            test_filenames.push(filename.clone());
-            let content = render_test_file(
-                &group.category,
-                &active,
-                e2e_config,
-                &function_name,
-                result_var,
-                &e2e_config.call.args,
-                &module_name,
-                &ffi_prefix,
-                config,
-                type_defs,
-                errors,
-                ir,
-                enums,
-            );
-            files.push(GeneratedFile {
-                path: output_base.join("src").join(filename),
-                content,
-                generated_header: true,
-            });
+            // A Zig test file is one binary, and a registry is global to its process. ~keep
+            let (clearing, shared): (Vec<&Fixture>, Vec<&Fixture>) = active
+                .into_iter()
+                .partition(|f| clears_a_registry(f, e2e_config, config, Language::Zig, lang));
+            for (suffix, cases) in [("", shared), ("_registry_clearing", clearing)] {
+                if cases.is_empty() {
+                    continue;
+                }
+                let filename = format!("{}{suffix}_test.zig", sanitize_filename(&group.category));
+                test_filenames.push(filename.clone());
+                let content = render_test_file(
+                    &group.category,
+                    &cases,
+                    e2e_config,
+                    &function_name,
+                    result_var,
+                    &e2e_config.call.args,
+                    &module_name,
+                    &ffi_prefix,
+                    config,
+                    type_defs,
+                    errors,
+                    ir,
+                    enums,
+                );
+                files.push(GeneratedFile {
+                    path: output_base.join("src").join(filename),
+                    content,
+                    generated_header: true,
+                });
+            }
         }
 
         if needs_mock_server && !test_filenames.is_empty() {

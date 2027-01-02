@@ -6,7 +6,7 @@ use crate::e2e::codegen::test_support::generate_files_from_toml;
 
 const CONFIG: &str = r#"
 [workspace]
-languages = ["go", "java", "python", "node", "ruby", "csharp", "php", "wasm"]
+languages = ["go", "java", "python", "node", "ruby", "csharp", "php", "wasm", "elixir", "zig"]
 
 [[crates]]
 name = "sample"
@@ -271,4 +271,35 @@ fn the_python_runner_passes_fails_and_skips_with_its_cases() {
     assert!(!passed, "{output}");
     let (passed, output) = run("python3", &args, root.path(), &[("ALEF_SKIP", "1")]);
     assert!(passed && output.contains("1 skipped"), "{output}");
+}
+
+#[test]
+fn elixir_reruns_only_the_clearing_test_in_a_vm_of_its_own() {
+    let files = generate(&crate::e2e::codegen::elixir::ElixirCodegen);
+    let test = content(&files, "sample_test.exs");
+    assert_eq!(test.matches("System.cmd(").count(), 1, "{test}");
+    assert_eq!(
+        test.matches("System.get_env(\"ALEF_ISOLATED_TEST\") != \"clears_validators\"")
+            .count(),
+        1,
+        "{test}"
+    );
+    assert!(
+        test.contains("IO.puts(\"ALEF_ISOLATED_OK clears_validators\")"),
+        "{test}"
+    );
+}
+
+#[test]
+fn zig_gives_the_clearing_case_a_test_binary_of_its_own() {
+    let files = generate(&crate::e2e::codegen::zig::ZigE2eCodegen);
+    let shared = content(&files, "sample_test.zig");
+    let isolated = content(&files, "sample_registry_clearing_test.zig");
+    assert!(!shared.contains("clear_validators"), "{shared}");
+    assert!(isolated.contains("clear_validators"), "{isolated}");
+    assert!(!isolated.contains("sample.process("), "{isolated}");
+    assert!(
+        content(&files, "build.zig").contains("sample_registry_clearing_test.zig"),
+        "build.zig"
+    );
 }
