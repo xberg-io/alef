@@ -48,7 +48,7 @@ mod error_variant_tests {
     #[test]
     fn an_unsigned_wide_field_saturates_to_what_a_long_holds() {
         let content = lib_with_field(field("limit", TypeRef::Primitive(PrimitiveType::U64)));
-        assert!(content.contains("jni_clamp_to_long(&mut value, false)"), "{content}");
+        assert!(content.contains("jni_long_value(&f0)"), "{content}");
     }
 
     /// `#[error(transparent)]` forwards `source()` to the wrapped error, which often has none.
@@ -73,12 +73,52 @@ mod error_variant_tests {
     fn unsigned_wide_values_inside_containers_saturate_too() {
         let wide = || Box::new(TypeRef::Primitive(PrimitiveType::U64));
         let listed = lib_with_field(field("ids", TypeRef::Vec(wide())));
-        assert!(listed.contains("jni_clamp_to_long(&mut value, false)"), "{listed}");
-        assert!(listed.contains("fn jni_clamp_to_long("), "{listed}");
+        assert!(listed.contains("jni_long_value(&f0)"), "{listed}");
+        assert!(listed.contains("fn jni_long_value<"), "{listed}");
         let keyed = lib_with_field(field("seen", TypeRef::Map(wide(), Box::new(TypeRef::String))));
-        assert!(keyed.contains("jni_clamp_to_long(&mut value, true)"), "{keyed}");
+        assert!(keyed.contains("jni_long_value(&f0)"), "{keyed}");
         let narrow = lib_with_field(field("name", TypeRef::String));
-        assert!(!narrow.contains("jni_clamp_to_long"), "{narrow}");
+        assert!(!narrow.contains("jni_long_value"), "{narrow}");
+    }
+
+    /// The generated helper, compiled here as the JNI crate compiles it.
+    mod long_value {
+        include!("../templates/long_value.rs");
+
+        #[derive(serde::Serialize, PartialEq, Eq, PartialOrd, Ord)]
+        struct Id(u64);
+
+        #[derive(serde::Serialize)]
+        struct Report {
+            by_id: std::collections::BTreeMap<Id, u64>,
+            labels: std::collections::BTreeMap<String, String>,
+            ratio: f64,
+        }
+
+        #[test]
+        fn large_keys_of_a_named_struct_stay_apart_and_text_keys_stay_as_written() {
+            let digits = u64::MAX.to_string();
+            let report = Report {
+                by_id: [(Id(u64::MAX), u64::MAX), (Id(u64::MAX - 1), 7)].into_iter().collect(),
+                labels: [(digits.clone(), digits.clone())].into_iter().collect(),
+                ratio: 0.5,
+            };
+            let value = jni_long_value(&report).expect("serializable");
+            assert_eq!(
+                value,
+                serde_json::json!({
+                    "by_id": {"-1": i64::MAX, "-2": 7},
+                    "labels": {digits.clone(): digits},
+                    "ratio": 0.5,
+                })
+            );
+        }
+
+        #[test]
+        fn a_value_that_fits_is_written_as_it_is() {
+            let value = jni_long_value(&[1_u64, i64::MAX as u64]).expect("serializable");
+            assert_eq!(value, serde_json::json!([1, i64::MAX]));
+        }
     }
 
     #[test]
@@ -90,7 +130,7 @@ mod error_variant_tests {
                 TypeRef::Optional(Box::new(TypeRef::Primitive(PrimitiveType::U64))),
             )
         });
-        assert!(content.contains("serde_json::to_value(&**f0)"), "{content}");
+        assert!(content.contains("jni_long_value(&**f0)"), "{content}");
     }
 
     #[test]

@@ -68,32 +68,8 @@ impl JniErrorParts {
     };
 }
 
-{% if clamps_wide_values %}
-/// Keep `value` within what a Kotlin `Long` holds, so that a larger number does not lose the typed
-/// error class. `keys` also clamps object keys that stand for numbers.
-fn jni_clamp_to_long(value: &mut serde_json::Value, keys: bool) {
-    let too_wide = |number: u64| i64::try_from(number).is_err();
-    match value {
-        serde_json::Value::Number(number) if number.as_u64().is_some_and(too_wide) => {
-            *value = serde_json::Value::from(i64::MAX);
-        }
-        serde_json::Value::Array(items) => items.iter_mut().for_each(|item| jni_clamp_to_long(item, keys)),
-        serde_json::Value::Object(map) => {
-            map.values_mut().for_each(|item| jni_clamp_to_long(item, keys));
-            if keys {
-                *map = std::mem::take(map)
-                    .into_iter()
-                    .map(|(key, item)| {
-                        let wide = key.parse::<u64>().is_ok_and(too_wide);
-                        (if wide { i64::MAX.to_string() } else { key }, item)
-                    })
-                    .collect();
-            }
-        }
-        _ => {}
-    }
-}
-
+{% if long_value %}
+{{ long_value }}
 {% endif %}
 {% for error in errors %}
 fn jni_error_parts_{{ error.snake }}(e: &{{ error.rust_path }}) -> JniErrorParts {

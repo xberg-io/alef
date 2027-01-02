@@ -70,6 +70,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- JNI: a `u64` map key above `Long.MAX_VALUE` in a typed error field no longer merges with another one or breaks
+  decoding. It keeps its 64 bits and reads as a negative `Long` (`toULong()` gives the Rust value), also inside named
+  structs and newtype keys, and text keys stay as written. The JNI manifest declares `serde` when a field needs it
+  (#1639).
 - The Swift package compiles for a client class with a static method (left out, as the bridge has no function for
   it), for a method that mixes a string with an enum, map or string list parameter, for a string list or optional map
   parameter, and for a unit enum in a crate without an error type (#1528).
