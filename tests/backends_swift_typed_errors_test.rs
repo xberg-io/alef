@@ -301,3 +301,86 @@ fn generated_swift_preserves_error_payloads_and_refuses_missing_values() {
     assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
     assert!(std::process::Command::new(binary).status().unwrap().success());
 }
+
+const LOCAL_VALIDATION_SOURCE: &str = r#"
+    #[derive(Debug, thiserror::Error)]
+    pub enum SampleError {
+        #[error("{message}")]
+        Validation { message: String, #[source] source: Option<Box<dyn std::error::Error + Send + Sync>> },
+    }
+    impl SampleError {
+        pub fn status_code(&self) -> u16 { 422 }
+        pub fn is_transient(&self) -> bool { false }
+        pub fn error_type(&self) -> &'static str { "validation" }
+        pub fn retry_after(&self) -> Option<std::time::Duration> { None }
+    }
+
+    #[derive(serde::Serialize, serde::Deserialize, Default)]
+    pub enum Provider { #[default] Cpu, Gpu }
+
+    #[derive(serde::Serialize, serde::Deserialize, Default)]
+    pub struct Config { pub provider: Provider }
+
+    pub fn provider() -> Provider { Provider::Cpu }
+    pub fn load_provider() -> Result<Provider, SampleError> { Ok(Provider::Cpu) }
+    pub fn config() -> Config { Config::default() }
+"#;
+
+/// #1612: Swift raises `validation` itself for an unknown raw value, with only a message and a
+/// source, so the values added for the introspection methods need defaults.
+#[test]
+fn locally_raised_validation_errors_compile_when_cases_carry_method_values() {
+    let Ok(swiftc) = which::which("swiftc") else {
+        assert!(std::env::var_os("ALEF_REQUIRE_SWIFT").is_none(), "swiftc required");
+        return;
+    };
+    let directory = tempfile::tempdir().unwrap();
+    let source_path = directory.path().join("lib.rs");
+    std::fs::write(&source_path, LOCAL_VALIDATION_SOURCE).unwrap();
+    let extracted = alef::extract::extractor::extract(&[source_path.as_path()], "demo", "0.1.0", None).unwrap();
+    let files = SwiftBackend.generate_bindings(&extracted, &config()).unwrap();
+    let swift = &files[0].content;
+
+    let start = swift.find("public enum SampleError:").expect("typed error enum");
+    let end = swift.find("func alefBridgedCall<T>").expect("bridge helper boundary");
+    let constructions: Vec<&str> = swift
+        .match_indices("throw SampleError.validation(")
+        .map(|(at, _)| {
+            let call = &swift[at..];
+            &call[..call
+                .find("rawValue)")
+                .or_else(|| call.find("_rbRawValue)"))
+                .expect("source argument")]
+        })
+        .collect();
+    assert!(
+        constructions.len() >= 2,
+        "a DTO field and a forwarder raise it:\n{swift}"
+    );
+
+    let mut harness = include_str!("swift_error_payload_harness.swift")
+        .split("// GENERATED_ERROR_SURFACE ~keep")
+        .next()
+        .unwrap()
+        .to_string();
+    harness.push_str(&swift[start..end]);
+    for (index, call) in constructions.iter().enumerate() {
+        let argument = if call.ends_with("_rb") {
+            "_rbRawValue"
+        } else {
+            "rawValue"
+        };
+        let call = call.trim_end_matches("_rb");
+        harness.push_str(&format!(
+            "\nfunc raise{index}() throws {{\n    let {argument} = \"x\"\n    {call}{argument})\n}}\n"
+        ));
+    }
+    let path = directory.path().join("main.swift");
+    std::fs::write(&path, harness).unwrap();
+    let output = std::process::Command::new(swiftc)
+        .arg("-typecheck")
+        .arg(&path)
+        .output()
+        .unwrap();
+    assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+}
