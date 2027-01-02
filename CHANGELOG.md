@@ -43,6 +43,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Zig: a field serde fills when its key is absent has a default also when the struct implements `Default`, for
+  `#[serde(default)]`, `#[serde(default = "path")]` and a container-level `#[serde(default)]`. With a hand-written
+  `Default`, a `default = "path"` field takes the value of `Default` (#1618).
 - The Swift package compiles again when error cases carry introspection values: those values have defaults, so the
   `validation` error Swift raises for an unknown enum raw value needs only its message and source (#1612).
 - PHP e2e tests and snippets render an empty object inside a `from_json` document as `(object) []`, not `[]`, which

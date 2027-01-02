@@ -123,7 +123,7 @@ fn zig_enum_field_default(field: &crate::core::ir::FieldDef, enums: &[EnumDef]) 
     zig_enum_default(enum_def, variant_ref)
 }
 
-/// The serde default of a field whose struct has no `Default`, when Zig can spell it.
+/// The value serde gives the field when its key is absent, when Zig can spell it.
 ///
 /// An optional member keeps its `null`: serde omits `None` keys, so any other default would be read
 /// back from a payload that means `None`. ~keep
@@ -131,18 +131,39 @@ fn zig_serde_default(owner: &TypeDef, field: &crate::core::ir::FieldDef, enums: 
     if field.optional {
         return None;
     }
-    let value = match omitted_default(owner, field)? {
-        OmittedDefault::Trait => &DefaultValue::Empty,
-        OmittedDefault::Value(value) => value,
-        OmittedDefault::Call(_) => return None,
+    let value = if owner.has_default {
+        default_impl_owner_value(owner, field)?
+    } else {
+        match omitted_default(owner, field)? {
+            OmittedDefault::Trait => &DefaultValue::Empty,
+            OmittedDefault::Value(value) => value,
+            OmittedDefault::Call(_) => return None,
+        }
     };
     super::constructor_defaults::render(&field.ty, value, enums)
 }
 
+/// [`omitted_default`] for a struct that implements `Default`.
+///
+/// A bare field-level `#[serde(default)]` is the field type's own default. Otherwise the field is
+/// filled by a container-level default, whose value is the one `Default` gives, or by a
+/// `default = "path"` function, whose value `Default` is taken to repeat. ~keep
+fn default_impl_owner_value<'a>(owner: &TypeDef, field: &'a crate::core::ir::FieldDef) -> Option<&'a DefaultValue> {
+    if field.binding_excluded || field.sanitized {
+        None
+    } else if field.has_bare_serde_default() {
+        Some(&DefaultValue::Empty)
+    } else if field.default.is_some() || owner.serde_container_default {
+        field.typed_default.as_ref()
+    } else {
+        None
+    }
+}
+
 /// `.{}` for a map serde reads as empty when its key is absent.
 ///
-/// [`zig_serde_default`] leaves a struct with `Default` alone, but serde still accepts an omitted
-/// map there, and a map is often dropped from the wire by `skip_serializing_if`. ~keep
+/// [`zig_serde_default`] skips a sanitized map, but serde still accepts an omitted map there, and a
+/// map is often dropped from the wire by `skip_serializing_if`. ~keep
 fn zig_empty_map_default(owner: &TypeDef, field: &crate::core::ir::FieldDef) -> Option<String> {
     let filled_by_container = owner.serde_container_default && matches!(field.typed_default, Some(DefaultValue::Empty));
     let is_map = matches!(field.ty, TypeRef::Map(_, _));
