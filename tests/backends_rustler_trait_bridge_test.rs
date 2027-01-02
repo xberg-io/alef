@@ -409,11 +409,11 @@ fn test_plugin_bridge_generates_registration_fn() {
         .expect("trait bridge generation should succeed");
 
     assert!(
-        code.code.contains("pub fn register_textbackend("),
+        code.code.contains("pub fn register_textbackend<'a>("),
         "registration fn must be generated with the configured name"
     );
     assert!(
-        code.code.contains("#[rustler::nif]\npub fn register_textbackend("),
+        code.code.contains("#[rustler::nif]\npub fn register_textbackend<'a>("),
         "registration is a cheap registry insert and must stay on a normal scheduler"
     );
     assert!(
@@ -492,7 +492,7 @@ fn plugin_registration_that_calls_the_host_runs_on_a_dirty_io_scheduler() {
 
     assert!(
         code.code
-            .contains("#[rustler::nif(schedule = \"DirtyIo\")]\npub fn register_textbackend("),
+            .contains("#[rustler::nif(schedule = \"DirtyIo\")]\npub fn register_textbackend<'a>("),
         "{}",
         code.code
     );
