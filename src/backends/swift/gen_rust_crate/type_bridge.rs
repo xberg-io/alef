@@ -407,6 +407,8 @@ pub(crate) fn forces_fallible_argument_bridge(
     params.iter().any(|p| match &p.ty {
         TypeRef::Named(n) => is_enum(n),
         TypeRef::Vec(inner) if matches!(inner.as_ref(), TypeRef::Named(n) if is_enum(n)) => true,
+        TypeRef::Char => true,
+        TypeRef::Vec(inner) if matches!(inner.as_ref(), TypeRef::Char | TypeRef::Json) => true,
         ty => needs_json_bridge(ty),
     })
 }

@@ -41,7 +41,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Breaking** (Kotlin Android): the bridge exception constructor the native layer calls takes `isTransient` and
   `errorType` too; the four-argument form shipped in 1.6.0 is gone. Regenerate the JNI crate and the Kotlin sources
   together (#1539).
-- **Breaking** (Swift): client-class methods that take an enum, map or list argument, or return an enum, are `throws`
+- **Breaking** (Swift): client-class methods that take an enum, `char`, map or list argument, or return an enum, are `throws`
   (#1528).
 - **Breaking** (Swift): a `RustBridge` type constructor that takes JSON text or a `char` is a throwing static
   function, `try Type.new(...)`, not an initializer (#1528).
@@ -56,7 +56,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The Swift package compiles for a client class with a static method (left out, as the bridge has no function for
   it), for a method that mixes a string with an enum, map or string list parameter, for a string list or optional map
   parameter, and for a unit enum in a crate without an error type (#1528).
-- Swift: a `RustBridge` type constructor throws for text it cannot parse instead of aborting the process (#1528).
+- Swift: client-class methods that take a path, a `char`, or a list of paths, `char`s or JSON values, or mix a
+  `char` or JSON argument with a converted one, and functions that take a `char`, generate code that compiles. Text
+  that is not one character, or a JSON list element that is not JSON, is thrown as an error (#1528).
+- Swift: a `RustBridge` type constructor throws, instead of aborting the process or keeping the first character,
+  for a `char` argument that is not one character, and throws for invalid text where a map or nested list needs JSON.
+  A JSON field of a serde type still takes text that is not JSON as a string (#1528).
 - A `#[serde(default = "path")]` naming a std constructor, such as `Vec::new`, `String::new` or `Default::default`,
   is read as the field type's empty value, and for an enum as its default variant (#1618).
   For a newtype whose own `Default` is not zero, such a default is left unread.

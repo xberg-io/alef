@@ -107,16 +107,20 @@ fn forwarder_param_signature(
                     },
                 )
             }
-            TypeRef::String => {
-                let swift_ty = make_optional("[String]");
+            TypeRef::String | TypeRef::Char | TypeRef::Path | TypeRef::Json => {
+                let (swift_ty, text) = if matches!(elem.as_ref(), TypeRef::Char) {
+                    (make_optional("[Character]"), "String(s)")
+                } else {
+                    (make_optional("[String]"), "s")
+                };
                 let local = format!("_rb_{swift_param_name}");
                 let setup = if optional || matches!(ty, TypeRef::Optional(_)) {
                     Some(format!(
-                        "let {local} = {swift_param_name}.map {{ strs -> RustVec<RustString> in let __alefVec = RustVec<RustString>(); for s in strs {{ __alefVec.push(value: RustString(s)) }}; return __alefVec }}"
+                        "let {local} = {swift_param_name}.map {{ strs -> RustVec<RustString> in let __alefVec = RustVec<RustString>(); for s in strs {{ __alefVec.push(value: RustString({text})) }}; return __alefVec }}"
                     ))
                 } else {
                     Some(format!(
-                        "let {local}: RustVec<RustString> = {{ let __alefVec = RustVec<RustString>(); for s in {swift_param_name} {{ __alefVec.push(value: RustString(s)) }}; return __alefVec }}()"
+                        "let {local}: RustVec<RustString> = {{ let __alefVec = RustVec<RustString>(); for s in {swift_param_name} {{ __alefVec.push(value: RustString({text})) }}; return __alefVec }}()"
                     ))
                 };
                 (
@@ -234,7 +238,22 @@ fn forwarder_param_signature(
                 },
             )
         }
-        TypeRef::String | TypeRef::Path => {
+        TypeRef::Char => {
+            let local = format!("_rb_{swift_param_name}");
+            let setup = if is_optional {
+                format!("let {local} = {swift_param_name}.map {{ RustString(String($0)) }}")
+            } else {
+                format!("let {local} = RustString(String({swift_param_name}))")
+            };
+            (
+                make_optional("Character"),
+                ForwarderArg {
+                    setup_line: Some(setup),
+                    arg_expr: local,
+                },
+            )
+        }
+        TypeRef::String | TypeRef::Path | TypeRef::Json => {
             let swift_ty = make_optional("String");
             let local = format!("_rb_{swift_param_name}");
             let setup = if optional || matches!(ty, TypeRef::Optional(_)) {

@@ -122,6 +122,37 @@ impl Session {
         0
     }
 
+    pub fn mix_json(&self, note: serde_json::Value, mode: Mode) -> u32 {
+        let _ = (note, mode);
+        0
+    }
+
+    pub fn mix_char(&self, mark: char, maybe: Option<char>, names: Vec<String>) -> u32 {
+        let _ = (mark, maybe);
+        names.len() as u32
+    }
+
+    pub fn paths(&self, paths: Vec<std::path::PathBuf>) -> u32 {
+        paths.len() as u32
+    }
+
+    pub fn values(&self, values: Vec<serde_json::Value>) -> u32 {
+        values.len() as u32
+    }
+
+    pub fn marks(&self, marks: Vec<char>, mode: Mode) -> u32 {
+        let _ = mode;
+        marks.len() as u32
+    }
+
+    pub fn single_path(&self, path: std::path::PathBuf) -> u32 {
+        path.as_os_str().len() as u32
+    }
+
+    pub fn optional_paths(&self, path: Option<std::path::PathBuf>, many: Option<Vec<std::path::PathBuf>>) -> u32 {
+        u32::from(path.is_some()) + many.map_or(0, |paths| paths.len() as u32)
+    }
+
     pub fn fill(&self, bag: Bag) -> u32 {
         bag.groups.len() as u32
     }
@@ -149,4 +180,17 @@ impl Session {
     pub async fn next_shape(&self) -> Option<Shape> {
         None
     }
+}
+
+pub fn free_mix(mark: char, maybe: Option<char>, marks: Vec<char>, paths: Vec<std::path::PathBuf>, mode: Mode) -> u32 {
+    let _ = (mark, maybe, mode);
+    (marks.len() + paths.len()) as u32
+}
+
+/// The recorded and the canonical signature both take JSON text, so both are throwing `new`s.
+#[derive(Clone, Default, Serialize, Deserialize)]
+#[cfg_attr(alef, alef(constructor_history = [["weights"]]))]
+pub struct Versioned {
+    pub weights: HashMap<String, u32>,
+    pub initial: char,
 }

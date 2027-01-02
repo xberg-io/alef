@@ -1,1 +1,1 @@
-        __target.{{ name }} = {{ param }}.chars().next().unwrap_or('\0');
+        __target.{{ name }} = {{ param }}.parse().expect("one character for {{ name }}");

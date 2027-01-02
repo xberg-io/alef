@@ -133,6 +133,10 @@ pub(super) fn emit_externs(
         // constructor that can reject its input is a throwing static function instead. ~keep
         let rejects = constructor_rejects(&signature.fields);
         let is_initializer = signature.is_initializer && !rejects;
+        // Swift calls it `new`, as it does without a history, whatever its Rust symbol is. ~keep
+        let swift_name = signature
+            .swift_name
+            .or((rejects && signature.is_initializer).then_some("new"));
         if is_initializer {
             output.push_str(&crate::backends::swift::template_env::render(
                 "extern_init_attr.jinja",
@@ -150,7 +154,7 @@ pub(super) fn emit_externs(
                 params => parameters.join(", "), return_type => return_type,
                 constructor_name => signature.rust_name,
                 associated_type => if is_initializer { None } else { Some(&owner.name) },
-                swift_name => signature.swift_name,
+                swift_name => swift_name,
             },
         ));
     }

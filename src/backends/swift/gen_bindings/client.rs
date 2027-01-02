@@ -31,6 +31,19 @@ fn unwrap_optional(ty: &TypeRef) -> &TypeRef {
     }
 }
 
+/// The statement that turns a `URL` parameter, or a list of them, into its path text.
+fn path_text(param: &crate::core::ir::ParamDef) -> Option<String> {
+    let name = swift_ident(&param.name.to_lower_camel_case());
+    let optional = param.optional || matches!(param.ty, TypeRef::Optional(_));
+    let chain = if optional { "?" } else { "" };
+    let value = match unwrap_optional(&param.ty) {
+        TypeRef::Path => format!("{name}{chain}.path"),
+        TypeRef::Vec(item) if matches!(item.as_ref(), TypeRef::Path) => format!("{name}{chain}.map(\\.path)"),
+        _ => return None,
+    };
+    Some(format!("let {name} = {value}"))
+}
+
 pub(super) fn first_param_is(func_def: &FunctionDef, ty: &TypeRef) -> bool {
     func_def.params.first().map(|p| &p.ty == ty).unwrap_or(false)
 }
@@ -161,8 +174,18 @@ impl<'a> ClientReturnTypes<'a> {
         match unwrap_optional(&param.ty) {
             TypeRef::Map(_, _) => true,
             TypeRef::Vec(item) => {
-                is_enum(item) || matches!(item.as_ref(), TypeRef::String | TypeRef::Vec(_) | TypeRef::Map(_, _))
+                is_enum(item)
+                    || matches!(
+                        item.as_ref(),
+                        TypeRef::String
+                            | TypeRef::Char
+                            | TypeRef::Path
+                            | TypeRef::Json
+                            | TypeRef::Vec(_)
+                            | TypeRef::Map(_, _)
+                    )
             }
+            TypeRef::Char => true,
             ty => is_enum(ty),
         }
     }
@@ -179,8 +202,10 @@ impl<'a> ClientReturnTypes<'a> {
         swift_name: &str,
     ) -> Option<(Option<String>, String)> {
         let (enums, _) = self.bridge?;
-        let joins_converted_strings = matches!(unwrap_optional(&param.ty), TypeRef::String | TypeRef::Path)
-            && method.params.iter().any(|other| self.needs_conversion(other));
+        let joins_converted_strings = matches!(
+            unwrap_optional(&param.ty),
+            TypeRef::String | TypeRef::Path | TypeRef::Json
+        ) && method.params.iter().any(|other| self.needs_conversion(other));
         if !self.needs_conversion(param) && !joins_converted_strings {
             return None;
         }
@@ -312,14 +337,14 @@ pub(super) fn emit_client_class(
             .collect();
         let params_str = params.join(", ");
 
-        let setup_lines: Vec<String> = method
-            .params
-            .iter()
-            .filter_map(|p| {
+        // The bridge takes a path as a string, so the `URL` is replaced before any other conversion. ~keep
+        let path_lines = method.params.iter().filter_map(path_text);
+        let setup_lines: Vec<String> = path_lines
+            .chain(method.params.iter().filter_map(|p| {
                 return_types
                     .text_argument(method, p, &swift_ident(&p.name.to_lower_camel_case()))?
                     .0
-            })
+            }))
             .collect();
         let fallible = return_types.is_fallible(method);
         let has_dto_param = method

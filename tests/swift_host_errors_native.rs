@@ -37,6 +37,13 @@ pub struct Options {
     pub initial: char,
 }
 
+#[derive(Default, serde::Serialize, serde::Deserialize)]
+pub struct Marks {
+    pub initial: char,
+    pub last: Option<char>,
+    pub all: Vec<char>,
+}
+
 #[derive(Default)]
 pub struct Runner {
     offset: u32,
@@ -92,6 +99,21 @@ mod probe {
     }
 
     #[test]
+    fn a_serde_constructor_rejects_text_that_is_not_one_character() {
+        let one = || "a".to_string();
+        for (result, field) in [
+            (super::Marks::new("ab".to_string(), None, Vec::new()), "initial"),
+            (super::Marks::new(String::new(), None, Vec::new()), "initial"),
+            (super::Marks::new(one(), Some("ab".to_string()), Vec::new()), "last"),
+            (super::Marks::new(one(), None, vec!["ab".to_string()]), "all"),
+        ] {
+            let message = rejection(result);
+            assert!(message.contains(&format!("one character for {field}")), "{message}");
+        }
+        assert!(super::Marks::new(one(), Some(one()), vec![one()]).is_ok());
+    }
+
+    #[test]
     fn a_mutably_borrowed_data_enum_comes_back_updated() {
         let circle = r#"{"kind":"circle","radius":1}"#.to_string();
         let Ok(updated) = super::retune(circle) else {
@@ -130,5 +152,5 @@ fn should_return_an_error_for_rejected_input_and_write_back_a_data_enum() {
         "{stdout}\n{}",
         String::from_utf8_lossy(&output.stderr)
     );
-    assert!(stdout.contains("3 passed"), "{stdout}");
+    assert!(stdout.contains("4 passed"), "{stdout}");
 }

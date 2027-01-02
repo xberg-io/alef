@@ -322,6 +322,11 @@ pub(crate) fn emit_default_construction_body(
                         ));
                     }
                 }
+            } else if matches!(inner.as_ref(), TypeRef::Char) && ty.has_serde && !f.sanitized {
+                out.push_str(&crate::backends::swift::template_env::render(
+                    "default_field_vec_char_assign.jinja",
+                    crate::alef_context! { param => &param, name => &name },
+                ));
             } else if ty.has_serde && !f.sanitized {
                 out.push_str(&crate::backends::swift::template_env::render(
                     "default_field_vec_serde_round_trip.jinja",

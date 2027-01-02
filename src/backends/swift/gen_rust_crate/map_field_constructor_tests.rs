@@ -86,15 +86,16 @@ pub(super) fn wrappers(api: &ApiSurface, excluded: &HashSet<String>) -> String {
     )
 }
 
-/// Canonical and recorded initializers. One that can reject its input is a static function without
-/// a `swift_name` instead of a `#[swift_bridge(init)]`.
+/// Canonical and recorded initializers. One that can reject its input is a static function that
+/// Swift calls `new`, instead of a `#[swift_bridge(init)]`.
 pub(super) fn initializer_count(externs: &str) -> usize {
     externs
         .lines()
         .map(str::trim)
         .filter(|line| {
             *line == "#[swift_bridge(init)]"
-                || line.starts_with("#[swift_bridge(associated_to = ") && !line.contains("swift_name")
+                || line.starts_with("#[swift_bridge(associated_to = ")
+                    && (!line.contains("swift_name") || line.contains(r#"swift_name = "new""#))
         })
         .count()
 }
@@ -107,6 +108,11 @@ fn a_map_field_keeps_recorded_and_canonical_initializers() {
 
     let externs = externs(&api.types[0], &excluded);
     assert_eq!(initializer_count(&externs), 2, "{externs}");
+    // The canonical signature rejects its JSON text. Swift calls it `new`, not by its symbol.
+    assert!(
+        externs.contains(r#"#[swift_bridge(associated_to = Config, swift_name = "new")]"#),
+        "{externs}"
+    );
 
     let canonical = crate::backends::swift::naming::constructor_history_symbol(1);
     let consumer = CONSUMER.replace("__CANONICAL__", &canonical);

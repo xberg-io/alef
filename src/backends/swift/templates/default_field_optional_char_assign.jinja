@@ -1,1 +1,1 @@
-        __target.{{ name }} = {{ param }}.as_ref().and_then(|s| s.chars().next());
+        __target.{{ name }} = {{ param }}.map(|value| value.parse().expect("one character for {{ name }}"));
