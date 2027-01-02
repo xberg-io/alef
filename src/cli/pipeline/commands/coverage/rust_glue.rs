@@ -27,6 +27,8 @@ pub struct RustGlue {
     objects: PathBuf,
     profiles: PathBuf,
     report: PathBuf,
+    /// The files beside the crate that its host loads and the build writes again.
+    loaded: Vec<PathBuf>,
 }
 
 /// The directory of the crate that implements `lang`'s binding, or `None` for a language whose
@@ -175,14 +177,59 @@ fn directories(dir: &Path) -> anyhow::Result<Vec<PathBuf>> {
     Ok(entries.filter(|path| path.is_dir()).collect())
 }
 
-fn remove_files(dir: &Path, matches: impl Fn(&str) -> bool) -> anyhow::Result<()> {
-    for entry in entries(dir)? {
-        if matches(&entry.file_name().to_string_lossy()) {
-            std::fs::remove_file(entry.path())
-                .with_context(|| format!("failed to remove {}", entry.path().display()))?;
-        }
+/// Whether git tracks `path`, or whether it cannot tell inside a repository.
+fn tracked(path: &Path) -> bool {
+    let (Some(dir), Some(name)) = (path.parent(), path.file_name()) else {
+        return true;
+    };
+    let status = Command::new("git")
+        .args(["ls-files", "--error-unmatch", "--"])
+        .arg(name)
+        .current_dir(dir)
+        .output()
+        .ok()
+        .and_then(|output| output.status.code());
+    match status {
+        Some(1) => false,
+        Some(0) => true,
+        _ => dir.ancestors().any(|ancestor| ancestor.join(".git").exists()),
     }
-    Ok(())
+}
+
+/// Remove a build output: `path` only if it is a regular file, not a link, that git does not track.
+fn remove_built(path: &Path) -> anyhow::Result<()> {
+    if !std::fs::symlink_metadata(path).is_ok_and(|metadata| metadata.is_file()) || tracked(path) {
+        return Ok(());
+    }
+    std::fs::remove_file(path).with_context(|| format!("failed to remove {}", path.display()))
+}
+
+/// The names `napi build` gives this host's binding of the package in `crate_dir`, with and without
+/// `--platform`. None when there is no `package.json` to name it.
+fn node_bindings(crate_dir: &Path) -> Vec<PathBuf> {
+    let Some(package) = std::fs::read_to_string(crate_dir.join("package.json"))
+        .ok()
+        .and_then(|text| serde_json::from_str::<serde_json::Value>(&text).ok())
+    else {
+        return Vec::new();
+    };
+    let binary = package["napi"]["binaryName"]
+        .as_str()
+        .or_else(|| package["napi"]["name"].as_str())
+        .unwrap_or("index");
+    let arch = match std::env::consts::ARCH {
+        "aarch64" => "arm64",
+        "x86_64" => "x64",
+        other => other,
+    };
+    let platform = match std::env::consts::OS {
+        "macos" => format!("darwin-{arch}"),
+        os if cfg!(target_env = "musl") => format!("{os}-{arch}-musl"),
+        os => format!("{os}-{arch}-gnu"),
+    };
+    [format!("{binary}.node"), format!("{binary}.{platform}.node")]
+        .map(|name| crate_dir.join(name))
+        .to_vec()
 }
 
 fn make_executable(path: &Path) -> anyhow::Result<()> {
@@ -223,7 +270,17 @@ pub(super) fn instrumentation(
         .with_context(|| format!("failed to write {}", script.display()))?;
     make_executable(&script)?;
 
+    let loaded = match lang {
+        Language::Node => node_bindings(&source),
+        Language::R => {
+            let package = config.r_package_name();
+            let dir = source.parent().unwrap_or(&source);
+            ["so", "dll"].map(|kind| dir.join(format!("{package}.{kind}"))).to_vec()
+        }
+        _ => Vec::new(),
+    };
     let glue = RustGlue {
+        loaded,
         language: lang,
         base_dir: base_dir.to_path_buf(),
         crate_dir,
@@ -293,18 +350,13 @@ impl RustGlue {
 
     /// Remove what an earlier build of the crate left for the suite to load. A build step that skips
     /// on an existing output, as the generated R `Makevars` does on its static library, would
-    /// otherwise keep the uninstrumented one and never run Cargo.
+    /// otherwise keep the uninstrumented one and never run Cargo. Only the exact files this build
+    /// writes go: see [`remove_built`].
     fn remove_outputs(&self) -> anyhow::Result<()> {
-        let crate_dir = self.base_dir.join(&self.crate_dir);
-        match self.language {
-            Language::Node => remove_files(&crate_dir, |name| name.ends_with(".node"))?,
-            Language::R => {
-                if let Some(src) = crate_dir.parent() {
-                    remove_files(src, |name| name.ends_with(".so") || name.ends_with(".dll"))?;
-                }
-            }
-            _ => {}
+        for path in &self.loaded {
+            remove_built(path)?;
         }
+        let crate_dir = self.base_dir.join(&self.crate_dir);
         let Some(library) = library_name(&crate_dir)? else {
             return Ok(());
         };
@@ -319,7 +371,9 @@ impl RustGlue {
             // `<profile>`, and `<triple>/<profile>` for a build with `--target`.
             for first in directories(&target)? {
                 for dir in directories(&first)?.into_iter().chain([first.clone()]) {
-                    remove_files(&dir, |name| outputs.iter().any(|output| output == name))?;
+                    for output in &outputs {
+                        remove_built(&dir.join(output))?;
+                    }
                 }
             }
         }
@@ -472,7 +526,7 @@ mod tests {
         let outputs = [
             "packages/r/src/rust/target/release/liblib_r.a",
             "packages/r/src/rust/target/x86_64-pc-windows-gnu/release/lib_r.lib",
-            "packages/r/src/libr.so",
+            "packages/r/src/lib.so",
         ];
         let others = [
             "packages/r/src/rust/target/release/libother.a",
@@ -488,6 +542,73 @@ mod tests {
 
         assert_eq!(outputs.map(|path| root.join(path).exists()), [false; 3]);
         assert_eq!(others.map(|path| root.join(path).exists()), [true; 2]);
+    }
+
+    /// Only what the rebuild writes again may go: not another platform's binding, a vendored
+    /// library, a committed file or a link, whatever its name.
+    #[cfg(unix)]
+    #[test]
+    fn foreign_vendored_committed_and_linked_files_are_not_removed() {
+        let workspace = tempfile::tempdir().expect("workspace");
+        let root = workspace.path();
+        let write = |path: &str, content: &str| {
+            let path = root.join(path);
+            std::fs::create_dir_all(path.parent().expect("parent")).expect("directory");
+            std::fs::write(path, content).expect("file");
+        };
+        for dir in ["crates/lib-node", "packages/r/src/rust"] {
+            write(&format!("{dir}/src/lib.rs"), "");
+        }
+        write("crates/lib-node/Cargo.toml", "[package]\nname = \"lib-node\"\n");
+        write("packages/r/src/rust/Cargo.toml", "[package]\nname = \"lib-r\"\n");
+        write("crates/lib-node/package.json", r#"{"napi": {"binaryName": "addon"}}"#);
+        let arch = if cfg!(target_arch = "aarch64") { "arm64" } else { "x64" };
+        let host = match (cfg!(target_os = "macos"), cfg!(target_env = "musl")) {
+            (true, _) => format!("darwin-{arch}"),
+            (false, true) => format!("linux-{arch}-musl"),
+            (false, false) => format!("linux-{arch}-gnu"),
+        };
+        let rebuilt = [
+            format!("crates/lib-node/addon.{host}.node"),
+            "packages/r/src/lib.so".to_string(),
+        ];
+        let kept = [
+            "crates/lib-node/addon.win32-x64-msvc.node",
+            "crates/lib-node/vendored.node",
+            "packages/r/src/libvendored.so",
+            "packages/r/src/vendored.dll",
+        ];
+        // Names the rebuild does write, but these are the repository's or point elsewhere.
+        let committed = ["crates/lib-node/addon.node", "packages/r/src/lib.dll"];
+        let linked = "target/release/liblib_node.so";
+        for path in rebuilt
+            .iter()
+            .map(String::as_str)
+            .chain(kept)
+            .chain(committed)
+            .chain(["vendor/liblib_node.so"])
+        {
+            write(path, "");
+        }
+        std::fs::create_dir_all(root.join("target/release")).expect("target");
+        std::os::unix::fs::symlink(root.join("vendor/liblib_node.so"), root.join(linked)).expect("link");
+        for arguments in [vec!["init", "-q"], [vec!["add", "-f"], committed.to_vec()].concat()] {
+            let status = Command::new("git").args(arguments).current_dir(root).status();
+            assert!(status.expect("git").success());
+        }
+
+        for lang in [Language::Node, Language::R] {
+            let prepared = instrumentation(&config(""), root, root, lang).expect("prepare");
+            let glue = prepared.and_then(|prepared| prepared.rust_glue).expect("glue");
+            glue.start().expect("start");
+        }
+
+        for path in kept.into_iter().chain(committed).chain([linked]) {
+            assert!(root.join(path).symlink_metadata().is_ok(), "{path} was removed");
+        }
+        for path in &rebuilt {
+            assert!(!root.join(path).exists(), "{path} was kept");
+        }
     }
 
     #[cfg(unix)]

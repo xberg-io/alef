@@ -446,8 +446,8 @@ Alef instruments these languages:
   `packages/r/src/rust`) with LLVM source coverage. Its build must be in `[crates.test.<lang>] before` or `e2e`: under
   `--coverage` that `before` hook runs instrumented, and these suites run one at a time after the others. The run fails
   when the crate was not compiled or the suite ran none of it. Before that build alef removes the crate's libraries
-  from the Cargo target directories (and Node's `*.node`, R's linked `.so`), so that a step which skips on existing
-  outputs runs again; a step that skips on any other file of its own has to be forced. It needs a Unix shell and the toolchain's `llvm-tools`
+  from the Cargo target directories, this host's `<binaryName>[.<platform>].node` and R's `<package>.so`, unless git
+  tracks the file or it is a link, so that a step which skips on existing outputs runs again; a step that skips on any other file of its own has to be forced. It needs a Unix shell and the toolchain's `llvm-tools`
   component, and turns off a `RUSTC_WRAPPER` such as sccache for those builds. The instrumented libraries stay in `target/` until the next ordinary build. The JavaScript loader, the PHP
   classes and the R wrapper functions are not measured, and `c` counts the FFI crate as the C suite exercises it.
 - WebAssembly runs `vitest` with V8 coverage in place of the configured `e2e` command and measures the package's
