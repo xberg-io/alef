@@ -252,3 +252,70 @@ test "enum paths" {
 "#,
     );
 }
+
+/// A newtype becomes its inner integer, whose zero is not what a hand-written `impl Default` returns.
+#[test]
+fn should_not_default_a_resolved_newtype_to_zero_unless_its_default_is_zero() {
+    run_zig(
+        r#"
+#[derive(serde::Serialize, serde::Deserialize)]
+pub struct Timeout(pub u64);
+
+impl Default for Timeout {
+    fn default() -> Self {
+        Self(30)
+    }
+}
+
+#[derive(Default, serde::Serialize, serde::Deserialize)]
+pub struct Retries(pub u32);
+
+#[derive(serde::Serialize, serde::Deserialize)]
+pub struct Named {
+    #[serde(default = "Timeout::default")]
+    pub timeout: Timeout,
+}
+
+#[derive(serde::Serialize, serde::Deserialize)]
+pub struct Traited {
+    #[serde(default = "Default::default")]
+    pub timeout: Timeout,
+}
+
+#[derive(serde::Serialize, serde::Deserialize)]
+pub struct Owned {
+    #[serde(default = "Timeout::default")]
+    pub named: Timeout,
+    #[serde(default = "Default::default")]
+    pub traited: Timeout,
+}
+
+impl Default for Owned {
+    fn default() -> Self {
+        Self { named: Timeout(1), traited: Timeout(1) }
+    }
+}
+
+#[derive(serde::Serialize, serde::Deserialize)]
+pub struct Derived {
+    #[serde(default = "Retries::default")]
+    pub named: Retries,
+    #[serde(default = "Default::default")]
+    pub traited: Retries,
+}
+"#,
+        r#"
+const std = @import("std");
+const bindings = @import("bindings.zig");
+test "newtype defaults" {
+    inline for (.{ bindings.Named, bindings.Traited, bindings.Owned }) |T| {
+        try std.testing.expectError(error.MissingField, std.json.parseFromSlice(T, std.testing.allocator, "{}", .{}));
+    }
+    const derived = try std.json.parseFromSlice(bindings.Derived, std.testing.allocator, "{}", .{});
+    defer derived.deinit();
+    try std.testing.expectEqual(@as(u32, 0), derived.value.named);
+    try std.testing.expectEqual(@as(u32, 0), derived.value.traited);
+}
+"#,
+    );
+}

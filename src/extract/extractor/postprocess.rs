@@ -276,7 +276,7 @@ pub(super) fn resolve_newtypes(surface: &mut ApiSurface) {
         return;
     }
 
-    surface.types.retain(|typ| !resolved_paths.contains(&typ.rust_path));
+    function_newtypes::remove_newtypes(surface, &resolved_paths);
 
     for typ in &mut surface.types {
         for field in &mut typ.fields {
