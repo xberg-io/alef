@@ -3,7 +3,10 @@
 //! with the method's signature (#1486).
 #![cfg(unix)]
 
+use alef::backends::csharp::CsharpBackend;
 use alef::backends::ffi::FfiBackend;
+use alef::backends::go::GoBackend;
+use alef::backends::zig::ZigBackend;
 use alef::core::backend::Backend;
 use alef::core::config::Language;
 
@@ -64,10 +67,6 @@ fn fixture(root: &std::path::Path, methods: &str, exclude: &str) -> ffi_fixture:
 #[test]
 fn should_reject_a_method_the_field_accessor_cannot_stand_in_for() {
     for (name, method) in [
-        (
-            "development",
-            "pub fn development() -> Self { Self { development: true, ..Self::default() } }",
-        ),
         (
             "development",
             "pub fn development(mut self, on: bool) -> Self { self.development = on; self }",
@@ -146,4 +145,159 @@ int main(void) {
     );
 
     assert_eq!(printed, "1 8 a b\n");
+}
+
+/// The C ABI leaves out a static method named like a field; the accessor keeps the symbol (#1652).
+#[test]
+fn should_leave_a_static_method_named_like_a_field_out_of_the_c_abi() {
+    let directory = tempfile::tempdir().expect("tempdir");
+    let fixture = fixture(
+        directory.path(),
+        "pub fn development() -> Self { Self { development: true, ..Self::default() } }\n\
+         pub fn port(value: u16) -> Self { Self { port: value, ..Self::default() } }",
+        "",
+    );
+    fixture.generate(Language::Ffi, &FfiBackend);
+    let library_dir = fixture.build_ffi("ffi-static-method-named-like-field");
+
+    let printed = ffi_fixture::run_c_consumer(
+        &fixture,
+        &library_dir,
+        "sample_core_ffi",
+        r#"
+#include <stdio.h>
+#include "demo.h"
+
+int main(void) {
+    uint64_t config = demo_server_config_from_json(
+        "{\"development\": true, \"port\": 8, \"name\": \"a\", \"blob\": []}");
+    if (config == 0) return 1;
+    printf("%d %u\n", demo_server_config_development(config), demo_server_config_port(config));
+    demo_server_config_free(config);
+    return 0;
+}
+"#,
+    );
+
+    assert_eq!(printed, "1 8\n");
+}
+
+#[test]
+fn should_not_call_the_field_accessor_for_a_static_method_from_c_abi_backends() {
+    let directory = tempfile::tempdir().expect("tempdir");
+    let fixture = fixture(
+        directory.path(),
+        "pub fn development() -> Self { Self { development: true, ..Self::default() } }\n\
+         pub fn production() -> Self { Self::default() }",
+        "",
+    );
+    let backends: [(&dyn Backend, &str, &str); 2] = [
+        (&GoBackend, "ServerConfigDevelopment", "ServerConfigProduction"),
+        (
+            &CsharpBackend,
+            "NativeMethods.ServerConfigDevelopment(",
+            "NativeMethods.ServerConfigProduction(",
+        ),
+    ];
+
+    for (backend, shadowed, kept) in backends {
+        let output = backend
+            .generate_bindings(&fixture.api, &fixture.config)
+            .expect("generation succeeds")
+            .into_iter()
+            .map(|file| file.content)
+            .collect::<String>();
+
+        assert!(output.contains(kept), "{kept} is missing");
+        assert_eq!(output.matches(shadowed).count(), 0, "{shadowed} is generated");
+    }
+}
+
+/// Generates `backend` for a fixture with `core` as its source and `extra` appended to the config.
+fn generated(backend: &dyn Backend, core: &str, extra: &str) -> String {
+    let directory = tempfile::tempdir().expect("tempdir");
+    let fixture = ffi_fixture::Fixture::new(directory.path(), core, DEPENDENCIES, &format!("{ALEF_TOML}{extra}"));
+    backend
+        .generate_bindings(&fixture.api, &fixture.config)
+        .expect("generation succeeds")
+        .into_iter()
+        .map(|file| file.content)
+        .collect()
+}
+
+#[test]
+fn should_not_call_the_omitted_symbol_from_zig_for_a_type_without_serde() {
+    let core = r#"
+pub struct Handle {
+    pub development: bool,
+}
+
+impl Handle {
+    pub fn development() -> Self { Self { development: true } }
+    pub fn production() -> Self { Self { development: false } }
+}
+"#;
+
+    let zig = generated(&ZigBackend, core, "");
+
+    assert!(
+        zig.contains("demo_handle_production("),
+        "the other constructor is missing"
+    );
+    assert_eq!(zig.matches("demo_handle_development(").count(), 0);
+}
+
+#[test]
+fn should_leave_the_method_out_of_csharp_when_it_excludes_the_type_of_the_field() {
+    let core = r#"
+use serde::{Deserialize, Serialize};
+
+#[derive(Clone, Default, Serialize, Deserialize)]
+pub struct Mode {
+    pub level: u32,
+}
+
+#[derive(Clone, Default, Serialize, Deserialize)]
+pub struct ServerConfig {
+    pub development: Mode,
+}
+
+impl ServerConfig {
+    pub fn development() -> Self { Self::default() }
+    pub fn production() -> Self { Self::default() }
+}
+"#;
+
+    let csharp = generated(&CsharpBackend, core, "\n[crates.csharp]\nexclude_types = [\"Mode\"]\n");
+
+    assert!(csharp.contains("NativeMethods.ServerConfigProduction("));
+    assert_eq!(csharp.matches("NativeMethods.ServerConfigDevelopment(").count(), 0);
+}
+
+/// A `serde(skip)` field of a serde type gets no accessor, so the method keeps the symbol.
+#[test]
+fn should_keep_a_static_method_named_like_a_field_that_has_no_accessor() {
+    let core = r#"
+use serde::{Deserialize, Serialize};
+
+#[derive(Clone, Default, Serialize, Deserialize)]
+pub struct ServerConfig {
+    #[serde(skip)]
+    pub development: bool,
+}
+
+impl ServerConfig {
+    pub fn development() -> Self { Self { development: true } }
+}
+"#;
+
+    for (backend, call) in [
+        (&FfiBackend as &dyn Backend, "fn demo_server_config_development("),
+        (&GoBackend, "C.demo_server_config_development()"),
+        (&CsharpBackend, "NativeMethods.ServerConfigDevelopment()"),
+    ] {
+        let output = generated(backend, core, "");
+
+        assert!(output.contains(call), "{call} is missing");
+    }
 }

@@ -6,8 +6,8 @@ use crate::core::config::{Language, ResolvedCrateConfig};
 use crate::core::ir::{ApiSurface, FieldDef, MethodDef, ReceiverKind, TypeDef, TypeRef};
 
 /// A field accessor and a method share the symbol `{prefix}_{type}_{name}`, and only the accessor is
-/// emitted. That is sound only when the method is a plain getter of the field: every C ABI backend
-/// derives the symbol from the method name and calls it with the method's signature. ~keep
+/// emitted. That is sound when the method is a plain getter of the field, or is static and so left
+/// out by every backend: C ABI backends otherwise call the symbol with the method's signature. ~keep
 pub(super) fn ensure_accessor_stands_in(
     typ: &TypeDef,
     field: &FieldDef,
@@ -15,6 +15,12 @@ pub(super) fn ensure_accessor_stands_in(
     prefix: &str,
 ) -> anyhow::Result<()> {
     if method.binding_excluded || is_getter_of(method, typ, field) {
+        return Ok(());
+    }
+    // Nothing calls a static method with a handle, so leaving it out is safe (#1652). ~keep
+    if method.is_static {
+        tracing::warn!(type_name = %typ.name, method = %method.name, "static method left out of the C ABI: \
+             its symbol is the field accessor");
         return Ok(());
     }
     let item = format!("{}.{}", typ.name, method.name);

@@ -285,6 +285,7 @@ impl Backend for ZigBackend {
     }
 
     fn generate_bindings(&self, api: &ApiSurface, config: &ResolvedCrateConfig) -> anyhow::Result<Vec<GeneratedFile>> {
+        let api = &*crate::codegen::c_consumer::field_accessor::without_shadowed_statics(api, config);
         let api = &*crate::codegen::generators::trait_bridge::optional_scalar_trait_params(api);
         // Order the IR once, before anything reads it: every emission loop below concatenates
         // api.types/enums/functions/errors into a single generated file in Vec order. ~keep
