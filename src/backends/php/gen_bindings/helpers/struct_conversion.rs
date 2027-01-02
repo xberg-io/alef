@@ -1,7 +1,7 @@
 use crate::backends::php::gen_bindings::types::ty_is_or_wraps_json;
 use crate::codegen::conversions::bytes_vec::{bytes_list_to_core, is_bytes_list};
 use crate::codegen::conversions::containers::{self, Ints};
-use crate::codegen::conversions::helpers::apply_field_newtype_to_core;
+use crate::codegen::conversions::helpers::{apply_field_newtype_to_core, is_explicit_newtype};
 use crate::core::ir::{CoreWrapper, EnumDef, FieldDef, TypeDef, TypeRef};
 use ahash::AHashSet;
 
@@ -245,7 +245,13 @@ pub(super) fn gen_php_field_expr(field: &FieldDef, context: PhpFieldExprContext)
     // The binding holds a JSON field unwrapped, so the core's newtype goes back around it. ~keep
     match field.newtype_wrapper.as_deref() {
         Some(wrapper) if ty_is_or_wraps_json(&field.ty) => {
-            apply_field_newtype_to_core(&expr, &field.ty, field.optional, wrapper)
+            // An explicit conversion names its own containers, so it reads the field itself. ~keep
+            let held = if is_explicit_newtype(wrapper) {
+                format!("self.{name}.clone()")
+            } else {
+                expr
+            };
+            apply_field_newtype_to_core(&held, &field.ty, field.optional, wrapper)
         }
         _ => expr,
     }

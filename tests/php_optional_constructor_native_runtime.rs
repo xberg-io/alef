@@ -1045,25 +1045,37 @@ use std::collections::HashMap;
 pub struct Schema(pub serde_json::Value);
 #[derive(Clone, Default, serde::Serialize, serde::Deserialize)]
 pub struct Index(pub HashMap<String, serde_json::Value>);
+#[derive(Clone, Default, PartialEq, Eq, Hash, PartialOrd, Ord, serde::Serialize, serde::Deserialize)]
+#[cfg_attr(alef, alef(transparent_string(from = "from", into = "into_inner")))]
+pub struct Id(String);
+impl Id {
+    pub fn from(value: String) -> Self { Self(value) }
+    pub fn into_inner(self) -> String { self.0 }
+}
 #[derive(Clone, Default, serde::Serialize, serde::Deserialize)]
 pub struct Form {
     #[serde(default)] pub schema: Schema,
     #[serde(default)] pub fallback: Option<Schema>,
     #[serde(default)] pub index: Index,
     #[serde(default)] pub extra: Option<Index>,
+    #[serde(default)] pub by_id: HashMap<Id, serde_json::Value>,
+    #[serde(default)] pub maybe_by_id: Option<HashMap<Id, serde_json::Value>>,
 }
 impl Form {
     pub fn described(&self) -> String {
         let fallback = self.fallback.as_ref().map(|schema| &schema.0);
         let extra = self.extra.as_ref().map(|index| &index.0);
-        serde_json::to_string(&(&self.schema.0, fallback, &self.index.0, extra)).unwrap()
+        let by_id: std::collections::BTreeMap<_, _> = self.by_id.iter().map(|(id, value)| (&id.0, value)).collect();
+        let maybe_by_id = self.maybe_by_id.iter().flatten().map(|(id, value)| (&id.0, value));
+        let maybe_by_id: std::collections::BTreeMap<_, _> = maybe_by_id.collect();
+        serde_json::to_string(&(&self.schema.0, fallback, &self.index.0, extra, by_id, maybe_by_id)).unwrap()
     }
 }
 "#;
 
 const JSON_NEWTYPES_PROBE: &str = r#"
-$form = Fixture\Form::from_json('{"schema":1,"fallback":2,"index":{"a":4},"extra":{"b":5}}');
-if ($form->described() !== '[1,2,{"a":4},{"b":5}]') { echo $form->described(); exit(1); }
+$form = Fixture\Form::from_json('{"schema":1,"fallback":2,"index":{"a":4},"extra":{"b":5},"by_id":{"c":6},"maybe_by_id":{"d":7}}');
+if ($form->described() !== '[1,2,{"a":4},{"b":5},{"c":6},{"d":7}]') { echo $form->described(); exit(1); }
 echo "omitted keys passed\n";
 "#;
 
