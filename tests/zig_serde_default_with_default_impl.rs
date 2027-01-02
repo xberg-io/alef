@@ -4,11 +4,41 @@
 use alef::core::backend::Backend;
 use alef::core::config::{ResolvedCrateConfig, new_config::NewAlefConfig};
 
-fn render() -> String {
+fn render(source: &str) -> String {
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("lib.rs");
-    std::fs::write(
-        &path,
+    std::fs::write(&path, source).unwrap();
+    let surface = alef::extract::extractor::extract(&[&path], "fixture", "1.0.0", None).unwrap();
+    let raw: NewAlefConfig =
+        toml::from_str("[workspace]\nlanguages = ['zig']\n[[crates]]\nname = 'fixture'\nsources = ['src/lib.rs']\n")
+            .unwrap();
+    let config: ResolvedCrateConfig = raw.resolve().unwrap().remove(0);
+    alef::backends::zig::ZigBackend
+        .generate_bindings(&surface, &config)
+        .unwrap()
+        .into_iter()
+        .map(|file| file.content)
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
+/// Runs the one Zig test of `probe` against the bindings generated for `source`.
+fn run_zig(source: &str, probe: &str) {
+    let directory = tempfile::tempdir().unwrap();
+    std::fs::write(directory.path().join("bindings.zig"), render(source)).unwrap();
+    std::fs::write(directory.path().join("probe.zig"), probe).unwrap();
+    let output = std::process::Command::new("zig")
+        .current_dir(directory.path())
+        .args(["test", "probe.zig"])
+        .output()
+        .unwrap();
+    assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+    assert!(String::from_utf8_lossy(&output.stderr).contains("All 1 tests passed."));
+}
+
+#[test]
+fn should_parse_the_documents_serde_accepts_into_the_generated_zig_structs() {
+    run_zig(
         r#"
 fn default_true() -> bool {
     true
@@ -83,28 +113,6 @@ impl Default for Container {
     }
 }
 "#,
-    )
-    .unwrap();
-    let surface = alef::extract::extractor::extract(&[&path], "fixture", "1.0.0", None).unwrap();
-    let raw: NewAlefConfig =
-        toml::from_str("[workspace]\nlanguages = ['zig']\n[[crates]]\nname = 'fixture'\nsources = ['src/lib.rs']\n")
-            .unwrap();
-    let config: ResolvedCrateConfig = raw.resolve().unwrap().remove(0);
-    alef::backends::zig::ZigBackend
-        .generate_bindings(&surface, &config)
-        .unwrap()
-        .into_iter()
-        .map(|file| file.content)
-        .collect::<Vec<_>>()
-        .join("\n")
-}
-
-#[test]
-fn should_parse_the_documents_serde_accepts_into_the_generated_zig_structs() {
-    let directory = tempfile::tempdir().unwrap();
-    std::fs::write(directory.path().join("bindings.zig"), render()).unwrap();
-    std::fs::write(
-        directory.path().join("probe.zig"),
         r#"
 const std = @import("std");
 const bindings = @import("bindings.zig");
@@ -135,13 +143,112 @@ test "omitted fields" {
     try std.testing.expectEqualStrings("deep", container.value.label);
 }
 "#,
-    )
-    .unwrap();
-    let output = std::process::Command::new("zig")
-        .current_dir(directory.path())
-        .args(["test", "probe.zig"])
-        .output()
-        .unwrap();
-    assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
-    assert!(String::from_utf8_lossy(&output.stderr).contains("All 1 tests passed."));
+    );
+}
+
+/// `Owner` implements `Default` with other values, which serde never reads for these fields.
+#[test]
+fn should_default_a_field_whose_path_is_a_std_constructor_to_the_empty_value() {
+    run_zig(
+        r#"
+#[derive(serde::Serialize, serde::Deserialize)]
+pub struct Owner {
+    #[serde(default = "Vec::new")]
+    pub tags: Vec<String>,
+    #[serde(default = "String::new")]
+    pub label: String,
+    #[serde(default = "Default::default")]
+    pub count: u32,
+    #[serde(default = "bool::default")]
+    pub enabled: bool,
+}
+
+impl Default for Owner {
+    fn default() -> Self {
+        Self { tags: vec!["a".to_string()], label: "x".to_string(), count: 4, enabled: true }
+    }
+}
+"#,
+        r#"
+const std = @import("std");
+const bindings = @import("bindings.zig");
+test "std constructor paths" {
+    const owner = try std.json.parseFromSlice(bindings.Owner, std.testing.allocator, "{}", .{});
+    defer owner.deinit();
+    try std.testing.expectEqual(@as(usize, 0), owner.value.tags.len);
+    try std.testing.expectEqualStrings("", owner.value.label);
+    try std.testing.expectEqual(@as(u32, 0), owner.value.count);
+    try std.testing.expectEqual(false, owner.value.enabled);
+}
+"#,
+    );
+}
+
+#[test]
+fn should_default_an_enum_field_to_the_variant_its_path_function_returns() {
+    run_zig(
+        r#"
+#[derive(Default, serde::Serialize, serde::Deserialize)]
+pub enum Mode {
+    Slow,
+    #[default]
+    Fast,
+}
+
+#[derive(serde::Serialize, serde::Deserialize)]
+pub enum Level {
+    Low,
+    High,
+}
+
+impl Default for Level {
+    fn default() -> Self {
+        Self::High
+    }
+}
+
+fn default_mode() -> Mode {
+    Mode::default()
+}
+
+#[derive(serde::Serialize, serde::Deserialize)]
+pub struct Owner {
+    #[serde(default = "default_mode")]
+    pub called: Mode,
+    #[serde(default = "Mode::default")]
+    pub named: Mode,
+}
+
+impl Default for Owner {
+    fn default() -> Self {
+        Self { called: Mode::Slow, named: Mode::Slow }
+    }
+}
+
+#[derive(serde::Serialize, serde::Deserialize)]
+pub struct Plain {
+    #[serde(default = "Level::default")]
+    pub manual: Level,
+    #[serde(default = "default_mode")]
+    pub called: Mode,
+    #[serde(default = "Mode::default")]
+    pub named: Mode,
+}
+"#,
+        r#"
+const std = @import("std");
+const bindings = @import("bindings.zig");
+test "enum paths" {
+    const owner = try std.json.parseFromSlice(bindings.Owner, std.testing.allocator, "{}", .{});
+    defer owner.deinit();
+    try std.testing.expectEqual(bindings.Mode.fast, owner.value.called);
+    try std.testing.expectEqual(bindings.Mode.fast, owner.value.named);
+    const plain = try std.json.parseFromSlice(bindings.Plain, std.testing.allocator, "{}", .{});
+    defer plain.deinit();
+    try std.testing.expectEqual(bindings.Mode.fast, plain.value.called);
+    try std.testing.expectEqual(bindings.Mode.fast, plain.value.named);
+    try std.testing.expectEqual(bindings.Level.high, plain.value.manual);
+}
+"#,
+    );
 }

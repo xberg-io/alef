@@ -50,6 +50,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- A `#[serde(default = "path")]` naming a std constructor, such as `Vec::new`, `String::new` or `Default::default`,
+  is read as the field type's empty value, and for an enum as its default variant (#1618).
 - Zig: a field serde fills when its key is absent has a default also when the struct implements `Default`, for
   `#[serde(default)]`, `#[serde(default = "path")]` and a container-level `#[serde(default)]`. A `default = "path"`
   field takes the value of that function, and stays required when alef cannot read it (#1618).

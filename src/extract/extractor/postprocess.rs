@@ -135,36 +135,42 @@ pub(super) fn resolve_enum_field_defaults(surface: &mut ApiSurface) {
         .chain(surface.errors.iter().map(|error| error.name.clone()))
         .collect();
 
+    let default_variant = |field: &FieldDef| {
+        let TypeRef::Named(name) = &field.ty else {
+            return None;
+        };
+        if let Some(field_path) = field.type_rust_path.as_deref() {
+            enum_default_variants
+                .iter()
+                .find(|(_, enum_path, _)| enum_path == field_path)
+                .map(|(_, _, variant)| variant.clone())
+        } else if non_enum_names.contains(name.as_str()) {
+            None
+        } else {
+            let mut matches = enum_default_variants
+                .iter()
+                .filter(|(enum_name, _, _)| enum_name == name)
+                .map(|(_, _, variant)| variant);
+            let first = matches.next();
+            first.filter(|_| matches.next().is_none()).cloned()
+        }
+    };
+
     for typ in &mut surface.types {
         for field in &mut typ.fields {
             if field.optional {
                 continue;
             }
+            if let Some(value) = typ.serde_deserialization.path_default_values.get_mut(&field.name)
+                && *value == DefaultValue::Empty
+                && let Some(variant) = default_variant(field)
+            {
+                *value = DefaultValue::EnumVariant(variant);
+            }
             let resolves_field_type_default = matches!(&field.typed_default, Some(DefaultValue::Empty))
                 || (field.typed_default.is_none() && field.has_bare_serde_default());
-            if !resolves_field_type_default {
-                continue;
-            }
-            let TypeRef::Named(name) = &field.ty else {
-                continue;
-            };
-            let variant = if let Some(field_path) = field.type_rust_path.as_deref() {
-                enum_default_variants
-                    .iter()
-                    .find(|(_, enum_path, _)| enum_path == field_path)
-                    .map(|(_, _, variant)| variant)
-            } else if non_enum_names.contains(name.as_str()) {
-                None
-            } else {
-                let mut matches = enum_default_variants
-                    .iter()
-                    .filter(|(enum_name, _, _)| enum_name == name)
-                    .map(|(_, _, variant)| variant);
-                let first = matches.next();
-                if matches.next().is_none() { first } else { None }
-            };
-            if let Some(variant) = variant {
-                field.typed_default = Some(DefaultValue::EnumVariant(variant.clone()));
+            if resolves_field_type_default && let Some(variant) = default_variant(field) {
+                field.typed_default = Some(DefaultValue::EnumVariant(variant));
             }
         }
     }
