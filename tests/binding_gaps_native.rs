@@ -162,3 +162,29 @@ fn should_compile_the_swift_binding_returning_json_and_bytes() {
 
 const RETURNED_MAPS: &str = include_str!("fixtures/binding_gaps/returned_maps.rs");
 compile_tests!(returned_maps, RETURNED_MAPS, r: R, ExtendrBackend, "requires R with development headers");
+
+const JSON_ARGUMENTS: &str = include_str!("fixtures/binding_gaps/json_arguments.rs");
+compile_tests!(json_arguments, JSON_ARGUMENTS, r: R, ExtendrBackend, "requires R with development headers");
+
+#[test]
+fn should_reject_invalid_json_for_a_top_level_value_argument() {
+    let python = binding_source(Language::Python, &Pyo3Backend, JSON_ARGUMENTS);
+    let ruby = binding_source(Language::Ruby, &MagnusBackend, JSON_ARGUMENTS);
+    let r = binding_source(Language::R, &ExtendrBackend, JSON_ARGUMENTS);
+    let dart = binding_source(Language::Dart, &DartBackend, JSON_ARGUMENTS);
+
+    for source in [&python, &ruby] {
+        assert!(source.contains("alef_require_json(\"value\", &value)"), "{source}");
+    }
+    // Ruby binds no static method of an opaque type, so only Python takes `seed`. ~keep
+    assert!(python.contains("alef_require_json(\"seed\", &seed)"), "{python}");
+    assert!(r.contains("`value` is not valid JSON"), "{r}");
+    for name in ["value", "seed"] {
+        assert!(dart.contains(&format!("{name} is not valid JSON")), "{dart}");
+    }
+    for source in [&python, &ruby, &r] {
+        for silent in ["serde_json::from_str(&value)", "serde_json::from_str(s).ok()"] {
+            assert!(!source.contains(silent), "{source}");
+        }
+    }
+}

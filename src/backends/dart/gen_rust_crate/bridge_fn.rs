@@ -117,7 +117,15 @@ pub(crate) fn emit_bridge_fn(
         && f.params
             .iter()
             .any(|param| parameter_needs_checked_conversion(param, types));
-    let (return_ty, has_explicit_return) = if has_error {
+    // An infallible function still has to reject invalid JSON, so it returns a `Result`. ~keep
+    let checks_only = !has_error && !f.return_sanitized && !stub_methods.contains(fn_name) && has_json_param(&f.params);
+    let (return_ty, has_explicit_return) = if checks_only {
+        let ok_ty = match effective_return_type {
+            TypeRef::Unit => "()".to_string(),
+            ref other => frb_rust_type_mirror(other, false),
+        };
+        (format!("Result<{ok_ty}, String>"), true)
+    } else if has_error {
         (
             format!(
                 "Result<{}, {}>",
@@ -178,8 +186,8 @@ pub(crate) fn emit_bridge_fn(
             {
                 if conversion_is_fallible {
                     append_unsigned_field_checks(&mut pre_call_bindings, p, types);
-                    append_json_param_check(&mut pre_call_bindings, p);
                 }
+                append_json_param_check(&mut pre_call_bindings, p);
                 return format!("&mut {}", plan.core_var);
             }
             if let TypeRef::Map(_, _) = &p.ty
@@ -215,8 +223,8 @@ pub(crate) fn emit_bridge_fn(
             }
             if conversion_is_fallible {
                 append_unsigned_field_checks(&mut pre_call_bindings, p, types);
-                append_json_param_check(&mut pre_call_bindings, p);
             }
+            append_json_param_check(&mut pre_call_bindings, p);
             dart_call_arg_with_mirror_transmute(
                 p,
                 source_crate_name,
@@ -279,7 +287,11 @@ pub(crate) fn emit_bridge_fn(
             out.push('\n');
         }
     }
-    out.push_str(&body);
+    if checks_only {
+        push_ok_body(out, &body);
+    } else {
+        out.push_str(&body);
+    }
     out.push_str("}\n");
     Ok(())
 }
@@ -493,6 +505,17 @@ fn dart_call_arg_with_mirror_transmute(
     }
 
     dart_call_arg(p)
+}
+
+pub(super) fn has_json_param(params: &[ParamDef]) -> bool {
+    params.iter().any(|param| is_json_param(&param.ty))
+}
+
+/// The body of an infallible call that returns a `Result` only to reject invalid JSON.
+pub(super) fn push_ok_body(out: &mut String, body: &str) {
+    out.push_str("    Ok({\n");
+    out.push_str(body);
+    out.push_str("    })\n");
 }
 
 /// A JSON-typed parameter arrives as a string. The call converts it with `from_str(..).ok()`

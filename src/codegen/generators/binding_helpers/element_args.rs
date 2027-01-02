@@ -143,27 +143,23 @@ pub(crate) fn opaque_optional_arg(name: &str, p: &ParamDef) -> String {
 /// A JSON value parsed from the string the binding holds, borrowed where the core borrows it.
 pub(super) fn json_argument(p: &ParamDef, unwrap_suffix: &str, promoted: bool) -> String {
     let name = &p.name;
-    // A borrowed value is decoded here and nowhere else, so invalid JSON must not become null. ~keep
+    // Invalid JSON must not reach the core as null: the panic is turned into a host error. ~keep
     let decoded = |text: &str| {
         format!(
             "serde_json::from_str::<serde_json::Value>({text}).unwrap_or_else(|error| panic!(\"`{name}` {NOT_JSON}: {{error}}\"))"
         )
     };
-    if p.optional && p.is_ref {
-        format!("{name}.as_ref().map(|s| {}).as_ref()", decoded("s"))
-    } else if p.optional {
-        format!("{name}.as_ref().and_then(|s| serde_json::from_str(s).ok())")
+    if p.optional {
+        let parsed = format!("{name}.as_ref().map(|s| {})", decoded("s"));
+        if p.is_ref { format!("{parsed}.as_ref()") } else { parsed }
     } else {
         let source = if promoted {
             format!("{name}{unwrap_suffix}")
         } else {
             name.clone()
         };
-        if p.is_ref {
-            format!("&{}", decoded(&format!("&{source}")))
-        } else {
-            format!("serde_json::from_str(&{source}).unwrap_or_default()")
-        }
+        let value = decoded(&format!("&{source}"));
+        if p.is_ref { format!("&{value}") } else { value }
     }
 }
 

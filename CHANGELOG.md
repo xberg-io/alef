@@ -31,6 +31,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **Breaking** (Python, Ruby, R, Dart): invalid JSON for a `serde_json::Value` argument is an error instead of
+  becoming `null`. A Python or Ruby function that could not fail now raises, and the Rust function of a Dart binding
+  with such an argument returns a `Result` (#1649).
 - **Breaking** (Rust API): `SerdeDeserializationPolicy` gains the public fields `path_default_values`,
   `nonzero_newtype_fields` and `derived_default` (#1618, #1620).
 - **Breaking**: `alef test --e2e --coverage` runs a built-in command for Dart, Swift and Elixir in place of the

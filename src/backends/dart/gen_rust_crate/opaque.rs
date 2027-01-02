@@ -247,6 +247,8 @@ fn emit_opaque_method(
             "Result<{ok_ty}, {}>",
             super::error_bridge::result_error_type(method.error_type.as_deref(), errors)
         )
+    } else if bridge_fn::has_json_param(&method.params) {
+        checked_return_type(&method.return_type)
     } else {
         frb_rust_type_mirror(&method.return_type, false)
     };
@@ -274,6 +276,60 @@ fn emit_opaque_method(
     );
 
     out.push_str("    }\n");
+}
+
+/// The return type of an infallible method that rejects invalid JSON.
+fn checked_return_type(ty: &TypeRef) -> String {
+    let ok_ty = match ty {
+        TypeRef::Unit => "()".to_string(),
+        other => bridge_fn::frb_rust_type_mirror(other, false),
+    };
+    format!("Result<{ok_ty}, String>")
+}
+
+/// A JSON string parameter decoded for the core call. [`emit_checked_call_return`] has rejected
+/// invalid text before this runs.
+fn json_call_argument(p: &crate::core::ir::ParamDef) -> String {
+    let name = &p.name;
+    match (p.optional, p.is_ref) {
+        (true, false) => format!("{name}.as_deref().and_then(|s| serde_json::from_str(s).ok())"),
+        (true, true) => format!("{name}.as_deref().and_then(|s| serde_json::from_str(s).ok()).as_ref()"),
+        (false, false) => format!("serde_json::from_str(&{name}).unwrap_or(serde_json::Value::Null)"),
+        (false, true) => format!("&serde_json::from_str(&{name}).unwrap_or(serde_json::Value::Null)"),
+    }
+}
+
+/// Write the checks of a method's JSON parameters, then its call.
+fn emit_checked_call_return(
+    out: &mut String,
+    method: &MethodDef,
+    call: &str,
+    wrap_return: &str,
+    errors: &[crate::core::ir::ErrorDef],
+) {
+    let has_error = method.error_type.is_some();
+    let mut checks = Vec::new();
+    for p in &method.params {
+        bridge_fn::append_json_param_check(&mut checks, p);
+    }
+    for check in &checks {
+        out.push_str(check);
+        out.push('\n');
+    }
+    let mut body = String::new();
+    emit_opaque_call_return(
+        &mut body,
+        call,
+        wrap_return,
+        method.is_async,
+        has_error,
+        super::error_bridge::error_mapper(method.error_type.as_deref(), errors),
+    );
+    if !has_error && bridge_fn::has_json_param(&method.params) {
+        bridge_fn::push_ok_body(out, &body);
+    } else {
+        out.push_str(&body);
+    }
 }
 
 /// Emit a static method inside an `impl TypeName { }` block for an FRB opaque type.
@@ -313,6 +369,8 @@ fn emit_static_opaque_method(
             "Result<{ok_ty}, {}>",
             super::error_bridge::result_error_type(method.error_type.as_deref(), errors)
         )
+    } else if bridge_fn::has_json_param(&method.params) {
+        checked_return_type(&method.return_type)
     } else {
         frb_rust_type_mirror(&method.return_type, false)
     };
@@ -449,6 +507,7 @@ fn emit_static_opaque_method_body(
                         param_name.clone()
                     }
                 }
+                TypeRef::Json => json_call_argument(p),
                 _ => param_name.clone(),
             }
         })
@@ -460,16 +519,8 @@ fn emit_static_opaque_method_body(
 
     let wrap_return = bridge_fn::method_newtype_return(method)
         .unwrap_or_else(|| build_opaque_return_wrap(&method.return_type, method.returns_ref));
-    let has_error = method.error_type.is_some();
 
-    emit_opaque_call_return(
-        out,
-        &call,
-        &wrap_return,
-        method.is_async,
-        has_error,
-        super::error_bridge::error_mapper(method.error_type.as_deref(), errors),
-    );
+    emit_checked_call_return(out, method, &call, &wrap_return, errors);
 }
 
 fn emit_opaque_call_return(
@@ -533,8 +584,6 @@ fn emit_opaque_method_body(
     use conversions::frb_rust_type_inner;
 
     let method_name = &method.name;
-    let has_error = method.error_type.is_some();
-
     let call_args: Vec<String> = method
         .params
         .iter()
@@ -621,18 +670,7 @@ fn emit_opaque_method_body(
                         param_name.clone()
                     }
                 }
-                TypeRef::Json => match (p.optional, p.is_ref) {
-                    (true, false) => format!("{param_name}.as_deref().and_then(|s| serde_json::from_str(s).ok())"),
-                    (true, true) => {
-                        format!("{param_name}.as_deref().and_then(|s| serde_json::from_str(s).ok()).as_ref()")
-                    }
-                    (false, false) => {
-                        format!("serde_json::from_str(&{param_name}).unwrap_or(serde_json::Value::Null)")
-                    }
-                    (false, true) => {
-                        format!("&serde_json::from_str(&{param_name}).unwrap_or(serde_json::Value::Null)")
-                    }
-                },
+                TypeRef::Json => json_call_argument(p),
                 TypeRef::Path => {
                     if p.optional {
                         if p.is_ref {
@@ -651,31 +689,12 @@ fn emit_opaque_method_body(
         })
         .collect();
 
-    // A borrowed value decodes in the argument itself, where invalid JSON would become null. ~keep
-    let mut checks = Vec::new();
-    if has_error {
-        for p in method.params.iter().filter(|p| p.is_ref) {
-            bridge_fn::append_json_param_check(&mut checks, p);
-        }
-    }
-    for check in checks {
-        out.push_str(&check);
-        out.push('\n');
-    }
-
     let call = format!("self.inner.{method_name}({})", call_args.join(", "));
 
     let wrap_return = bridge_fn::method_newtype_return(method)
         .unwrap_or_else(|| build_opaque_return_wrap(&method.return_type, method.returns_ref));
 
-    emit_opaque_call_return(
-        out,
-        &call,
-        &wrap_return,
-        method.is_async,
-        has_error,
-        super::error_bridge::error_mapper(method.error_type.as_deref(), errors),
-    );
+    emit_checked_call_return(out, method, &call, &wrap_return, errors);
 }
 
 /// Build the return-value wrapping closure for an opaque method return type.
