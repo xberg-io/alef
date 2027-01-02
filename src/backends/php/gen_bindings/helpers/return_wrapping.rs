@@ -79,7 +79,7 @@ pub(crate) fn php_wrap_return(
     if let Some(converted) = container_return(expr, return_type, returns_ref, returns_cow, string_enum_names) {
         return converted;
     }
-    if let Some(map) = map_return(expr, return_type, opaque_types, returns_ref, returns_cow) {
+    if let Some(map) = map_return(expr, return_type, opaque_types, returns_ref, returns_cow, true) {
         return map;
     }
     match return_type {

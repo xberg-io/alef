@@ -411,7 +411,14 @@ pub fn gen_function_with_mutex(
                 ) {
                     return cast;
                 }
-                if let Some(map) = map_return(expr, &func.return_type, opaque_types, returns_ref, func.returns_cow) {
+                if let Some(map) = map_return(
+                    expr,
+                    &func.return_type,
+                    opaque_types,
+                    returns_ref,
+                    func.returns_cow,
+                    mapper.json() == "String",
+                ) {
                     return map;
                 }
                 match &func.return_type {
@@ -660,7 +667,14 @@ pub fn gen_function_with_mutex(
             let unwrapped = apply_return_newtype_unwrap(expr, &func.return_newtype_wrapper);
             let expr = unwrapped.as_str();
             let expr = &*super::binding_helpers::copy_lent_numbers(expr, &func.return_type, returns_ref);
-            if let Some(map) = map_return(expr, &func.return_type, opaque_types, returns_ref, func.returns_cow) {
+            if let Some(map) = map_return(
+                expr,
+                &func.return_type,
+                opaque_types,
+                returns_ref,
+                func.returns_cow,
+                mapper.json() == "String",
+            ) {
                 return map;
             }
             match &func.return_type {

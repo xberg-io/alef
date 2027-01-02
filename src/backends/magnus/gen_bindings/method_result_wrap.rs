@@ -63,6 +63,7 @@ fn wrap_map(method: &MethodDef) -> String {
         &Default::default(),
         method.returns_ref,
         method.returns_cow,
+        true,
     )
     .unwrap_or_default()
 }

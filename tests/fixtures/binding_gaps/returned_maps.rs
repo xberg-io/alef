@@ -36,6 +36,18 @@ pub fn hashed() -> HashMap<String, String> {
     HashMap::new()
 }
 
+pub fn meta() -> HashMap<String, serde_json::Value> {
+    HashMap::new()
+}
+
+pub fn maybe_meta() -> Option<BTreeMap<String, serde_json::Value>> {
+    None
+}
+
+pub fn try_meta() -> Result<BTreeMap<String, serde_json::Value>, MapError> {
+    Ok(BTreeMap::new())
+}
+
 #[derive(Clone, Default, serde::Serialize, serde::Deserialize)]
 pub struct Shelf {
     pub label: String,
@@ -45,15 +57,23 @@ impl Shelf {
     pub fn index(&self) -> BTreeMap<String, u32> {
         BTreeMap::new()
     }
+
+    pub fn meta(&self) -> HashMap<String, serde_json::Value> {
+        HashMap::new()
+    }
 }
 
 pub struct Vault {
     kept: BTreeMap<String, u32>,
+    meta: BTreeMap<String, serde_json::Value>,
 }
 
 impl Vault {
     pub fn open() -> Vault {
-        Vault { kept: BTreeMap::new() }
+        Vault {
+            kept: BTreeMap::new(),
+            meta: BTreeMap::new(),
+        }
     }
 
     pub fn copied(&self) -> BTreeMap<String, u32> {
@@ -62,6 +82,18 @@ impl Vault {
 
     pub fn borrowed(&self) -> &BTreeMap<String, u32> {
         &self.kept
+    }
+
+    pub fn meta(&self) -> BTreeMap<String, serde_json::Value> {
+        BTreeMap::new()
+    }
+
+    pub fn borrowed_meta(&self) -> &BTreeMap<String, serde_json::Value> {
+        &self.meta
+    }
+
+    pub async fn meta_later(&self) -> HashMap<String, serde_json::Value> {
+        HashMap::new()
     }
 
     pub async fn later(&self) -> BTreeMap<String, u32> {

@@ -21,7 +21,7 @@ pub(in crate::backends::rustler::gen_bindings) fn gen_rustler_wrap_return(
         None => (expr, returns_ref),
     };
     let bytes_map = matches!(return_type, TypeRef::Map(_, value) if matches!(value.as_ref(), TypeRef::Bytes));
-    if !bytes_map && let Some(map) = map_return(expr, return_type, opaque_types, returns_ref, returns_cow) {
+    if !bytes_map && let Some(map) = map_return(expr, return_type, opaque_types, returns_ref, returns_cow, true) {
         return map;
     }
     match return_type {

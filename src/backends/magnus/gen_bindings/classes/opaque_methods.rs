@@ -106,7 +106,7 @@ pub(super) fn gen_opaque_instance_method(
         let core_call = format!("{inner_access}.{}({})", method.name, call_args);
         let wrap = |expr: &str| {
             super::super::method_result_wrap::method_bytes_result(method, expr).unwrap_or_else(|| {
-                generators::wrap_return_with_mutex(
+                generators::wrap_return_with_mutex_mapped(
                     &crate::codegen::generators::binding_helpers::apply_return_newtype_unwrap(
                         expr,
                         &method.return_newtype_wrapper,
@@ -118,6 +118,7 @@ pub(super) fn gen_opaque_instance_method(
                     true,
                     method.returns_ref,
                     method.returns_cow,
+                    mapper,
                 )
             })
         };
@@ -267,7 +268,7 @@ pub(super) fn gen_opaque_async_instance_method(
         let core_call = format!("inner.{}({})", method.name, call_args);
         let result_wrap =
             super::super::method_result_wrap::method_bytes_result(method, "result").unwrap_or_else(|| {
-                generators::wrap_return_with_mutex(
+                generators::wrap_return_with_mutex_mapped(
                     &crate::codegen::generators::binding_helpers::apply_return_newtype_unwrap(
                         "result",
                         &method.return_newtype_wrapper,
@@ -279,6 +280,7 @@ pub(super) fn gen_opaque_async_instance_method(
                     true,
                     method.returns_ref,
                     method.returns_cow,
+                    mapper,
                 )
             });
         let locked_receiver = format!(

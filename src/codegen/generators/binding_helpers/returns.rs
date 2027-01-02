@@ -128,7 +128,7 @@ pub fn wrap_return_with_mutex(
     returns_ref: bool,
     returns_cow: bool,
 ) -> String {
-    wrap_return_with_mutex_mapped(
+    wrap_core_return(
         expr,
         return_type,
         type_name,
@@ -137,19 +137,22 @@ pub fn wrap_return_with_mutex(
         self_is_opaque,
         returns_ref,
         returns_cow,
-        &crate::codegen::type_mapper::IdentityMapper,
+        None,
     )
 }
 
 /// The binding's `HashMap` collected from the core value `expr` of the map type `ty`, or of an
 /// optional map. The core may declare another kind of map, such as a `BTreeMap`, which the return
 /// type alone does not tell. `None` for any other type, and for a map of opaque handles.
+///
+/// `json_as_text` says the binding holds a JSON value as its text rather than as the value itself.
 pub(crate) fn map_return(
     expr: &str,
     ty: &TypeRef,
     opaque_types: &AHashSet<String>,
     returns_ref: bool,
     returns_cow: bool,
+    json_as_text: bool,
 ) -> Option<String> {
     match ty {
         TypeRef::Map(_, value) => {
@@ -163,11 +166,11 @@ pub(crate) fn map_return(
             let item = match value.as_ref() {
                 TypeRef::Named(name) if opaque_types.contains(name.as_str()) => return None,
                 TypeRef::Named(_) => Some("v.into()".to_string()),
-                TypeRef::Json => Some("v.to_string()".to_string()),
+                TypeRef::Json => json_as_text.then(|| "v.to_string()".to_string()),
                 TypeRef::Vec(element) if matches!(element.as_ref(), TypeRef::Named(_)) => {
                     Some("v.into_iter().map(Into::into).collect::<Vec<_>>()".to_string())
                 }
-                other => map_return("v", other, opaque_types, false, false),
+                other => map_return("v", other, opaque_types, false, false, json_as_text),
             };
             let convert = item.map_or_else(String::new, |item| format!(".map(|(k, v)| (k, {item}))"));
             Some(format!(
@@ -175,7 +178,7 @@ pub(crate) fn map_return(
             ))
         }
         TypeRef::Optional(inner) => {
-            let map = map_return("map", inner, opaque_types, returns_ref, returns_cow)?;
+            let map = map_return("map", inner, opaque_types, returns_ref, returns_cow, json_as_text)?;
             Some(format!("{expr}.map(|map| {map})"))
         }
         _ => None,
@@ -194,12 +197,49 @@ pub fn wrap_return_with_mutex_mapped(
     returns_cow: bool,
     mapper: &dyn TypeMapper,
 ) -> String {
+    wrap_core_return(
+        expr,
+        return_type,
+        type_name,
+        opaque_types,
+        mutex_types,
+        self_is_opaque,
+        returns_ref,
+        returns_cow,
+        Some(mapper),
+    )
+}
+
+/// `mapper` is the binding's, when it declares a returned map as a `HashMap`. Without one a map is
+/// returned as the core holds it, for the caller to convert. ~keep
+#[allow(clippy::too_many_arguments)]
+fn wrap_core_return(
+    expr: &str,
+    return_type: &TypeRef,
+    type_name: &str,
+    opaque_types: &AHashSet<String>,
+    mutex_types: &AHashSet<String>,
+    self_is_opaque: bool,
+    returns_ref: bool,
+    returns_cow: bool,
+    mapper: Option<&dyn TypeMapper>,
+) -> String {
     if returns_ref && let Some(owned) = owned_number_slice(expr, return_type) {
         return owned;
     }
-    if let Some(collected) = map_return(expr, return_type, opaque_types, returns_ref, returns_cow) {
+    if let Some(mapper) = mapper
+        && let Some(collected) = map_return(
+            expr,
+            return_type,
+            opaque_types,
+            returns_ref,
+            returns_cow,
+            mapper.json() == "String",
+        )
+    {
         return collected;
     }
+    let mapper = mapper.unwrap_or(&crate::codegen::type_mapper::IdentityMapper);
     match return_type {
         TypeRef::Named(n) if n == type_name && self_is_opaque => {
             if expr_is_already_arc(expr) {

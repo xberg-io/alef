@@ -307,7 +307,9 @@ fn map_return_suffix(ty: &TypeRef, returns_ref: bool) -> Option<String> {
         return None;
     };
     let owned = if returns_ref { ".to_owned()" } else { "" };
-    let convert = if holds_named(value) {
+    let convert = if matches!(value.as_ref(), TypeRef::Json) {
+        ".map(|(k, v)| (k, v.to_string()))".to_string()
+    } else if holds_named(value) {
         format!(".map(|(k, v)| (k, {}))", to_frb(value, "v", Held::Owned))
     } else {
         String::new()
@@ -347,11 +349,11 @@ pub(super) fn nested_return_suffix(ty: &TypeRef, returns_ref: bool) -> Option<St
     (nested && needs_widening(ty)).then(|| to_frb(ty, "", held))
 }
 
-/// The suffix converting any returned value holding widened numbers, or `None` when FRB carries the
-/// core type unchanged.
+/// The suffix converting any returned value holding widened numbers or a map, or `None` when FRB
+/// carries the core type unchanged.
 pub(super) fn widened_return_suffix(ty: &TypeRef, returns_ref: bool) -> Option<String> {
     if !needs_widening(ty) {
-        return None;
+        return map_return_suffix(ty, returns_ref);
     }
     Some(match ty {
         TypeRef::Primitive(_) if returns_ref => format!(".to_owned() as {}", frb_rust_type_inner(ty)),

@@ -66,7 +66,7 @@ pub(in crate::backends::napi::gen_bindings) fn napi_wrap_return(
     if let Some(wrapped) = f32_map_return(expr, return_type, returns_ref) {
         return wrapped;
     }
-    if let Some(wrapped) = map_return(expr, return_type, opaque_types, returns_ref, false) {
+    if let Some(wrapped) = map_return(expr, return_type, opaque_types, returns_ref, false, false) {
         return wrapped;
     }
     match return_type {
@@ -243,7 +243,7 @@ pub(in crate::backends::napi::gen_bindings) fn napi_wrap_return_fn(
     if let Some(wrapped) = f32_map_return(expr, return_type, returns_ref) {
         return wrapped;
     }
-    if let Some(wrapped) = map_return(expr, return_type, opaque_types, returns_ref, false) {
+    if let Some(wrapped) = map_return(expr, return_type, opaque_types, returns_ref, false, false) {
         return wrapped;
     }
     match return_type {

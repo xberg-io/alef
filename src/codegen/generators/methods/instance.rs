@@ -430,6 +430,7 @@ pub fn gen_method(
                 opaque_types,
                 method.returns_ref,
                 method.returns_cow,
+                mapper.json() == "String",
             );
             let result_wrap = match &method.return_type {
                 _ if map_suffix.is_some() => map_suffix.unwrap_or_default(),

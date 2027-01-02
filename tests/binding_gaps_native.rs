@@ -188,3 +188,15 @@ fn should_reject_invalid_json_for_a_top_level_value_argument() {
         }
     }
 }
+
+#[test]
+fn should_keep_the_json_values_of_a_returned_map_where_the_binding_holds_them() {
+    for source in [
+        binding_source(Language::Node, &NapiBackend, RETURNED_MAPS),
+        binding_source(Language::Wasm, &WasmBackend, RETURNED_MAPS),
+    ] {
+        assert!(!source.contains("(k, v.to_string())"), "{source}");
+    }
+    let python = binding_source(Language::Python, &Pyo3Backend, RETURNED_MAPS);
+    assert!(python.contains("(k, v.to_string())"), "{python}");
+}
