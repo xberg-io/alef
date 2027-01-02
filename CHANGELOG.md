@@ -58,6 +58,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Kotlin with `ffi_style = "jni"` beside `kotlin_android` leaves the shared source set to the Android backend, so the
+  two no longer emit one file with different content (#1403).
 - Kotlin with `ffi_style = "jni"` compiles again: it emits the `<Crate>BridgeException` class its bridge names,
   and with a trait bridge the `I<Trait>` interface, the `<Trait>Bridge` registration object and the data classes and
   enums they name. A bridge excluded from `kotlin_android`, which has no native declaration, is left out (#1403).

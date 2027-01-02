@@ -1,7 +1,7 @@
 use alef::backends::kotlin::KotlinBackend;
 use alef::backends::kotlin_android::KotlinAndroidBackend;
 use alef::core::backend::{Backend, GeneratedFile};
-use alef::core::config::{NewAlefConfig, ResolvedCrateConfig};
+use alef::core::config::{Language, NewAlefConfig, ResolvedCrateConfig};
 use alef::core::ir::{ApiSurface, FieldDef, FunctionDef, MethodDef, ParamDef, ReceiverKind, TypeDef, TypeRef};
 use regex::{Captures, Regex};
 use std::collections::BTreeMap;
@@ -49,6 +49,16 @@ type = "PlainConfig"
     ))
     .expect("valid config");
     config.resolve().expect("resolved config").remove(0)
+}
+
+/// `config` without `kotlin_android`, whose source set the desktop Kotlin backend would leave to it.
+fn for_backend(backend: &dyn Backend, mut config: ResolvedCrateConfig) -> ResolvedCrateConfig {
+    if backend.name() == "kotlin" {
+        config.languages.retain(|language| *language != Language::KotlinAndroid);
+        let kotlin = config.kotlin.get_or_insert_default();
+        kotlin.package = config.kotlin_android.take().and_then(|android| android.package);
+    }
+    config
 }
 
 fn method(name: &str, return_type: TypeRef) -> MethodDef {
@@ -142,6 +152,7 @@ register_fn = "register_renderer"
 super_trait = "Plugin"
 "#,
     );
+    let config = for_backend(backend, config);
     backend
         .generate_bindings(&api(), &config)
         .expect("generate Kotlin")

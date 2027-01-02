@@ -661,6 +661,12 @@ impl Backend for KotlinBackend {
             return Ok(files);
         }
         if config.kotlin_ffi_style() == KotlinFfiStyle::Jni {
+            // The Android backend writes this source set from its own view of the API (its
+            // exclusions, features and private accessors). Any file emitted here too would differ
+            // from its one, and generation rejects that. ~keep
+            if jni_emitter::android_owns_jni_sources(config) {
+                return Ok(Vec::new());
+            }
             let mut files = generate_jni(api, config)?;
             post_process_kotlin_files(&mut files);
             return Ok(files);
@@ -897,9 +903,9 @@ fn generate_jni(api: &ApiSurface, config: &ResolvedCrateConfig) -> anyhow::Resul
     // The JNI crate exports nothing for an excluded type, so the bridge declares nothing for it. ~keep
     let exported = crate::backends::kotlin_android::api_without_excluded_types(api, &jni_unexported_types(config));
     let mut files = vec![jni_emitter::emit_jni_bridge_object(&exported, config)];
-    if let Some(client_file) = jni_emitter::emit_jni_client_class(&exported, config, None) {
-        files.push(client_file);
-    }
+    let client_file = jni_emitter::emit_jni_client_class(&exported, config, None);
+    let has_client = client_file.is_some();
+    files.extend(client_file);
     let package = jni_emitter::jni_kotlin_package(config);
     let exception_class = format!("{}Exception", bridge_class_name(&config.name));
     files.push(GeneratedFile {
@@ -939,7 +945,9 @@ fn generate_jni(api: &ApiSurface, config: &ResolvedCrateConfig) -> anyhow::Resul
             ),
             generated_header: true,
         });
-        // The `I<Trait>` signatures name the binding's data classes and enums.
+    }
+    // The client's methods and the `I<Trait>` signatures name the binding's data classes and enums.
+    if has_client || emitted_dispatcher {
         for (filename, content) in
             crate::backends::kotlin_android::gen_bindings::data_type_sources(&exported, config, &package, &excluded)
         {

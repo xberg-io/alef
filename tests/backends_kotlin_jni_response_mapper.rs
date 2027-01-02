@@ -1,6 +1,6 @@
 use alef::backends::{kotlin::KotlinBackend, kotlin_android::KotlinAndroidBackend};
 use alef::core::backend::Backend;
-use alef::core::config::NewAlefConfig;
+use alef::core::config::{Language, NewAlefConfig};
 use alef::core::ir::{ApiSurface, MethodDef, ReceiverKind, TypeDef, TypeRef};
 use std::process::Command;
 
@@ -24,7 +24,12 @@ license = "MIT"
 "#,
     )
     .unwrap();
-    let config = config.resolve().unwrap().remove(0);
+    let mut config = config.resolve().unwrap().remove(0);
+    if !android {
+        // The desktop backend leaves a shared source set to the Android one.
+        config.languages.retain(|language| *language != Language::KotlinAndroid);
+        config.kotlin_android = None;
+    }
     let api = ApiSurface {
         crate_name: "sample".into(),
         version: "0.1.0".into(),

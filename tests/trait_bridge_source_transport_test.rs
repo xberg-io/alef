@@ -49,6 +49,26 @@ register_fn = "register_validator"
     )
 }
 
+/// `toml` without `kotlin_android`, whose source set the desktop Kotlin backend would leave to it.
+fn desktop(toml: &str) -> ResolvedCrateConfig {
+    resolve(
+        &toml
+            .replace(r#"["kotlin", "kotlin_android", "jni"]"#, r#"["kotlin", "ffi"]"#)
+            .replace(
+                "[crates.kotlin_android]\npackage = \"dev.sample\"\nnamespace = \"dev.sample\"\n",
+                "",
+            ),
+    )
+}
+
+/// The config each Kotlin backend generates its sources from.
+fn config_for(backend: &dyn Backend, source: &str) -> ResolvedCrateConfig {
+    match backend.name() {
+        "kotlin" => desktop(&validator_toml(source)),
+        _ => validator_config(source),
+    }
+}
+
 fn validator_api() -> ApiSurface {
     ApiSurface {
         crate_name: "demo".into(),
@@ -90,8 +110,11 @@ fn python_only_source_constructor_preserves_kotlin_and_jni_diagnostics() {
 
     for backend in [&KotlinBackend as &dyn Backend, &KotlinAndroidBackend] {
         let file = "ValidatorJniDispatcher.kt";
-        let output = generated_file(backend, &api, &scoped, file);
-        assert_eq!(output, generated_file(backend, &api, &legacy, file));
+        let output = generated_file(backend, &api, &config_for(backend, "{python_source}"), file);
+        assert_eq!(
+            output,
+            generated_file(backend, &api, &config_for(backend, "None"), file)
+        );
         assert!(
             output.contains("mapper.writeValueAsString(mapOf(\"err\" to (t.message ?: t.toString())))"),
             "{} must serialize the original Throwable diagnostic",
@@ -114,7 +137,12 @@ fn shared_source_constructor_preserves_jvm_exception_transport() {
     let config = validator_config("{source}");
 
     for backend in [&KotlinBackend as &dyn Backend, &KotlinAndroidBackend] {
-        let output = generated_file(backend, &api, &config, "ValidatorJniDispatcher.kt");
+        let output = generated_file(
+            backend,
+            &api,
+            &config_for(backend, "{source}"),
+            "ValidatorJniDispatcher.kt",
+        );
         assert!(
             output.contains("runBlocking { runCatching { impl.validate("),
             "{} must let callback exceptions cross into JNI",
@@ -136,7 +164,7 @@ fn shared_source_constructor_preserves_jvm_exception_transport() {
 
 #[test]
 fn kotlin_jni_mode_emits_the_interface_and_registration_object_the_dispatcher_needs() {
-    let config = validator_config("err.into()");
+    let config = desktop(&validator_toml("err.into()"));
     let api = validator_api();
 
     let exception = generated_file(&KotlinBackend, &api, &config, "DemoBridgeException.kt");
@@ -155,7 +183,7 @@ fn kotlin_jni_mode_leaves_out_a_bridge_it_declares_no_external_for() {
     let toml = validator_toml("err.into()") + "exclude_languages = [\"kotlin_android\"]\n";
 
     let files = KotlinBackend
-        .generate_bindings(&validator_api(), &resolve(&toml))
+        .generate_bindings(&validator_api(), &desktop(&toml))
         .unwrap();
 
     let orphans: Vec<_> = files
@@ -196,7 +224,7 @@ fn kotlin_jni_mode_declares_the_types_a_trait_signature_names() {
         has_serde: true,
         ..Default::default()
     });
-    let config = validator_config("err.into()");
+    let config = desktop(&validator_toml("err.into()"));
 
     let document = generated_file(&KotlinBackend, &api, &config, "Document.kt");
     assert!(document.contains("data class Document"), "{document}");
