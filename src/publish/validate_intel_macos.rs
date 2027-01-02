@@ -76,7 +76,8 @@ fn files_matching(pkg_path: &Path, wanted: impl Fn(&str) -> bool) -> Vec<PathBuf
 
 fn mention(pkg_dir: &str, pkg_path: &Path, file: &Path, label: &str, issues: &mut Vec<String>) {
     if std::fs::read_to_string(file).is_ok_and(|content| content.contains(label)) {
-        let relative = file.strip_prefix(pkg_path).unwrap_or(file).display();
+        let relative = file.strip_prefix(pkg_path).unwrap_or(file).to_string_lossy();
+        let relative = relative.replace('\\', "/");
         issues.push(format!(
             "{pkg_dir}/{relative} still lists {label}: {UNSUPPORTED}; delete it"
         ));
