@@ -902,6 +902,7 @@ impl Backend for WasmBackend {
         content = functions::declare_class_args(content);
         content = types::options_constructor::declare_options_support(content, api, &prefix)?;
         content = numbered_keys::read_numbered_keys(content, api);
+        crate::codegen::element_errors::report_to_host(&mut content, crate::codegen::element_errors::Host::Wasm)?;
 
         let cargo_manifest = gen_cargo_toml_for_source(api, config, &content);
         let build_script = cargo::gen_stack_size_build_script(&content).map(|content| GeneratedFile {

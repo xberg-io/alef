@@ -257,6 +257,9 @@ fn convert(expression: &str, ty: &TypeRef, paths: &[NewtypeWrapperMetadata], dir
 pub(super) struct ContainerPolicy<'a> {
     pub(super) enum_keys: &'a ahash::AHashMap<String, String>,
     pub(super) fallible_types: &'a ahash::AHashSet<String>,
+    /// Arguments reject a character or a duration element they cannot hold; DTO fields keep the
+    /// conversion of their `From` impl.
+    pub(super) checked_elements: bool,
 }
 
 impl ContainerPolicy<'_> {
@@ -270,6 +273,7 @@ impl ContainerPolicy<'_> {
                     || self.is_fallible(value)
             }
             TypeRef::Optional(inner) | TypeRef::Vec(inner) => self.is_fallible(inner),
+            TypeRef::Char | TypeRef::Duration => self.checked_elements,
             _ => false,
         }
     }
@@ -358,6 +362,12 @@ pub(super) fn convert_expression(
             Direction::ToCore => Value(format!("({expression}).0")),
             Direction::FromCore => Value(format!("{wrapper}({expression})")),
         },
+        TypeRef::Char if fallible => SerdeResult(format!(
+            "{{ let text = {expression}; let mut chars = text.chars(); match (chars.next(), chars.next()) {{ (Some(c), None) => Ok(c), _ => Err(<serde_json::Error as serde::de::Error>::custom(\"must be a single character\")) }} }}"
+        )),
+        TypeRef::Duration if fallible => SerdeResult(format!(
+            "u64::try_from({expression}).map(std::time::Duration::from_millis).map_err(<serde_json::Error as serde::de::Error>::custom)"
+        )),
         _ if fallible => SerdeResult(format!("({expression}).try_into()")),
         _ => Value(convert_leaf(expression, ty, direction)),
     }

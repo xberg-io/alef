@@ -61,7 +61,12 @@ fn input_binding_name(block: &syn::Block, parameter: &ParamDef) -> String {
 }
 
 pub(in crate::backends::napi) fn has_inputs(context: Option<&ContainerContext>, params: &[ParamDef]) -> bool {
-    context.is_some_and(|context| params.iter().any(|parameter| context.is_fallible(&parameter.ty)))
+    context.is_some_and(|context| {
+        params.iter().any(|parameter| {
+            crate::codegen::str_slices::str_slice_argument(parameter, &parameter.name).is_none()
+                && context.rejects_argument(&parameter.ty)
+        })
+    })
 }
 
 /// Whether any parameter needs a binding-side conversion, including the validating integer

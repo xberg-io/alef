@@ -1193,6 +1193,7 @@ impl Backend for ConfiguredPyo3Backend {
         crate::codegen::core_cancellation::apply(&mut content, &api.functions, config, |name| {
             py_exclude_functions.contains(name)
         })?;
+        crate::codegen::element_errors::report_to_host(&mut content, crate::codegen::element_errors::Host::Python)?;
 
         Ok(vec![GeneratedFile {
             path: PathBuf::from(&output_dir).join("lib.rs"),

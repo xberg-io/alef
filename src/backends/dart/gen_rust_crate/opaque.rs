@@ -370,7 +370,10 @@ fn emit_static_opaque_method_body(
             if let Some(argument) = bridge_fn::method_newtype_argument(p) {
                 return argument;
             }
-            if let Some(argument) = conversions::duration_call_arg(p).or_else(|| conversions::nested_call_arg(p)) {
+            if let Some(argument) = conversions::duration_call_arg(p)
+                .or_else(|| conversions::nested_call_arg(p))
+                .or_else(|| conversions::text_call_arg(p))
+            {
                 return argument;
             }
             if conversions::is_widened_primitive_vec(&p.ty) {
@@ -539,7 +542,10 @@ fn emit_opaque_method_body(
             if let Some(argument) = bridge_fn::method_newtype_argument(p) {
                 return argument;
             }
-            if let Some(argument) = conversions::duration_call_arg(p).or_else(|| conversions::nested_call_arg(p)) {
+            if let Some(argument) = conversions::duration_call_arg(p)
+                .or_else(|| conversions::nested_call_arg(p))
+                .or_else(|| conversions::text_call_arg(p))
+            {
                 return argument;
             }
             if conversions::is_widened_primitive_vec(&p.ty) {
@@ -644,6 +650,18 @@ fn emit_opaque_method_body(
             }
         })
         .collect();
+
+    // A borrowed value decodes in the argument itself, where invalid JSON would become null. ~keep
+    let mut checks = Vec::new();
+    if has_error {
+        for p in method.params.iter().filter(|p| p.is_ref) {
+            bridge_fn::append_json_param_check(&mut checks, p);
+        }
+    }
+    for check in checks {
+        out.push_str(&check);
+        out.push('\n');
+    }
 
     let call = format!("self.inner.{method_name}({})", call_args.join(", "));
 

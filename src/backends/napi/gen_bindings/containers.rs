@@ -98,10 +98,24 @@ impl ContainerContext {
         }
     }
 
+    /// Whether converting an argument of `ty` can fail. A character, or a duration in a container,
+    /// fails too, where a DTO field of the same type does not.
+    pub(in crate::backends::napi) fn rejects_argument(&self, ty: &TypeRef) -> bool {
+        self.is_fallible(ty) || (holds_converted_element(ty, false) && self.argument_policy().is_fallible(ty))
+    }
+
+    fn argument_policy(&self) -> transparent_newtypes::ContainerPolicy<'_> {
+        transparent_newtypes::ContainerPolicy {
+            checked_elements: true,
+            ..self.policy()
+        }
+    }
+
     fn policy(&self) -> transparent_newtypes::ContainerPolicy<'_> {
         transparent_newtypes::ContainerPolicy {
             enum_keys: &self.enum_keys,
             fallible_types: &self.fallible_types,
+            checked_elements: false,
         }
     }
 
@@ -146,9 +160,14 @@ impl ContainerContext {
         };
         use transparent_newtypes::ConversionExpression;
 
-        let policy = self.policy();
+        // A lone duration converts without a check, and so does nothing else of that kind here. ~keep
+        let policy = if holds_converted_element(&ty, false) {
+            self.argument_policy()
+        } else {
+            self.policy()
+        };
         let converted = if optional_default {
-            if !self.is_fallible(&ty) {
+            if !policy.is_fallible(&ty) {
                 let value =
                     transparent_newtypes::convert_expression("value", &ty, &[], Direction::ToCore, Some(&policy))
                         .into_value();
@@ -175,7 +194,7 @@ impl ContainerContext {
         };
         // An integer input only unwraps its validating wrapper; it cannot fail after the
         // boundary check, so it must not push the generated function onto a `Result` path. ~keep
-        if !self.is_fallible(&ty) {
+        if !policy.is_fallible(&ty) {
             return converted.into_value();
         }
         // Name the type that holds a secret, so that the error omits the input. ~keep

@@ -484,13 +484,40 @@ pub fn gen_method(
                 }
                 TypeRef::Primitive(_) => primitive_cast(),
                 TypeRef::Optional(inner) if matches!(inner.as_ref(), TypeRef::Primitive(_)) => primitive_cast(),
-                TypeRef::Vec(inner) if matches!(inner.as_ref(), TypeRef::Primitive(_)) => primitive_cast(),
+                TypeRef::Vec(inner) if matches!(inner.as_ref(), TypeRef::Primitive(_)) => match primitive_cast() {
+                    cast if cast.is_empty() && method.returns_ref => ".to_vec()".to_string(),
+                    cast => cast,
+                },
                 TypeRef::Optional(inner) => match inner.as_ref() {
                     TypeRef::Vec(vec_inner) if matches!(vec_inner.as_ref(), TypeRef::Named(_)) => {
                         if method.returns_ref {
                             ".as_ref().map(|v| v.iter().map(|x| x.clone().into()).collect())".to_string()
                         } else {
                             ".map(|v| v.into_iter().map(Into::into).collect())".to_string()
+                        }
+                    }
+                    TypeRef::Vec(element)
+                        if matches!(element.as_ref(), TypeRef::Primitive(_)) && method.returns_ref =>
+                    {
+                        match element.as_ref() {
+                            TypeRef::Primitive(p)
+                                if cfg.cast_uints_to_i32 && crate::codegen::conversions::helpers::needs_i32_cast(p) =>
+                            {
+                                format!(
+                                    ".map(|v| v{})",
+                                    crate::codegen::generators::binding_helpers::host_list_suffix(p, "i32")
+                                )
+                            }
+                            TypeRef::Primitive(p)
+                                if cfg.cast_large_ints_to_f64
+                                    && crate::codegen::conversions::helpers::needs_f64_cast(p) =>
+                            {
+                                format!(
+                                    ".map(|v| v{})",
+                                    crate::codegen::generators::binding_helpers::host_list_suffix(p, "f64")
+                                )
+                            }
+                            _ => ".map(|v| v.to_vec())".to_string(),
                         }
                     }
                     _ => String::new(),
