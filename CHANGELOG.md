@@ -47,7 +47,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   mean in Rust, including `#[serde(default)]` values, flattened fields and tagged enums. It rejects a missing
   required field and other values the Rust type rejects. camelCase keys and a `Duration` as integer milliseconds are
   still accepted, including camelCase keys of struct-variant fields; a field with `deserialize_with` receives its
-  value unchanged. Structs holding an opaque or sanitized field keep the previous decoding (#1540).
+  value unchanged. Structs holding an opaque or sanitized field that serde reads keep the previous decoding (#1540).
 - **Breaking** (Kotlin Android): the error classes changed shape so that the native layer can throw them. A variant
   without fields is a `class`, not an `object`. A `message` field whose `#[error]` text is not just `{message}` is
   `messageValue`, and `message` is the whole error text. A field that clashes with a bridge exception member is renamed
