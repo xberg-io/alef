@@ -94,10 +94,10 @@ pub fn process(input: []const u8, count: u32) DemoError![]u8 {
     const _result_len = c.demo_process_len(input_z, count);
     return blk: {
         if (_result == null) return error.UnknownFfiError;
-        const slice = _result[0.._result_len];
+        const _slice = _result[0.._result_len];
         defer _free_string(_result);
-        const owned = try std.heap.c_allocator.dupe(u8, slice);
-        break :blk owned;
+        const _owned = try std.heap.c_allocator.dupe(u8, _slice);
+        break :blk _owned;
     }
 ;
 }

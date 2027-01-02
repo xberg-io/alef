@@ -379,7 +379,7 @@ fn string_return_uses_len_companion_and_pointer_slice() {
         "_len() companion must be called with the same args and captured into _result_len: {content}"
     );
     assert!(
-        content.contains("const slice = _result[0.._result_len];"),
+        content.contains("const _slice = _result[0.._result_len];"),
         "wrapper must slice the C pointer with ptr[0..len] (no sentinel scan): {content}"
     );
     assert!(
@@ -437,7 +437,7 @@ fn optional_string_return_uses_len_companion_with_null_guard() {
         "optional return must guard slice construction on a null check: {content}"
     );
     assert!(
-        content.contains("const slice = _result[0.._result_len];"),
+        content.contains("const _slice = _result[0.._result_len];"),
         "optional return must slice _result[0.._result_len] after the null check: {content}"
     );
 }

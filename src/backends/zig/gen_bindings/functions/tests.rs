@@ -28,7 +28,7 @@ fn char_return_copies_and_frees_like_string_instead_of_bare_passthrough() {
     );
 
     assert!(expr.contains("_free_string(_result)"), "{expr}");
-    assert!(expr.contains("std.heap.c_allocator.dupe(u8, slice)"), "{expr}");
+    assert!(expr.contains("std.heap.c_allocator.dupe(u8, _slice)"), "{expr}");
     assert_ne!(expr, "_result");
 }
 
@@ -143,7 +143,7 @@ fn emit_function_char_return_wires_len_companion_error_set_and_owned_copy_togeth
         "Char return must free the FFI allocation. Got:\n{out}"
     );
     assert!(
-        out.contains("std.heap.c_allocator.dupe(u8, slice)"),
+        out.contains("std.heap.c_allocator.dupe(u8, _slice)"),
         "Char return must copy into an owned, caller-freed slice. Got:\n{out}"
     );
     assert!(

@@ -2,8 +2,8 @@ blk: {
 {% if error_type %}
         if ({{ raw }} == null) return error.UnknownFfiError;
 {% endif %}
-        const slice = {{ raw }}[0.._result_len];
+        const _slice = {{ raw }}[0.._result_len];
         defer _free_string({{ raw }});
-        const owned = try std.heap.c_allocator.dupe(u8, slice);
-        break :blk owned;
+        const _owned = try std.heap.c_allocator.dupe(u8, _slice);
+        break :blk _owned;
     }

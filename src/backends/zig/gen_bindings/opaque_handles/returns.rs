@@ -16,7 +16,7 @@ pub(super) fn method_unwrap_return_expr(
         TypeRef::Optional(inner) if matches!(inner.as_ref(), TypeRef::Duration) => format!("@intCast({raw})"),
         TypeRef::String | TypeRef::Char | TypeRef::Path | TypeRef::Json | TypeRef::Vec(_) | TypeRef::Map(_, _) => {
             format!(
-                "blk: {{\n            const value = {raw} orelse return error.OutOfMemory;\n            defer c.{prefix}_free_string(value);\n            const slice = std.mem.span(value);\n            const owned = try std.heap.c_allocator.dupe(u8, slice);\n            break :blk owned;\n        }}"
+                "blk: {{\n            const _value = {raw} orelse return error.OutOfMemory;\n            defer c.{prefix}_free_string(_value);\n            const _slice = std.mem.span(_value);\n            const _owned = try std.heap.c_allocator.dupe(u8, _slice);\n            break :blk _owned;\n        }}"
             )
         }
         // A raw enum discriminant is a plain integer, not a nullable pointer/handle: variant
@@ -29,7 +29,7 @@ pub(super) fn method_unwrap_return_expr(
         TypeRef::Named(name) if struct_names.contains(name) => {
             let snake = AsSnakeCase(name).to_string();
             format!(
-                "blk: {{\n            if ({raw} == 0) return error.OutOfMemory;\n            const value = {raw};\n            defer c.{prefix}_{snake}_free(value);\n            const _json_ptr = c.{prefix}_{snake}_to_json(value) orelse return error.OutOfMemory;\n            defer c.{prefix}_free_string(_json_ptr);\n            const _json_slice = std.mem.span(_json_ptr);\n            const owned = try std.heap.c_allocator.dupe(u8, _json_slice);\n            break :blk owned;\n        }}"
+                "blk: {{\n            if ({raw} == 0) return error.OutOfMemory;\n            const _value = {raw};\n            defer c.{prefix}_{snake}_free(_value);\n            const _json_ptr = c.{prefix}_{snake}_to_json(_value) orelse return error.OutOfMemory;\n            defer c.{prefix}_free_string(_json_ptr);\n            const _json_slice = std.mem.span(_json_ptr);\n            const _owned = try std.heap.c_allocator.dupe(u8, _json_slice);\n            break :blk _owned;\n        }}"
             )
         }
         TypeRef::Named(name) => {
@@ -56,13 +56,13 @@ fn optional_unwrap_return_expr(raw: &str, inner: &TypeRef, prefix: &str, struct_
     match inner {
         TypeRef::String | TypeRef::Char | TypeRef::Path | TypeRef::Json | TypeRef::Vec(_) | TypeRef::Map(_, _) => {
             format!(
-                "blk: {{\n            const value = {raw} orelse break :blk null;\n            defer c.{prefix}_free_string(value);\n            const slice = std.mem.span(value);\n            const owned = try std.heap.c_allocator.dupe(u8, slice);\n            break :blk owned;\n        }}"
+                "blk: {{\n            const _value = {raw} orelse break :blk null;\n            defer c.{prefix}_free_string(_value);\n            const _slice = std.mem.span(_value);\n            const _owned = try std.heap.c_allocator.dupe(u8, _slice);\n            break :blk _owned;\n        }}"
             )
         }
         TypeRef::Named(name) if struct_names.contains(name) => {
             let snake = AsSnakeCase(name).to_string();
             format!(
-                "blk: {{\n            if ({raw} == 0) break :blk null;\n            const value = {raw};\n            defer c.{prefix}_{snake}_free(value);\n            const _json_ptr = c.{prefix}_{snake}_to_json(value) orelse return error.OutOfMemory;\n            defer c.{prefix}_free_string(_json_ptr);\n            const _json_slice = std.mem.span(_json_ptr);\n            const owned = try std.heap.c_allocator.dupe(u8, _json_slice);\n            break :blk owned;\n        }}"
+                "blk: {{\n            if ({raw} == 0) break :blk null;\n            const _value = {raw};\n            defer c.{prefix}_{snake}_free(_value);\n            const _json_ptr = c.{prefix}_{snake}_to_json(_value) orelse return error.OutOfMemory;\n            defer c.{prefix}_free_string(_json_ptr);\n            const _json_slice = std.mem.span(_json_ptr);\n            const _owned = try std.heap.c_allocator.dupe(u8, _json_slice);\n            break :blk _owned;\n        }}"
             )
         }
         TypeRef::Named(name) => {
@@ -88,7 +88,7 @@ mod tests {
         );
 
         assert!(string.contains("orelse return error.OutOfMemory"));
-        assert!(string.contains("defer c.sample_free_string(value)"));
+        assert!(string.contains("defer c.sample_free_string(_value)"));
         assert!(!string.contains("std.mem.span(_result)"));
         assert!(handle.contains("if (_result == 0) return error.OutOfMemory"));
         assert!(!handle.contains(".?"));
@@ -119,7 +119,7 @@ mod tests {
 
         assert!(expr.contains("if (_result == 0) break :blk null;"), "{expr}");
         assert!(
-            !expr.contains("return error.OutOfMemory;\n            const value"),
+            !expr.contains("return error.OutOfMemory;\n            const _value"),
             "{expr}"
         );
     }
@@ -163,7 +163,7 @@ mod tests {
         let expr = method_unwrap_return_expr("_result", &TypeRef::Char, "sample", &HashSet::new(), &HashSet::new());
 
         assert!(expr.contains("orelse return error.OutOfMemory"), "{expr}");
-        assert!(expr.contains("defer c.sample_free_string(value)"), "{expr}");
+        assert!(expr.contains("defer c.sample_free_string(_value)"), "{expr}");
         assert_ne!(expr, "_result");
     }
 

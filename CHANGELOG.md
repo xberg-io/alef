@@ -80,6 +80,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Zig wrappers compile for a parameter named `value`, `slice` or `owned`: the locals of a converted return are
+  `_value`, `_slice` and `_owned` (#1672).
 - Java `NativeLib` compiles for a large API: above 256 downcall handles, each one is linked by a method of its own, so
   the static initializer stays inside the JVM's 64 KiB method limit (#1668).
 - R wrappers give a parameter the default `<Type>$default()` only when the type binds `default`. A type that only

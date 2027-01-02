@@ -1,11 +1,11 @@
 blk: {
         if ({{ raw }} == 0) return {% if error_type %}error.UnknownFfiError{% else %}error.OutOfMemory{% endif %};
-        const value = {{ raw }};
-        defer c.{{ prefix }}_{{ snake }}_free(value);
-        const _json_ptr = c.{{ prefix }}_{{ snake }}_to_json(value);
+        const _value = {{ raw }};
+        defer c.{{ prefix }}_{{ snake }}_free(_value);
+        const _json_ptr = c.{{ prefix }}_{{ snake }}_to_json(_value);
         if (_json_ptr == null) return {% if error_type %}error.UnknownFfiError{% else %}error.OutOfMemory{% endif %};
         defer _free_string(_json_ptr);
-        const slice = std.mem.sliceTo(_json_ptr, 0);
-        const owned = try std.heap.c_allocator.dupe(u8, slice);
-        break :blk owned;
+        const _slice = std.mem.sliceTo(_json_ptr, 0);
+        const _owned = try std.heap.c_allocator.dupe(u8, _slice);
+        break :blk _owned;
     }

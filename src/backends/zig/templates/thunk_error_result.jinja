@@ -5,6 +5,6 @@
                             .{@errorName(err)},
                             0,
                         ) catch null;
-                        ptr.* = if (_error) |value| @ptrCast(value.ptr) else null;
+                        ptr.* = if (_error) |_message| @ptrCast(_message.ptr) else null;
                     }
                     return 1;
