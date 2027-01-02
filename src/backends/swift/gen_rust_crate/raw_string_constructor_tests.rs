@@ -1,8 +1,8 @@
 use crate::codegen::generators::type_paths::build_type_path_lookup;
 use crate::core::ir::{ApiSurface, TypeRef};
-use crate::test_support::cargo_artifacts::{add_dependency_search_paths, dependency_rlibs};
+use crate::test_support::cargo_artifacts::add_serde_externs;
 use std::collections::HashSet;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::process::Command;
 
 const SOURCE: &str = include_str!("raw_string_constructor_fixture.rs.txt");
@@ -93,13 +93,6 @@ fn direct_field_initializers(api: &ApiSurface) -> String {
     fields.join(",\n")
 }
 
-fn dependency_library(name: &str) -> PathBuf {
-    dependency_rlibs(name)
-        .into_iter()
-        .next()
-        .expect("compiled Rust dependency")
-}
-
 fn runtime_rows(kind: &str) -> Vec<serde_json::Value> {
     let directory = tempfile::tempdir().unwrap();
     let api = extracted_api(directory.path());
@@ -111,15 +104,9 @@ fn runtime_rows(kind: &str) -> Vec<serde_json::Value> {
     let source_path = directory.path().join("probe.rs");
     let binary = directory.path().join(if cfg!(windows) { "probe.exe" } else { "probe" });
     std::fs::write(&source_path, source).unwrap();
-    let serde = dependency_library("serde");
-    let serde_json = dependency_library("serde_json");
-    let compiled = add_dependency_search_paths(&mut Command::new("rustc"))
+    let compiled = add_serde_externs(&mut Command::new("rustc"))
         .current_dir(directory.path())
         .arg("--edition=2024")
-        .arg("--extern")
-        .arg(format!("serde={}", serde.display()))
-        .arg("--extern")
-        .arg(format!("serde_json={}", serde_json.display()))
         .arg(&source_path)
         .arg("-o")
         .arg(&binary)

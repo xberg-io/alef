@@ -3,8 +3,7 @@ use alef::core::ir::{ErrorDef, ErrorVariant, FieldDef, MethodDef, PrimitiveType,
 #[path = "../src/test_support/cargo_artifacts.rs"]
 mod cargo_artifacts;
 
-use cargo_artifacts::{add_dependency_search_paths, dependency_rlibs};
-use std::path::PathBuf;
+use cargo_artifacts::add_serde_externs;
 use std::process::Command;
 
 fn error_definition() -> ErrorDef {
@@ -44,25 +43,15 @@ fn error_definition() -> ErrorDef {
     }
 }
 
-fn serde_json_library() -> PathBuf {
-    dependency_rlibs("serde_json")
-        .into_iter()
-        .next()
-        .expect("compiled serde_json dependency")
-}
-
 fn run_converter(converter: &str) -> Vec<String> {
     let root = tempfile::tempdir().unwrap();
     let source = include_str!("fixtures/node_error_json_harness.rs").replace("/* CONVERTER */", converter);
     let source_path = root.path().join("probe.rs");
     let binary = root.path().join(if cfg!(windows) { "probe.exe" } else { "probe" });
     std::fs::write(&source_path, source).unwrap();
-    let library = serde_json_library();
-    let compiled = add_dependency_search_paths(&mut Command::new("rustc"))
+    let compiled = add_serde_externs(&mut Command::new("rustc"))
         .current_dir(root.path())
         .arg("--edition=2024")
-        .arg("--extern")
-        .arg(format!("serde_json={}", library.display()))
         .arg(&source_path)
         .arg("-o")
         .arg(&binary)
@@ -143,11 +132,8 @@ fn lint_converter(converter: &str) -> std::process::Output {
     let source = include_str!("fixtures/node_error_json_harness.rs").replace("/* CONVERTER */", converter);
     let source_path = root.path().join("probe.rs");
     std::fs::write(&source_path, source).unwrap();
-    let library = serde_json_library();
-    add_dependency_search_paths(&mut Command::new("clippy-driver"))
+    add_serde_externs(&mut Command::new("clippy-driver"))
         .arg("--edition=2024")
-        .arg("--extern")
-        .arg(format!("serde_json={}", library.display()))
         .args(["--emit=metadata", "--error-format=json", "-D", "warnings"])
         .arg("--out-dir")
         .arg(root.path())

@@ -1,7 +1,7 @@
 //! `#[serde(default = "path")]` functions that the field's type does not define.
 
 use super::gen_serde_defaults_module;
-use crate::test_support::cargo_artifacts::{add_dependency_search_paths, dependency_rlibs};
+use crate::test_support::cargo_artifacts::add_serde_externs;
 use ahash::AHashSet;
 
 const CORE: &str = r#"
@@ -137,11 +137,8 @@ fn a_default_function_outside_the_field_type_is_called_where_it_is_declared() {
     std::fs::write(&probe, program).unwrap();
     let mut command = std::process::Command::new("rustc");
     command.arg("--edition=2024").arg(&probe).arg("-o").arg(&binary);
-    for name in ["serde", "serde_json"] {
-        let library = dependency_rlibs(name).into_iter().next().expect("compiled dependency");
-        command.arg("--extern").arg(format!("{name}={}", library.display()));
-    }
-    let built = add_dependency_search_paths(&mut command).output().unwrap();
+    add_serde_externs(&mut command).current_dir(root.path());
+    let built = command.output().unwrap();
     assert!(built.status.success(), "{}", String::from_utf8_lossy(&built.stderr));
     assert!(
         std::process::Command::new(binary).status().unwrap().success(),

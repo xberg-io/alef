@@ -62,13 +62,7 @@ fn all_core_cases(wire: bool) -> Vec<serde_json::Value> {
         .arg("-o")
         .arg(&binary)
         .current_dir(directory.path());
-    for name in ["serde", "serde_json"] {
-        let library = library(name);
-        command.arg("--extern").arg(format!("{name}={}", library.display()));
-        command
-            .arg("-L")
-            .arg(format!("dependency={}", library.parent().unwrap().display()));
-    }
+    crate::test_support::cargo_artifacts::add_serde_externs(&mut command);
     let output = command.output().unwrap();
     assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
     let output = std::process::Command::new(binary)
@@ -95,21 +89,6 @@ pub(crate) fn core_collection_cases(wire: bool) -> Vec<serde_json::Value> {
 pub(crate) fn tool(name: &str, directory: &Path) -> PathBuf {
     which::which_in(name, std::env::var_os("PATH"), directory)
         .unwrap_or_else(|error| panic!("native proof requires {name}: {error}"))
-}
-
-fn library(name: &str) -> PathBuf {
-    let executable = std::env::current_exe().unwrap();
-    std::fs::read_dir(executable.parent().unwrap())
-        .unwrap()
-        .map(|entry| entry.unwrap().path())
-        .filter(|path| {
-            path.file_name()
-                .unwrap()
-                .to_str()
-                .is_some_and(|file| file.starts_with(&format!("lib{name}-")) && file.ends_with(".rlib"))
-        })
-        .max_by_key(|path| path.metadata().unwrap().modified().unwrap())
-        .unwrap()
 }
 
 pub(crate) fn verify_cases(
