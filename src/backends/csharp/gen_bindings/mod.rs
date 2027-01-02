@@ -122,7 +122,7 @@ fn signature_references_excluded_type(
             .any(|param| references_excluded_type(&param.ty, exclude_types))
 }
 
-fn api_without_excluded_types(api: &ApiSurface, exclude_types: &HashSet<String>) -> ApiSurface {
+fn api_for_csharp(api: &ApiSurface, exclude_types: &HashSet<String>) -> ApiSurface {
     let mut filtered = api.clone();
     filtered.types.retain(|typ| !exclude_types.contains(&typ.name));
     for typ in &mut filtered.types {
@@ -134,8 +134,10 @@ fn api_without_excluded_types(api: &ApiSurface, exclude_types: &HashSet<String>)
         // method here would leave the bridge class allocating and writing N-1 function
         // pointers into a struct Rust reads as N slots wide. ~keep
         if !typ.is_trait {
+            // A static method named like a field has no C export to call. ~keep
             typ.methods.retain(|method| {
                 !signature_references_excluded_type(&method.params, &method.return_type, exclude_types)
+                    && !method.shadowed_by_field_accessor(&typ.fields)
             });
         }
     }
@@ -231,13 +233,7 @@ impl Backend for CsharpBackend {
         let source_api = &crate::backends::ir_order::with_sorted_items(api);
         let _secrets = crate::codegen::secret_errors::record_secret_bearing_types(source_api);
         let exclude_types = effective_exclude_types(source_api, config);
-        let filtered_api;
-        let api = if exclude_types.is_empty() {
-            source_api
-        } else {
-            filtered_api = api_without_excluded_types(source_api, &exclude_types);
-            &filtered_api
-        };
+        let api = &api_for_csharp(source_api, &exclude_types);
         let deduped_api = api.with_deduped_functions();
         crate::codegen::cfg::warn_on_ffi_feature_drift(api, config, Language::Csharp);
         let csharp_features = crate::codegen::cfg::enabled_features_for_language(config, Language::Csharp);

@@ -272,6 +272,16 @@ impl MethodDef {
             && matches!(&self.return_type, TypeRef::Named(name) if name == owner_type_name)
     }
 
+    /// True when this is a static method named like one of its type's `fields`: the field accessor takes
+    /// the `{prefix}_{type}_{name}` symbol, so the C ABI has no export for the method. Every
+    /// backend that calls the C ABI must consult this predicate. ~keep
+    pub fn shadowed_by_field_accessor(&self, fields: &[FieldDef]) -> bool {
+        self.is_static
+            && fields
+                .iter()
+                .any(|field| field.name == self.name && !field.sanitized && !field.binding_excluded)
+    }
+
     /// True when this method's `#[cfg(...)]` gate is satisfied by `enabled_features`.
     ///
     /// The sibling of [`Self::returns_ref_to_owner`]: a per-method predicate every backend

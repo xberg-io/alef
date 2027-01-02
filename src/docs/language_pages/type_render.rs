@@ -201,6 +201,9 @@ pub(super) fn render_type(
             .filter(|method| method_visible_in_lang(config, method, &ty.name, lang))
             .filter(|method| !is_doc_hidden(&method.binding_exclusion_reason))
             .filter(|method| !is_phantom_default_method(ty, method, lang))
+            .filter(|method| {
+                !(matches!(lang, Language::Go | Language::Csharp) && method.shadowed_by_field_accessor(&ty.fields))
+            })
             .collect()
     } else {
         Vec::new()

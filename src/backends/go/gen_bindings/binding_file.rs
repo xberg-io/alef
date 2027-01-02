@@ -506,13 +506,13 @@ pub(super) fn gen_go_file(
             continue;
         }
         for method in &typ.methods {
-            if method.name == "default" {
+            if method.name == "default" || method.shadowed_by_field_accessor(&typ.fields) {
                 continue;
             }
             // A field and an inherent method sharing a name both map to the same exported Go
             // identifier, and Go rejects `field and method with the same name` at compile time.
             // The struct field is emitted first and wins; the instance-method wrapper is dropped.
-            // Static methods mint a free `func TypeMethod(...)`, so they never collide. ~keep
+            // Static methods mint a free `func TypeMethod(...)`, so they never collide in Go. ~keep
             if !method.is_static
                 && emitted_struct_fields
                     .get(typ.name.as_str())
