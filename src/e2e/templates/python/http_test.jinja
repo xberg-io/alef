@@ -52,7 +52,7 @@ def test_{{ fn_name }}() -> None:
         response = _opener.open(_req)
         status_code = response.status
         resp_body = response.read()
-        resp_headers = {name.lower(): value for name, value in response.headers.items()}
+        resp_headers = {name.lower(): response.headers[name] for name in response.headers}
     except urllib.error.HTTPError as _exc:
         status_code = _exc.code
 {% if body_used %}
@@ -61,11 +61,15 @@ def test_{{ fn_name }}() -> None:
         resp_body = _exc.read()  # noqa: F841
 {% endif %}
 {% if headers_used %}
-        resp_headers = {name.lower(): value for name, value in _exc.headers.items()}
+        resp_headers = {name.lower(): _exc.headers[name] for name in _exc.headers}
 {% else %}
-        resp_headers = {name.lower(): value for name, value in _exc.headers.items()}  # noqa: F841
+        resp_headers = {name.lower(): _exc.headers[name] for name in _exc.headers}  # noqa: F841
 {% endif %}
     assert status_code == {{ expected_status }}
+{% if gzip_body and body_used %}
+    if resp_headers.get("content-encoding") == "gzip":
+        resp_body = gzip.decompress(resp_body)
+{% endif %}
 {% if has_text_body %}
     assert resp_body.decode() == {{ text_py }}
 {% elif has_json_body %}

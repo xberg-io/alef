@@ -197,7 +197,13 @@ pub(super) fn render_http_test_function(out: &mut String, fixture: &Fixture) {
         (false, Vec::new())
     };
 
+    // urllib decodes nothing, and `<<present>>` is served as gzip. ~keep
+    let gzip_body = http.expected_response.headers.iter().any(|(name, value)| {
+        name.eq_ignore_ascii_case("content-encoding") && (value == "<<present>>" || value.eq_ignore_ascii_case("gzip"))
+    });
+
     let ctx = crate::alef_context! {
+        gzip_body => gzip_body,
         fn_name => fn_name,
         description => desc_with_period,
         method => method,

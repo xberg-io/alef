@@ -24,6 +24,8 @@ pub(super) struct ElixirTestClientRenderer<'a> {
     fixture_id: &'a str,
     /// Expected response status, needed to disable Req's redirect-following for 3xx.
     expected_status: u16,
+    /// Whether the response is expected to arrive encoded.
+    encoded_response: bool,
 }
 
 fn request_header_pairs(ctx: &client::CallCtx<'_>, is_raw_body: bool) -> Vec<String> {
@@ -64,6 +66,11 @@ fn query_params_opt(ctx: &client::CallCtx<'_>) -> Option<String> {
 impl<'a> client::TestClientRenderer for ElixirTestClientRenderer<'a> {
     fn language_name(&self) -> &'static str {
         "elixir"
+    }
+
+    /// `:compressed` decodes gzip with what Erlang ships; brotli needs a package the suite does not depend on.
+    fn decodable_content_encodings(&self) -> &'static [&'static str] {
+        &["gzip"]
     }
 
     /// Emit `describe "{fn_name}" do` + inner `test "METHOD PATH - description" do`.
@@ -134,6 +141,11 @@ impl<'a> client::TestClientRenderer for ElixirTestClientRenderer<'a> {
 
         if let Some(params) = query_params_opt(ctx) {
             opts.push(params);
+        }
+
+        // Req decodes only when asked, and removes `content-encoding` when it does. ~keep
+        if self.encoded_response {
+            opts.push("compressed: true".to_string());
         }
 
         // When the expected response is a redirect (3xx), disable automatic redirect
@@ -282,6 +294,9 @@ pub(super) fn render_http_test_case(out: &mut String, fixture: &Fixture, http: &
     let renderer = ElixirTestClientRenderer {
         fixture_id: &fixture.id,
         expected_status: http.expected_response.status_code,
+        encoded_response: http.expected_response.headers.iter().any(|(name, value)| {
+            name.eq_ignore_ascii_case("content-encoding") && !matches!(value.as_str(), "<<absent>>" | "<<uuid>>")
+        }),
     };
     client::http_call::render_http_test(out, &renderer, fixture);
 }
@@ -296,6 +311,7 @@ mod tests {
         ElixirTestClientRenderer {
             fixture_id: "fx",
             expected_status: 200,
+            encoded_response: false,
         }
     }
 
@@ -426,5 +442,24 @@ mod tests {
             "expected request header preserved, got: {out}"
         );
         assert!(out.contains("Cookie"), "expected cookie header preserved, got: {out}");
+    }
+
+    #[test]
+    fn a_response_expected_encoded_is_decoded_by_req() {
+        for (encoding, decodes) in [("gzip", true), ("<<present>>", true), ("<<absent>>", false)] {
+            let fixture: Fixture = serde_json::from_value(serde_json::json!({
+                "id": "fx",
+                "description": "encoded",
+                "http": {
+                    "handler": {"route": "/", "method": "GET"},
+                    "request": {"method": "GET", "path": "/"},
+                    "expected_response": {"status_code": 200, "headers": {"content-encoding": encoding}}
+                }
+            }))
+            .expect("HTTP fixture");
+            let mut out = String::new();
+            super::render_http_test_case(&mut out, &fixture, fixture.http.as_ref().expect("http"));
+            assert_eq!(out.contains("compressed: true"), decodes, "{encoding}: {out}");
+        }
     }
 }
