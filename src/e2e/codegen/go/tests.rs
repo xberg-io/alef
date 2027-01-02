@@ -874,4 +874,5 @@ mod error_status_code_tests;
 mod header_token_tests;
 mod nested_literal_indent_tests;
 mod null_optional_field_snippet_tests;
+mod skipped_http_tests;
 mod typed_error_file_tests;

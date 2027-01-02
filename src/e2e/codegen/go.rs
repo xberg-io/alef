@@ -8,7 +8,6 @@ use crate::e2e::config::E2eConfig;
 use crate::e2e::escape::sanitize_filename;
 use crate::e2e::fixture::{Fixture, FixtureGroup};
 use anyhow::Result;
-use heck::ToUpperCamelCase;
 use std::fmt::Write as FmtWrite;
 use std::path::PathBuf;
 
@@ -29,20 +28,6 @@ mod go_mod;
 mod namespace_presence_tests;
 #[cfg(test)]
 mod package_compile_tests;
-
-fn resolve_handle_config_type(
-    arg: &crate::e2e::config::ArgMapping,
-    options_type: Option<&str>,
-    type_defs: &[crate::core::ir::TypeDef],
-) -> Option<String> {
-    if arg.arg_type != "handle" {
-        return None;
-    }
-    options_type.map(str::to_string).or_else(|| {
-        let candidate = format!("{}Config", arg.name.to_upper_camel_case());
-        type_defs.iter().any(|ty| ty.name == candidate).then_some(candidate)
-    })
-}
 
 /// Go e2e code generator.
 pub struct GoCodegen;
