@@ -547,6 +547,23 @@ fn is_primitive_copy(ty: &crate::core::ir::TypeRef) -> bool {
     )
 }
 
+/// The conversions a field-by-field method applies to its parameters before the core call: byte
+/// strings, and lists of structs or enums, which arrive as the binding's types.
+fn value_method_params_preamble(params: &[crate::core::ir::ParamDef]) -> String {
+    let mut out = crate::backends::magnus::type_map::bytes_params_preamble(params);
+    for param in params.iter().filter(|param| generators::is_named_list(param)) {
+        let name = &param.name;
+        let converted = "into_iter().map(Into::into).collect::<Vec<_>>()";
+        let value = if param.optional || matches!(param.ty, TypeRef::Optional(_)) {
+            format!("{name}.map(|v| v.{converted})")
+        } else {
+            format!("{name}.{converted}")
+        };
+        out.push_str(&format!("let {name} = {value}; "));
+    }
+    out
+}
+
 /// Generate an instance method binding for a non-opaque struct.
 fn gen_instance_method(
     method: &MethodDef,
@@ -564,14 +581,14 @@ fn gen_instance_method(
         && method
             .params
             .iter()
-            .all(|p| !p.sanitized && generators::is_simple_non_opaque_binding_param(p))
+            .all(|p| !p.sanitized && generators::is_container_binding_param(p, opaque_types))
         && shared::is_delegatable_return(&method.return_type);
 
     let needs_mut_receiver = method.receiver == Some(ReceiverKind::RefMut);
 
     let body = if can_delegate {
         let call_args = generators::gen_call_args_no_promote(&method.params, opaque_types);
-        let parameter_conversions = crate::backends::magnus::type_map::bytes_params_preamble(&method.params);
+        let parameter_conversions = value_method_params_preamble(&method.params);
         let field_conversions = if needs_mut_receiver {
             generators::gen_lossy_binding_to_core_fields_mut(typ, core_import, false, opaque_types, false, false, &[])
         } else {
@@ -657,12 +674,12 @@ fn gen_async_instance_method(
         && method
             .params
             .iter()
-            .all(|p| !p.sanitized && generators::is_simple_non_opaque_binding_param(p))
+            .all(|p| !p.sanitized && generators::is_container_binding_param(p, opaque_types))
         && shared::is_delegatable_return(&method.return_type);
 
     let body = if can_delegate {
         let call_args = generators::gen_call_args_no_promote(&method.params, opaque_types);
-        let parameter_conversions = crate::backends::magnus::type_map::bytes_params_preamble(&method.params);
+        let parameter_conversions = value_method_params_preamble(&method.params);
         let field_conversions =
             generators::gen_lossy_binding_to_core_fields(typ, core_import, false, opaque_types, false, false, &[]);
         let result_wrap = non_opaque_method_result_wrap(method);

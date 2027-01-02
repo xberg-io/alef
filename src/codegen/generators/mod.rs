@@ -521,6 +521,7 @@ pub use binding_helpers::{
     is_simple_non_opaque_binding_param, is_simple_non_opaque_param, wrap_return, wrap_return_with_mutex,
     wrap_return_with_mutex_mapped,
 };
+pub(crate) use binding_helpers::{is_container_binding_param, is_named_list};
 pub(crate) use binding_helpers::{map_values_argument, named_map_argument};
 pub use dto_coercion::{
     CoercibleShape, PYO3_DTO_COERCE_HELPER, coercible_payload, data_enum_needs_dto_coercion,

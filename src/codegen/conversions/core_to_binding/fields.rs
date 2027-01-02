@@ -429,6 +429,11 @@ pub fn field_conversion_from_core_cfg(
     if let Some(conversion) = enum_string_maps::from_core(name, ty, optional, sanitized, opaque_types, config) {
         return conversion;
     }
+    if !sanitized
+        && let Some(conversion) = crate::codegen::conversions::host_numbers::from_core(name, ty, optional, config)
+    {
+        return conversion;
+    }
     let duration = if config.cast_large_ints_to_i64 {
         "v.as_millis() as u64 as i64"
     } else if config.cast_large_ints_to_f64 {

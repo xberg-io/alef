@@ -7,6 +7,7 @@ mod core_to_binding;
 mod enum_string_maps;
 mod enums;
 pub(crate) mod helpers;
+pub(crate) mod host_numbers;
 pub mod host_param;
 
 // Re-export all public items so callers continue to use `conversions::foo`.

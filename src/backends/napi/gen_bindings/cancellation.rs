@@ -184,10 +184,13 @@ fn sibling(
             }
         }
     }
+    // A parameter named like the free function would be called in its place.
+    let shadowed = arguments.contains(&ident.to_string());
     let arguments = arguments.join(", ");
     let mut call = match (&receiver, owner) {
         (Some(_), _) => format!("self.{ident}({arguments})"),
         (None, Some(_)) => format!("Self::{ident}({arguments})"),
+        (None, None) if shadowed => format!("self::{ident}({arguments})"),
         (None, None) => format!("{ident}({arguments})"),
     };
     let unsafety = tokens(&signature.safety);

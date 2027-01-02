@@ -69,6 +69,47 @@ pub fn is_simple_non_opaque_binding_param(param: &ParamDef) -> bool {
         || (!param.is_mut && matches!(ty, TypeRef::Vec(inner) if matches!(inner.as_ref(), TypeRef::String)))
 }
 
+/// [`is_simple_non_opaque_binding_param`], or a list or map whose elements cross a PyO3, Magnus or
+/// PHP binding as they are or through `Into`. A list of structs or enums is converted by a
+/// `let` binding the caller emits; see [`is_named_list`].
+pub(crate) fn is_container_binding_param(param: &ParamDef, opaque_types: &AHashSet<String>) -> bool {
+    if is_simple_non_opaque_binding_param(param) {
+        return true;
+    }
+    let element = |ty: &TypeRef| match ty {
+        TypeRef::Primitive(_) | TypeRef::String => true,
+        TypeRef::Named(name) => !opaque_types.contains(name.as_str()),
+        _ => false,
+    };
+    if param.is_mut || param.newtype_wrapper.is_some() {
+        return false;
+    }
+    match unwrapped(&param.ty) {
+        TypeRef::Vec(inner) => element(inner),
+        TypeRef::Map(key, value) => {
+            let value = match value.as_ref() {
+                TypeRef::Vec(inner) => inner.as_ref(),
+                other => other,
+            };
+            matches!(key.as_ref(), TypeRef::Primitive(_) | TypeRef::String)
+                && (element(value) || matches!(value, TypeRef::Json))
+        }
+        _ => false,
+    }
+}
+
+/// Whether the parameter is a list of structs or enums.
+pub(crate) fn is_named_list(param: &ParamDef) -> bool {
+    matches!(unwrapped(&param.ty), TypeRef::Vec(inner) if matches!(inner.as_ref(), TypeRef::Named(_)))
+}
+
+fn unwrapped(ty: &TypeRef) -> &TypeRef {
+    match ty {
+        TypeRef::Optional(inner) => inner,
+        other => other,
+    }
+}
+
 /// Whether the binding of `api` can name `HashMap`: a field, parameter or return holds a map.
 pub(crate) fn api_has_maps(api: &ApiSurface) -> bool {
     let is_map = |ty: &TypeRef| matches!(ty, TypeRef::Map(_, _));

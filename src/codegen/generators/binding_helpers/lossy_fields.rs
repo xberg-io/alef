@@ -1,6 +1,7 @@
 use crate::codegen::checked_int::checked_r_number_expr;
 use crate::codegen::conversions::containers::{self, Ints};
 use crate::codegen::conversions::helpers::{needs_f64_cast, needs_i32_cast};
+use crate::codegen::conversions::{ConversionConfig, host_numbers};
 use crate::core::ir::{CoreWrapper, PrimitiveType, TypeDef, TypeRef};
 use ahash::AHashSet;
 
@@ -134,6 +135,16 @@ fn gen_lossy_binding_to_core_fields_inner(
                 },
             ));
             out.push('\n');
+            continue;
+        }
+        let numbers = ConversionConfig {
+            cast_uints_to_i32,
+            cast_large_ints_to_f64,
+            ..ConversionConfig::default()
+        };
+        if let Some(converted) = host_numbers::to_core(name, &field.ty, field.optional, &numbers) {
+            let converted = converted.replacen(&format!("val.{name}"), &format!("self.{name}.clone()"), 1);
+            out.push_str(&format!("            {converted},\n"));
             continue;
         }
         let is_skip_named = match &field.ty {

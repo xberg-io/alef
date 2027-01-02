@@ -16,6 +16,7 @@ use crate::backends::rustler::gen_bindings::types::{
 use crate::backends::rustler::type_map::RustlerMapper;
 use crate::codegen::builder::RustFileBuilder;
 use crate::codegen::generators;
+use crate::codegen::shadowed_params::rename_shadowing_params;
 use crate::codegen::shared::binding_fields;
 use crate::core::backend::GeneratedFile;
 use crate::core::config::{BridgeBinding, Language, ResolvedCrateConfig, resolve_output_dir};
@@ -481,7 +482,7 @@ impl TraitReplyChannel {
                 &core_import,
                 &scheduler,
             );
-            let item = prepend_cfg(func.cfg.as_deref(), borrow(item));
+            let item = prepend_cfg(func.cfg.as_deref(), rename_shadowing_params(borrow(item)));
             builder.add_item(&item);
         } else if let Some(ref bm) = bridge_field {
             let item = crate::backends::rustler::trait_bridge::gen_bridge_field_function(
@@ -494,7 +495,7 @@ impl TraitReplyChannel {
                 &default_types,
                 &core_import,
             );
-            let item = prepend_cfg(func.cfg.as_deref(), borrow(item));
+            let item = prepend_cfg(func.cfg.as_deref(), rename_shadowing_params(borrow(item)));
             builder.add_item(&item);
         } else if func.is_async {
             let item = gen_nif_async_function(
@@ -506,7 +507,7 @@ impl TraitReplyChannel {
                 &core_import,
                 &types_by_name,
             );
-            let item = prepend_cfg(func.cfg.as_deref(), borrow(item));
+            let item = prepend_cfg(func.cfg.as_deref(), rename_shadowing_params(borrow(item)));
             builder.add_item(&item);
         } else {
             let item = gen_nif_function(
@@ -519,7 +520,7 @@ impl TraitReplyChannel {
                 &scheduler,
                 &types_by_name,
             );
-            let item = prepend_cfg(func.cfg.as_deref(), borrow(item));
+            let item = prepend_cfg(func.cfg.as_deref(), rename_shadowing_params(borrow(item)));
             builder.add_item(&item);
         }
     }
@@ -644,7 +645,7 @@ impl TraitReplyChannel {
             };
             crate::codegen::handle_locks::reject_rustler_mut_handles(&method.name, &method.params, &opaque_types)?;
             let item = borrow_uncloneable_handles(item, &method.params, &opaque_types, &types_by_name);
-            builder.add_item(&prepend_cfg(method.cfg.as_deref(), item));
+            builder.add_item(&prepend_cfg(method.cfg.as_deref(), rename_shadowing_params(item)));
         }
     }
 

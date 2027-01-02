@@ -74,7 +74,9 @@ fn converted_leaf(leaf: &TypeRef, value: &str, is_reference: bool, inner: &str, 
         }
         // Text stays itself, as the initializer takes it; any other value is its JSON.
         TypeRef::Json if is_list => {
-            format!("::serde_json::Value::as_str({value}).map_or_else(|| {value}.to_string(), str::to_owned)")
+            let json = format!("{value}{inner}");
+            let borrow = if inner.is_empty() { "" } else { "&" };
+            format!("::serde_json::Value::as_str({borrow}{json}).map_or_else(|| {json}.to_string(), str::to_owned)")
         }
         TypeRef::String | TypeRef::Char | TypeRef::Json => format!("{value}{inner}.to_string()"),
         TypeRef::Path => format!("{value}{inner}.to_string_lossy().into_owned()"),

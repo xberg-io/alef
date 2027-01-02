@@ -18,6 +18,7 @@ use crate::codegen::builder::RustFileBuilder;
 use crate::codegen::generators;
 use crate::codegen::generators::trait_bridge::find_bridge_field;
 use crate::codegen::generators::type_paths::build_type_path_lookup;
+use crate::codegen::shadowed_params::rename_shadowing_params;
 use crate::codegen::type_mapper::TypeMapper;
 use crate::core::backend::{
     Backend, BuildConfig, BuildDependency, Capabilities, GeneratedFile, TraitBridgeRegistrationSurface,
@@ -652,10 +653,11 @@ impl Backend for ExtendrBackend {
                     &Default::default(),
                     None,
                 )?;
-                let item = prepend_cfg(func.cfg.as_deref(), item);
+                let item = prepend_cfg(func.cfg.as_deref(), rename_shadowing_params(item));
                 builder.add_item(&item);
             } else if let Some(bm) = bridge_field {
                 let item = bridges::gen_extendr_bridge_field_function(api, func, &bm, &core_import);
+                let item = rename_shadowing_params(item);
                 let item = prepend_cfg(func.cfg.as_deref(), item);
                 builder.add_item(&item);
             } else {
@@ -670,7 +672,7 @@ impl Backend for ExtendrBackend {
                         &enum_names,
                         &mutex_types,
                     );
-                    let item = prepend_cfg(func.cfg.as_deref(), item);
+                    let item = prepend_cfg(func.cfg.as_deref(), rename_shadowing_params(item));
                     builder.add_item(&item);
                 } else {
                     let item = generators::gen_function_with_mutex(
@@ -681,7 +683,7 @@ impl Backend for ExtendrBackend {
                         &opaque_types,
                         &mutex_types,
                     );
-                    let item = prepend_cfg(func.cfg.as_deref(), item);
+                    let item = prepend_cfg(func.cfg.as_deref(), rename_shadowing_params(item));
                     builder.add_item(&item);
                 }
             }

@@ -51,6 +51,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Dart, Swift and WASM: a `Vec` of a `serde_json::Value` newtype field compiles. Dart also parses the elements of a
+  `Vec<serde_json::Value>` field as JSON, where it turned each one into a JSON string (#1622).
+- PHP: a method on a plain struct that takes a list is generated, not left out without an error, and a list of `u64`,
+  `usize` or `isize` passed to a function is range-checked into the core's type. Python and Ruby generate such a method
+  instead of a `compile_error!`, and an async method taking a list of structs compiles in Python and WASM (#1623).
+- Python and Ruby: a method on a plain struct that takes a map is generated instead of a `compile_error!` (#1624).
+- R: a map field with `u8`, `u16`, `u32`, `i8`, `i16` or `f32` values, also nested in a list, compiles (#1625).
+- R, Elixir and Node: a function with a parameter of its own name compiles (#1626).
 - A `#[serde(default = "path")]` naming a std constructor, such as `Vec::new`, `String::new` or `Default::default`,
   is read as the field type's empty value, and for an enum as its default variant (#1618).
   For a newtype whose own `Default` is not zero, such a default is left unread.
