@@ -128,14 +128,9 @@ pub fn emit(api: &ApiSurface, config: &ResolvedCrateConfig, kotlin_source_dir: &
     files.push(bridge_file);
 
     let exception_class = format!("{bridge_class}Exception");
-    let marker = crate::core::hash::SELF_MARKING_HEADER_LINE;
-    let exception_content = super::template_env::render(
-        "bridge_exception.kt.jinja",
-        crate::alef_context! { marker => marker, package => &package, exception_class => &exception_class },
-    );
     files.push(GeneratedFile {
         path: kotlin_source_dir.join(format!("{exception_class}.kt")),
-        content: exception_content,
+        content: bridge_exception_source(&package, &exception_class),
         generated_header: false,
     });
 
@@ -240,6 +235,18 @@ pub fn emit(api: &ApiSurface, config: &ResolvedCrateConfig, kotlin_source_dir: &
     }
 
     files
+}
+
+/// The exception the bridge's `@Throws` annotations name and the JNI shims construct.
+pub(crate) fn bridge_exception_source(package: &str, exception_class: &str) -> String {
+    super::template_env::render(
+        "bridge_exception.kt.jinja",
+        crate::alef_context! {
+            marker => crate::core::hash::SELF_MARKING_HEADER_LINE,
+            package => package,
+            exception_class => exception_class,
+        },
+    )
 }
 
 fn emit_unsupported_components(kotlin_source_dir: &Path, package: &str) -> GeneratedFile {

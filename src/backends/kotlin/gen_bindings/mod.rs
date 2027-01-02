@@ -901,29 +901,34 @@ fn generate_jni(api: &ApiSurface, config: &ResolvedCrateConfig) -> anyhow::Resul
         files.push(client_file);
     }
     let package = jni_emitter::jni_kotlin_package(config);
+    let exception_class = format!("{}Exception", bridge_class_name(&config.name));
+    files.push(GeneratedFile {
+        path: jni_emitter::jni_output_path(config, &format!("{exception_class}.kt")),
+        content: crate::backends::kotlin_android::gen_bindings::bridge_exception_source(&package, &exception_class),
+        generated_header: true,
+    });
     let mut emitted_dispatcher = false;
     for bridge_cfg in config.trait_bridges_for(Language::Kotlin) {
         if bridge_cfg.register_fn.is_none() {
             continue;
         }
         if let Some(trait_def) = api.types.iter().find(|t| t.is_trait && t.name == bridge_cfg.trait_name) {
-            let mapper_object = format!("{}Json", bridge_class_name(&config.name));
-            let (filename, content) =
-                crate::backends::kotlin_android::trait_bridge::gen_jni_dispatcher_file_with_exceptions(
-                    &package,
-                    &bridge_cfg.trait_name,
+            for (filename, content) in
+                crate::backends::kotlin_android::gen_bindings::trait_interfaces::trait_bridge_sources(
+                    &exported,
+                    config,
                     bridge_cfg,
                     trait_def,
-                    api,
-                    &std::collections::HashSet::new(),
-                    config.trait_bridge_preserves_error_source(Language::Jni),
-                    &mapper_object,
-                );
-            files.push(GeneratedFile {
-                path: jni_emitter::jni_output_path(config, &filename),
-                content,
-                generated_header: true,
-            });
+                    &exported.excluded_type_paths.keys().cloned().collect(),
+                    &package,
+                )
+            {
+                files.push(GeneratedFile {
+                    path: jni_emitter::jni_output_path(config, &filename),
+                    content,
+                    generated_header: true,
+                });
+            }
             emitted_dispatcher = true;
         }
     }

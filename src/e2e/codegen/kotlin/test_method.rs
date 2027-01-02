@@ -97,10 +97,10 @@ fn registers_backend(fixture: &Fixture, e2e_config: &E2eConfig) -> bool {
     })
 }
 
-/// A disabled test saying why the fixture cannot run: without the Java binding there is no
-/// `I<Trait>` for a stub to implement.
+/// A disabled test saying why the fixture cannot run: the suite registers a stub through the Java
+/// binding's facade and `I<Trait>` interfaces.
 fn render_without_interface(out: &mut String, fixture: &Fixture) {
-    let reason = "the Kotlin (JVM) binding declares no trait interface outside the `jvm` Panama mode";
+    let reason = "the suite registers through the Java facade, which only the `jvm` Panama mode wraps";
     tracing::warn!(fixture = %fixture.id, "skipping the Kotlin (JVM) test: {reason}");
     let name = fixture.id.to_upper_camel_case();
     let _ = writeln!(out, "    @Test");

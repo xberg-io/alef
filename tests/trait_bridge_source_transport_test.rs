@@ -126,3 +126,19 @@ fn shared_source_constructor_preserves_jvm_exception_transport() {
         "JNI must rethrow the captured Throwable"
     );
 }
+
+#[test]
+fn kotlin_jni_mode_emits_the_interface_and_registration_object_the_dispatcher_needs() {
+    let config = validator_config("err.into()");
+    let api = validator_api();
+
+    let exception = generated_file(&KotlinBackend, &api, &config, "DemoBridgeException.kt");
+    assert!(exception.contains("class DemoBridgeException"), "{exception}");
+    let interface = generated_file(&KotlinBackend, &api, &config, "IValidator.kt");
+    assert!(interface.contains("interface IValidator"), "{interface}");
+    let bridge = generated_file(&KotlinBackend, &api, &config, "ValidatorBridge.kt");
+    assert!(
+        bridge.contains("nativeRegisterValidator(ValidatorJniDispatcher(impl))"),
+        "{bridge}"
+    );
+}

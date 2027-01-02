@@ -45,35 +45,42 @@ pub(super) fn emit_trait_interfaces(
             continue;
         };
 
-        files.push(emit_trait_interface_file(
-            api,
-            bridge,
-            trait_def,
-            &effective_excluded_types,
-            kotlin_source_dir,
-            package,
-        ));
-
-        let bridge_class = bridge_class_name(&config.name);
-        for (filename, bridge_content) in trait_bridge::gen_trait_bridge_files_with_exceptions(
-            package,
-            &trait_def.name,
-            bridge,
-            trait_def,
-            &bridge_class,
-            api,
-            trait_bridge::DispatcherOptions {
-                excluded_types: &effective_excluded_types,
-                preserve_exceptions: config.trait_bridge_preserves_error_source(Language::Jni),
-            },
-        ) {
+        for (filename, content) in
+            trait_bridge_sources(api, config, bridge, trait_def, &effective_excluded_types, package)
+        {
             files.push(GeneratedFile {
                 path: kotlin_source_dir.join(filename),
-                content: bridge_content,
+                content,
                 generated_header: false,
             });
         }
     }
+}
+
+/// The files a JNI binding needs to register a host implementation of one trait: `I<Trait>`, the
+/// `<Trait>Bridge` object and the dispatcher that wraps the implementation.
+pub(crate) fn trait_bridge_sources(
+    api: &ApiSurface,
+    config: &ResolvedCrateConfig,
+    bridge: &TraitBridgeConfig,
+    trait_def: &TypeDef,
+    excluded_types: &std::collections::HashSet<String>,
+    package: &str,
+) -> Vec<(String, String)> {
+    let mut files = vec![trait_interface_source(api, bridge, trait_def, excluded_types, package)];
+    files.extend(trait_bridge::gen_trait_bridge_files_with_exceptions(
+        package,
+        &trait_def.name,
+        bridge,
+        trait_def,
+        &bridge_class_name(&config.name),
+        api,
+        trait_bridge::DispatcherOptions {
+            excluded_types,
+            preserve_exceptions: config.trait_bridge_preserves_error_source(Language::Jni),
+        },
+    ));
+    files
 }
 
 fn effective_excluded_types(
@@ -105,14 +112,13 @@ fn effective_excluded_types(
     effective_excluded_types
 }
 
-fn emit_trait_interface_file(
+fn trait_interface_source(
     api: &ApiSurface,
     bridge: &TraitBridgeConfig,
     trait_def: &TypeDef,
     effective_excluded_types: &std::collections::HashSet<String>,
-    kotlin_source_dir: &Path,
     package: &str,
-) -> GeneratedFile {
+) -> (String, String) {
     let interface_name = format!("I{}", trait_def.name);
     let mut imports = BTreeSet::new();
     let mut body = String::new();
@@ -141,12 +147,10 @@ fn emit_trait_interface_file(
     );
     body.push_str("}\n");
 
-    let content = assemble_kt_content(package, &imports, &body);
-    GeneratedFile {
-        path: kotlin_source_dir.join(format!("{interface_name}.kt")),
-        content,
-        generated_header: false,
-    }
+    (
+        format!("{interface_name}.kt"),
+        assemble_kt_content(package, &imports, &body),
+    )
 }
 
 /// Format a trait/interface method signature, wrapping long signatures across
