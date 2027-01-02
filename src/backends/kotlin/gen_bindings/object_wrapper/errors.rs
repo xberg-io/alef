@@ -12,12 +12,12 @@ use crate::backends::kotlin::gen_bindings::shared::{kotlin_field_name, to_lower_
 /// A placeholder names a field by index (`{0}`) or by name (`{provider}`, `{provider:?}`). A
 /// sensitive field renders `<redacted>`. A `binding_excluded` field is not declared on the variant
 /// class, so it renders `<unavailable>`, whether or not it is also sensitive. A placeholder that
-/// names no field stays as written.
+/// names no field stays as written. The text around the placeholders is escaped for the literal.
 pub(crate) fn interpolate_error_message_template(template: &str, fields: &[FieldDef], names: &[String]) -> String {
     let mut out = String::with_capacity(template.len());
     let mut remaining = template;
     while let Some(brace) = remaining.find(['{', '}']) {
-        out.push_str(&remaining[..brace]);
+        push_literal(&mut out, &remaining[..brace]);
         let open = &remaining[brace..];
         if open.starts_with("{{") || open.starts_with("}}") {
             out.push_str(&open[..1]);
@@ -54,8 +54,23 @@ pub(crate) fn interpolate_error_message_template(template: &str, fields: &[Field
         }
         remaining = rest;
     }
-    out.push_str(remaining);
+    push_literal(&mut out, remaining);
     out
+}
+
+/// Appends `text` to the body of a Kotlin string literal, where `$` would start a template.
+fn push_literal(out: &mut String, text: &str) {
+    for character in text.chars() {
+        match character {
+            '\\' => out.push_str("\\\\"),
+            '"' => out.push_str("\\\""),
+            '$' => out.push_str("\\$"),
+            '\n' => out.push_str("\\n"),
+            '\r' => out.push_str("\\r"),
+            '\t' => out.push_str("\\t"),
+            other => out.push(other),
+        }
+    }
 }
 
 /// The Kotlin Android bridge exception the error classes extend, so that the native layer can
@@ -337,6 +352,11 @@ fn variant_properties(
                     name.push_str("Value");
                     is_override = false;
                 }
+            }
+            // A field would hide `Throwable.cause`. A thrown class settles its names above. ~keep
+            if native.is_none() && name == "cause" {
+                name.push_str("Value");
+                is_override = false;
             }
             Some(VariantProperty { name, ty, is_override })
         })

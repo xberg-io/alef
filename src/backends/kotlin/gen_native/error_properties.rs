@@ -97,15 +97,29 @@ pub(super) fn assignment(property: &ErrorProperty, prefix: &str) -> String {
     format!("it.{} = {value}", property.name)
 }
 
-/// The message of `variant` as a Kotlin string template naming the variant class's properties.
-pub(super) fn message(variant: &ErrorVariant) -> String {
-    let template = variant.message_template.as_deref().unwrap_or(&variant.name);
-    let names: Vec<String> = variant
+/// The constructor property name of each field of `variant`. A field gives way to `Throwable.cause`
+/// and to a method's value of the same name.
+pub(super) fn field_names(variant: &ErrorVariant, properties: &[ErrorProperty]) -> Vec<String> {
+    variant
         .fields
         .iter()
         .enumerate()
-        .map(|(index, field)| kotlin_field_name(&field.name, index))
-        .collect();
+        .map(|(index, field)| {
+            let mut name = kotlin_field_name(&field.name, index);
+            if name == "cause" {
+                name.push_str("Value");
+            }
+            if properties.iter().any(|property| property.name == name) {
+                name.push_str("Value");
+            }
+            name
+        })
+        .collect()
+}
+
+/// The message of `variant` as a Kotlin string template over its constructor properties, `names`.
+pub(super) fn message(variant: &ErrorVariant, names: &[String]) -> String {
+    let template = variant.message_template.as_deref().unwrap_or(&variant.name);
     let fields = if variant.is_unit { &[][..] } else { &variant.fields };
-    interpolate_error_message_template(template, fields, &names)
+    interpolate_error_message_template(template, fields, names)
 }

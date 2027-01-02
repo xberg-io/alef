@@ -208,7 +208,8 @@ pub(crate) fn emit_native_error(error: &ErrorDef, captured: &[LastErrorField], o
         },
     ));
     for variant in &error.variants {
-        let message = error_properties::message(variant);
+        let names = error_properties::field_names(variant, &properties);
+        let message = error_properties::message(variant, &names);
         if variant.is_unit {
             out.push_str(&crate::backends::kotlin::template_env::render(
                 "error_object_variant.jinja",
@@ -235,18 +236,14 @@ pub(crate) fn emit_native_error(error: &ErrorDef, captured: &[LastErrorField], o
                 .collect();
             for (position, (idx, f)) in visible_fields.iter().enumerate() {
                 let ty_str = native_type_str(&f.ty, f.optional);
-                let mut name = kotlin_field_name(&f.name, *idx);
-                // The method's value keeps the name. ~keep
-                if properties.iter().any(|property| property.name == name) {
-                    name.push_str("Value");
-                }
+                let name = &names[*idx];
                 let modifier = if name == "message" { "override " } else { "" };
                 let comma = if position + 1 == visible_fields.len() { "" } else { "," };
                 out.push_str(&crate::backends::kotlin::template_env::render(
                     "error_field.jinja",
                     crate::alef_context! {
                         modifier => modifier,
-                        name => &name,
+                        name => name,
                         type => &ty_str,
                         comma => comma,
                     },
@@ -482,5 +479,42 @@ mod tests {
         );
         // A singleton could not carry the values of one throw.
         assert!(out.contains("    class Unauthorized : SampleError("), "{out}");
+    }
+
+    #[test]
+    fn native_error_messages_name_the_renamed_properties() {
+        let variant = |name: &str, template: &str, field: &str| ErrorVariant {
+            name: name.to_string(),
+            message_template: Some(template.to_string()),
+            fields: vec![make_field(field, TypeRef::String, false)],
+            ..ErrorVariant::default()
+        };
+        let error = ErrorDef {
+            exception_base: None,
+            name: "SampleError".to_string(),
+            rust_path: "sample::SampleError".to_string(),
+            original_rust_path: String::new(),
+            variants: vec![
+                variant("Http", "HTTP \"{status_code}\"", "status_code"),
+                variant("Wrapped", "failed: {cause}", "cause"),
+            ],
+            doc: String::new(),
+            methods: vec![crate::core::ir::MethodDef {
+                name: "status_code".to_string(),
+                return_type: TypeRef::Primitive(crate::core::ir::PrimitiveType::U16),
+                ..Default::default()
+            }],
+            binding_excluded: false,
+            binding_exclusion_reason: None,
+            version: Default::default(),
+        };
+        let captured = crate::codegen::error_gen::last_error_fields(std::slice::from_ref(&error));
+        let mut out = String::new();
+        emit_native_error(&error, &captured, &mut out);
+
+        assert!(out.contains("val statusCodeValue: String"), "{out}");
+        assert!(out.contains(r#"SampleError("HTTP \"$statusCodeValue\"")"#), "{out}");
+        assert!(out.contains("val causeValue: String"), "{out}");
+        assert!(out.contains(r#"SampleError("failed: $causeValue")"#), "{out}");
     }
 }

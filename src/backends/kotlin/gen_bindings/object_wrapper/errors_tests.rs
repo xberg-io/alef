@@ -486,3 +486,22 @@ fn a_duration_method_value_defaults_to_zero_not_null() {
 
     assert!(out.contains("var backoff: Duration = Duration.ZERO"), "{out}");
 }
+
+#[test]
+fn template_text_is_escaped_for_the_kotlin_string() {
+    let error = error_with("bad \"{0}\" at C:\\tmp for $x\n", vec![field("_0", false)]);
+    let mut out = String::new();
+    emit_error_type_with_imports(&error, &mut out, &mut BTreeSet::new());
+
+    assert!(out.contains(r#"("bad \"$field0\" at C:\\tmp for \$x\n")"#), "{out}");
+}
+
+#[test]
+fn a_field_named_cause_does_not_hide_the_throwable_cause() {
+    let error = error_with("failed: {cause}", vec![field("cause", false)]);
+    let mut out = String::new();
+    emit_error_type_with_imports(&error, &mut out, &mut BTreeSet::new());
+
+    assert!(out.contains("val causeValue: String"), "{out}");
+    assert!(out.contains("failed: $causeValue"), "{out}");
+}

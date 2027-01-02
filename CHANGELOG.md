@@ -77,6 +77,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   without arguments (#1616).
 - Kotlin JVM in `jni` mode emits the typed sealed error classes the native layer throws, and its scaffolded
   `build.gradle.kts` declares `jackson-module-kotlin` (#1641).
+- **Breaking** (Kotlin `jni` mode): generation leaves an existing `build.gradle.kts` as it is, and the generated
+  `<Crate>Json.kt` now needs Jackson's Kotlin module. Add
+  `implementation("com.fasterxml.jackson.module:jackson-module-kotlin:2.23.1")` to its dependencies (#1641).
+- Kotlin error messages escape quotes, backslashes and `$` from the Rust `#[error]` text. A variant field named
+  `cause` is declared as `causeValue`, and Kotlin/Native messages name a renamed field by its new name; the classes
+  did not compile otherwise (#1539).
 - Kotlin Android: error properties of methods beyond `statusCode`, `isTransient`, `errorType` and `retryAfter`
   return the core error's values instead of zero, and a non-null `Duration` property no longer defaults to `null`,
   which did not compile (#1539).
