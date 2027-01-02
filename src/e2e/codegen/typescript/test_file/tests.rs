@@ -2509,19 +2509,3 @@ fn node_trait_bridge_stub_does_not_import_a_dto_named_like_a_longer_cast_target(
         "`Record<string, unknown>` in the helpers must keep meaning the global:\n{import_line}"
     );
 }
-
-#[test]
-fn an_absent_content_encoding_is_asserted() {
-    let fixture: crate::e2e::fixture::Fixture = serde_json::from_value(serde_json::json!({
-        "id": "plain", "category": "headers", "description": "plain body",
-        "http": {
-            "handler": {"route": "/", "method": "GET"},
-            "request": {"method": "GET", "path": "/"},
-            "expected_response": {"status_code": 200, "headers": {"Content-Encoding": "<<absent>>"}}
-        }
-    }))
-    .expect("HTTP fixture");
-    let mut out = String::new();
-    crate::e2e::codegen::typescript::test_file::http::render_http_test_case(&mut out, &fixture);
-    assert!(out.contains("content-encoding"), "{out}");
-}

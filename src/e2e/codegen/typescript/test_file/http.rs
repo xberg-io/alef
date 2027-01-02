@@ -283,3 +283,24 @@ fn synthesize_multipart_body_from_schema(schema: &Option<serde_json::Value>) -> 
     body.push_str(&format!("--{}--\r\n", boundary));
     serde_json::Value::String(body)
 }
+
+#[cfg(test)]
+mod tests {
+    use super::render_http_test_case;
+
+    #[test]
+    fn an_absent_content_encoding_is_asserted() {
+        let fixture: crate::e2e::fixture::Fixture = serde_json::from_value(serde_json::json!({
+            "id": "plain", "category": "headers", "description": "plain body",
+            "http": {
+                "handler": {"route": "/", "method": "GET"},
+                "request": {"method": "GET", "path": "/"},
+                "expected_response": {"status_code": 200, "headers": {"Content-Encoding": "<<absent>>"}}
+            }
+        }))
+        .expect("HTTP fixture");
+        let mut out = String::new();
+        render_http_test_case(&mut out, &fixture);
+        assert!(out.contains("content-encoding"), "{out}");
+    }
+}

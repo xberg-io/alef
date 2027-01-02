@@ -9,8 +9,6 @@ use crate::e2e::codegen::go::{GoTestFileContext, render_test_file};
 use crate::e2e::config::E2eConfig;
 use crate::e2e::fixture::Fixture;
 
-const UUID: &str = "123e4567-e89b-12d3-a456-426614174000";
-
 const CHUNKED: &str = "_, _ = w.Write([]byte(\"a\"))\nw.(http.Flusher).Flush()";
 const TRAILER: &str =
     "w.Header().Set(\"Trailer\", \"X-Checksum\")\n_, _ = w.Write([]byte(\"a\"))\nw.Header().Set(\"X-Checksum\", \"1\")";

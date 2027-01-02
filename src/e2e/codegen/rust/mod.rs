@@ -33,6 +33,8 @@ mod fieldless_result;
 #[cfg(test)]
 mod fieldless_result_tests;
 #[cfg(test)]
+mod http_encoding_tests;
+#[cfg(test)]
 mod iterate_display_safety_tests;
 #[cfg(test)]
 mod manifest_dependency_tests;
