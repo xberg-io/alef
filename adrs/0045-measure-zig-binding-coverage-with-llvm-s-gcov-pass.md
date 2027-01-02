@@ -1,7 +1,7 @@
 ---
-status: accepted
+status: proposed
 date: 2027-01-02
-decision-makers: ["Na'aman Hirschfeld"]
+decision-makers: ["Project maintainers"]
 consulted: []
 informed: []
 ---
