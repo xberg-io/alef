@@ -162,11 +162,35 @@ fn rekeyed_argument(p: &ParamDef, php_name: &str, enum_names: &AHashSet<String>)
     } else {
         p.ty.clone()
     };
+    let ints = Ints::ToCore(&p.name, Some(enum_names));
     let mut rekeyed_param = p.clone();
-    rekeyed_param.name = rekeyed(php_name, &ty, Ints::ToCore(&p.name, Some(enum_names)))?;
+    rekeyed_param.name = enum_keyed_json(p, php_name, enum_names, ints).or_else(|| rekeyed(php_name, &ty, ints))?;
     map_argument(&rekeyed_param, &rekeyed_param.name, true).or_else(|| {
         let borrow = if p.is_ref { "&" } else { "" };
         Some(format!("{borrow}{}", rekeyed_param.name))
+    })
+}
+
+/// A map of JSON values keyed by a unit enum, which PHP holds as its wire string, with the keys
+/// decoded. The values are converted as for any other map of JSON values.
+fn enum_keyed_json(p: &ParamDef, php_name: &str, enum_names: &AHashSet<String>, ints: Ints) -> Option<String> {
+    let TypeRef::Map(key, value) = &p.ty else {
+        return None;
+    };
+    let keyed_by_enum = matches!(key.as_ref(), TypeRef::Named(name) if enum_names.contains(name));
+    if !keyed_by_enum || !matches!(value.as_ref(), TypeRef::Json) {
+        return None;
+    }
+    // A core `BTreeMap` asks its key only to be `Ord`. ~keep
+    let map = if p.map_is_btree { "BTreeMap" } else { "HashMap" };
+    let entries = format!(
+        "into_iter().map(|(k, v)| ({}, v)).collect::<std::collections::{map}<_, _>>()",
+        ints.key(key)
+    );
+    Some(if p.optional {
+        format!("{php_name}.map(|m| m.{entries})")
+    } else {
+        format!("{php_name}.{entries}")
     })
 }
 

@@ -1,5 +1,7 @@
+use crate::backends::php::gen_bindings::types::ty_is_or_wraps_json;
 use crate::codegen::conversions::bytes_vec::{bytes_list_to_core, is_bytes_list};
 use crate::codegen::conversions::containers::{self, Ints};
+use crate::codegen::conversions::helpers::apply_field_newtype_to_core;
 use crate::core::ir::{CoreWrapper, EnumDef, FieldDef, TypeDef, TypeRef};
 use ahash::AHashSet;
 
@@ -228,7 +230,7 @@ pub(super) fn gen_php_field_expr(field: &FieldDef, context: PhpFieldExprContext)
             format!("self.{name}.clone().into_iter().map(|s| {elem_conv}).collect()")
         };
     }
-    gen_php_field_expr_by_type(
+    let expr = gen_php_field_expr_by_type(
         &field.ty,
         PhpFieldExprByTypeContext {
             name,
@@ -239,7 +241,14 @@ pub(super) fn gen_php_field_expr(field: &FieldDef, context: PhpFieldExprContext)
             core_path,
             enum_names,
         },
-    )
+    );
+    // The binding holds a JSON field unwrapped, so the core's newtype goes back around it. ~keep
+    match field.newtype_wrapper.as_deref() {
+        Some(wrapper) if ty_is_or_wraps_json(&field.ty) => {
+            apply_field_newtype_to_core(&expr, &field.ty, field.optional, wrapper)
+        }
+        _ => expr,
+    }
 }
 
 /// Render the binding->core expression for a field's `TypeRef` shape, once the

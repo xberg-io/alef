@@ -204,6 +204,18 @@ fn should_throw_an_exception_from_from_json_for_a_number_out_of_range() {
 
 #[test]
 #[ignore = "requires PHP development headers"]
+fn should_wrap_json_newtypes_on_a_method_receiver() {
+    probe_omitted_keys(JSON_NEWTYPES_CORE, JSON_NEWTYPES_PROBE);
+}
+
+#[test]
+#[ignore = "requires PHP development headers"]
+fn should_pass_and_return_json_maps_keyed_by_a_unit_enum() {
+    probe_omitted_keys(ENUM_JSON_CORE, ENUM_JSON_PROBE);
+}
+
+#[test]
+#[ignore = "requires PHP development headers"]
 fn should_keep_json_values_on_a_method_receiver() {
     probe_omitted_keys(JSON_RECEIVER_CORE, JSON_RECEIVER_PROBE);
 }
@@ -1024,6 +1036,59 @@ $refused = [
 foreach ($refused as $number => $call) {
     try { $call(); echo "call $number accepted a number out of range\n"; exit(1); } catch (Exception $e) {}
 }
+echo "omitted keys passed\n";
+"#;
+
+const JSON_NEWTYPES_CORE: &str = r#"
+use std::collections::HashMap;
+#[derive(Clone, Default, serde::Serialize, serde::Deserialize)]
+pub struct Schema(pub serde_json::Value);
+#[derive(Clone, Default, serde::Serialize, serde::Deserialize)]
+pub struct Index(pub HashMap<String, serde_json::Value>);
+#[derive(Clone, Default, serde::Serialize, serde::Deserialize)]
+pub struct Form {
+    #[serde(default)] pub schema: Schema,
+    #[serde(default)] pub fallback: Option<Schema>,
+    #[serde(default)] pub index: Index,
+    #[serde(default)] pub extra: Option<Index>,
+}
+impl Form {
+    pub fn described(&self) -> String {
+        let fallback = self.fallback.as_ref().map(|schema| &schema.0);
+        let extra = self.extra.as_ref().map(|index| &index.0);
+        serde_json::to_string(&(&self.schema.0, fallback, &self.index.0, extra)).unwrap()
+    }
+}
+"#;
+
+const JSON_NEWTYPES_PROBE: &str = r#"
+$form = Fixture\Form::from_json('{"schema":1,"fallback":2,"index":{"a":4},"extra":{"b":5}}');
+if ($form->described() !== '[1,2,{"a":4},{"b":5}]') { echo $form->described(); exit(1); }
+echo "omitted keys passed\n";
+"#;
+
+const ENUM_JSON_CORE: &str = r#"
+use std::collections::{BTreeMap, HashMap};
+#[derive(Clone, Copy, Default, PartialEq, Eq, Hash, PartialOrd, Ord, serde::Serialize, serde::Deserialize)]
+pub enum Level { #[default] Low, High }
+fn described(map: impl IntoIterator<Item = (Level, serde_json::Value)>) -> String {
+    serde_json::to_string(&map.into_iter().collect::<BTreeMap<_, _>>()).unwrap()
+}
+pub fn ranked_notes(notes: HashMap<Level, serde_json::Value>) -> String { described(notes) }
+pub fn borrowed_ranks(notes: &BTreeMap<Level, serde_json::Value>) -> String { described(notes.clone()) }
+pub fn optional_ranks(notes: Option<HashMap<Level, serde_json::Value>>) -> String { notes.map_or_else(String::new, described) }
+pub fn ranks_back() -> HashMap<Level, serde_json::Value> { [(Level::High, serde_json::json!(2))].into_iter().collect() }
+"#;
+
+const ENUM_JSON_PROBE: &str = r#"
+$api = Fixture\FixtureApi::class;
+$got = [
+    $api::rankedNotes(['High' => 'a']), $api::borrowedRanks(['Low' => 'b']), $api::optionalRanks(['Low' => 'c']),
+    $api::optionalRanks(), $api::ranksBack(),
+];
+$want = ['{"High":"a"}', '{"Low":"b"}', '{"Low":"c"}', '', ['High' => '2']];
+if ($got !== $want) { var_export($got); exit(1); }
+try { $api::rankedNotes(['Middle' => 'a']); echo "accepted an unknown level\n"; exit(1); } catch (Exception $e) {}
 echo "omitted keys passed\n";
 "#;
 
