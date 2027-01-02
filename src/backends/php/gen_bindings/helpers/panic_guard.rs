@@ -1,14 +1,14 @@
 //! Turning a panic inside a binding method into a PHP exception.
 //!
-//! ext-php-rs calls the generated methods through `extern "C"` handlers without a `catch_unwind`, so
-//! a panic that reaches one aborts the whole PHP process. The range checks on integer conversions
-//! panic (see `codegen::checked_int`), and so can the wrapped library.
+//! ext-php-rs catches a panic in a generated method and throws it as a PHP `Error`, which
+//! `catch (Exception)` does not catch. The range checks on integer conversions panic (see
+//! `codegen::checked_int`), and so can the wrapped library; the guard throws both as an `Exception`.
 
 use crate::core::ir::{ParamDef, TypeRef};
 use ahash::AHashSet;
 
 /// The function every guarded method body runs in. It is part of each generated PHP crate.
-pub(crate) const PANIC_GUARD_DEFINITION: &str = r#"/// Run a binding method body, turning a panic into a PHP exception instead of aborting PHP.
+pub(crate) const PANIC_GUARD_DEFINITION: &str = r#"/// Run a binding method body, turning a panic into a PHP `Exception`.
 #[allow(dead_code)]
 fn __alef_catch_panic<T>(body: impl FnOnce() -> PhpResult<T>) -> PhpResult<T> {
     std::panic::catch_unwind(std::panic::AssertUnwindSafe(body)).unwrap_or_else(|payload| {
@@ -61,7 +61,9 @@ fn converts_binding_value(ty: &TypeRef, opaque_types: &AHashSet<String>, enum_na
     match ty {
         TypeRef::Named(name) => !opaque_types.contains(name),
         TypeRef::Optional(inner) | TypeRef::Vec(inner) => converts_binding_value(inner, opaque_types, enum_names),
-        TypeRef::Map(_, value) => converts_binding_value(value, opaque_types, enum_names),
+        TypeRef::Map(key, value) => [key, value]
+            .into_iter()
+            .any(|side| converts_binding_value(side, opaque_types, enum_names)),
         _ => false,
     }
 }

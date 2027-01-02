@@ -44,6 +44,9 @@ pub struct ConversionConfig<'a> {
     /// Binding to core: convert the `i64` values of [`Self::cast_large_ints_to_i64`] with a range
     /// check instead of `as`, so a negative value fails with the field name (PHP).
     pub checked_unsigned_casts: bool,
+    /// The binding holds every integer map key, and every `u64` and `usize` in a map, as `i64`
+    /// (PHP, whose arrays have no other integer key).
+    pub map_integers_as_i64: bool,
     /// Enum names mapped to String in the binding layer (PHP only).
     /// Named fields referencing these use `format!("{:?}")` in core→binding.
     pub enum_string_names: Option<&'a AHashSet<String>>,

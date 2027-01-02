@@ -11,6 +11,7 @@ mod variant_constructor_tests {
             untagged_data_enum_names: AHashSet::new(),
             json_string_enum_names: AHashSet::new(),
             debug_enum_names: Default::default(),
+            checked_return_names: Default::default(),
         }
     }
 
@@ -543,7 +544,7 @@ mod flat_data_enum_from_impls_tests {
     #[test]
     fn flat_enum_with_default_variant_emits_default_fallback() {
         let enum_def = make_enum("Message", Some("role"), true, false);
-        let generated = gen_flat_data_enum_from_impls(&enum_def, "crate", None);
+        let generated = gen_flat_data_enum_from_impls(&enum_def, "crate", None, &Default::default());
 
         // When the enum has a #[default] variant, should emit `_ => CorePath::default()`
         assert!(
@@ -555,7 +556,7 @@ mod flat_data_enum_from_impls_tests {
     #[test]
     fn flat_enum_without_default_and_with_excluded_panics_with_the_unset_tag() {
         let enum_def = make_enum("Message", Some("role"), false, true);
-        let generated = gen_flat_data_enum_from_impls(&enum_def, "crate", None);
+        let generated = gen_flat_data_enum_from_impls(&enum_def, "crate", None, &Default::default());
 
         // When the enum has NO #[default] variant but HAS excluded variants,
         assert!(
@@ -572,7 +573,7 @@ mod flat_data_enum_from_impls_tests {
     #[test]
     fn flat_enum_without_default_and_no_excluded_panics_with_the_unset_tag() {
         let enum_def = make_enum("SimpleEnum", Some("type"), false, false);
-        let generated = gen_flat_data_enum_from_impls(&enum_def, "crate", None);
+        let generated = gen_flat_data_enum_from_impls(&enum_def, "crate", None, &Default::default());
 
         assert!(
             generated.contains("_ => panic!(") && generated.contains(" set\"),") && !generated.contains("unreachable!"),
@@ -593,6 +594,7 @@ mod flat_data_enum_from_impls_tests {
             untagged_data_enum_names: AHashSet::new(),
             json_string_enum_names: AHashSet::new(),
             debug_enum_names: Default::default(),
+            checked_return_names: Default::default(),
         };
         let generated_struct = gen_flat_data_enum(&enum_def, &mapper, None);
         let empty = AHashSet::new();
@@ -634,7 +636,7 @@ mod flat_data_enum_from_impls_tests {
         let mut enum_def = make_enum("Message", Some("kind"), false, false);
         enum_def.rust_path = "core_lib::Message".to_string();
         enum_def.variants[1].cfg = Some(r#"feature = "thumbnails""#.to_string());
-        let generated = gen_flat_data_enum_from_impls(&enum_def, "core_lib", None);
+        let generated = gen_flat_data_enum_from_impls(&enum_def, "core_lib", None, &Default::default());
 
         assert!(
             generated.contains("core_lib::Message::Variant2 =>"),
@@ -666,7 +668,7 @@ mod flat_data_enum_from_impls_tests {
         let mut enum_def = make_enum("Message", Some("kind"), false, false);
         enum_def.rust_path = "dep_crate::Message".to_string();
         enum_def.variants[1].cfg = Some(r#"feature = "testkit""#.to_string());
-        let generated = gen_flat_data_enum_from_impls(&enum_def, "core_lib", None);
+        let generated = gen_flat_data_enum_from_impls(&enum_def, "core_lib", None, &Default::default());
 
         assert!(
             !generated.contains("#[cfg(feature = \"testkit\")]"),
@@ -687,7 +689,7 @@ mod flat_data_enum_from_impls_tests {
     #[test]
     fn ungated_enum_emits_no_cfg_in_either_direction() {
         let enum_def = make_enum("Message", Some("kind"), false, false);
-        let generated = gen_flat_data_enum_from_impls(&enum_def, "core_lib", None);
+        let generated = gen_flat_data_enum_from_impls(&enum_def, "core_lib", None, &Default::default());
         assert!(
             !generated.contains("#[cfg("),
             "ungated enum must not emit #[cfg(...)], got:\n{generated}"
@@ -746,6 +748,7 @@ mod arc_variant_tests {
             untagged_data_enum_names: AHashSet::new(),
             json_string_enum_names: AHashSet::new(),
             debug_enum_names: Default::default(),
+            checked_return_names: Default::default(),
         }
     }
 
@@ -753,7 +756,7 @@ mod arc_variant_tests {
     /// deref-clones, binding→core re-wraps in a new `Arc`.
     #[test]
     fn flat_enum_arc_fields_are_unwrapped_and_wrapped() {
-        let generated = gen_flat_data_enum_from_impls(&crawl_event(), "test_lib", None);
+        let generated = gen_flat_data_enum_from_impls(&crawl_event(), "test_lib", None, &Default::default());
 
         assert!(
             generated.contains("result: Some((*result).clone().into())"),

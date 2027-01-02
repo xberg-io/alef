@@ -88,6 +88,7 @@ fn enum_named_required_field_uses_the_plain_shorthand_not_a_reference_clone() {
         untagged_data_enum_names: AHashSet::new(),
         json_string_enum_names: AHashSet::new(),
         debug_enum_names: Default::default(),
+        checked_return_names: Default::default(),
     };
 
     let out = gen_struct_methods_with_exclude(
@@ -155,6 +156,7 @@ fn mapper() -> PhpMapper {
         untagged_data_enum_names: AHashSet::new(),
         json_string_enum_names: AHashSet::new(),
         debug_enum_names: Default::default(),
+        checked_return_names: Default::default(),
     }
 }
 

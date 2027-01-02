@@ -1,4 +1,4 @@
-use super::super::duration_containers;
+use super::super::containers;
 use crate::codegen::checked_int::checked_r_number_expr;
 use crate::codegen::conversions::ConversionConfig;
 use crate::codegen::conversions::config::WasmCamelRecasedEnum;
@@ -107,8 +107,13 @@ fn tagged_shape<'t>(ty: &'t TypeRef, tagged_names: &AHashSet<String>) -> Option<
 
 /// Determine the field conversion expression for binding -> core.
 pub fn field_conversion_to_core(name: &str, ty: &TypeRef, optional: bool) -> String {
-    if let Some(conversion) = duration_containers::conversion(name, ty, optional, "std::time::Duration::from_millis(v)")
-    {
+    if let Some(conversion) = containers::conversion(
+        name,
+        ty,
+        optional,
+        "std::time::Duration::from_millis(v)",
+        containers::Ints::Kept,
+    ) {
         return conversion;
     }
     match ty {
@@ -378,16 +383,30 @@ fn map_of_bytes_jsvalue_shape(ty: &TypeRef, optional: bool) -> Option<bool> {
 
 /// Binding→core field conversion with backend-specific config (i64 casts, etc.).
 pub fn field_conversion_to_core_cfg(name: &str, ty: &TypeRef, optional: bool, config: &ConversionConfig) -> String {
+    if config.map_integers_as_i64
+        && let Some(source) = containers::rekeyed_field(
+            &format!("val.{name}"),
+            ty,
+            optional,
+            containers::Ints::ToCore(name, config.enum_string_names),
+        )
+    {
+        let kept = ConversionConfig {
+            map_integers_as_i64: false,
+            ..config.clone()
+        };
+        return field_conversion_to_core_cfg(name, ty, optional, &kept).replace(&format!("val.{name}"), &source);
+    }
     let millis = if config.cast_large_ints_to_i64 || config.cast_large_ints_to_f64 {
         int_cast("v", "u64", name, config)
     } else {
         "v".to_string()
     };
     let duration = format!("std::time::Duration::from_millis({millis})");
-    if let Some(conversion) = duration_containers::to_core(name, ty, optional, &duration, config) {
+    if let Some(conversion) = crate::codegen::conversions::enum_string_maps::to_core(name, ty, optional, config) {
         return conversion;
     }
-    if let Some(conversion) = crate::codegen::conversions::enum_string_maps::to_core(name, ty, optional, config) {
+    if let Some(conversion) = containers::to_core(name, ty, optional, &duration, config) {
         return conversion;
     }
     if optional && matches!(ty, TypeRef::Optional(_)) {

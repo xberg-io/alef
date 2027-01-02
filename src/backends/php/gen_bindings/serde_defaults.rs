@@ -220,6 +220,7 @@ fn converted_default(
         .collect();
     let config = ConversionConfig {
         cast_large_ints_to_i64: true,
+        map_integers_as_i64: true,
         enum_string_names: Some(enum_names),
         untagged_data_enum_names: Some(&untagged_data_enum_names),
         json_as_value: true,
@@ -259,6 +260,7 @@ fn converted_default(
         untagged_data_enum_names,
         json_string_enum_names: AHashSet::new(),
         debug_enum_names: AHashSet::new(),
+        checked_return_names: Default::default(),
     };
     let mut return_type = match &field.ty {
         // The module has no imports, so a class is named from the crate root. ~keep

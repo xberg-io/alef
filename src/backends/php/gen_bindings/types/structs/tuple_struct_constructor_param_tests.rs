@@ -24,6 +24,7 @@ fn mapper() -> PhpMapper {
         untagged_data_enum_names: AHashSet::new(),
         json_string_enum_names: AHashSet::new(),
         debug_enum_names: Default::default(),
+        checked_return_names: Default::default(),
     }
 }
 
