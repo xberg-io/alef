@@ -32,7 +32,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Changed
 
 - **Breaking** (Rust API): `SerdeDeserializationPolicy` gains the public fields `path_default_values`,
-  `nonzero_newtype_fields` and `derived_default` (#1618, #1620).
+  `nonzero_newtype_fields`, `derived_default` and `deserialize_only` (#1540, #1618, #1620).
 - **Breaking**: `alef test --e2e --coverage` runs a built-in command for Dart, Swift and Elixir in place of the
   configured `e2e` one, which it ran uninstrumented before. Set `[crates.test.<lang>] e2e_coverage` to keep a command
   of your own, such as one that starts a mock server (#1297).
@@ -68,7 +68,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   mean in Rust, including `#[serde(default)]` values, flattened fields and tagged enums. It rejects a missing
   required field and other values the Rust type rejects. camelCase keys and a `Duration` as integer milliseconds are
   still accepted, including camelCase keys of struct-variant fields; a field with `deserialize_with` receives its
-  value unchanged. Only a struct the binding cannot build from the Rust value keeps the previous decoding (#1540).
+  value unchanged. A struct that derives `Deserialize` without `Serialize` is read the same way. Only a struct the
+  binding cannot build from the Rust value, or one with a `&'static` field, keeps the previous decoding (#1540).
 - **Breaking** (Kotlin Android): the error classes changed shape so that the native layer can throw them. A variant
   without fields is a `class`, not an `object`. A `message` field whose `#[error]` text is not just `{message}` is
   `messageValue`, and `message` is the whole error text. A field that clashes with a bridge exception member, or with a

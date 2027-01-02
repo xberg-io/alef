@@ -90,6 +90,7 @@ pub(crate) fn extract_serde_deserialization_policy(item: &syn::ItemStruct) -> Se
         path_default_values: Default::default(),
         nonzero_newtype_fields: Default::default(),
         derived_default: false,
+        deserialize_only: false,
     }
 }
 

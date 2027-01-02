@@ -488,6 +488,10 @@ pub struct SerdeDeserializationPolicy {
     /// [`FieldDef::typed_default`](super::items::FieldDef::typed_default) records from serde.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub derived_default: bool,
+    /// The type implements `Deserialize` but not `Serialize`, so
+    /// [`TypeDef::has_serde`](super::TypeDef::has_serde) is false although core still reads it.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub deserialize_only: bool,
 }
 
 impl SerdeDeserializationPolicy {
@@ -505,6 +509,7 @@ impl SerdeDeserializationPolicy {
             && self.path_default_values.is_empty()
             && self.nonzero_newtype_fields.is_empty()
             && !self.derived_default
+            && !self.deserialize_only
     }
 }
 
@@ -570,6 +575,7 @@ mod deserialization_policy_tests {
                 path_default_values: [("f".to_string(), super::DefaultValue::Empty)].into(),
                 nonzero_newtype_fields: ["f".to_string()].into(),
                 derived_default: true,
+                deserialize_only: true,
             },
             ..Default::default()
         };

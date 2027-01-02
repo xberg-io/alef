@@ -174,6 +174,12 @@ fn should_decode_omitted_keys_through_private_and_owner_default_functions() {
 
 #[test]
 #[ignore = "requires PHP development headers and PHP"]
+fn should_decode_through_a_core_type_that_derives_deserialize_alone() {
+    probe_omitted_keys(DESERIALIZE_ONLY_CORE, DESERIALIZE_ONLY_PROBE);
+}
+
+#[test]
+#[ignore = "requires PHP development headers and PHP"]
 fn should_decode_the_wire_shapes_of_the_core_type() {
     probe_omitted_keys(WIRE_CORE, WIRE_PROBE);
 }
@@ -379,6 +385,29 @@ same(
 );
 refused('{"unknown":1}');
 refused('{"securityLimits":{"maxArchiveSize":-1}}');
+echo "omitted keys passed\n";
+"#;
+
+const DESERIALIZE_ONLY_CORE: &str = r#"
+#[derive(Clone, serde::Deserialize)]
+pub struct Limits {
+    pub name: String,
+    #[serde(default)] pub count: u32,
+    #[serde(default = "seven")] pub depth: u32,
+}
+impl Default for Limits {
+    fn default() -> Self { Self { name: String::new(), count: 9, depth: 9 } }
+}
+fn seven() -> u32 { 7 }
+"#;
+
+const DESERIALIZE_ONLY_PROBE: &str = r#"
+function check(bool $ok, string $case): void { if (!$ok) { throw new Exception($case); } }
+$decoded = Fixture\Limits::from_json('{"name":"n"}');
+check($decoded->count === 0, "number {$decoded->count}");
+check($decoded->depth === 7, "private function {$decoded->depth}");
+try { Fixture\Limits::from_json('{}'); $refused = false; } catch (Exception $e) { $refused = true; }
+check($refused, 'a missing required field was accepted');
 echo "omitted keys passed\n";
 "#;
 

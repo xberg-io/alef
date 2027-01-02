@@ -24,8 +24,8 @@ use anyhow::{Context, Result};
 use crate::extract::type_resolver;
 
 use self::functions::{
-    collect_complete_serde_type_names, detect_receiver, extract_function, extract_impl_block, extract_params,
-    mark_enums_with_distant_serde_impls, resolve_return_type,
+    collect_complete_serde_type_names, collect_deserialize_type_names, detect_receiver, extract_function,
+    extract_impl_block, extract_params, mark_enums_with_distant_serde_impls, resolve_return_type,
 };
 use self::helpers::{
     ResultModuleContextGuard, build_rust_path, collect_reexport_map, extract_binding_exclusion_reason,
@@ -637,6 +637,13 @@ fn extract_items(
             if !enum_def.has_serde && complete_serde_names.contains(&enum_def.name) {
                 enum_def.has_serde = true;
             }
+        }
+    }
+
+    let deserialize_names = collect_deserialize_type_names(items);
+    for typ in &mut surface.types {
+        if !typ.has_serde && deserialize_names.contains(&typ.name) {
+            typ.serde_deserialization.deserialize_only = true;
         }
     }
 

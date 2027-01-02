@@ -66,6 +66,15 @@ fn record_manual_serde_traits(
     }
 }
 
+/// Return types that implement `Deserialize` through a derive or a manual impl.
+pub(crate) fn collect_deserialize_type_names(items: &[syn::Item]) -> AHashSet<String> {
+    let mut has_serialize = AHashSet::new();
+    let mut has_deserialize = AHashSet::new();
+    record_derived_serde_traits(items, &mut has_serialize, &mut has_deserialize);
+    record_manual_serde_traits(items, &mut has_serialize, &mut has_deserialize);
+    has_deserialize
+}
+
 /// Return types that implement both serde directions through derives, manual impls,
 /// or one of each.
 pub(crate) fn collect_complete_serde_type_names(items: &[syn::Item]) -> AHashSet<String> {

@@ -30,7 +30,9 @@ pub(super) fn delegated_types(input: &Eligibility<'_>) -> AHashSet<String> {
         .api
         .types
         .iter()
-        .filter(|typ| typ.has_serde && !typ.is_trait && !typ.is_opaque)
+        .filter(|typ| (typ.has_serde || typ.serde_deserialization.deserialize_only) && !typ.is_trait && !typ.is_opaque)
+        // Core reads a `&'static` borrow only from `'static` input, which no `from_json` has. ~keep
+        .filter(|typ| typ.serde_deserialization.static_borrow_fields.is_empty())
         .filter(|typ| !input.exclude_types.contains(&typ.name) && input.core_to_binding.contains(&typ.name))
         .map(|typ| typ.name.clone())
         .collect()
