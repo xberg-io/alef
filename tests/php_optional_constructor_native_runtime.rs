@@ -204,6 +204,12 @@ fn should_throw_an_exception_from_from_json_for_a_number_out_of_range() {
 
 #[test]
 #[ignore = "requires PHP development headers"]
+fn should_rename_the_keys_of_the_only_variant_that_has_any() {
+    probe_omitted_keys(ONE_RENAMED_VARIANT_CORE, ONE_RENAMED_VARIANT_PROBE);
+}
+
+#[test]
+#[ignore = "requires PHP development headers"]
 fn should_wrap_json_newtypes_on_a_method_receiver() {
     probe_omitted_keys(JSON_NEWTYPES_CORE, JSON_NEWTYPES_PROBE);
 }
@@ -1101,6 +1107,26 @@ $got = [
 $want = ['{"High":"a"}', '{"Low":"b"}', '{"Low":"c"}', '', ['High' => '2']];
 if ($got !== $want) { var_export($got); exit(1); }
 try { $api::rankedNotes(['Middle' => 'a']); echo "accepted an unknown level\n"; exit(1); } catch (Exception $e) {}
+echo "omitted keys passed\n";
+"#;
+
+const ONE_RENAMED_VARIANT_CORE: &str = r#"
+#[derive(Clone, Default, serde::Serialize, serde::Deserialize)]
+#[serde(tag = "type", rename_all = "snake_case")]
+pub enum Sizing {
+    #[default]
+    Characters,
+    Tokenizer { cache_dir: Option<String> },
+}
+#[derive(Clone, Default, serde::Serialize, serde::Deserialize)]
+pub struct Chunking { pub sizing: Sizing }
+pub fn describe_chunking(chunking: Chunking) -> String { serde_json::to_string(&chunking).unwrap() }
+"#;
+
+const ONE_RENAMED_VARIANT_PROBE: &str = r#"
+$chunking = Fixture\Chunking::from_json('{"sizing":{"type":"tokenizer","cacheDir":"c"}}');
+$got = Fixture\FixtureApi::describeChunking($chunking);
+if ($got !== '{"sizing":{"type":"tokenizer","cache_dir":"c"}}') { echo $got; exit(1); }
 echo "omitted keys passed\n";
 "#;
 
