@@ -13,6 +13,7 @@ mod redundant_field_shorthand_tests {
             untagged_data_enum_names: AHashSet::new(),
             json_string_enum_names: AHashSet::new(),
             debug_enum_names: Default::default(),
+            checked_return_names: Default::default(),
         }
     }
 
@@ -151,6 +152,7 @@ mod optional_named_setter_tests {
             untagged_data_enum_names: AHashSet::new(),
             json_string_enum_names: AHashSet::new(),
             debug_enum_names: Default::default(),
+            checked_return_names: Default::default(),
         }
     }
 
@@ -447,6 +449,7 @@ mod constructor_param_order_tests {
             untagged_data_enum_names: AHashSet::new(),
             json_string_enum_names: AHashSet::new(),
             debug_enum_names: Default::default(),
+            checked_return_names: Default::default(),
         }
     }
 
@@ -862,6 +865,7 @@ mod e2e_named_argument_parity_tests {
             untagged_data_enum_names: AHashSet::new(),
             json_string_enum_names: AHashSet::new(),
             debug_enum_names: Default::default(),
+            checked_return_names: Default::default(),
         }
     }
 
@@ -989,6 +993,7 @@ mod bytes_getter_tests {
             untagged_data_enum_names: AHashSet::new(),
             json_string_enum_names: AHashSet::new(),
             debug_enum_names: Default::default(),
+            checked_return_names: Default::default(),
         }
     }
 

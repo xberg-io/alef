@@ -1,5 +1,6 @@
+use crate::codegen::conversions::containers::holds_wide_map;
 use crate::codegen::type_mapper::TypeMapper;
-use crate::core::ir::{PrimitiveType, TypeRef};
+use crate::core::ir::{ApiSurface, PrimitiveType, TypeRef};
 use ahash::AHashSet;
 use std::borrow::Cow;
 
@@ -27,14 +28,58 @@ pub struct PhpMapper {
     /// Enums a function returning one directly formats with `Debug`: all but plain unit enums and
     /// data enums with serde, whose serde wire value needs no `Debug`.
     pub debug_enum_names: AHashSet<String>,
+    /// Types whose conversion from the core can reject a value; see [`range_checked_types`].
+    pub checked_return_names: AHashSet<String>,
+}
+
+/// The structs and data enums that hold, directly or through another, a map of wide integers. Their
+/// `From<core>` impl range-checks each one and panics outside `i64`.
+pub(crate) fn range_checked_types(api: &ApiSurface) -> AHashSet<String> {
+    let fields: Vec<(&str, Vec<&TypeRef>)> = api
+        .types
+        .iter()
+        .map(|typ| (typ.name.as_str(), typ.fields.iter().map(|field| &field.ty).collect()))
+        .chain(api.enums.iter().map(|enum_def| {
+            let fields = enum_def.variants.iter().flat_map(|variant| &variant.fields);
+            (enum_def.name.as_str(), fields.map(|field| &field.ty).collect())
+        }))
+        .collect();
+    let mut checked = AHashSet::new();
+    loop {
+        let before = checked.len();
+        for (name, types) in &fields {
+            if types.iter().any(|ty| holds_wide_map(ty) || names_any(ty, &checked)) {
+                checked.insert((*name).to_string());
+            }
+        }
+        if checked.len() == before {
+            return checked;
+        }
+    }
+}
+
+fn names_any(ty: &TypeRef, names: &AHashSet<String>) -> bool {
+    match ty {
+        TypeRef::Named(name) => names.contains(name),
+        TypeRef::Optional(inner) | TypeRef::Vec(inner) | TypeRef::Map(_, inner) => names_any(inner, names),
+        _ => false,
+    }
 }
 
 impl PhpMapper {
+    /// Whether converting a returned value of type `ty` can reject it, so the method must be guarded.
+    pub(crate) fn returns_checked(&self, ty: &TypeRef) -> bool {
+        names_any(ty, &self.checked_return_names)
+    }
+
     /// The Rust type a function or method returns. `serde_json::Value`, which an untagged enum
     /// also maps to, has no `IntoZval`, so those cross as their JSON text.
     pub(crate) fn return_type(&self, ty: &TypeRef) -> String {
         match ty {
             TypeRef::Json => "String".to_string(),
+            TypeRef::Map(key, value) if matches!(value.as_ref(), TypeRef::Json) => {
+                self.map(&self.map_type(key), "String")
+            }
             TypeRef::Named(name) if self.untagged_data_enum_names.contains(name) => "String".to_string(),
             TypeRef::Optional(inner) => format!("Option<{}>", self.return_type(inner)),
             TypeRef::Vec(inner) => format!("Vec<{}>", self.return_type(inner)),
@@ -98,6 +143,15 @@ impl TypeMapper for PhpMapper {
     /// Duration maps to i64 in PHP (PHP integers are always signed).
     fn duration(&self) -> Cow<'static, str> {
         Cow::Borrowed("i64")
+    }
+
+    /// A PHP array key is an integer or a string, and ext-php-rs reads an integer one only as `i64`.
+    fn map(&self, key: &str, value: &str) -> String {
+        let key = match key {
+            "u8" | "u16" | "u32" | "i8" | "i16" | "i32" => "i64",
+            other => other,
+        };
+        format!("HashMap<{key}, {value}>")
     }
 
     fn error_wrapper(&self) -> &str {

@@ -1,5 +1,5 @@
 use crate::codegen::checked_int::checked_r_number_expr;
-use crate::codegen::conversions::duration_containers;
+use crate::codegen::conversions::containers::{self, Ints};
 use crate::codegen::conversions::helpers::{needs_f64_cast, needs_i32_cast};
 use crate::core::ir::{CoreWrapper, PrimitiveType, TypeDef, TypeRef};
 use ahash::AHashSet;
@@ -158,7 +158,7 @@ fn gen_lossy_binding_to_core_fields_inner(
             "v".to_string()
         };
         let element = format!("std::time::Duration::from_millis({millis})");
-        let durations = duration_containers::from_self(name, &field.ty, field.optional, &element);
+        let durations = containers::from_self(name, &field.ty, field.optional, &element, Ints::Kept);
         let expr = match &field.ty {
             _ if let Some(durations) = durations => durations,
             TypeRef::Primitive(p) if cast_uints_to_i32 && needs_i32_cast(p) => {

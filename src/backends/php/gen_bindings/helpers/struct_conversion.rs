@@ -1,5 +1,7 @@
+use crate::backends::php::gen_bindings::types::ty_is_or_wraps_json;
 use crate::codegen::conversions::bytes_vec::{bytes_list_to_core, is_bytes_list};
-use crate::codegen::conversions::duration_containers;
+use crate::codegen::conversions::containers::{self, Ints};
+use crate::codegen::conversions::helpers::{apply_field_newtype_to_core, is_explicit_newtype};
 use crate::core::ir::{CoreWrapper, EnumDef, FieldDef, TypeDef, TypeRef};
 use ahash::AHashSet;
 
@@ -228,7 +230,7 @@ pub(super) fn gen_php_field_expr(field: &FieldDef, context: PhpFieldExprContext)
             format!("self.{name}.clone().into_iter().map(|s| {elem_conv}).collect()")
         };
     }
-    gen_php_field_expr_by_type(
+    let expr = gen_php_field_expr_by_type(
         &field.ty,
         PhpFieldExprByTypeContext {
             name,
@@ -237,8 +239,22 @@ pub(super) fn gen_php_field_expr(field: &FieldDef, context: PhpFieldExprContext)
             core_wrapper: &field.core_wrapper,
             has_default: typ_has_default,
             core_path,
+            enum_names,
         },
-    )
+    );
+    // The binding holds a JSON field unwrapped, so the core's newtype goes back around it. ~keep
+    match field.newtype_wrapper.as_deref() {
+        Some(wrapper) if ty_is_or_wraps_json(&field.ty) => {
+            // An explicit conversion names its own containers, so it reads the field itself. ~keep
+            let held = if is_explicit_newtype(wrapper) {
+                format!("self.{name}.clone()")
+            } else {
+                expr
+            };
+            apply_field_newtype_to_core(&held, &field.ty, field.optional, wrapper)
+        }
+        _ => expr,
+    }
 }
 
 /// Render the binding->core expression for a field's `TypeRef` shape, once the
@@ -251,9 +267,20 @@ struct PhpFieldExprByTypeContext<'a> {
     core_wrapper: &'a CoreWrapper,
     has_default: bool,
     core_path: &'a str,
+    enum_names: &'a AHashSet<String>,
 }
 
+/// [`gen_php_field_expr_of_type`] with the keys of a map of bytes recast first.
 fn gen_php_field_expr_by_type(ty: &TypeRef, context: PhpFieldExprByTypeContext) -> String {
+    let source = format!("self.{}.clone()", context.name);
+    let ints = Ints::ToCore(context.name, Some(context.enum_names));
+    match containers::rekeyed_field(&source, ty, context.optional, ints) {
+        Some(rekeyed) => gen_php_field_expr_of_type(ty, context).replace(&source, &rekeyed),
+        None => gen_php_field_expr_of_type(ty, context),
+    }
+}
+
+fn gen_php_field_expr_of_type(ty: &TypeRef, context: PhpFieldExprByTypeContext) -> String {
     let PhpFieldExprByTypeContext {
         name,
         optional,
@@ -261,8 +288,15 @@ fn gen_php_field_expr_by_type(ty: &TypeRef, context: PhpFieldExprByTypeContext) 
         core_wrapper,
         has_default,
         core_path,
+        enum_names,
     } = context;
-    if let Some(durations) = duration_containers::from_self(name, ty, optional, &checked_millis_expr("v", name)) {
+    if let Some(durations) = containers::from_self(
+        name,
+        ty,
+        optional,
+        &checked_millis_expr("v", name),
+        Ints::ToCore(name, Some(enum_names)),
+    ) {
         return durations;
     }
     match ty {
@@ -287,11 +321,14 @@ fn gen_php_field_expr_by_type(ty: &TypeRef, context: PhpFieldExprByTypeContext) 
         TypeRef::Named(_) => gen_php_named_expr(name, optional, is_boxed),
         TypeRef::Vec(inner) => gen_php_vec_field_expr(inner.as_ref(), name, optional),
         TypeRef::Optional(inner) => gen_php_optional_field_expr(inner.as_ref(), name, is_boxed),
-        TypeRef::Map(_, v) if matches!(v.as_ref(), TypeRef::Json) => "Default::default()".to_string(),
+        TypeRef::Map(k, v) if matches!(v.as_ref(), TypeRef::Json) => {
+            gen_php_json_map_expr(name, optional, k, enum_names)
+        }
         TypeRef::Map(_, v) if matches!(v.as_ref(), TypeRef::Named(_)) => gen_php_map_named_expr(name, optional),
         TypeRef::Map(_, _) => gen_php_map_plain_expr(name, optional),
         TypeRef::Unit => format!("self.{name}.clone()"),
-        TypeRef::Json => "Default::default()".to_string(),
+        TypeRef::Json if optional => format!("self.{name}.clone().map(Into::into)"),
+        TypeRef::Json => format!("self.{name}.clone().into()"),
     }
 }
 
@@ -405,6 +442,20 @@ fn gen_php_map_named_expr(name: &str, optional: bool) -> String {
         format!("self.{name}.clone().map(|m| m.into_iter().map(|(k, v)| (k, v.into())).collect())")
     } else {
         format!("self.{name}.clone().into_iter().map(|(k, v)| (k, v.into())).collect()")
+    }
+}
+
+/// A map of JSON values, which the binding holds as the values themselves.
+fn gen_php_json_map_expr(name: &str, optional: bool, key: &TypeRef, enum_names: &AHashSet<String>) -> String {
+    let key = match key {
+        TypeRef::Named(_) => Ints::ToCore(name, Some(enum_names)).key(key),
+        _ => "k.into()".to_string(),
+    };
+    let entries = format!("into_iter().map(|(k, v)| ({key}, v.into())).collect()");
+    if optional {
+        format!("self.{name}.clone().map(|m| m.{entries})")
+    } else {
+        format!("self.{name}.clone().{entries}")
     }
 }
 

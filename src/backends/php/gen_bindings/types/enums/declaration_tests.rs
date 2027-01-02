@@ -44,6 +44,7 @@ mod enum_declaration_parity_tests {
             untagged_data_enum_names: AHashSet::new(),
             json_string_enum_names: AHashSet::new(),
             debug_enum_names: Default::default(),
+            checked_return_names: Default::default(),
         }
     }
 
@@ -192,6 +193,7 @@ mod labeled_string_enum_tests {
             untagged_data_enum_names: AHashSet::new(),
             json_string_enum_names: AHashSet::new(),
             debug_enum_names: Default::default(),
+            checked_return_names: Default::default(),
         }
     }
 
@@ -286,7 +288,7 @@ mod labeled_string_enum_tests {
     #[test]
     fn from_impls_never_default_the_label_away() {
         let def = entity_category();
-        let generated = gen_flat_data_enum_from_impls(&def, "xberg", None);
+        let generated = gen_flat_data_enum_from_impls(&def, "xberg", None, &Default::default());
 
         assert!(
             !generated.contains("Custom(Default::default())"),
@@ -373,6 +375,7 @@ mod external_enum_serde_tests {
             untagged_data_enum_names: AHashSet::new(),
             json_string_enum_names: AHashSet::new(),
             debug_enum_names: Default::default(),
+            checked_return_names: Default::default(),
         }
     }
 

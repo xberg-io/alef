@@ -73,7 +73,7 @@ pub(crate) fn gen_async_function_as_static_method(
         &visible_params,
         type_sets.opaque,
         type_sets.enums,
-        false,
+        mapper.returns_checked(&func.return_type),
     );
 
     let mut out = String::new();
@@ -412,7 +412,7 @@ pub(crate) fn gen_async_instance_method(
         &method.params,
         opaque_types,
         &mapper.enum_names,
-        false,
+        mapper.returns_checked(&method.return_type),
     );
 
     let mut out = String::new();
