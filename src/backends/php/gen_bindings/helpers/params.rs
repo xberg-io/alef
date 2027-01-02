@@ -756,6 +756,9 @@ pub(crate) fn gen_php_call_args_with_let_bindings_vec(
                 if let Some(argument) = crate::codegen::str_slices::str_slice_argument(p, &php_name) {
                     return argument;
                 }
+                if let Some(argument) = newtype_map_argument(p, opaque_types, enum_names) {
+                    return argument;
+                }
                 if let Some(converted) = php_newtype_argument(&php_name, p) {
                     return converted;
                 }

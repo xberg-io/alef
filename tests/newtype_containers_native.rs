@@ -22,6 +22,7 @@ const CORE: &str = include_str!("fixtures/newtype_containers/core.rs");
 const VALUE_LISTS: &str = include_str!("fixtures/newtype_containers/value_lists.rs");
 const CONVERTED_VALUES: &str = include_str!("fixtures/newtype_containers/converted_values.rs");
 const KEYED_METHODS: &str = include_str!("fixtures/newtype_containers/keyed_methods.rs");
+const KEYED_FUNCTIONS: &str = include_str!("fixtures/newtype_containers/keyed_functions.rs");
 const SHARED_MAP: &str = include_str!("fixtures/newtype_containers/shared_map.rs");
 const METHODS: &str = include_str!("fixtures/newtype_containers/methods.rs");
 
@@ -118,6 +119,7 @@ fixture_tests! {
     converted_values_elixir: Elixir, RustlerBackend, CONVERTED_VALUES, None;
     converted_values_dart: Dart, DartBackend, CONVERTED_VALUES, None;
     converted_values_ffi: Ffi, FfiBackend, CONVERTED_VALUES, None;
+    keyed_functions_php: Php, PhpBackend, KEYED_FUNCTIONS, None;
     keyed_methods_php: Php, PhpBackend, KEYED_METHODS, None;
     shared_map_php: Php, PhpBackend, SHARED_MAP, None;
     shared_map_node: Node, NapiBackend, SHARED_MAP, None;
