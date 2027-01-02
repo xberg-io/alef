@@ -793,9 +793,9 @@ mod nested_name_tests {
         let emission = super::emit_test_backend(&bridge, &[], &fixture);
 
         assert!(
-            emission.setup_block.contains("\"sample-validator\""),
+            emission.arg_expr.contains("\"sample-validator\""),
             "{}",
-            emission.setup_block
+            emission.arg_expr
         );
     }
 }
