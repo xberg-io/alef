@@ -65,21 +65,29 @@ pub(super) fn gen_from_term(
     )
 }
 
-/// One match arm per unit variant: its wire string, plus its atom when spelled differently.
+/// One match arm per unit variant: its wire string, plus its atom when spelled differently, and
+/// the spelling accepted before the atom followed Rustler's.
 fn unit_arms(unit: &[&EnumVariant], wires: &[String], is_host_enum: bool) -> Vec<minijinja::Value> {
-    // Wire names win over another variant's atom spelled the same, and no pattern repeats. ~keep
+    // Wire names win over an atom spelled the same, a current atom over an earlier spelling, and no
+    // pattern repeats. ~keep
     let mut seen = wires.to_vec();
+    let mut aliases: Vec<Vec<String>> = vec![Vec::new(); unit.len()];
+    for spell in [rustler_variant_atom, pascal_to_snake] {
+        for (variant, aliases) in unit.iter().zip(&mut aliases) {
+            let atom = spell(&variant.name);
+            if !seen.contains(&atom) {
+                aliases.push(format!("{atom:?}"));
+                seen.push(atom);
+            }
+        }
+    }
     unit.iter()
         .zip(wires)
-        .map(|(variant, wire)| {
-            let atom = rustler_variant_atom(&variant.name);
-            let alias = (!seen.contains(&atom)).then(|| {
-                seen.push(atom.clone());
-                format!("{atom:?}")
-            });
+        .zip(aliases)
+        .map(|((variant, wire), aliases)| {
             crate::alef_context! {
                 wire => format!("{wire:?}"),
-                alias => alias,
+                alias => (!aliases.is_empty()).then(|| aliases.join(" | ")),
                 cfg => if is_host_enum { variant.cfg.clone() } else { None },
             }
         })
@@ -149,6 +157,22 @@ mod tests {
         let expected = [BEFORE_HELPER, tagged_codec::JSON_VALUE_HELPER, AFTER_HELPER].concat();
 
         assert_eq!(render(&enum_def), expected);
+    }
+
+    /// `:rdfa` was accepted before the atom followed Rustler's `rd_fa`.
+    #[test]
+    fn a_unit_variant_takes_its_rustler_atom_and_the_earlier_spelling() {
+        let enum_def = EnumDef {
+            serde_rename_all: None,
+            ..output_enum(true, vec![variant("RDFa"), custom(false)])
+        };
+
+        let rendered = render(&enum_def);
+
+        assert!(
+            rendered.contains("\"RDFa\" | \"rd_fa\" | \"rdfa\" => Ok(Self {"),
+            "{rendered}"
+        );
     }
 
     /// Without serde on the core type there is no serde form to read, so anything unnamed fails.
