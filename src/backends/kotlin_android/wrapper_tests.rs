@@ -4,10 +4,11 @@
 //! Which classes the tests name is read from the emitted Kotlin, so a test can only name what the
 //! binding really declares. The tests run on the host JVM and load no native library.
 
+use std::collections::HashSet;
 use std::fmt::Write as _;
 use std::path::Path;
 
-use crate::codegen::wrapper_samples::{Samples, samples};
+use crate::codegen::wrapper_samples::{Samples, samples, unique_name};
 use crate::core::backend::GeneratedFile;
 use crate::core::config::ResolvedCrateConfig;
 use crate::core::ir::ApiSurface;
@@ -73,11 +74,12 @@ pub(super) fn generate(
              assertEquals(encoded, mapper.readTree(json), mapper.readTree(encoded))\n    }}\n"
         );
     }
+    let mut names = HashSet::new();
     for case in &cases {
         let _ = write!(
             out,
-            "\n    @Test\n    fun codec{}() {{\n        assertRoundTrip(\n            {}::class.java,\n            {},\n        )\n    }}\n",
-            identifier(&case.label),
+            "\n    @Test\n    fun {}() {{\n        assertRoundTrip(\n            {}::class.java,\n            {},\n        )\n    }}\n",
+            unique_name(format!("codec{}", identifier(&case.label)), &mut names),
             case.type_name,
             literal(&case.json)
         );
@@ -109,9 +111,9 @@ pub(super) fn generate(
     for (name, reason) in &not_covered {
         let _ = write!(
             out,
-            "\n    @Test\n    @Ignore({})\n    fun notCovered{}() = Unit\n",
-            literal(&format!("{name}: {reason}")),
-            identifier(name)
+            "\n    @Test\n    @Ignore({})\n    fun {}() = Unit\n",
+            constant(&format!("{name}: {reason}")),
+            unique_name(format!("notCovered{}", identifier(name)), &mut names)
         );
     }
     out.push_str("}\n");
@@ -139,18 +141,31 @@ fn identifier(label: &str) -> String {
         .collect()
 }
 
-fn literal(text: &str) -> String {
-    // A JSON string is a valid Kotlin string literal once `$` no longer starts a template.
-    let quote = |part: &[char]| {
-        serde_json::Value::from(part.iter().collect::<String>())
-            .to_string()
-            .replace('$', "\\$")
-    };
+/// `text` as literals of one source line each.
+fn quoted(text: &str) -> Vec<String> {
     let chars: Vec<char> = text.chars().collect();
-    if chars.len() <= LITERAL_CHARS {
-        return quote(&chars);
+    // A JSON string is a valid Kotlin string literal once `$` no longer starts a template.
+    chars
+        .chunks(LITERAL_CHARS)
+        .map(|part| {
+            serde_json::Value::from(part.iter().collect::<String>())
+                .to_string()
+                .replace('$', "\\$")
+        })
+        .collect()
+}
+
+/// An annotation argument must be a compile-time constant, which only `+` keeps.
+fn constant(text: &str) -> String {
+    quoted(text).join(" +\n            ")
+}
+
+/// A sample may exceed what one JVM constant holds, so it is joined when the test runs.
+fn literal(text: &str) -> String {
+    let parts = quoted(text);
+    if let [part] = parts.as_slice() {
+        return part.clone();
     }
-    let parts: Vec<String> = chars.chunks(LITERAL_CHARS).map(quote).collect();
     format!(
         "listOf(\n                {},\n            ).joinToString(\"\")",
         parts.join(",\n                ")

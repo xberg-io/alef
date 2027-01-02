@@ -86,6 +86,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Wrapper tests: the Kotlin suite compiles when a skip reason is long; Kotlin and Swift test names of
+  `Enum.Variant` and `EnumVariant` no longer collide; C# handle tests await tasks and enumerate async
+  sequences; Zig lists what `std.json` cannot read into the declared types as not covered instead of
+  emitting failing tests; Java handle tests require an `IllegalStateException`, and large APIs no longer
+  exceed Java's method size limit in the test class.
 - The snippet gap check no longer reports a documented `docs.coverage_exceptions` cell as a missing language variant,
   which failed `alef all` with `snippet gap validation failed` (#1653).
 - Swift decoders fill an omitted key with what serde gives it: the `#[serde(default = "path")]` value where alef can

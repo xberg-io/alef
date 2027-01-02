@@ -3,9 +3,10 @@
 //! Which types and conversions the tests name is read from the emitted Swift, so a test can only
 //! name what the binding really declares.
 
+use std::collections::HashSet;
 use std::fmt::Write as _;
 
-use crate::codegen::wrapper_samples::{Sample, Samples, samples};
+use crate::codegen::wrapper_samples::{Sample, Samples, samples, unique_name};
 use crate::core::config::ResolvedCrateConfig;
 use crate::core::ir::ApiSurface;
 
@@ -55,8 +56,9 @@ pub(super) fn generate(
          /// Tests of the generated wrappers: Codable conformances and conversions through Rust.\n\
          @Suite struct AlefWrapperTests {{"
     );
+    let mut names = HashSet::new();
     for Sample { type_name, label, json } in &cases {
-        let (name, json) = (identifier(label), literal(json));
+        let (name, json) = (unique_name(identifier(label), &mut names), literal(json));
         let _ = write!(
             out,
             "\n    @Test func codec_{name}() throws {{\n        let json = {json}\n        \
@@ -90,12 +92,13 @@ pub(super) fn generate(
     if !api.errors.is_empty() {
         not_covered.insert("error mapping".into(), "native failures are not provoked".into());
     }
+    let mut names = HashSet::new();
     for (name, reason) in &not_covered {
         let _ = write!(
             out,
             "\n    @Test(.disabled({})) func notCovered_{}() {{}}\n",
             literal(&format!("{name}: {reason}")),
-            identifier(name)
+            unique_name(identifier(name), &mut names)
         );
     }
     out.push_str("}\n");

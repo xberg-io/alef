@@ -3,6 +3,7 @@ package @PACKAGE@;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.lang.foreign.Arena;
@@ -25,17 +26,7 @@ class AlefWrapperTest {
     private record NativeCase(
             Case value, MethodHandle fromJson, MethodHandle toJson, MethodHandle free, MethodHandle freeString) {}
 
-    private static List<Case> codecCases() {
-        var cases = new ArrayList<Case>();
-@CASES@        return cases;
-    }
-
-    private static List<NativeCase> nativeCases() {
-        var cases = new ArrayList<NativeCase>();
-@NATIVE_CASES@        return cases;
-    }
-
-    private static List<Class<? extends AutoCloseable>> handleClasses() {
+@CASE_METHODS@    private static List<Class<? extends AutoCloseable>> handleClasses() {
         return List.of(@HANDLES@);
     }
 
@@ -129,8 +120,10 @@ class AlefWrapperTest {
                     for (var method : type.getDeclaredMethods()) {
                         if (Modifier.isPublic(method.getModifiers()) && !Modifier.isStatic(method.getModifiers())
                                 && method.getParameterCount() == 0 && !method.getName().equals("close")) {
-                            assertThrows(InvocationTargetException.class, () -> method.invoke(handle),
+                            var error = assertThrows(InvocationTargetException.class, () -> method.invoke(handle),
                                     method.getName() + " on a closed handle");
+                            assertTrue(reportsClosedHandle(error.getCause()),
+                                    method.getName() + ": " + error.getCause());
                         }
                     }
                 }));
@@ -139,9 +132,19 @@ class AlefWrapperTest {
         return tests;
     }
 
+    /** The wrappers report a closed handle as an IllegalStateException, which they may wrap. */
+    private static boolean reportsClosedHandle(Throwable failure) {
+        for (var cause = failure; cause != null; cause = cause.getCause()) {
+            if (cause instanceof IllegalStateException) {
+                return true;
+            }
+        }
+        return false;
+    }
+
     @TestFactory
     List<DynamicTest> notCovered() {
-        return List.of(@NOT_COVERED@);
+        return skippedCases();
     }
 
     private static DynamicTest skipped(String name, String reason) {

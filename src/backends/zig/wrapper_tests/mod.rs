@@ -4,16 +4,19 @@
 //! native layer's JSON, and the handle structs. Which of them the tests name is read from the
 //! emitted Zig.
 
-use std::collections::BTreeSet;
 use std::fmt::Write as _;
 use std::sync::LazyLock;
 
 use regex::Regex;
+use serde_json::Value;
 
+use crate::backends::zig::gen_bindings::zig_field_identifier;
+use crate::codegen::naming::{PublicIdentifierKind, public_host_identifier, serde_wire_name, wire_variant_value};
 use crate::codegen::serde_enum_repr::{SerdeEnumRepr, serde_enum_repr};
+use crate::codegen::shared::binding_fields;
 use crate::codegen::wrapper_samples::{Sample, Samples, samples};
-use crate::core::config::ResolvedCrateConfig;
-use crate::core::ir::{ApiSurface, TypeRef};
+use crate::core::config::{Language, ResolvedCrateConfig};
+use crate::core::ir::{ApiSurface, EnumDef, TypeRef};
 
 const HELPERS: &str = include_str!("helpers.zig.template");
 
@@ -33,20 +36,21 @@ pub(super) fn generate(
         mut cases,
         mut not_covered,
     } = samples(api, skips, "crates.zig.wrapper_test_skips")?;
-    let unreadable = unreadable_types(api, module);
     cases.retain(|case| {
-        let reason = if unreadable.contains(case.type_name.as_str()) {
-            Some("std.json cannot read serde's representation of an enum in it")
-        } else if !["struct", "enum", "union(enum)"]
+        let declared = ["struct", "enum", "union(enum)"]
             .iter()
-            .any(|kind| module.contains(&format!("pub const {} = {kind} {{", case.type_name)))
-        {
+            .any(|kind| module.contains(&format!("pub const {} = {kind} {{", case.type_name)));
+        let reason = if !declared {
             Some("Zig declares no type of this name")
+        } else if !serde_json::from_str(&case.json)
+            .is_ok_and(|value| readable(api, config, &TypeRef::Named(case.type_name.clone()), &value))
+        {
+            Some("std.json cannot read serde's form of it into the declared type")
         } else {
             None
         };
         if let Some(reason) = reason {
-            not_covered.insert(case.type_name.clone(), reason.into());
+            not_covered.insert(case.label.clone(), reason.into());
         }
         reason.is_none()
     });
@@ -119,53 +123,91 @@ pub(super) fn generate(
     Ok(out)
 }
 
-/// Types that hold, at any depth, an enum `std.json` cannot read: it reads a `union(enum)` only
-/// as `{"variant": payload}`.
-fn unreadable_types<'a>(api: &'a ApiSurface, module: &str) -> BTreeSet<&'a str> {
-    let mut unreadable: BTreeSet<&str> = api
-        .enums
-        .iter()
-        .filter(|en| {
-            let data = en.variants.iter().any(|v| !v.fields.is_empty());
-            let native =
-                serde_enum_repr(en) == SerdeEnumRepr::External && en.variants.iter().all(|v| !v.fields.is_empty());
-            data && !native && !declares_parser(module, &en.name)
-        })
-        .map(|en| en.name.as_str())
-        .collect();
-    loop {
-        let more: Vec<&str> = api
-            .types
-            .iter()
-            .map(|t| (t.name.as_str(), t.fields.iter().map(|f| &f.ty).collect::<Vec<_>>()))
-            .chain(api.enums.iter().map(|e| {
-                let fields = e.variants.iter().flat_map(|v| &v.fields);
-                (e.name.as_str(), fields.map(|f| &f.ty).collect())
-            }))
-            .filter(|(name, fields)| !unreadable.contains(name) && fields.iter().any(|ty| names(ty, &unreadable)))
-            .map(|(name, _)| name)
-            .collect();
-        if more.is_empty() {
-            return unreadable;
+/// Whether `std.json` reads `value`, serde's form of a `ty`, into the Zig declaration of `ty` and
+/// writes it back unchanged. It matches members by their Zig names and reads a `union(enum)` only
+/// as `{"member": payload}`.
+fn readable(api: &ApiSurface, config: &ResolvedCrateConfig, ty: &TypeRef, value: &Value) -> bool {
+    let read = |ty: &TypeRef, value: &Value| readable(api, config, ty, value);
+    match ty {
+        // Both are `[]const u8`: bytes are written back as a string, and other JSON is not read.
+        TypeRef::Bytes => false,
+        TypeRef::Json => value.is_string(),
+        TypeRef::Optional(inner) => value.is_null() || read(inner, value),
+        TypeRef::Vec(inner) => value
+            .as_array()
+            .is_some_and(|items| items.iter().all(|item| read(inner, item))),
+        TypeRef::Map(_, element) => value
+            .as_object()
+            .is_some_and(|entries| entries.values().all(|entry| read(element, entry))),
+        TypeRef::Named(name) => {
+            if let Some(typ) = api.types.iter().find(|typ| &typ.name == name) {
+                return value.as_object().is_some_and(|object| {
+                    object.iter().all(|(key, value)| {
+                        binding_fields(&typ.fields).any(|field| {
+                            let rename_all = typ.serde_rename_all.as_deref();
+                            serde_wire_name(&field.name, field.serde_rename.as_deref(), rename_all) == *key
+                                && bare(&zig_field_identifier(typ, field, config)) == key
+                                && read(&field.ty, value)
+                        })
+                    })
+                });
+            }
+            api.enums
+                .iter()
+                .find(|en| &en.name == name)
+                .is_some_and(|en| readable_enum(api, config, en, value))
         }
-        unreadable.extend(more);
+        _ => true,
     }
 }
 
-fn names(ty: &TypeRef, set: &BTreeSet<&str>) -> bool {
-    match ty {
-        TypeRef::Named(name) => set.contains(name.as_str()),
-        TypeRef::Optional(inner) | TypeRef::Vec(inner) => names(inner, set),
-        TypeRef::Map(key, value) => names(key, set) || names(value, set),
+fn readable_enum(api: &ApiSurface, config: &ResolvedCrateConfig, en: &EnumDef, value: &Value) -> bool {
+    if serde_enum_repr(en) != SerdeEnumRepr::External {
+        return false;
+    }
+    let member = |wire: &str| {
+        en.variants.iter().find(|variant| {
+            let rename_all = en.serde_rename_all.as_deref();
+            wire_variant_value(&variant.name, variant.serde_rename.as_deref(), rename_all) == wire
+                && bare(&public_host_identifier(
+                    Language::Zig,
+                    PublicIdentifierKind::EnumVariant,
+                    wire,
+                )) == wire
+        })
+    };
+    if en.variants.iter().all(|variant| variant.fields.is_empty()) {
+        return value.as_str().is_some_and(|wire| member(wire).is_some());
+    }
+    let Some((wire, payload)) = value
+        .as_object()
+        .filter(|object| object.len() == 1)
+        .and_then(|object| object.iter().next())
+    else {
+        return false;
+    };
+    let read = |ty: &TypeRef, value: &Value| readable(api, config, ty, value);
+    match member(wire).map(|variant| (variant.is_tuple, variant.fields.as_slice())) {
+        // Zig declares a sole field's type as the payload, which is serde's form of a newtype only.
+        Some((tuple, [field])) => tuple && read(&field.ty, payload),
+        Some((false, fields @ [_, ..])) => payload.as_object().is_some_and(|object| {
+            object.iter().all(|(key, value)| {
+                fields.iter().any(|field| {
+                    let name = public_host_identifier(Language::Zig, PublicIdentifierKind::Field, &field.name);
+                    bare(&name) == key && read(&field.ty, value)
+                })
+            })
+        }),
         _ => false,
     }
 }
 
-fn declares_parser(module: &str, name: &str) -> bool {
-    module
-        .split_once(&format!("pub const {name} = union(enum) {{"))
-        .and_then(|(_, rest)| rest.split_once("\n};"))
-        .is_some_and(|(body, _)| body.contains("pub fn jsonParse("))
+/// An identifier without Zig's `@"..."` quoting, which is no part of the name.
+fn bare(identifier: &str) -> &str {
+    identifier
+        .strip_prefix("@\"")
+        .and_then(|name| name.strip_suffix('"'))
+        .unwrap_or(identifier)
 }
 
 fn literal(text: &str) -> String {

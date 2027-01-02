@@ -25,6 +25,7 @@ use errors::emit_error_set;
 use functions::emit_function;
 use helpers::emit_helpers;
 use opaque_handles::{OpaqueHandleContext, emit_opaque_constructor, emit_opaque_handle};
+pub(super) use types::zig_field_identifier;
 use types::{c_symbol_component, emit_enum, emit_type};
 
 fn zig_module_name(crate_name: &str) -> String {

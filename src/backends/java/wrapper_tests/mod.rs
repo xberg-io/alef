@@ -15,6 +15,8 @@ const TEMPLATE: &str = include_str!("AlefWrapperTest.java.template");
 /// Characters of a sample per source line, which keeps lines within the generated Checkstyle limit
 /// and every constant within Java's 65535 bytes.
 const LITERAL_CHARS: usize = 80;
+/// Cases one method adds, which keeps each method within the 65535 bytes Java allows its code.
+const CASES_PER_METHOD: usize = 20;
 
 /// The test file for the Java sources in `files`, which live in `package` under `base_path`.
 pub(super) fn generate(
@@ -48,8 +50,8 @@ pub(super) fn generate(
 
     let native_lib = source("NativeLib.java").unwrap_or_default();
     let prefix = config.ffi_prefix().to_uppercase();
-    let mut codec = String::new();
-    let mut native = String::new();
+    let mut codec = Vec::new();
+    let mut native = Vec::new();
     for case in &cases {
         let value = format!(
             "new Case({}, {}.class,\n                {})",
@@ -57,7 +59,7 @@ pub(super) fn generate(
             case.type_name,
             literal(&case.json)
         );
-        let _ = writeln!(codec, "        cases.add({value});");
+        codec.push(format!("        cases.add({value});\n"));
         let stem = heck::AsShoutySnakeCase(&case.type_name).to_string();
         let handle = |suffix: &str| format!("{prefix}_{stem}_{suffix}");
         let free_string = format!("{prefix}_FREE_STRING");
@@ -67,10 +69,9 @@ pub(super) fn generate(
             .all(|symbol| native_lib.contains(&format!("MethodHandle {symbol} ")))
         {
             let [from, to, free, free_string] = symbols;
-            let _ = writeln!(
-                native,
-                "        cases.add(new NativeCase(\n                {value},\n                NativeLib.{from},\n                NativeLib.{to},\n                NativeLib.{free},\n                NativeLib.{free_string}));"
-            );
+            native.push(format!(
+                "        cases.add(new NativeCase(\n                {value},\n                NativeLib.{from},\n                NativeLib.{to},\n                NativeLib.{free},\n                NativeLib.{free_string}));\n"
+            ));
         } else {
             not_covered.insert(
                 format!("{} (native round trip)", case.type_name),
@@ -102,25 +103,47 @@ pub(super) fn generate(
         .iter()
         .map(|(name, reason)| {
             format!(
-                "\n                skipped({},\n                {})",
+                "        cases.add(skipped({},\n                {}));\n",
                 literal(name),
                 literal(reason)
             )
         })
         .collect();
+    let methods = [
+        list_method("codecCases", "Case", &codec),
+        list_method("nativeCases", "NativeCase", &native),
+        list_method("skippedCases", "DynamicTest", &skipped),
+    ]
+    .concat();
 
     let content = TEMPLATE
         .replace("@PACKAGE@", package)
         .replace("@HANDLES@", &handles.join(", "))
         .replace("@MAPPER_OWNERS@", &mapper_owners.join(", "))
-        .replace("@NOT_COVERED@", &skipped.join(","))
-        .replace("@CASES@", &codec)
-        .replace("@NATIVE_CASES@", &native);
+        .replace("@CASE_METHODS@", &methods);
     Ok(GeneratedFile {
         path: test_root(base_path, package).join("AlefWrapperTest.java"),
         content,
         generated_header: true,
     })
+}
+
+/// A method `name` listing what `statements` add, [`CASES_PER_METHOD`] to a helper.
+fn list_method(name: &str, element: &str, statements: &[String]) -> String {
+    let mut calls = String::new();
+    let mut helpers = String::new();
+    for (index, batch) in statements.chunks(CASES_PER_METHOD).enumerate() {
+        let _ = writeln!(calls, "        {name}{index}(cases);");
+        let _ = write!(
+            helpers,
+            "    private static void {name}{index}(List<{element}> cases) {{\n{}    }}\n\n",
+            batch.concat()
+        );
+    }
+    format!(
+        "    private static List<{element}> {name}() {{\n        var cases = new ArrayList<{element}>();\n\
+         {calls}        return cases;\n    }}\n\n{helpers}"
+    )
 }
 
 /// Maven's `src/test/java` beside the package's sources, which alef also emits without `src/main`.

@@ -189,7 +189,11 @@ fn zig_empty_map_default(owner: &TypeDef, field: &crate::core::ir::FieldDef) -> 
 /// Enum payload struct members deliberately do not go through here: `rename_fields` is keyed
 /// `"TypeName.field_name"`, and an enum variant's payload has no unambiguous `TypeName` to key
 /// on, so a lookup would silently miss rather than rename. ~keep
-fn zig_field_identifier(ty: &TypeDef, field: &crate::core::ir::FieldDef, config: &ResolvedCrateConfig) -> String {
+pub(crate) fn zig_field_identifier(
+    ty: &TypeDef,
+    field: &crate::core::ir::FieldDef,
+    config: &ResolvedCrateConfig,
+) -> String {
     let renamed = config.resolve_field_name(Language::Zig, &ty.name, &field.name);
     public_field_name(Language::Zig, &field.name, renamed.as_deref())
 }

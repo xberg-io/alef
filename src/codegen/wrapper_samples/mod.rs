@@ -5,7 +5,7 @@
 //! library), encodes it again and compares, so a wrapper that loses or renames a field fails.
 //! Every value is non-default, so a dropped field cannot be refilled by a default.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashSet};
 
 use serde_json::{Map, Value, json};
 
@@ -84,6 +84,18 @@ pub(crate) fn samples(api: &ApiSurface, skips: &BTreeMap<String, String>, table:
         }
     }
     Ok(out)
+}
+
+/// `name`, or `name` with the first number that no earlier test took: `Shape.Line` and `ShapeLine`
+/// read the same as an identifier.
+pub(crate) fn unique_name(name: String, used: &mut HashSet<String>) -> String {
+    let mut candidate = name.clone();
+    let mut number = 1;
+    while !used.insert(candidate.clone()) {
+        number += 1;
+        candidate = format!("{name}{number}");
+    }
+    candidate
 }
 
 fn case(type_name: &str, label: String, value: &Value) -> Sample {

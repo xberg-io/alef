@@ -9,7 +9,9 @@ use alef::backends::swift::SwiftBackend;
 use alef::backends::zig::ZigBackend;
 use alef::core::backend::{Backend, GeneratedFile};
 use alef::core::config::{ResolvedCrateConfig, new_config::NewAlefConfig};
-use alef::core::ir::{ApiSurface, FieldDef, FunctionDef, ParamDef, TypeDef, TypeRef};
+use alef::core::ir::{
+    ApiSurface, EnumDef, EnumVariant, FieldDef, FunctionDef, ParamDef, PrimitiveType, TypeDef, TypeRef,
+};
 
 fn config(language: &str, table: &str) -> ResolvedCrateConfig {
     let toml = format!(
@@ -158,4 +160,177 @@ fn dart_wrapper_tests_need_the_ffi_style() {
         .generate_bindings(&api(), &config)
         .expect_err("frb has no wrappers of its own");
     assert!(error.to_string().contains("ffi"), "{error}");
+}
+
+fn generated(backend: &dyn Backend, api: &ApiSurface, language: &str, table: &str, file: &str) -> String {
+    let config = config(language, &format!("wrapper_tests = true\n{table}"));
+    let files = backend.generate_bindings(api, &config).expect(language);
+    suite(&files, file)
+        .unwrap_or_else(|| panic!("{language} emitted no {file}"))
+        .content
+        .clone()
+}
+
+fn record(name: &str, fields: &[(&str, TypeRef)]) -> TypeDef {
+    TypeDef {
+        name: name.into(),
+        rust_path: format!("demo::{name}"),
+        has_serde: true,
+        fields: fields
+            .iter()
+            .map(|(name, ty)| FieldDef {
+                name: (*name).into(),
+                ty: ty.clone(),
+                ..FieldDef::default()
+            })
+            .collect(),
+        ..TypeDef::default()
+    }
+}
+
+fn unit_enum(name: &str, variants: &[&str]) -> EnumDef {
+    EnumDef {
+        name: name.into(),
+        rust_path: format!("demo::{name}"),
+        has_serde: true,
+        variants: variants
+            .iter()
+            .map(|name| EnumVariant {
+                name: (*name).into(),
+                ..EnumVariant::default()
+            })
+            .collect(),
+        ..EnumDef::default()
+    }
+}
+
+/// The names that follow `prefix` on the lines of `suite`.
+fn declared<'a>(suite: &'a str, prefix: &str) -> Vec<&'a str> {
+    suite
+        .lines()
+        .filter_map(|line| line.trim().strip_prefix(prefix)?.split_once('(').map(|(name, _)| name))
+        .collect()
+}
+
+#[test]
+fn kotlin_ignore_takes_a_compile_time_constant() {
+    let reason = "a reason that is far longer than one source line of the suite may be, ".repeat(3);
+    let suite = generated(
+        &KotlinAndroidBackend,
+        &api(),
+        "kotlin_android",
+        &format!("wrapper_test_skips = {{ Point = \"{reason}\" }}"),
+        "AlefWrapperTest.kt",
+    );
+    let (_, ignore) = suite.split_once("@Ignore(").expect("the skipped type is listed");
+    let (argument, _) = ignore.split_once("fun ").expect("a test follows");
+    assert!(!argument.contains("listOf") && !argument.contains("join"), "{argument}");
+}
+
+#[test]
+fn test_names_of_a_variant_and_a_type_do_not_collide() {
+    let mut api = api();
+    api.types.push(record("ShapeLine", &[("label", TypeRef::String)]));
+    api.types.push(record("Shape_Line", &[("label", TypeRef::String)]));
+    api.enums.push(unit_enum("Shape", &["Line"]));
+    let suites = [
+        (
+            generated(&KotlinAndroidBackend, &api, "kotlin_android", "", "AlefWrapperTest.kt"),
+            "fun ",
+        ),
+        (
+            generated(&SwiftBackend, &api, "swift", "", "AlefWrapperTests.swift"),
+            "@Test func ",
+        ),
+    ];
+    for (suite, prefix) in suites {
+        let names = declared(&suite, prefix);
+        let unique: std::collections::BTreeSet<_> = names.iter().collect();
+        assert!(names.len() > 3, "{suite}");
+        assert_eq!(names.len(), unique.len(), "{names:?}");
+    }
+}
+
+#[test]
+fn zig_tests_only_what_its_declarations_can_read() {
+    let mut camel = record("Camel", &[("max_depth", TypeRef::Primitive(PrimitiveType::U32))]);
+    camel.serde_rename_all = Some("camelCase".into());
+    let mut kebab = unit_enum("Kebab", &["DarkBlue"]);
+    kebab.serde_rename_all = Some("kebab-case".into());
+    let mut tagged = unit_enum("Tagged", &["Dot"]);
+    tagged.serde_tag = Some("kind".into());
+    let mut plain = unit_enum("Plain", &["DarkBlue"]);
+    plain.serde_rename_all = Some("snake_case".into());
+    let mut mixed = unit_enum("Mixed", &["Number", "Empty"]);
+    mixed.serde_rename_all = Some("snake_case".into());
+    mixed.variants[0].is_tuple = true;
+    mixed.variants[0].fields = vec![FieldDef {
+        name: "_0".into(),
+        ty: TypeRef::Primitive(PrimitiveType::U32),
+        ..FieldDef::default()
+    }];
+    let mut named = unit_enum("Named", &["Circle"]);
+    named.variants[0].fields = vec![FieldDef {
+        name: "radius".into(),
+        ty: TypeRef::Primitive(PrimitiveType::U32),
+        ..FieldDef::default()
+    }];
+    let mut api = api();
+    api.types.extend([
+        camel,
+        record("Holder", &[("camel", TypeRef::Named("Camel".into()))]),
+        record("Blob", &[("data", TypeRef::Bytes)]),
+        record("Free", &[("extra", TypeRef::Json)]),
+    ]);
+    api.enums.extend([kebab, tagged, plain, mixed, named]);
+
+    let suite = generated(&ZigBackend, &api, "zig", "", "alef_wrapper_test.zig");
+
+    for label in ["Point", "Plain.DarkBlue", "Mixed.Number"] {
+        assert!(
+            suite.contains(&format!("test \"codec {label}\"")),
+            "{label} lost:\n{suite}"
+        );
+    }
+    for name in ["Camel", "Holder", "Blob", "Free", "Kebab", "Tagged", "Named"] {
+        assert!(
+            !suite.contains(&format!("test \"codec {name}\"")),
+            "{name} cannot be read:\n{suite}"
+        );
+        assert!(
+            !suite.contains(&format!("test \"codec {name}.")),
+            "{name} cannot be read:\n{suite}"
+        );
+        assert!(
+            suite.contains(&format!("test \"not covered: {name}")),
+            "{name} unlisted:\n{suite}"
+        );
+    }
+}
+
+#[test]
+fn csharp_handle_tests_observe_the_task_and_the_async_sequence() {
+    let suite = generated(&CsharpBackend, &api(), "csharp", "", "AlefWrapperTests.cs");
+    assert!(suite.contains("Assert.ThrowsAsync<ObjectDisposedException>"), "{suite}");
+    assert!(
+        suite.contains("await task") && suite.contains("await foreach"),
+        "{suite}"
+    );
+}
+
+#[test]
+fn java_tests_stay_within_the_method_size_limit_and_check_the_cause() {
+    let mut api = api();
+    api.types
+        .extend((0..120).map(|i| record(&format!("Record{i}"), &[("label", TypeRef::String)])));
+    let suite = generated(&JavaBackend, &api, "java", "", "AlefWrapperTest.java");
+
+    let most = suite
+        .split("    private static ")
+        .map(|method| method.matches("cases.add(").count())
+        .max()
+        .unwrap_or_default();
+    assert!((1..=50).contains(&most), "one method adds {most} cases");
+    assert_eq!(suite.matches("cases.add(new Case(").count(), 121);
+    assert!(suite.contains("instanceof IllegalStateException"), "{suite}");
 }
