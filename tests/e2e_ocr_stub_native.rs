@@ -4,6 +4,8 @@
 
 #[path = "support/ffi_cancel.rs"]
 mod ffi_cancel;
+#[path = "support/kotlin_bridge_runtime.rs"]
+mod kotlin_bridge_runtime;
 
 use alef::backends::csharp::CsharpBackend;
 use alef::backends::go::GoBackend;

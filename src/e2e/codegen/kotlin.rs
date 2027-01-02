@@ -49,6 +49,8 @@ mod gradle_tests;
 #[cfg(test)]
 mod mock_capture_gate_tests;
 #[cfg(test)]
+mod native_tests;
+#[cfg(test)]
 mod optional_segment_len_tests;
 #[cfg(test)]
 mod qualified_class_import_tests;

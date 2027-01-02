@@ -171,7 +171,12 @@ fn test_file(suite: &Suite<'_>, package: &str, class_name: &str, fixtures: &[&Fi
         .map(|fixture| {
             let mut test = Test {
                 name: fixture.id.to_upper_camel_case(),
-                description: fixture.description.replace("*/", "* /").replace('\n', " "),
+                // Kotlin nests block comments, so neither delimiter may survive in the doc comment.
+                description: fixture
+                    .description
+                    .replace("*/", "* /")
+                    .replace("/*", "/ *")
+                    .replace('\n', " "),
                 reason: None,
                 body: Vec::new(),
                 teardown: Vec::new(),
@@ -283,6 +288,10 @@ fn render(suite: &Suite<'_>, fixture: &Fixture) -> Result<Rendered, String> {
                 .find(|arg| arg.name.to_lower_camel_case() == name)
                 .map_or(&Value::Null, |arg| step.resolve_field(&arg.field));
             if value.is_null() && param.optional {
+                // Only Multiplatform declares defaults, on the `expect` function.
+                if suite.layout == Layout::Native {
+                    values.push(format!("{name} = null"));
+                }
                 continue;
             }
             let literal = literal(&param.ty, value)

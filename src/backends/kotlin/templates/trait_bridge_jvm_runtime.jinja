@@ -1,4 +1,13 @@
-private val alefBridgeMapper = com.fasterxml.jackson.databind.ObjectMapper().findAndRegisterModules()
+// A path crosses the C ABI as its text, where Jackson writes a `file:` URI.
+private val alefBridgeMapper =
+    com.fasterxml.jackson.databind.ObjectMapper()
+        .findAndRegisterModules()
+        .registerModule(
+            com.fasterxml.jackson.databind.module.SimpleModule().addSerializer(
+                java.nio.file.Path::class.java,
+                com.fasterxml.jackson.databind.ser.std.ToStringSerializer.instance,
+            ),
+        )
 
 /** An argument of the Java bridge as the text the common interface takes. */
 private fun alefBridgeText(value: Any): String =
@@ -12,9 +21,20 @@ private fun alefBridgeConvert(value: Any?, method: java.lang.reflect.Method): An
     value?.let { alefBridgeMapper.convertValue<Any>(it, alefBridgeMapper.constructType(method.genericReturnType)) }
 
 /** The JSON `value` read as the type the Java `method` returns; that type may be the text itself. */
-private fun alefBridgeRead(value: String?, method: java.lang.reflect.Method): Any? =
+private fun alefBridgeRead(value: String?, method: java.lang.reflect.Method): Any? {
     if (value == null || method.returnType == String::class.java) {
-        value
-    } else {
-        alefBridgeMapper.readValue<Any>(value, alefBridgeMapper.constructType(method.genericReturnType))
+        return value
     }
+    val type = alefBridgeMapper.constructType(method.genericReturnType)
+    return try {
+        alefBridgeMapper.readValue<Any>(value, type)
+    } catch (error: com.fasterxml.jackson.core.JsonProcessingException) {
+        // A host may return an enum's bare variant name, which the C vtable accepts too.
+        val isJson = value.startsWith('{') || value.startsWith('[') || value.startsWith('"') ||
+            runCatching { alefBridgeMapper.readTree(value) }.isSuccess
+        if (isJson) {
+            throw error
+        }
+        runCatching { alefBridgeMapper.convertValue<Any>(value, type) }.getOrElse { throw error }
+    }
+}
