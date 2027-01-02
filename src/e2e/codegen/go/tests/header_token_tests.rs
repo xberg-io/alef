@@ -1,4 +1,5 @@
-//! The `<<absent>>`, `<<present>>` and `<<uuid>>` header expectations, run against a real server.
+//! Header expectations run against a real server: the `<<absent>>`, `<<present>>` and `<<uuid>>` tokens, and the
+//! headers Go's client moves out of `resp.Header`.
 
 use std::path::PathBuf;
 
@@ -10,17 +11,79 @@ use crate::e2e::fixture::Fixture;
 
 const UUID: &str = "123e4567-e89b-12d3-a456-426614174000";
 
-/// The header lines each server sends, the expectation, and the diagnostic a violation prints.
-const CASES: [(&str, &str, &str, Option<&str>); 6] = [
-    ("absent_ok", "<<absent>>", "", None),
-    ("absent_sent", "<<absent>>", "true", Some("want none")),
-    ("present_ok", "<<present>>", "true", None),
-    ("present_missing", "<<present>>", "", Some("want a value")),
-    ("uuid_ok", "<<uuid>>", UUID, None),
-    ("uuid_wrong", "<<uuid>>", "not-a-uuid", Some("want a UUID")),
+const CHUNKED: &str = "_, _ = w.Write([]byte(\"a\"))\nw.(http.Flusher).Flush()";
+const TRAILER: &str =
+    "w.Header().Set(\"Trailer\", \"X-Checksum\")\n_, _ = w.Write([]byte(\"a\"))\nw.Header().Set(\"X-Checksum\", \"1\")";
+const GZIP: &str = "w.Header().Set(\"Content-Encoding\", \"gzip\")\nz := gzip.NewWriter(w)\n_, _ = z.Write([]byte(\"a\"))\n_ = z.Close()";
+const TOKEN: &str = "w.Header().Set(\"x-token\", \"true\")";
+const NOTHING: &str = "";
+
+/// A case name, the header, its expectation, the Go handler body and the diagnostic a violation prints.
+type Case = (
+    &'static str,
+    &'static str,
+    &'static str,
+    &'static str,
+    Option<&'static str>,
+);
+
+const CASES: [Case; 17] = [
+    ("absent_ok", "x-token", "<<absent>>", NOTHING, None),
+    ("absent_sent", "x-token", "<<absent>>", TOKEN, Some("want none")),
+    ("present_ok", "x-token", "<<present>>", TOKEN, None),
+    (
+        "present_missing",
+        "x-token",
+        "<<present>>",
+        NOTHING,
+        Some("want a value"),
+    ),
+    (
+        "uuid_ok",
+        "x-token",
+        "<<uuid>>",
+        "w.Header().Set(\"x-token\", \"123e4567-e89b-12d3-a456-426614174000\")",
+        None,
+    ),
+    ("uuid_wrong", "x-token", "<<uuid>>", TOKEN, Some("want a UUID")),
+    (
+        "chunked_absent",
+        "transfer-encoding",
+        "<<absent>>",
+        CHUNKED,
+        Some("want none"),
+    ),
+    ("chunked_present", "Transfer-Encoding", "<<present>>", CHUNKED, None),
+    ("chunked_exact", "transfer-encoding", "chunked", CHUNKED, None),
+    (
+        "unchunked_present",
+        "transfer-encoding",
+        "<<present>>",
+        NOTHING,
+        Some("want a value"),
+    ),
+    ("trailer_absent", "trailer", "<<absent>>", TRAILER, Some("want none")),
+    ("trailer_present", "trailer", "<<present>>", TRAILER, None),
+    ("trailer_exact", "trailer", "x-checksum", TRAILER, None),
+    (
+        "trailer_missing",
+        "trailer",
+        "<<present>>",
+        CHUNKED,
+        Some("want a value"),
+    ),
+    ("gzip_absent", "content-encoding", "<<absent>>", GZIP, Some("want none")),
+    ("gzip_present", "content-encoding", "<<present>>", GZIP, None),
+    (
+        "identity_present",
+        "content-encoding",
+        "<<present>>",
+        NOTHING,
+        Some("want a value"),
+    ),
 ];
 
-fn render_header_fixture(expected: &str) -> String {
+fn render_header_fixture(header: &str, expected: &str) -> String {
     let fixture: Fixture = serde_json::from_value(serde_json::json!({
         "id": "header_token",
         "category": "headers",
@@ -28,7 +91,7 @@ fn render_header_fixture(expected: &str) -> String {
         "http": {
             "handler": {"route": "/", "method": "GET"},
             "request": {"method": "GET", "path": "/"},
-            "expected_response": {"status_code": 200, "headers": {"x-token": expected}}
+            "expected_response": {"status_code": 200, "headers": {header: expected}}
         }
     }))
     .expect("HTTP fixture");
@@ -51,16 +114,16 @@ fn render_header_fixture(expected: &str) -> String {
     )
 }
 
-fn server_source(sent: &str) -> String {
-    let set = if sent.is_empty() {
-        String::new()
+fn server_source(handler: &str) -> String {
+    let gzip = if handler.contains("gzip.") {
+        "\t\"compress/gzip\"\n"
     } else {
-        format!("w.Header().Set(\"x-token\", \"{sent}\")")
+        ""
     };
     format!(
-        "package e2e_test\n\nimport (\n\t\"net/http\"\n\t\"net/http/httptest\"\n\t\"os\"\n)\n\n\
+        "package e2e_test\n\nimport (\n{gzip}\t\"net/http\"\n\t\"net/http/httptest\"\n\t\"os\"\n)\n\n\
          func init() {{\n\tserver := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {{\n\
-         \t\t{set}\n\t}}))\n\t_ = os.Setenv(\"SUT_URL\", server.URL)\n}}\n"
+         {handler}\n\t}}))\n\t_ = os.Setenv(\"SUT_URL\", server.URL)\n}}\n"
     )
 }
 
@@ -68,11 +131,11 @@ fn server_source(sent: &str) -> String {
 fn header_tokens_are_asserted_by_the_generated_go_test() {
     let cases: Vec<GoBatchCase> = CASES
         .iter()
-        .map(|(name, expected, sent, _)| GoBatchCase {
+        .map(|(name, header, expected, handler, _)| GoBatchCase {
             name: (*name).to_owned(),
             files: vec![
-                ("headers_test.go".to_owned(), render_header_fixture(expected)),
-                ("server_test.go".to_owned(), server_source(sent)),
+                ("headers_test.go".to_owned(), render_header_fixture(header, expected)),
+                ("server_test.go".to_owned(), server_source(handler)),
             ],
         })
         .collect();
@@ -91,7 +154,7 @@ fn header_tokens_are_asserted_by_the_generated_go_test() {
 
     let inventory: Vec<String> = cases.iter().map(|case| case.name.clone()).collect();
     report.assert_inventory(&inventory);
-    for (name, _, _, diagnostic) in CASES {
+    for (name, _, _, _, diagnostic) in CASES {
         match diagnostic {
             None => report.assert_outcome(name, GoCaseOutcome::Passed),
             Some(diagnostic) => {

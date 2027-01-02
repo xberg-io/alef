@@ -132,7 +132,9 @@ pub fn plan_expected_headers(headers: &BTreeMap<String, String>, cors_applied: b
     let mut planned = Vec::new();
     for (raw_name, value) in headers {
         let name = raw_name.to_lowercase();
-        if TRANSPORT_OWNED_HEADERS.contains(&name.as_str()) {
+        // No compression layer is wired, so an expected absence still holds.
+        let absent_encoding = name == "content-encoding" && value == "<<absent>>";
+        if TRANSPORT_OWNED_HEADERS.contains(&name.as_str()) && !absent_encoding {
             continue;
         }
         if cors_applied && is_cors_owned_header(&name) {
@@ -829,6 +831,14 @@ mod tests {
         let planned = plan_expected_headers(&headers, false);
         assert_eq!(planned.len(), 1);
         assert_eq!(planned[0].name, "x-kept");
+    }
+
+    #[test]
+    fn plan_expected_headers_keeps_an_absent_content_encoding() {
+        let headers = BTreeMap::from([("Content-Encoding".to_string(), "<<absent>>".to_string())]);
+        let planned = plan_expected_headers(&headers, false);
+        assert_eq!(planned.len(), 1);
+        assert_eq!(planned[0].check, HeaderCheck::Absent);
     }
 
     #[test]

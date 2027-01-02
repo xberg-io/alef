@@ -326,7 +326,7 @@ pub(super) fn render_test_file(category: &str, fixtures: &[&Fixture], context: G
     if needs_strings {
         let _ = writeln!(out, "\t\"strings\"");
     }
-    if code_references(&body, "slices.Contains(") {
+    if code_references(&body, "slices.Contains(") || code_references(&body, "slices.Sort(") {
         let _ = writeln!(out, "\t\"slices\"");
     }
     let _ = writeln!(out, "\t\"testing\"");

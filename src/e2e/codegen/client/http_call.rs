@@ -34,7 +34,7 @@ fn render_expected_response<R: TestClientRenderer + ?Sized>(
     header_names.sort();
     for name in header_names {
         let value = &http.expected_response.headers[name];
-        if name.eq_ignore_ascii_case("content-encoding") {
+        if name.eq_ignore_ascii_case("content-encoding") && !renderer.asserts_content_encoding(value) {
             // Not because the mock layer strips it -- the generated mock server
             // gzip-encodes the body for real. Clients disagree about what
             // survives transparent decompression: `fetch` decodes and leaves the
@@ -309,11 +309,13 @@ fn synthesize_multipart_body_raw(props: &serde_json::Map<String, serde_json::Val
 /// Both halves matter. The response header is what actually arrives encoded, but a request
 /// advertising `Accept-Encoding` for an encoding the client cannot read is itself the defect
 /// — it asks a server for bytes it has no way to interpret — so a fixture is skipped on
-/// either. `<<absent>>` is the sentinel for "this header must not be present" and never
-/// names an encoding to decode.
+/// either. A header token (`<<absent>>`, `<<present>>`, `<<uuid>>`) never names an encoding
+/// to decode.
 fn undecodable_encoding<'a>(http: &'a crate::e2e::fixture::HttpFixture, decodable: &[&str]) -> Option<&'a str> {
     let is_undecodable = |value: &str| {
-        !value.is_empty() && value != "<<absent>>" && !decodable.iter().any(|known| known.eq_ignore_ascii_case(value))
+        !value.is_empty()
+            && !matches!(value, "<<absent>>" | "<<present>>" | "<<uuid>>")
+            && !decodable.iter().any(|known| known.eq_ignore_ascii_case(value))
     };
 
     http.expected_response
@@ -524,6 +526,7 @@ mod tests {
         render_http_test(&mut out, &TagRenderer(&["gzip"]), &http_fixture("plain", absent));
         assert!(!out.contains("skip="), "{out}");
         assert!(out.contains("STATUS"), "{out}");
+        assert!(out.contains("HEADER(content-encoding=<<absent>>)"), "{out}");
     }
 
     #[test]

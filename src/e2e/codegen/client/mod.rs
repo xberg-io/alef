@@ -127,6 +127,13 @@ pub trait TestClientRenderer {
         &["gzip", "br"]
     }
 
+    /// Whether a `content-encoding` header expectation can be checked. A client that decodes
+    /// a body may remove the header, so by default only `<<absent>>`, which that can never
+    /// fail wrongly, reaches [`Self::render_assert_header`].
+    fn asserts_content_encoding(&self, expected: &str) -> bool {
+        expected == "<<absent>>"
+    }
+
     /// Convert a fixture id (`my_test_id`) to a language-valid identifier.
     /// Default implementation lower-cases and replaces non-alphanumerics with `_`.
     fn sanitize_test_name(&self, id: &str) -> String {

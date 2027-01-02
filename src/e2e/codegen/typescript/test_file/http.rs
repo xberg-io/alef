@@ -174,7 +174,7 @@ pub(in crate::e2e::codegen::typescript::test_file) fn render_http_test_case(out:
     let mut header_assertions: Vec<minijinja::Value> = Vec::new();
     for (header_name, header_value) in &http.expected_response.headers {
         let lower_name = header_name.to_lowercase();
-        if lower_name == "content-encoding" {
+        if lower_name == "content-encoding" && header_value != "<<absent>>" {
             continue;
         }
         let escaped_name = escape_js(&lower_name);
