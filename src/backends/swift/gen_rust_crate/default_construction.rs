@@ -11,7 +11,8 @@ use crate::backends::swift::gen_rust_crate::type_bridge::{
     enum_from_string_fn_name, field_needs_json_bridge, needs_json_bridge, swift_bridge_rust_type,
 };
 use crate::codegen::conversions::helpers::{
-    apply_explicit_field_newtype_to_core, apply_field_newtype_to_core, is_explicit_newtype, is_legacy_scalar_newtype,
+    apply_explicit_field_newtype_to_core, apply_field_newtype_to_core, core_container_type, is_explicit_newtype,
+    is_legacy_scalar_newtype,
 };
 use crate::core::ir::{CoreWrapper, FieldDef, TypeDef, TypeRef};
 use heck::ToSnakeCase;
@@ -157,7 +158,7 @@ pub(crate) fn emit_default_construction_body(
             .filter(|wrapper| is_explicit_newtype(wrapper))
         {
             let binding_expr = if field_needs_json_bridge(&f.ty, f.optional) {
-                let native_ty = swift_bridge_rust_type(&f.ty);
+                let native_ty = explicit_newtype_decode_type(&f.ty);
                 let binding_ty = if f.optional {
                     format!("Option<{native_ty}>")
                 } else {
@@ -474,7 +475,7 @@ pub(crate) fn emit_direct_field_inits(
                 format!("            {name}: {value}")
             } else if let Some(converted) = apply_explicit_field_newtype_to_core(
                 &if needs_json_bridge(&f.ty) {
-                    let native_ty = swift_bridge_rust_type(&f.ty);
+                    let native_ty = explicit_newtype_decode_type(&f.ty);
                     let binding_ty = if f.optional {
                         format!("Option<{native_ty}>")
                     } else {
@@ -622,6 +623,24 @@ fn bytes_field_value(name: &str, field: &FieldDef) -> String {
         (false, true) => format!("std::sync::Arc::new({name}.into())"),
         (true, false) => format!("{name}.map(Into::into)"),
         (true, true) => format!("{name}.map(|v| std::sync::Arc::new(v.into()))"),
+    }
+}
+
+/// The type the JSON of a field with an explicit newtype decodes into. The bridge carries a JSON value
+/// as its text, which the newtype's conversion cannot take, so such a field decodes into core's shape.
+fn explicit_newtype_decode_type(ty: &TypeRef) -> String {
+    fn holds_json(ty: &TypeRef) -> bool {
+        match ty {
+            TypeRef::Json => true,
+            TypeRef::Optional(inner) | TypeRef::Vec(inner) => holds_json(inner),
+            TypeRef::Map(key, value) => holds_json(key) || holds_json(value),
+            _ => false,
+        }
+    }
+    if holds_json(ty) {
+        core_container_type(ty, None)
+    } else {
+        swift_bridge_rust_type(ty)
     }
 }
 

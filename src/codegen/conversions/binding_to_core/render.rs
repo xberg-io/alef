@@ -525,15 +525,8 @@ pub(super) fn field_core_conversion(
         .filter(|wrapper| !crate::codegen::conversions::helpers::is_explicit_newtype(wrapper))
     {
         if let Some(expr) = conversion.strip_prefix(&format!("{}: ", field.name)) {
-            match &field.ty {
-                TypeRef::Optional(_) => format!("{}: ({expr}).map({wrapper})", field.name),
-                TypeRef::Vec(_) => {
-                    let inner_expr = crate::codegen::conversions::helpers::type_intermediate_vec_collect(expr);
-                    format!("{}: ({inner_expr}).into_iter().map({wrapper}).collect()", field.name)
-                }
-                _ if field.optional => format!("{}: ({expr}).map({wrapper})", field.name),
-                _ => format!("{}: {wrapper}({expr})", field.name),
-            }
+            let wrapped = apply_field_newtype_to_core(expr, &field.ty, field.optional, wrapper);
+            format!("{}: {wrapped}", field.name)
         } else {
             conversion
         }

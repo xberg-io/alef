@@ -328,11 +328,11 @@ fn resolve_typeref(
             .retain_legacy(legacy_field_container)
             .prepend(NewtypeContainer::Vec),
         TypeRef::Map(k, v) => {
-            let key_wrapper = resolve_typeref(newtype_map, k, false)
-                .retain_legacy(false)
+            let key_wrapper = resolve_function_typeref(newtype_map, k)
+                .promote_legacy()
                 .prepend(NewtypeContainer::MapKey);
-            let value_wrapper = resolve_typeref(newtype_map, v, false)
-                .retain_legacy(false)
+            let value_wrapper = resolve_function_typeref(newtype_map, v)
+                .promote_legacy()
                 .prepend(NewtypeContainer::MapValue);
             key_wrapper.merge(value_wrapper)
         }

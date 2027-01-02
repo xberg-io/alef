@@ -166,9 +166,17 @@ pub fn gen_from_core_to_binding_cfg(
                     &format!("val.{}", field.name),
                     &format!("val.{}.map(|v| v.0)", field.name),
                 ),
+                // By value: the wrapped type need not be `Copy`. ~keep
+                TypeRef::Vec(_) if field.optional => base_conversion.replace(
+                    &format!("val.{}", field.name),
+                    &format!(
+                        "val.{}.map(|values| values.into_iter().map(|v| v.0).collect::<Vec<_>>())",
+                        field.name
+                    ),
+                ),
                 TypeRef::Vec(_) => base_conversion.replace(
                     &format!("val.{}", field.name),
-                    &format!("val.{}.iter().map(|v| v.0).collect::<Vec<_>>()", field.name),
+                    &format!("val.{}.into_iter().map(|v| v.0).collect::<Vec<_>>()", field.name),
                 ),
                 _ if field.optional => base_conversion.replace(
                     &format!("val.{}", field.name),
