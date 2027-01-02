@@ -189,6 +189,10 @@ impl<'a> client::TestClientRenderer for ElixirTestClientRenderer<'a> {
         if header_key == "connection" {
             return;
         }
+        // Req deletes `content-length` from a response it decodes. ~keep
+        if header_key == "content-length" && self.encoded_response {
+            return;
+        }
         let key_lit = format!("\"{}\"", escape_elixir(&header_key));
         let get_header_expr = format!(
             "Enum.find_value({response_var}.headers, fn {{k, v}} -> if String.downcase(k) == {key_lit}, do: List.first(List.wrap(v)) end)"
@@ -460,6 +464,20 @@ mod tests {
             let mut out = String::new();
             super::render_http_test_case(&mut out, &fixture, fixture.http.as_ref().expect("http"));
             assert_eq!(out.contains("compressed: true"), decodes, "{encoding}: {out}");
+        }
+    }
+
+    /// Req drops `content-length` along with the encoding when it decodes.
+    #[test]
+    fn content_length_is_not_asserted_on_a_response_req_decodes() {
+        for (encoded, asserted) in [(true, false), (false, true)] {
+            let renderer = ElixirTestClientRenderer {
+                encoded_response: encoded,
+                ..renderer()
+            };
+            let mut out = String::new();
+            renderer.render_assert_header(&mut out, "response", "Content-Length", "7");
+            assert_eq!(out.contains("content-length"), asserted, "encoded={encoded}: {out}");
         }
     }
 }

@@ -92,7 +92,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - A Go test file whose HTTP tests are all skipped compiles (#1660).
 - A fixture expecting a `content-encoding` of `<<present>>` is treated as gzip: Python and Elixir tests decode the
   body, and languages whose test client cannot decode it skip the test (#1658). Python tests compare a repeated
-  header by its first value.
+  header by its first value. Elixir tests do not assert `content-length` on a response they decode.
 - The snippet gap check no longer reports a documented `docs.coverage_exceptions` cell as a missing language variant,
   which failed `alef all` with `snippet gap validation failed` (#1653).
 - Swift decoders fill an omitted key with what serde gives it: the `#[serde(default = "path")]` value where alef can
