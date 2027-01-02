@@ -261,6 +261,7 @@ fn opaque_type_returned_from_free_function_emits_forwarder() {
                 fields: vec![],
                 has_source: false,
                 has_from: false,
+                is_transparent: false,
                 is_tuple: false,
                 doc: String::new(),
             }],

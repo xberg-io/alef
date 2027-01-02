@@ -1,6 +1,6 @@
 use crate::core::ir::{
     CoreWrapper, DefaultValue, EnumDef, ErrorDef, ErrorVariant, FieldDef, NewtypeWrapper, NewtypeWrapperMetadata,
-    TypeDef,
+    TypeDef, TypeRef,
 };
 use ahash::AHashMap;
 use syn;
@@ -16,7 +16,8 @@ use super::helpers::{
     extract_serde_rename_all, extract_serde_rename_all_fields, extract_serde_skip, extract_serde_skip_serializing_if,
     extract_variant_field_aliases, extract_variant_write_only_fields, extract_version_annotation, has_alef_sensitive,
     has_cfg_attribute, has_container_serde_default, has_derive, has_field_attr, has_serde_deny_unknown_fields,
-    has_serde_untagged, is_pub, is_static_str_ref, parse_alef_transparent_string, syn_type_is_boxed,
+    has_serde_untagged, is_error_transparent, is_pub, is_static_str_ref, parse_alef_transparent_string,
+    syn_type_is_boxed,
 };
 
 pub(crate) fn validate_transparent_string_struct(item: &syn::ItemStruct) -> Result<Option<(String, String)>, String> {
@@ -307,6 +308,9 @@ pub(crate) fn extract_error_enum(item: &syn::ItemEnum, crate_name: &str, module_
         .map(|v| {
             let message_template = extract_error_message_template(&v.attrs);
             let variant_doc = extract_doc_comments(&v.attrs);
+            // An enum-wide `#[error(transparent)]` covers the variants without their own. ~keep
+            let is_transparent = is_error_transparent(&v.attrs)
+                || (is_error_transparent(&item.attrs) && !v.attrs.iter().any(|attr| attr.path().is_ident("error")));
 
             let (fields, has_source, has_from, is_unit, is_tuple) = match &v.fields {
                 syn::Fields::Named(named) => {
@@ -328,6 +332,18 @@ pub(crate) fn extract_error_enum(item: &syn::ItemEnum, crate_name: &str, module_
                             let mut field = extract_field(f, Some(crate_name)).0;
                             if is_static_str_ref(&f.ty) {
                                 field.core_wrapper = CoreWrapper::StaticStr;
+                            }
+                            // `Arc<Option<T>>` is kept as `Optional(T)`, not as an optional field:
+                            // the `Option` is read through the pointer, not around it. ~keep
+                            if field.core_wrapper == CoreWrapper::Arc
+                                && field.optional
+                                && type_resolver::is_option_type(&f.ty).is_none()
+                            {
+                                field.ty = TypeRef::Optional(Box::new(field.ty));
+                                field.optional = false;
+                            }
+                            if has_unreadable_shared_pointer(&f.ty) {
+                                field.vec_inner_core_wrapper = CoreWrapper::ArcMutex;
                             }
                             field
                         })
@@ -368,11 +384,17 @@ pub(crate) fn extract_error_enum(item: &syn::ItemEnum, crate_name: &str, module_
                                     CoreWrapper::StaticStr
                                 } else {
                                     match detect_core_wrapper(&f.ty) {
-                                        wrapper @ (CoreWrapper::Cow | CoreWrapper::Arc) => wrapper,
+                                        wrapper @ (CoreWrapper::Cow | CoreWrapper::Arc | CoreWrapper::ArcMutex) => {
+                                            wrapper
+                                        }
                                         _ => CoreWrapper::None,
                                     }
                                 },
-                                vec_inner_core_wrapper: detect_vec_inner_core_wrapper(&f.ty),
+                                vec_inner_core_wrapper: if has_unreadable_shared_pointer(&f.ty) {
+                                    CoreWrapper::ArcMutex
+                                } else {
+                                    detect_vec_inner_core_wrapper(&f.ty)
+                                },
                                 newtype_wrapper: None,
                                 is_set: false,
                                 serde_rename: None,
@@ -402,6 +424,7 @@ pub(crate) fn extract_error_enum(item: &syn::ItemEnum, crate_name: &str, module_
                 fields,
                 has_source,
                 has_from,
+                is_transparent,
                 is_unit,
                 is_tuple,
                 doc: variant_doc,
@@ -422,6 +445,50 @@ pub(crate) fn extract_error_enum(item: &syn::ItemEnum, crate_name: &str, module_
         binding_exclusion_reason,
         version: extract_version_annotation(&item.attrs),
     })
+}
+
+/// Whether `ty` holds an `Arc` or `Rc` that serializing it cannot get past: anywhere but around
+/// the whole value or around the elements of a list. A lock behind either counts too. ~keep
+fn has_unreadable_shared_pointer(ty: &syn::Type) -> bool {
+    let value = generic_argument(ty, "Option").unwrap_or(ty);
+    let value = match generic_argument(value, "Arc") {
+        // The elements are read through only when the list itself is not shared. ~keep
+        Some(shared) => shared,
+        None => generic_argument(value, "Vec")
+            .map(|element| generic_argument(element, "Arc").unwrap_or(element))
+            .unwrap_or(value),
+    };
+    names_any(value, &["Arc", "Rc", "Mutex", "RwLock"])
+}
+
+/// `T` when `ty` is `wrapper<T>`.
+fn generic_argument<'a>(ty: &'a syn::Type, wrapper: &str) -> Option<&'a syn::Type> {
+    let syn::Type::Path(path) = ty else { return None };
+    let segment = path.path.segments.last().filter(|segment| segment.ident == wrapper)?;
+    let syn::PathArguments::AngleBracketed(arguments) = &segment.arguments else {
+        return None;
+    };
+    arguments.args.iter().find_map(|argument| match argument {
+        syn::GenericArgument::Type(inner) => Some(inner),
+        _ => None,
+    })
+}
+
+/// Whether one of `names` appears as a type anywhere in `ty`.
+fn names_any(ty: &syn::Type, names: &[&str]) -> bool {
+    match ty {
+        syn::Type::Path(path) => path.path.segments.iter().any(|segment| {
+            names.iter().any(|name| segment.ident == name)
+                || matches!(&segment.arguments, syn::PathArguments::AngleBracketed(arguments)
+                    if arguments.args.iter().any(|argument| matches!(argument,
+                        syn::GenericArgument::Type(inner) if names_any(inner, names))))
+        }),
+        syn::Type::Reference(reference) => names_any(&reference.elem, names),
+        syn::Type::Array(array) => names_any(&array.elem, names),
+        syn::Type::Slice(slice) => names_any(&slice.elem, names),
+        syn::Type::Tuple(tuple) => tuple.elems.iter().any(|element| names_any(element, names)),
+        _ => false,
+    }
 }
 
 #[cfg(test)]
@@ -469,5 +536,69 @@ mod tests {
         assert_eq!(field(0).core_wrapper, super::CoreWrapper::Arc);
         assert_eq!(field(1).core_wrapper, super::CoreWrapper::Arc);
         assert_eq!(field(2).vec_inner_core_wrapper, super::CoreWrapper::Arc);
+    }
+
+    fn variants(item: syn::ItemEnum) -> Vec<crate::core::ir::ErrorVariant> {
+        extract_error_enum(&item, "sample", "").expect("an error enum").variants
+    }
+
+    #[test]
+    fn an_optional_value_behind_an_arc_is_told_apart_from_an_optional_arc() {
+        use crate::core::ir::{PrimitiveType, TypeRef};
+        let variants = variants(syn::parse_quote! {
+            #[derive(thiserror::Error)]
+            enum RequestError {
+                #[error("shared")]
+                Shared { limit: Arc<Option<u64>> },
+                #[error("maybe")]
+                Maybe { limit: Option<Arc<u64>> },
+            }
+        });
+        let shared = &variants[0].fields[0];
+        assert!(!shared.optional);
+        assert_eq!(
+            shared.ty,
+            TypeRef::Optional(Box::new(TypeRef::Primitive(PrimitiveType::U64)))
+        );
+        let maybe = &variants[1].fields[0];
+        assert!(maybe.optional);
+        assert_eq!(maybe.ty, TypeRef::Primitive(PrimitiveType::U64));
+    }
+
+    #[test]
+    fn shared_pointers_that_cannot_be_read_through_are_marked() {
+        use crate::core::ir::CoreWrapper;
+        let variants = variants(syn::parse_quote! {
+            enum RequestError {
+                Nested(Vec<Vec<Arc<String>>>, HashMap<String, Arc<u64>>, Vec<Arc<Mutex<u64>>>, Vec<Rc<u64>>, Arc<Vec<Arc<String>>>),
+                Read(Vec<Arc<String>>, Arc<String>),
+            }
+        });
+        for field in &variants[0].fields {
+            assert_eq!(field.vec_inner_core_wrapper, CoreWrapper::ArcMutex, "{}", field.name);
+        }
+        assert_eq!(variants[1].fields[0].vec_inner_core_wrapper, CoreWrapper::Arc);
+        assert_eq!(variants[1].fields[1].vec_inner_core_wrapper, CoreWrapper::None);
+    }
+
+    #[test]
+    fn transparent_variants_are_recorded_with_or_without_a_source_attribute() {
+        let own = variants(syn::parse_quote! {
+            enum RequestError {
+                #[error(transparent)]
+                Other(anyhow::Error),
+                #[error("failed")]
+                Failed(String),
+            }
+        });
+        assert!(own[0].is_transparent);
+        assert!(!own[1].is_transparent);
+        let enum_wide = variants(syn::parse_quote! {
+            #[error(transparent)]
+            enum RequestError {
+                Other(anyhow::Error),
+            }
+        });
+        assert!(enum_wide[0].is_transparent);
     }
 }

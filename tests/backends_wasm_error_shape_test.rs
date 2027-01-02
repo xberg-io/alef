@@ -87,6 +87,7 @@ fn unit_variant(name: &str, message: &str) -> ErrorVariant {
         message_template: Some(message.to_string()),
         has_source: false,
         has_from: false,
+        is_transparent: false,
         is_unit: true,
         is_tuple: false,
     }

@@ -458,6 +458,7 @@ fn native_fallible_function_checks_error_code() {
                 message_template: None,
                 has_source: false,
                 has_from: false,
+                is_transparent: false,
                 doc: String::new(),
             }],
             methods: vec![],

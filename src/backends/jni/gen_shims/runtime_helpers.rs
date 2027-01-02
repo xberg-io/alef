@@ -150,11 +150,25 @@ fn jni_error_contexts(api: &ApiSurface, core_import: &str) -> Vec<JniErrorContex
         .collect()
 }
 
-/// Whether the values of `ty` can exceed what a Kotlin `Long` holds.
+/// Whether the values of `ty` can hold a number larger than a Kotlin `Long`. What a named type
+/// holds is not looked up, so it counts.
 fn is_wider_than_long(ty: &TypeRef) -> bool {
     match ty {
-        TypeRef::Primitive(PrimitiveType::U64 | PrimitiveType::Usize) => true,
-        TypeRef::Optional(inner) => is_wider_than_long(inner),
+        TypeRef::Primitive(PrimitiveType::U64 | PrimitiveType::Usize) | TypeRef::Named(_) => true,
+        TypeRef::Optional(inner) | TypeRef::Vec(inner) => is_wider_than_long(inner),
+        TypeRef::Map(key, value) => is_wider_than_long(key) || is_wider_than_long(value),
+        _ => false,
+    }
+}
+
+/// Whether `ty` holds a map whose keys can exceed a Kotlin `Long`. JSON keys are strings, so they
+/// are clamped only where they stand for numbers.
+fn has_wide_map_key(ty: &TypeRef) -> bool {
+    match ty {
+        TypeRef::Optional(inner) | TypeRef::Vec(inner) => has_wide_map_key(inner),
+        TypeRef::Map(key, value) => {
+            matches!(**key, TypeRef::Primitive(PrimitiveType::U64 | PrimitiveType::Usize)) || has_wide_map_key(value)
+        }
         _ => false,
     }
 }
@@ -181,12 +195,12 @@ fn jni_error_field_arm(
         let optional = field.optional || matches!(field.ty, TypeRef::Optional(_));
         if carried == CarriedField::Source {
             let source = "std::error::Error::source(e).map(|s| s.to_string())";
-            // `#[error(transparent)]`, which has no template, forwards `source()` past the
-            // wrapped error, whose text is the error's own. ~keep
-            let value = match &variant.message_template {
+            // `#[error(transparent)]` forwards `source()` past the wrapped error, whose text is
+            // the error's own. ~keep
+            let value = match variant.is_transparent {
                 _ if optional => source.to_string(),
-                Some(_) => format!("{source}.unwrap_or_else(|| e.to_string())"),
-                None => "e.to_string()".to_string(),
+                false => format!("{source}.unwrap_or_else(|| e.to_string())"),
+                true => "e.to_string()".to_string(),
             };
             inserts.push(format!(
                 "fields.insert({key:?}.to_string(), serde_json::Value::from({value}));"
@@ -212,20 +226,26 @@ fn jni_error_field_arm(
                 format!("{{ let d = {local}; fields.insert({key:?}.to_string(), serde_json::Value::from({millis})); }}")
             }
             _ => {
+                let shared_elements = field.vec_inner_core_wrapper == crate::core::ir::CoreWrapper::Arc;
+                let elements = "iter().map(|v| &**v).collect::<Vec<_>>()";
                 let value = match field.core_wrapper {
-                    crate::core::ir::CoreWrapper::Arc if optional => format!("{local}.as_deref()"),
+                    _ if shared_elements && field.optional => format!("{local}.as_ref().map(|l| l.{elements})"),
+                    _ if shared_elements => format!("{local}.{elements}"),
+                    // `Option<Arc<T>>` is an optional field; `Arc<Option<T>>` is not. ~keep
+                    crate::core::ir::CoreWrapper::Arc if field.optional => format!("{local}.as_deref()"),
                     crate::core::ir::CoreWrapper::Arc => format!("&**{local}"),
                     _ => local.clone(),
                 };
                 // A Kotlin `Long` stops at `i64::MAX`, and a larger number would lose the typed
                 // class. ~keep
-                let clamp = if is_wider_than_long(&field.ty) {
-                    "let value = if value.as_u64().is_some_and(|v| i64::try_from(v).is_err()) { serde_json::Value::from(i64::MAX) } else { value }; "
+                let (binding, clamp) = if is_wider_than_long(&field.ty) {
+                    let keys = has_wide_map_key(&field.ty);
+                    ("mut value", format!("jni_clamp_to_long(&mut value, {keys}); "))
                 } else {
-                    ""
+                    ("value", String::new())
                 };
                 format!(
-                    "if let Ok(value) = serde_json::to_value({value}) {{ {clamp}fields.insert({key:?}.to_string(), value); }}"
+                    "if let Ok({binding}) = serde_json::to_value({value}) {{ {clamp}fields.insert({key:?}.to_string(), value); }}"
                 )
             }
         });
@@ -252,9 +272,15 @@ fn emit_runtime_helpers(out: &mut String, api: &ApiSurface, config: &ResolvedCra
     } else {
         std::collections::BTreeSet::new()
     };
+    let clamps_wide_values = errors
+        .iter()
+        .flat_map(|error| &error.field_arms)
+        .flat_map(|arm| &arm.inserts)
+        .any(|insert| insert.contains("jni_clamp_to_long("));
     out.push_str(&template_env::render(
         "runtime_helpers.rs.jinja",
         crate::alef_context! {
+            clamps_wide_values => clamps_wide_values,
             errors => errors,
             preserve_exceptions => preserve_exceptions,
             source_error_paths => source_error_paths,

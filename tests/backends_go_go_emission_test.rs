@@ -90,6 +90,7 @@ fn test_error_method_uses_pointer_receiver() {
                     message_template: None,
                     has_source: false,
                     has_from: false,
+                    is_transparent: false,
                 },
                 ErrorVariant {
                     doc_hidden: false,
@@ -102,6 +103,7 @@ fn test_error_method_uses_pointer_receiver() {
                     message_template: None,
                     has_source: false,
                     has_from: false,
+                    is_transparent: false,
                 },
             ],
             doc: String::new(),

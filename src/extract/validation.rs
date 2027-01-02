@@ -655,6 +655,7 @@ mod tests {
                     fields: vec![sanitized_field("source", "InternalError")],
                     has_source: false,
                     has_from: false,
+                    is_transparent: false,
                     is_unit: false,
                     is_tuple: false,
                     doc: String::new(),

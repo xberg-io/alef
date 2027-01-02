@@ -262,6 +262,7 @@ fn error_variant_field_coverage_witness(value: ErrorVariant) {
         fields: _,           // drives struct/tuple field codegen
         has_source: _,       // detects `#[source]`/`#[from]` for chained-error codegen
         has_from: _,         // gates auto `From` conversion emission
+        is_transparent: _,   // selects the wrapped error's own text and source
         is_unit: _,          // selects the unit-variant pattern shape
         is_tuple: _,         // selects the tuple-variant wildcard pattern `(..)`
         doc: _,              // doc-comment emission

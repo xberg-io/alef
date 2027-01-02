@@ -163,6 +163,7 @@ fn test_capsule_types_end_to_end() {
                 fields: vec![make_field("msg", TypeRef::String, false)],
                 has_source: false,
                 has_from: false,
+                is_transparent: false,
                 is_unit: false,
                 is_tuple: false,
                 doc: String::new(),

@@ -328,6 +328,7 @@ fn error_type_with_methods_emits_abstract_properties() {
                 fields: vec![],
                 has_source: false,
                 has_from: false,
+                is_transparent: false,
                 is_unit: true,
                 is_tuple: false,
                 doc: String::new(),

@@ -298,6 +298,7 @@ fn every_single_string_super_call_has_a_matching_parent_constructor() {
                 fields: vec![],
                 has_source: false,
                 has_from: false,
+                is_transparent: false,
                 is_unit: true,
                 is_tuple: false,
                 doc: "Load error.".to_string(),

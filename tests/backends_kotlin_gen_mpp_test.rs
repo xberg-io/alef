@@ -572,6 +572,7 @@ fn mpp_error_sealed_class_in_common_main() {
                 fields: vec![],
                 has_source: false,
                 has_from: false,
+                is_transparent: false,
                 is_unit: true,
                 is_tuple: false,
                 doc: String::new(),

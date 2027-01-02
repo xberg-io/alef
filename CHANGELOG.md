@@ -53,7 +53,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `messageValue`, and `message` is the whole error text. A field that clashes with a bridge exception member, or with a
   value a Rust method supplies (`statusCode`, `isTransient`, `errorType`, `retryAfter`), is renamed with a `Value`
   suffix, such as `kindValue`. Unsigned fields are a wider type (`u16` is an `Int`, `u32` a `Long`), and a `u64` above
-  `Long.MAX_VALUE` arrives as `Long.MAX_VALUE`. A field that cannot cross JNI (sensitive, bytes, a type without serde)
+  `Long.MAX_VALUE`, also inside a list, map or struct, arrives as `Long.MAX_VALUE`. A field that cannot cross JNI (sensitive, bytes, a type without serde)
   is nullable and `null`. `<Crate>BridgeException` is `open`. Regenerate the JNI crate and the Kotlin sources together
   (#1589).
 

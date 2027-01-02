@@ -34,7 +34,9 @@ pub(crate) fn carried_error_field(
     serde_types: &AHashSet<&str>,
 ) -> Option<CarriedField> {
     let withheld = field.binding_excluded || field.sensitive || field.cfg.is_some();
-    if withheld || field.newtype_wrapper.is_some() || field.vec_inner_core_wrapper != CoreWrapper::None {
+    // A list of `Arc`s is read element by element; other inner wrappers cannot be read. ~keep
+    let readable_elements = matches!(field.vec_inner_core_wrapper, CoreWrapper::None | CoreWrapper::Arc);
+    if withheld || field.newtype_wrapper.is_some() || !readable_elements {
         return None;
     }
     let ty = match &field.ty {
@@ -42,7 +44,8 @@ pub(crate) fn carried_error_field(
         ty => ty,
     };
     if field.sanitized {
-        let is_source = variant.has_source && (field.name == "source" || variant.fields.len() == 1);
+        let only_field_is_source = (variant.has_source || variant.is_transparent) && variant.fields.len() == 1;
+        let is_source = field.name == "source" || only_field_is_source;
         return (is_source && matches!(ty, TypeRef::String)).then_some(CarriedField::Source);
     }
     if matches!(ty, TypeRef::Duration) {
@@ -106,7 +109,14 @@ mod tests {
             ..field("source", TypeRef::String)
         };
         assert_eq!(carried(sanitized.clone(), true), Some(CarriedField::Source));
-        assert_eq!(carried(sanitized, false), None);
+        // thiserror takes a field named `source` as the source without an attribute. ~keep
+        assert_eq!(carried(sanitized.clone(), false), Some(CarriedField::Source));
+        let unnamed = FieldDef {
+            name: "cause".to_string(),
+            ..sanitized
+        };
+        assert_eq!(carried(unnamed.clone(), false), None);
+        assert_eq!(carried(unnamed, true), Some(CarriedField::Source));
     }
 
     #[test]

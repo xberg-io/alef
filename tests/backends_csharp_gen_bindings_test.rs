@@ -168,6 +168,7 @@ fn test_duplicate_variant_names_across_error_enums_do_not_corrupt_files() {
         fields: vec![],
         has_source: false,
         has_from: false,
+        is_transparent: false,
         is_unit,
         is_tuple: false,
         doc: doc.to_string(),
