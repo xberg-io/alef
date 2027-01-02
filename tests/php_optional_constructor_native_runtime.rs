@@ -1352,6 +1352,68 @@ fn run_constructor_probe(serde: bool) {
     assert_eq!(String::from_utf8_lossy(&output.stdout), "7 constructor cases passed\n");
 }
 
+#[test]
+#[ignore = "requires PHP development headers and PHP"]
+fn should_decode_through_the_core_type_beside_opaque_and_sanitized_fields() {
+    let fixture = tempfile::tempdir().unwrap();
+    let core = format!(
+        "{}\n{}",
+        core_source(),
+        r#"
+#[derive(Clone, Default, serde::Serialize, serde::Deserialize)]
+#[alef(opaque)]
+pub struct Token(String);
+#[derive(Clone, serde::Serialize, serde::Deserialize)]
+pub struct Holding {
+    #[serde(default)]
+    pub retries: u32,
+    #[serde(default)]
+    pub token: Option<Token>,
+    pub host: std::collections::VecDeque<u32>,
+}
+impl Default for Holding {
+    fn default() -> Self {
+        Self { retries: 3, token: None, host: std::collections::VecDeque::new() }
+    }
+}
+"#
+    );
+    let generated = generate(fixture.path(), &core, true, "");
+    assert!(
+        generated.contains("impl<'de> serde::Deserialize<'de> for Holding"),
+        "{generated}"
+    );
+    let library = build_extension(
+        fixture.path(),
+        &format!(
+            "{generated}\npub mod fixture {{ pub mod core {{ {} }} }}",
+            core.replace("#[alef(legacy_constructor_fields = [\"url\"])]", "")
+                .replace("#[alef(opaque)]", "")
+        ),
+    );
+    let output = Command::new("php")
+        .arg("-d")
+        .arg(format!("extension={}", library.display()))
+        .arg("-r")
+        .arg(
+            r#"
+// An omitted number is its type's zero, as in Rust, not the owner's default.
+$value = Fixture\Holding::from_json('{"token":"t","host":[1,2]}');
+if ($value->retries !== 0) { throw new Exception('retries ' . $value->retries); }
+echo "core decoding passed\n";
+"#,
+        )
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "stdout={} stderr={}",
+        String::from_utf8_lossy(&output.stdout),
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert_eq!(String::from_utf8_lossy(&output.stdout), "core decoding passed\n");
+}
+
 fn generate(directory: &Path, core: &str, serde: bool, extra_config: &str) -> String {
     let source = directory.join("core.rs");
     std::fs::write(&source, core).unwrap();
@@ -1373,6 +1435,17 @@ fn generate(directory: &Path, core: &str, serde: bool, extra_config: &str) -> St
         .find(|field| field.name == "count")
         .unwrap()
         .typed_default = Some(DefaultValue::IntLiteral(0));
+    // The CLI's sanitize pass and opaque detection, applied by hand to the fixture that needs them.
+    for typ in &mut api.types {
+        if typ.name == "Token" {
+            typ.is_opaque = true;
+        }
+        if typ.name == "Holding" {
+            let host = typ.fields.iter_mut().find(|field| field.name == "host").unwrap();
+            host.sanitized = true;
+            host.ty = alef::core::ir::TypeRef::String;
+        }
+    }
     let raw: NewAlefConfig = toml::from_str(&format!(
         "[workspace]\nlanguages=[\"php\"]\n[[crates]]\nname=\"fixture\"\nsources=[\"core.rs\"]\n{extra_config}"
     ))
