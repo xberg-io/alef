@@ -7,7 +7,7 @@ use crate::docs::doc_cleaning::{
 #[cfg(test)]
 use crate::docs::examples::render_function_example;
 use crate::docs::examples::{render_function_example_with_api, render_positional_elixir_example};
-use crate::docs::formatting::{doc_type_with_optional, escape_table_cell, format_error_phrase};
+use crate::docs::formatting::{doc_type_with_optional, escape_table_cell, format_error_phrase, thrown_error_type};
 use crate::docs::naming::{func_name, lang_code_fence, param_name};
 use crate::docs::rust_types::{rust_param_type_in, rust_return_type_in};
 use crate::docs::signatures::{render_elixir_fn_sig, render_function_signature, takes_abort_signal};
@@ -140,13 +140,11 @@ pub(super) fn render_function(
         ffi_prefix,
         api,
     );
-    push_errors(
-        &mut out,
-        func.error_type.as_deref(),
-        &func.return_type,
-        lang,
-        &api.crate_name,
-    );
+    let thrown = func
+        .error_type
+        .as_deref()
+        .map(|error_type| thrown_error_type(error_type, lang, &api.crate_name, api));
+    push_errors(&mut out, thrown.as_deref(), &func.return_type, lang, &api.crate_name);
 
     out
 }

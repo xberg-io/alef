@@ -20,8 +20,8 @@ use self::facade_types::jni_param_type_str;
 #[cfg(test)]
 use self::capsule_functions::emit_capsule_function_wrapper;
 
-/// Emit `<Module>.kt`, its opaque handle wrappers, and streaming adapters.
-/// Emit the shared Jackson mapper object referenced by the facade and every trait dispatcher.
+/// Emit the shared Jackson mapper object referenced by the facade, every trait dispatcher and the
+/// error factories.
 pub(super) fn emit_shared_json_mapper(
     api: &ApiSurface,
     config: &ResolvedCrateConfig,
@@ -42,7 +42,7 @@ pub(super) fn emit_shared_json_mapper(
     let facade_needs_jackson = visible_functions
         .iter()
         .any(|function| facade_functions::function_needs_jackson(function, &opaque));
-    if !has_active_trait_bridge && !facade_needs_jackson {
+    if !has_active_trait_bridge && !facade_needs_jackson && !errors_carry_fields(api) {
         return;
     }
     let mapper_object = format!("{}Json", crate::core::jni::bridge_class_name(&config.name));
@@ -53,6 +53,19 @@ pub(super) fn emit_shared_json_mapper(
     });
 }
 
+/// Whether the native layer passes the fields of some error variant as JSON.
+pub(super) fn errors_carry_fields(api: &ApiSurface) -> bool {
+    let serde_types = crate::codegen::error_gen::serde_type_names(api);
+    api.errors.iter().flat_map(|error| &error.variants).any(|variant| {
+        !variant.is_unit
+            && variant
+                .fields
+                .iter()
+                .any(|field| crate::codegen::error_gen::carried_error_field(variant, field, &serde_types).is_some())
+    })
+}
+
+/// Emit `<Module>.kt`, its opaque handle wrappers, and streaming adapters.
 pub(super) fn emit_module_kt(
     api: &ApiSurface,
     config: &ResolvedCrateConfig,

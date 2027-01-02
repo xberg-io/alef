@@ -890,6 +890,16 @@ pub(crate) fn extract_error_message_template(attrs: &[syn::Attribute]) -> Option
     None
 }
 
+/// Whether the attributes hold `#[error(transparent)]`.
+pub(crate) fn is_error_transparent(attrs: &[syn::Attribute]) -> bool {
+    attrs.iter().any(|attr| {
+        attr.path().is_ident("error")
+            && attr
+                .parse_args::<syn::Ident>()
+                .is_ok_and(|ident| ident == "transparent")
+    })
+}
+
 /// Extract `#[alef(error_code = N)]` or its `cfg_attr` form from an error variant. ~keep
 pub(crate) fn extract_alef_error_code(attrs: &[syn::Attribute]) -> Option<u32> {
     let mut result = None;

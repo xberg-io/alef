@@ -135,6 +135,8 @@ pub fn enum_uses_declarative_polymorphism_pub(en: &EnumDef) -> bool {
     object_wrapper::enum_uses_declarative_polymorphism(en)
 }
 
+pub(crate) use object_wrapper::{NativeThrow, emit_error_class, emit_error_factory, error_factory_name};
+
 pub fn emit_error_type_pub(error: &ErrorDef, out: &mut String, imports: &mut BTreeSet<String>) {
     object_wrapper::emit_error_type_with_imports(error, out, imports)
 }
@@ -910,7 +912,12 @@ fn generate_jni(api: &ApiSurface, config: &ResolvedCrateConfig) -> anyhow::Resul
     let exception_class = format!("{}Exception", bridge_class_name(&config.name));
     files.push(GeneratedFile {
         path: jni_emitter::jni_output_path(config, &format!("{exception_class}.kt")),
-        content: crate::backends::kotlin_android::gen_bindings::bridge_exception_source(&package, &exception_class),
+        content: crate::backends::kotlin_android::gen_bindings::bridge_exception_source(
+            &package,
+            &exception_class,
+            Vec::new(),
+            None,
+        ),
         generated_header: true,
     });
     let excluded = exported.excluded_type_paths.keys().cloned().collect();

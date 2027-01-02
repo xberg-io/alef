@@ -31,7 +31,18 @@ expression: "&file.content"
 package dev.sample_crate
 
 /** Errors emitted by demo operations. */
-sealed class DemoError(message: String) : Exception(message) {
-    object InvalidInput : DemoError("invalid input provided")
-    object ProcessingFailed : DemoError("processing failed")
+sealed class DemoError(message: String) : DemoBridgeException(message) {
+    // A data class would otherwise print its properties instead of the message.
+    final override fun toString(): String = super.toString()
+
+    class InvalidInput : DemoError("invalid input provided")
+    class ProcessingFailed : DemoError("processing failed")
+}
+
+internal fun demoErrorFromNative(kind: String, fields: String?): DemoError? {
+    return when (kind) {
+        "InvalidInput" -> DemoError.InvalidInput()
+        "ProcessingFailed" -> DemoError.ProcessingFailed()
+        else -> null
+    }
 }

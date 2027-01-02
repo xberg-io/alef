@@ -155,6 +155,7 @@ fn test_duplicate_error_variant_exception_classes_are_emitted_once() {
         fields: vec![],
         has_source: false,
         has_from: false,
+        is_transparent: false,
         is_unit: true,
         is_tuple: false,
         doc: "Depth limit exceeded.".to_string(),

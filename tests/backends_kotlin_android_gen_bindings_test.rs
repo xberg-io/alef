@@ -1512,6 +1512,7 @@ fn make_tuple_error_api() -> ApiSurface {
                     }],
                     has_source: false,
                     has_from: false,
+                    is_transparent: false,
                     is_unit: false,
                     is_tuple: false,
                     doc: String::new(),
@@ -1579,6 +1580,7 @@ fn make_tuple_error_api() -> ApiSurface {
                     ],
                     has_source: false,
                     has_from: false,
+                    is_transparent: false,
                     is_unit: false,
                     is_tuple: false,
                     doc: String::new(),
@@ -1591,6 +1593,7 @@ fn make_tuple_error_api() -> ApiSurface {
                     fields: vec![],
                     has_source: false,
                     has_from: false,
+                    is_transparent: false,
                     is_unit: true,
                     is_tuple: false,
                     doc: String::new(),
@@ -1643,7 +1646,7 @@ fn error_tuple_variant_message_template_interpolates_field_refs() {
     );
 
     assert!(
-        content.contains(r#"object Unknown : ConversionError("unknown error")"#),
+        content.contains(r#"class Unknown : ConversionError("unknown error")"#),
         "Unknown unit variant must emit literal message, got:\n{content}"
     );
 
@@ -2425,6 +2428,7 @@ fn make_exclude_types_api() -> ApiSurface {
                 }],
                 has_source: false,
                 has_from: false,
+                is_transparent: false,
                 is_unit: false,
                 is_tuple: false,
                 doc: String::new(),

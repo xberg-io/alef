@@ -15,6 +15,7 @@ pub(crate) mod type_map;
 
 pub use gen_bindings::KotlinBackend;
 pub(crate) use gen_bindings::wraps_java_binding;
+pub(crate) use gen_bindings::{NativeThrow, emit_error_class, emit_error_factory, error_factory_name};
 
 pub use gen_bindings::{
     ValueMethodBridge, emit_enum_pub, emit_error_type_pub, emit_function_jvm, emit_jvm_client_class,

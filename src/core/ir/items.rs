@@ -688,6 +688,10 @@ pub struct ErrorVariant {
     /// True if any field has `#[from]` (auto From conversion).
     #[serde(default)]
     pub has_from: bool,
+    /// True for `#[error(transparent)]`: the text and the source are the wrapped error's own, with
+    /// or without `#[source]`. ~keep
+    #[serde(default)]
+    pub is_transparent: bool,
     /// True if this is a unit variant (no fields).
     #[serde(default)]
     pub is_unit: bool,

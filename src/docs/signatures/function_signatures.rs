@@ -781,15 +781,51 @@ fn test_render_method_signature_zig_static_omits_self_and_suffixes_the_type() {
 }
 
 #[test]
-fn test_render_method_signature_kotlin_android_shares_kotlin_renderer() {
-    let method = make_method(
-        "convert",
-        vec![make_param("html", TypeRef::String, false)],
-        TypeRef::String,
-        false,
-        true,
-        Some("ConversionError"),
+fn test_render_method_signature_kotlin_android_names_only_declared_error_classes() {
+    let api = ApiSurface {
+        errors: vec![crate::core::ir::ErrorDef {
+            exception_base: None,
+            name: "ConversionError".to_string(),
+            rust_path: "sample::ConversionError".to_string(),
+            original_rust_path: String::new(),
+            variants: Vec::new(),
+            doc: String::new(),
+            methods: Vec::new(),
+            binding_excluded: false,
+            binding_exclusion_reason: None,
+            version: Default::default(),
+        }],
+        ..Default::default()
+    };
+    let signature = |error_type: &str| {
+        let method = make_method(
+            "convert",
+            vec![make_param("html", TypeRef::String, false)],
+            TypeRef::String,
+            false,
+            true,
+            Some(error_type),
+        );
+        render_method_signature_with_override(
+            &method,
+            "Converter",
+            Language::KotlinAndroid,
+            TEST_PREFIX,
+            "demo",
+            None,
+            &api,
+        )
+    };
+
+    assert_eq!(
+        signature("ConversionError"),
+        "@Throws(ConversionError::class)\n@JvmStatic\nfun convert(html: String): String"
     );
-    let sig = render_method_signature(&method, "Converter", Language::KotlinAndroid, TEST_PREFIX);
-    assert_eq!(sig, "@JvmStatic\nfun convert(html: String): String");
+    for undeclared in ["anyhow::Error", "String"] {
+        assert!(
+            signature(undeclared).starts_with("@Throws(DemoBridgeException::class)\n"),
+            "{undeclared}: {}",
+            signature(undeclared)
+        );
+    }
 }

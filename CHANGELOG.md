@@ -56,7 +56,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   mean in Rust, including `#[serde(default)]` values, flattened fields and tagged enums. It rejects a missing
   required field and other values the Rust type rejects. camelCase keys and a `Duration` as integer milliseconds are
   still accepted, including camelCase keys of struct-variant fields; a field with `deserialize_with` receives its
-  value unchanged. Structs holding an opaque or sanitized field keep the previous decoding (#1540).
+  value unchanged. Structs holding an opaque or sanitized field that serde reads keep the previous decoding (#1540).
+- **Breaking** (Kotlin Android): the error classes changed shape so that the native layer can throw them. A variant
+  without fields is a `class`, not an `object`. A `message` field whose `#[error]` text is not just `{message}` is
+  `messageValue`, and `message` is the whole error text. A field that clashes with a bridge exception member, or with a
+  value a Rust method supplies (`statusCode`, `isTransient`, `errorType`, `retryAfter`), is renamed with a `Value`
+  suffix, such as `kindValue`. Unsigned fields are a wider type (`u16` is an `Int`, `u32` a `Long`), and a `u64` above
+  `Long.MAX_VALUE`, also inside a list, map or struct, arrives as `Long.MAX_VALUE`. A field that cannot cross JNI (sensitive, bytes, a type without serde)
+  is nullable and `null`. `<Crate>BridgeException` is `open`. Regenerate the JNI crate and the Kotlin sources together
+  (#1589).
 
 ### Fixed
 
@@ -153,8 +161,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - A `build.zig.zon` that alef generated before 1.6.0 gains the licence and notice files in `.paths`, so the package
   passes the licence check (#1569).
 - Kotlin error classes interpolate named placeholders such as `{provider}` into their messages instead of keeping the
-  text, and the Kotlin Android reference names the `<Crate>BridgeException` the library throws, not the sealed class it
-  does not (#1589).
+  text (#1589).
+- Kotlin Android throws the sealed error class of the core error, so `catch (e: FetchError)` and `is
+  FetchError.NotFound` match, with the variant's fields and the `statusCode`, `isTransient`, `errorType` and
+  `retryAfter` values of the Rust error. The classes extend `<Crate>BridgeException`, so catching that still works
+  (#1589, #1539).
+- The Kotlin Android reference names the bridge exception, not `Error` or `String`, for a function whose error type has
+  no generated class (#1589).
 - The Python `api.py` converters pass a native constructor the keyword it declares for a field with a serde rename,
   a configured alias or a Python keyword name, such as `type`. Enum, nested struct, list and visitor arguments, and
   the streaming request built from its first field, passed the Rust field name and raised `TypeError` (#1583).

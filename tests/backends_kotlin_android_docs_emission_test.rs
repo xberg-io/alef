@@ -328,6 +328,7 @@ fn error_type_with_methods_emits_abstract_properties() {
                 fields: vec![],
                 has_source: false,
                 has_from: false,
+                is_transparent: false,
                 is_unit: true,
                 is_tuple: false,
                 doc: String::new(),
@@ -415,15 +416,15 @@ fn error_type_with_methods_emits_abstract_properties() {
         .expect("DemoError.kt must be emitted");
     let body = &error_kt.1;
     assert!(
-        body.contains("open val statusCode: Short = 0"),
+        body.contains("open val statusCode: Short get() = status?.toShort() ?: 0"),
         "missing statusCode open property: {body}"
     );
     assert!(
-        body.contains("open val isTransient: Boolean = false"),
+        body.contains("override val isTransient: Boolean get() = super.isTransient ?: false"),
         "missing isTransient open property: {body}"
     );
     assert!(
-        body.contains("open val errorType: String = \"\""),
+        body.contains("override val errorType: String get() = super.errorType ?: \"\""),
         "missing errorType open property: {body}"
     );
 }

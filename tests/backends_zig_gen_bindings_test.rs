@@ -199,6 +199,7 @@ fn error_set_includes_out_of_memory_and_return_type_is_single_error_set() {
                 fields: vec![],
                 has_source: false,
                 has_from: false,
+                is_transparent: false,
                 is_unit: true,
                 is_tuple: false,
                 doc: String::new(),

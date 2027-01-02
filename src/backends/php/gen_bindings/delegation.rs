@@ -42,7 +42,8 @@ pub(super) fn delegated_types(input: &Eligibility<'_>) -> AHashSet<String> {
 fn loses_a_parsed_value(typ: &TypeDef, input: &Eligibility<'_>) -> bool {
     typ.fields
         .iter()
-        .filter(|field| php_binding_keeps_field(field, input.never_skip_cfg_field_names))
+        // Core never reads a `#[serde(skip)]` field. ~keep
+        .filter(|field| !field.serde_skip && php_binding_keeps_field(field, input.never_skip_cfg_field_names))
         .any(|field| {
             (field.sanitized && field.core_wrapper != CoreWrapper::Cow)
                 || crate::codegen::generators::structs::field_references_opaque_type(&field.ty, input.opaque_names)
@@ -396,6 +397,17 @@ mod tests {
         sanitized.sanitized = true;
         let sanitized = config("Sanitized", vec![sanitized]);
         assert_eq!(delegated(vec![no_serde, opaque, sanitized]), [""; 0]);
+    }
+
+    /// Core never reads a `#[serde(skip)]` field, so the conversion drops nothing it parsed.
+    #[test]
+    fn a_lossy_field_serde_skips_does_not_keep_a_struct_from_delegating() {
+        let mut handle = field("handle", TypeRef::Named("Handle".to_string()));
+        handle.serde_skip = true;
+        let mut sanitized = field("callback", TypeRef::String);
+        sanitized.sanitized = true;
+        sanitized.serde_skip = true;
+        assert_eq!(delegated(vec![config("Config", vec![handle, sanitized])]), ["Config"]);
     }
 
     #[test]

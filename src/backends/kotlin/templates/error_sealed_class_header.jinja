@@ -1,1 +1,6 @@
-sealed class {{ name }}(message: String) : Exception(message) {
+sealed class {{ name }}(message: String) : {{ base }}(message) {
+{% if thrown %}
+    // A data class would otherwise print its properties instead of the message.
+    final override fun toString(): String = super.toString()
+
+{% endif %}

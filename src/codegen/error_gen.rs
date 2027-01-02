@@ -1,8 +1,10 @@
+mod carried_fields;
 mod family_interfaces;
 pub(crate) use family_interfaces::{
     FamilyInterfaceNames, default_interface_names, family_interface_names_with_reserved, interface_name,
 };
 mod hierarchy;
+pub(crate) use carried_fields::{CarriedField, carried_error_field, serde_type_names};
 pub use hierarchy::{
     ClassFamilies, ExceptionNaming, additional_exception_families, exception_families, exception_lineage,
     lineage_methods, same_exception_lineage, shared_exception_classes, shared_introspection,

@@ -417,6 +417,7 @@ fn test_opaque_error_type_uses_value_semantics() {
                 message_template: Some("validation failed".to_string()),
                 has_source: false,
                 has_from: false,
+                is_transparent: false,
                 is_unit: true,
                 is_tuple: false,
             }],

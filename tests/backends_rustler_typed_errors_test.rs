@@ -67,6 +67,7 @@ fn variant(name: &str) -> ErrorVariant {
         message_template: Some(name.to_string()),
         has_source: false,
         has_from: false,
+        is_transparent: false,
         is_unit: true,
         is_tuple: false,
     }

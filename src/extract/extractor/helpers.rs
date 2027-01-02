@@ -17,14 +17,14 @@ pub(crate) use attributes::{
     extract_error_message_template, extract_field_binding_exclusion_reason, extract_serde_container_conversion,
     extract_serde_rename_all, extract_serde_rename_all_fields, extract_serde_skip, extract_serde_skip_serializing_if,
     extract_version_annotation, has_alef_sensitive, has_cfg_attribute, has_container_serde_default, has_derive,
-    has_field_attr, has_path_attribute, has_serde_untagged, is_pub, is_test_gated, is_thiserror_enum,
-    parse_alef_transparent_string,
+    has_field_attr, has_path_attribute, has_serde_untagged, is_error_transparent, is_pub, is_test_gated,
+    is_thiserror_enum, parse_alef_transparent_string,
 };
 pub(crate) use compatibility::{extract_constructor_metadata, extract_exception_base};
 pub(crate) use enum_variants::extract_enum_variant;
 pub(crate) use field_types::{
-    build_rust_path, detect_core_wrapper, extract_field_type_rust_path, is_static_str_ref, syn_type_is_boxed,
-    unwrap_optional,
+    build_rust_path, detect_core_wrapper, detect_vec_inner_core_wrapper, extract_field_type_rust_path,
+    is_static_str_ref, syn_type_is_boxed, unwrap_optional,
 };
 pub(crate) use fields::extract_field;
 pub(crate) use reexport_map::{ReexportKind, collect_reexport_map};

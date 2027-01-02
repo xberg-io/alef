@@ -80,7 +80,8 @@ mod error_shim_tests {
         );
     }
 
-    fn typed_error_api_and_config() -> (crate::core::ir::ApiSurface, crate::core::config::ResolvedCrateConfig) {
+    pub(super) fn typed_error_api_and_config() -> (crate::core::ir::ApiSurface, crate::core::config::ResolvedCrateConfig)
+    {
         use crate::core::config::NewAlefConfig;
         use crate::core::ir::{ErrorDef, ErrorVariant, MethodDef};
         let raw: NewAlefConfig = toml::from_str(
@@ -1016,7 +1017,7 @@ exclude_types = ["App", "RouteConfig", "RouteBuilder"]
         let raw: NewAlefConfig = toml::from_str(
             r#"
 [workspace]
-languages = ["kotlin", "kotlin_android", "jni", "ffi"]
+languages = ["kotlin", "ffi"]
 
 [[crates]]
 name = "demo"

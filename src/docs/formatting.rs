@@ -13,7 +13,7 @@ pub(crate) use defaults::{field_host_type_optional, format_field_default_for_typ
 pub(crate) use identifiers::{
     IdentifierPosition, IdentifierViolation, identifier_violation, report_identifier_violation,
 };
-pub(crate) use type_shapes::{doc_type_with_optional, format_error_phrase};
+pub(crate) use type_shapes::{doc_type_with_optional, format_error_phrase, thrown_error_type};
 
 pub(crate) fn check_identifier(
     name: &str,
@@ -457,10 +457,10 @@ mod tests {
     // doc comment for the source citations. One case per row of that table.
     /// alef#1589: Android throws one class for every error.
     #[test]
-    fn test_format_error_phrase_kotlin_android_names_the_bridge_exception() {
+    fn test_format_error_phrase_kotlin_android_names_the_error_class() {
         assert_eq!(
             format_error_phrase("ReadError", &TypeRef::Unit, Language::KotlinAndroid, "demo"),
-            "Throws `DemoBridgeException`."
+            "Throws `ReadError`."
         );
     }
 
