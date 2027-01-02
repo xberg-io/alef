@@ -751,6 +751,10 @@ fn render_rust_wildcard_assertion(
 mod chunks_anchoring_tests;
 
 #[cfg(test)]
+#[path = "assertions/event_count_tests.rs"]
+mod event_count_tests;
+
+#[cfg(test)]
 pub(crate) mod tests {
     use std::collections::{HashMap, HashSet};
 

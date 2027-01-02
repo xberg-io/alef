@@ -199,7 +199,7 @@ pub(super) fn render_assertion(
             crate::e2e::codegen::streaming_assertions::StreamingFieldResolver::accessor(f, "php", "chunks")
         {
             // The event count is a number already; the other stream fields are lists.
-            let is_count = f == "stream.event_count_min";
+            let is_count = crate::e2e::codegen::streaming_assertions::is_count_field(f);
             let line = match assertion.assertion_type.as_str() {
                 "count_min" => {
                     if let Some(n) = assertion.value.as_ref().and_then(|v| v.as_u64()) {

@@ -30,12 +30,17 @@ pub(super) fn render(
         return true;
     }
 
+    let count = if crate::e2e::codegen::streaming_assertions::is_count_field(field) {
+        expression.clone()
+    } else {
+        format!("{expression}.length")
+    };
     match assertion.assertion_type.as_str() {
         "count_min" => render_value(out, assertion, field, |value| {
-            format!("    expect({expression}.length).toBeGreaterThanOrEqual({value});\n")
+            format!("    expect({count}).toBeGreaterThanOrEqual({value});\n")
         }),
         "count_equals" => render_value(out, assertion, field, |value| {
-            format!("    expect({expression}.length).toBe({value});\n")
+            format!("    expect({count}).toBe({value});\n")
         }),
         "equals" => render_value(out, assertion, field, |value| {
             format!("    expect({expression}).toBe({value});\n")

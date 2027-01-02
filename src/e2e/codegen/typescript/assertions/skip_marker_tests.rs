@@ -177,3 +177,18 @@ fn a_streaming_assertion_with_no_value_emits_a_registered_marker() {
         "got: {out}"
     );
 }
+
+/// A stream count field is already a number, so a count assertion must not count it again.
+#[test]
+fn a_stream_count_field_is_not_counted_twice() {
+    for field in ["stream.event_count_min", "chunks.length", "stream.items.length"] {
+        for (assertion_type, expected) in [
+            ("count_min", "    expect(chunks.length).toBeGreaterThanOrEqual(2);\n"),
+            ("count_equals", "    expect(chunks.length).toBe(2);\n"),
+        ] {
+            let (out, handled) = render_streaming(assertion_type, field, Some(serde_json::json!(2)));
+            assert!(handled);
+            assert_eq!(out, expected);
+        }
+    }
+}

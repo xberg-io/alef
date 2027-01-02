@@ -117,6 +117,8 @@ impl StreamingFieldResolver {
                 // e2e file, not merely a skipped assertion. ~keep
                 "kotlin" | "kotlin_android" => format!("{chunks_var}.size"),
                 "zig" => format!("{chunks_var}.items.len"),
+                // `java.util.List` has no `length` member.
+                "java" => format!("{chunks_var}.size()"),
                 // Swift Array uses .count (Collection protocol)
                 "swift" => format!("{chunks_var}.count"),
                 // node/wasm/typescript use .length

@@ -116,6 +116,12 @@ so completion is not observable here\n",
         return;
     }
 
+    let count = if crate::e2e::codegen::streaming_assertions::is_count_field(field) {
+        expr.clone()
+    } else {
+        format!("{expr}.length")
+    };
+
     // ~keep Every `if let Some(...) = ...` guard below used to have no `else`: a fixture value
     // that did not narrow to the expected shape (`as_u64()`, or bare presence for `equals`/
     // `contains`, which accept any JSON value) rendered NOTHING -- no assertion, no skip comment.
@@ -127,7 +133,7 @@ so completion is not observable here\n",
     match (atype, &kind) {
         ("count_min", Kind::Chunks) => {
             if let Some(n) = assertion.value.as_ref().and_then(|v| v.as_u64()) {
-                out.push_str(&format!("    expect({expr}.length).to be >= {n}\n"));
+                out.push_str(&format!("    expect({count}).to be >= {n}\n"));
             } else {
                 out.push_str(&format!(
                     "{}\n",
@@ -137,7 +143,7 @@ so completion is not observable here\n",
         }
         ("count_equals", Kind::Chunks) => {
             if let Some(n) = assertion.value.as_ref().and_then(|v| v.as_u64()) {
-                out.push_str(&format!("    expect({expr}.length).to eq({n})\n"));
+                out.push_str(&format!("    expect({count}).to eq({n})\n"));
             } else {
                 out.push_str(&format!(
                     "{}\n",
@@ -343,3 +349,7 @@ mod emit_chat_stream_assertion_tests {
         assert!(!out.contains("done_at"), "got: {out}");
     }
 }
+
+#[cfg(test)]
+#[path = "streaming_assertion_tests.rs"]
+mod tests;

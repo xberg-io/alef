@@ -267,19 +267,24 @@ fn emit_streaming_virtual_assertion(
     // wrapped ternary, but should one gain optional-narrowing in the future, stripping here
     // keeps `len(expr)` from turning into ruff-`UP034`-flagged `len((expr))`. No-op otherwise. ~keep
     let expr_arg = strip_redundant_call_arg_parens(&expr);
+    let count = if crate::e2e::codegen::streaming_assertions::is_count_field(field) {
+        expr.clone()
+    } else {
+        format!("len({expr_arg})")
+    };
     match assertion.assertion_type.as_str() {
         "count_min" => {
             if let Some(val) = &assertion.value
                 && let Some(n) = val.as_u64()
             {
-                let _ = writeln!(out, "    assert len({expr_arg}) >= {n}");
+                let _ = writeln!(out, "    assert {count} >= {n}");
             }
         }
         "count_equals" => {
             if let Some(val) = &assertion.value
                 && let Some(n) = val.as_u64()
             {
-                let _ = writeln!(out, "    assert len({expr_arg}) == {n}");
+                let _ = writeln!(out, "    assert {count} == {n}");
             }
         }
         "equals" => {

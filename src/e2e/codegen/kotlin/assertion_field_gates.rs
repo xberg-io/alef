@@ -388,17 +388,22 @@ fn render_streaming_virtual_field_line(assertion: &Assertion, f: &str, expr: &st
 /// `render_streaming_virtual_field_line` to keep it under the file's function-length cap --
 /// verbatim extraction, no behavior change. ~keep
 fn render_streaming_virtual_field_count_line(assertion: &Assertion, f: &str, expr: &str) -> String {
+    let count = if crate::e2e::codegen::streaming_assertions::is_count_field(f) {
+        expr.to_string()
+    } else {
+        format!("{expr}.size")
+    };
     match assertion.assertion_type.as_str() {
         "count_min" => {
             if let Some(n) = assertion.value.as_ref().and_then(|v| v.as_u64()) {
-                format!("        assertTrue({expr}.size >= {n}, \"expected >= {n} chunks\")\n")
+                format!("        assertTrue({count} >= {n}, \"expected >= {n} chunks\")\n")
             } else {
                 streaming_assertion_value_skip_line("        ", "//", f, &assertion.assertion_type) + "\n"
             }
         }
         "count_equals" => {
             if let Some(n) = assertion.value.as_ref().and_then(|v| v.as_u64()) {
-                format!("        assertEquals({n}.toLong(), {expr}.size.toLong(), \"expected exactly {n} elements\")\n")
+                format!("        assertEquals({n}.toLong(), {count}.toLong(), \"expected exactly {n} elements\")\n")
             } else {
                 streaming_assertion_value_skip_line("        ", "//", f, &assertion.assertion_type) + "\n"
             }
@@ -646,6 +651,46 @@ fn render_wildcard_traversal_match(
                 out,
                 "        // skipped: unsupported traversal assertion '{other}' on '{f}'"
             );
+        }
+    }
+}
+
+#[cfg(test)]
+mod event_count_tests {
+    use super::*;
+
+    /// A stream count field is already a number, so a count assertion must not count it again.
+    #[test]
+    fn a_stream_count_field_is_not_counted_twice() {
+        for field in ["stream.event_count_min", "chunks.length", "stream.items.length"] {
+            for (assertion_type, expected) in [
+                (
+                    "count_min",
+                    "        assertTrue(chunks.size >= 2, \"expected >= 2 chunks\")\n",
+                ),
+                (
+                    "count_equals",
+                    "        assertEquals(2.toLong(), chunks.size.toLong(), \"expected exactly 2 elements\")\n",
+                ),
+            ] {
+                let assertion = Assertion {
+                    assertion_type: assertion_type.to_string(),
+                    field: Some(field.to_string()),
+                    value: Some(serde_json::json!(2)),
+                    ..Default::default()
+                };
+                for kotlin_android_style in [false, true] {
+                    let mut out = String::new();
+                    assert!(try_render_streaming_virtual_field_assertion(
+                        &mut out,
+                        &assertion,
+                        true,
+                        None,
+                        kotlin_android_style
+                    ));
+                    assert_eq!(out, expected);
+                }
+            }
         }
     }
 }

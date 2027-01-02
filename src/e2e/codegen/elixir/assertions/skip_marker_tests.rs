@@ -68,12 +68,14 @@ fn a_stream_event_predicate_renders_an_assertion() {
     assert!(field_verdicts(&out).is_empty(), "{out}");
 }
 
-/// The event count is already a number, so a count assertion compares it without counting again.
+/// A stream count field is already a number, so a count assertion compares it without counting again.
 #[test]
-fn a_stream_event_count_is_not_counted_twice() {
-    for (assertion, comparison) in [("count_min", ">="), ("count_equals", "==")] {
-        let out = render_streaming(assertion, "stream.event_count_min", Some(serde_json::json!(2)));
-        assert_eq!(out.trim(), format!("assert length(result) {comparison} 2"));
+fn a_stream_count_field_is_not_counted_twice() {
+    for field in ["stream.event_count_min", "chunks.length", "stream.items.length"] {
+        for (assertion, comparison) in [("count_min", ">="), ("count_equals", "==")] {
+            let out = render_streaming(assertion, field, Some(serde_json::json!(2)));
+            assert_eq!(out.trim(), format!("assert length(result) {comparison} 2"));
+        }
     }
 }
 
