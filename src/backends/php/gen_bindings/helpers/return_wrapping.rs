@@ -34,6 +34,16 @@ fn container_return(
         (false, true, true) => format!("{expr}.map(ToOwned::to_owned)"),
         _ => expr.to_string(),
     };
+    if let TypeRef::Map(key, value) = container
+        && matches!(value.as_ref(), TypeRef::Json)
+    {
+        let entries = format!("into_iter().map(|(k, v)| ({}, v.to_string())).collect()", ints.key(key));
+        return Some(if optional {
+            format!("{owned}.map(|m| m.{entries})")
+        } else {
+            format!("{owned}.{entries}")
+        });
+    }
     rekeyed(&owned, ty, ints)
         .or_else(|| converts_elements(ty, ints).then(|| mapped(&owned, ty, "v.as_millis() as i64", ints)))
 }

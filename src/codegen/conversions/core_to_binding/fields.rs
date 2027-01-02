@@ -412,9 +412,10 @@ pub fn field_conversion_from_core_cfg(
     config: &ConversionConfig,
 ) -> String {
     if config.map_integers_as_i64
-        && let Some(source) = containers::rekeyed(
+        && let Some(source) = containers::rekeyed_field(
             &format!("val.{name}"),
             ty,
+            optional,
             containers::Ints::FromCore(name, config.enum_string_names),
         )
     {

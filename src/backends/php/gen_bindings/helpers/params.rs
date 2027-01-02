@@ -346,11 +346,12 @@ pub(crate) fn gen_php_function_params(
                     }
                 }
                 // ext-php-rs decodes no `serde_json::Value`, so JSON map values arrive as strings. ~keep
-                TypeRef::Map(key, value)
-                    if (p.map_is_ahash
-                        && p.map_key_is_cow
-                        && matches!(value.as_ref(), TypeRef::String | TypeRef::Json))
-                        || matches!((key.as_ref(), value.as_ref()), (TypeRef::String, TypeRef::Json)) =>
+                TypeRef::Map(key, value) if matches!(value.as_ref(), TypeRef::Json) => {
+                    let map = mapper.map(&mapper.map_type(key), "String");
+                    if p.optional { format!("Option<{map}>") } else { map }
+                }
+                TypeRef::Map(_, value)
+                    if p.map_is_ahash && p.map_key_is_cow && matches!(value.as_ref(), TypeRef::String) =>
                 {
                     if p.optional {
                         "Option<std::collections::HashMap<String, String>>".to_string()

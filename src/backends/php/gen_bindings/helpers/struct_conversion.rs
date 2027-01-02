@@ -258,12 +258,8 @@ struct PhpFieldExprByTypeContext<'a> {
 /// [`gen_php_field_expr_of_type`] with the keys of a map of bytes recast first.
 fn gen_php_field_expr_by_type(ty: &TypeRef, context: PhpFieldExprByTypeContext) -> String {
     let source = format!("self.{}.clone()", context.name);
-    let full_ty = if context.optional {
-        TypeRef::Optional(Box::new(ty.clone()))
-    } else {
-        ty.clone()
-    };
-    match containers::rekeyed(&source, &full_ty, Ints::ToCore(context.name, None)) {
+    let ints = Ints::ToCore(context.name, Some(context.enum_names));
+    match containers::rekeyed_field(&source, ty, context.optional, ints) {
         Some(rekeyed) => gen_php_field_expr_of_type(ty, context).replace(&source, &rekeyed),
         None => gen_php_field_expr_of_type(ty, context),
     }
@@ -310,11 +306,14 @@ fn gen_php_field_expr_of_type(ty: &TypeRef, context: PhpFieldExprByTypeContext) 
         TypeRef::Named(_) => gen_php_named_expr(name, optional, is_boxed),
         TypeRef::Vec(inner) => gen_php_vec_field_expr(inner.as_ref(), name, optional),
         TypeRef::Optional(inner) => gen_php_optional_field_expr(inner.as_ref(), name, is_boxed),
-        TypeRef::Map(_, v) if matches!(v.as_ref(), TypeRef::Json) => "Default::default()".to_string(),
+        TypeRef::Map(k, v) if matches!(v.as_ref(), TypeRef::Json) => {
+            gen_php_json_map_expr(name, optional, k, enum_names)
+        }
         TypeRef::Map(_, v) if matches!(v.as_ref(), TypeRef::Named(_)) => gen_php_map_named_expr(name, optional),
         TypeRef::Map(_, _) => gen_php_map_plain_expr(name, optional),
         TypeRef::Unit => format!("self.{name}.clone()"),
-        TypeRef::Json => "Default::default()".to_string(),
+        TypeRef::Json if optional => format!("self.{name}.clone().map(Into::into)"),
+        TypeRef::Json => format!("self.{name}.clone().into()"),
     }
 }
 
@@ -428,6 +427,20 @@ fn gen_php_map_named_expr(name: &str, optional: bool) -> String {
         format!("self.{name}.clone().map(|m| m.into_iter().map(|(k, v)| (k, v.into())).collect())")
     } else {
         format!("self.{name}.clone().into_iter().map(|(k, v)| (k, v.into())).collect()")
+    }
+}
+
+/// A map of JSON values, which the binding holds as the values themselves.
+fn gen_php_json_map_expr(name: &str, optional: bool, key: &TypeRef, enum_names: &AHashSet<String>) -> String {
+    let key = match key {
+        TypeRef::Named(_) => Ints::ToCore(name, Some(enum_names)).key(key),
+        _ => "k.into()".to_string(),
+    };
+    let entries = format!("into_iter().map(|(k, v)| ({key}, v.into())).collect()");
+    if optional {
+        format!("self.{name}.clone().map(|m| m.{entries})")
+    } else {
+        format!("self.{name}.clone().{entries}")
     }
 }
 

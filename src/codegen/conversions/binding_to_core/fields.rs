@@ -384,9 +384,10 @@ fn map_of_bytes_jsvalue_shape(ty: &TypeRef, optional: bool) -> Option<bool> {
 /// Binding→core field conversion with backend-specific config (i64 casts, etc.).
 pub fn field_conversion_to_core_cfg(name: &str, ty: &TypeRef, optional: bool, config: &ConversionConfig) -> String {
     if config.map_integers_as_i64
-        && let Some(source) = containers::rekeyed(
+        && let Some(source) = containers::rekeyed_field(
             &format!("val.{name}"),
             ty,
+            optional,
             containers::Ints::ToCore(name, config.enum_string_names),
         )
     {

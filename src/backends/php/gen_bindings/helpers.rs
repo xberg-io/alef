@@ -44,8 +44,10 @@ pub(super) fn from_json_constructor(typ: &crate::core::ir::TypeDef) -> String {
     };
     format!(
         "#[php(name = \"from_json\")]\npub fn {rust_name}(json: String) -> PhpResult<Self> {{\n    \
-         serde_json::from_str(&json)\n        \
-         .map_err({})\n\
+         __alef_catch_panic(|| {{\n        \
+         serde_json::from_str(&json)\n            \
+         .map_err({})\n    \
+         }})\n\
          }}",
         json_error_closure(&typ.name)
     )

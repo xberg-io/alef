@@ -77,6 +77,9 @@ impl PhpMapper {
     pub(crate) fn return_type(&self, ty: &TypeRef) -> String {
         match ty {
             TypeRef::Json => "String".to_string(),
+            TypeRef::Map(key, value) if matches!(value.as_ref(), TypeRef::Json) => {
+                self.map(&self.map_type(key), "String")
+            }
             TypeRef::Named(name) if self.untagged_data_enum_names.contains(name) => "String".to_string(),
             TypeRef::Optional(inner) => format!("Option<{}>", self.return_type(inner)),
             TypeRef::Vec(inner) => format!("Vec<{}>", self.return_type(inner)),

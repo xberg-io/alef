@@ -48,6 +48,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - PHP: maps with integer keys, and maps with `u64` or `usize` values, no longer break the binding build. PHP
   holds each of these integers as `int`, also in maps of unit enums or bytes, and a value outside the Rust range
   is rejected with an exception (#1601).
+- PHP: a method on a struct no longer runs on empty JSON fields (#1603).
+- PHP: maps of `serde_json::Value` build as parameters with any key type and as returns. Returned values are JSON
+  text (#1604).
+- PHP: `from_json` raises an `Exception`, not an `Error`, for a number outside the range PHP can hold.
+- PHP: an `Option` map of bytes or JSON values with integer keys no longer breaks the binding build.
 - WASM: maps with integer or bool keys keep their entries when read from a plain object, including one the binding
   handed out, instead of arriving empty (#1598).
 - A private module glob re-exported from a non-root file no longer fails extraction as unreachable (#1599).

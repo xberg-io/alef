@@ -64,7 +64,7 @@ impl<'a> Ints<'a> {
     }
 
     /// The expression converting the key `k` of a map keyed by `key`.
-    fn key(self, key: &TypeRef) -> String {
+    pub(crate) fn key(self, key: &TypeRef) -> String {
         match key {
             TypeRef::Primitive(primitive) if is_recast_key(primitive) => self.checked("k", primitive),
             _ => self.enum_side("k", key),
@@ -165,6 +165,15 @@ pub(crate) fn rekeyed(source: &str, ty: &TypeRef, ints: Ints) -> Option<String> 
             ))
         }
         _ => None,
+    }
+}
+
+/// [`rekeyed`] for a field, whose `optional` flag stands for an `Option` around `ty`.
+pub(crate) fn rekeyed_field(source: &str, ty: &TypeRef, optional: bool, ints: Ints) -> Option<String> {
+    match ty {
+        TypeRef::Optional(_) => rekeyed(source, ty, ints),
+        _ if optional => rekeyed(source, &TypeRef::Optional(Box::new(ty.clone())), ints),
+        _ => rekeyed(source, ty, ints),
     }
 }
 

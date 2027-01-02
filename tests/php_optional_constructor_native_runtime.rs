@@ -192,6 +192,30 @@ fn should_convert_the_keys_of_duration_maps() {
 
 #[test]
 #[ignore = "requires PHP development headers"]
+fn should_build_optional_maps_of_bytes_and_json_with_integer_keys() {
+    probe_omitted_keys(OPTIONAL_MAPS_CORE, OPTIONAL_MAPS_PROBE);
+}
+
+#[test]
+#[ignore = "requires PHP development headers"]
+fn should_throw_an_exception_from_from_json_for_a_number_out_of_range() {
+    probe_omitted_keys(HUGE_JSON_CORE, HUGE_JSON_PROBE);
+}
+
+#[test]
+#[ignore = "requires PHP development headers"]
+fn should_keep_json_values_on_a_method_receiver() {
+    probe_omitted_keys(JSON_RECEIVER_CORE, JSON_RECEIVER_PROBE);
+}
+
+#[test]
+#[ignore = "requires PHP development headers"]
+fn should_pass_and_return_maps_of_json_values() {
+    probe_omitted_keys(JSON_MAPS_CORE, JSON_MAPS_PROBE);
+}
+
+#[test]
+#[ignore = "requires PHP development headers"]
 fn should_check_the_integers_of_enum_json_and_bytes_maps() {
     probe_omitted_keys(CHECKED_MAPS_CORE, CHECKED_MAPS_PROBE);
 }
@@ -865,7 +889,7 @@ $got = [
     $attached->total(), $api::totalAttached($attached), array_keys($attached->blobs),
     $api::blobsSum([12 => [1, 2]]), array_keys($api::blobsBack()),
 ];
-if ($got !== [3, 5, [3], 24, [10]]) { var_export($got); exit(1); }
+if ($got !== [5, 5, [3], 24, [10]]) { var_export($got); exit(1); }
 $got = [
     $api::totalPacked(Fixture\Packed::blobs([13 => [1]])), $api::totalPacked(Fixture\Packed::ranks([14 => 'Low'])),
     $api::maybeBlobs([15 => [1]]), $api::maybeBlobs(),
@@ -879,6 +903,123 @@ $refused = [
     fn () => $api::hugeKeys(),
     fn () => $api::hugeValues(),
     fn () => $api::hugeRanks(),
+];
+foreach ($refused as $number => $call) {
+    try { $call(); echo "call $number accepted a number out of range\n"; exit(1); } catch (Exception $e) {}
+}
+echo "omitted keys passed\n";
+"#;
+
+const JSON_RECEIVER_CORE: &str = r#"
+use std::collections::{BTreeMap, HashMap};
+#[derive(Clone, Default, serde::Serialize, serde::Deserialize)]
+pub struct Noted {
+    #[serde(default)] pub notes: HashMap<String, serde_json::Value>,
+    #[serde(default)] pub ordered: BTreeMap<String, serde_json::Value>,
+    #[serde(default)] pub extra: Option<HashMap<String, serde_json::Value>>,
+    #[serde(default)] pub numbered: HashMap<u64, serde_json::Value>,
+    #[serde(default)] pub doc: serde_json::Value,
+}
+impl Noted {
+    pub fn described(&self) -> String {
+        let extra = self.extra.as_ref().map(|extra| extra.iter().collect::<BTreeMap<_, _>>());
+        let notes: BTreeMap<_, _> = self.notes.iter().collect();
+        let numbered: BTreeMap<_, _> = self.numbered.iter().collect();
+        serde_json::to_string(&(notes, &self.ordered, extra, numbered, &self.doc)).unwrap()
+    }
+}
+"#;
+
+const JSON_RECEIVER_PROBE: &str = r#"
+$noted = Fixture\Noted::from_json('{"notes":{"a":1},"ordered":{"b":[2]},"extra":{"c":true},"numbered":{"3":"x"},"doc":{"d":null}}');
+$want = '[{"a":1},{"b":[2]},{"c":true},{"3":"x"},{"d":null}]';
+if ($noted->described() !== $want) { echo $noted->described(); exit(1); }
+echo "omitted keys passed\n";
+"#;
+
+const JSON_MAPS_CORE: &str = r#"
+use std::collections::{BTreeMap, HashMap};
+fn described<K: Ord + serde::Serialize>(map: impl IntoIterator<Item = (K, serde_json::Value)>) -> String {
+    serde_json::to_string(&map.into_iter().collect::<BTreeMap<_, _>>()).unwrap()
+}
+pub fn named_notes(notes: HashMap<String, serde_json::Value>) -> String { described(notes) }
+pub fn borrowed_notes(notes: &BTreeMap<String, serde_json::Value>) -> String { described(notes.clone()) }
+pub fn optional_notes(notes: Option<HashMap<String, serde_json::Value>>) -> String { notes.map_or_else(String::new, described) }
+pub fn numbered_notes(notes: HashMap<u64, serde_json::Value>) -> String { described(notes) }
+pub fn optional_numbered(notes: Option<&HashMap<u32, serde_json::Value>>) -> String {
+    notes.map_or_else(String::new, |notes| described(notes.clone()))
+}
+pub fn named_back() -> HashMap<String, serde_json::Value> { [("a".to_string(), serde_json::json!([1]))].into_iter().collect() }
+pub fn ordered_back() -> BTreeMap<String, serde_json::Value> { named_back().into_iter().collect() }
+pub fn numbered_back() -> HashMap<u64, serde_json::Value> { [(2, serde_json::json!("x"))].into_iter().collect() }
+pub fn optional_back() -> Option<HashMap<u32, serde_json::Value>> { Some([(3, serde_json::Value::Null)].into_iter().collect()) }
+#[derive(Clone, Default, serde::Serialize, serde::Deserialize)]
+pub struct Shelf { #[serde(default)] pub label: String }
+impl Shelf {
+    pub fn notes(&self) -> HashMap<String, serde_json::Value> { [(self.label.clone(), serde_json::json!({"n": 1}))].into_iter().collect() }
+}
+"#;
+
+const JSON_MAPS_PROBE: &str = r#"
+$api = Fixture\FixtureApi::class;
+$shelf = Fixture\Shelf::from_json('{"label":"s"}');
+$got = [
+    $api::namedNotes(['a' => '1']), $api::borrowedNotes(['b' => '[2]']), $api::optionalNotes(['c' => 'true']),
+    $api::optionalNotes(), $api::numberedNotes([4 => '{"d":null}']), $api::optionalNumbered([5 => '6']),
+    $api::namedBack(), $api::orderedBack(), $api::numberedBack(), $api::optionalBack(),
+    $shelf->notes(),
+];
+$want = [
+    // Each entry of a parameter is a JSON string in the core; each returned entry is its JSON text. ~keep
+    '{"a":"1"}', '{"b":"[2]"}', '{"c":"true"}', '', '{"4":"{\\"d\\":null}"}', '{"5":"6"}',
+    ['a' => '[1]'], ['a' => '[1]'], [2 => '"x"'], [3 => 'null'], ['s' => '{"n":1}'],
+];
+if ($got !== $want) { var_export($got); exit(1); }
+echo "omitted keys passed\n";
+"#;
+
+const OPTIONAL_MAPS_CORE: &str = r#"
+use std::collections::HashMap;
+#[derive(Clone, Default, serde::Serialize, serde::Deserialize)]
+pub struct Parcel {
+    #[serde(default)] pub blobs: Option<HashMap<u32, Vec<u8>>>,
+    #[serde(default)] pub docs: Option<HashMap<u64, serde_json::Value>>,
+}
+impl Parcel {
+    pub fn total(&self) -> u64 {
+        self.blobs.iter().flatten().map(|(k, _)| u64::from(*k)).sum::<u64>()
+            + self.docs.iter().flatten().map(|(k, _)| k).sum::<u64>()
+    }
+}
+pub fn total_parcel(parcel: Parcel) -> u64 { parcel.total() }
+"#;
+
+const OPTIONAL_MAPS_PROBE: &str = r#"
+$parcel = Fixture\Parcel::from_json('{"blobs":{"3":[4]},"docs":{"2":true}}');
+$empty = Fixture\Parcel::from_json('{}');
+$api = Fixture\FixtureApi::class;
+$got = [$parcel->total(), $api::totalParcel($parcel), $empty->total(), $api::totalParcel($empty)];
+if ($got !== [5, 5, 0, 0]) { var_export($got); exit(1); }
+echo "omitted keys passed\n";
+"#;
+
+const HUGE_JSON_CORE: &str = r#"
+use std::collections::HashMap;
+#[derive(Clone, Default, serde::Serialize, serde::Deserialize)]
+pub struct Stock { #[serde(default)] pub counts: HashMap<u64, u32> }
+#[derive(Clone, Default, serde::Serialize, serde::Deserialize)]
+#[serde(tag = "kind")]
+pub enum Shipment { #[default] Idle, Of { counts: HashMap<u64, u32> } }
+pub fn stock_total(stock: Stock) -> u64 { stock.counts.keys().sum() }
+pub fn shipment_total(shipment: Shipment) -> u64 {
+    match shipment { Shipment::Idle => 0, Shipment::Of { counts } => counts.keys().sum() }
+}
+"#;
+
+const HUGE_JSON_PROBE: &str = r#"
+$refused = [
+    fn () => Fixture\Stock::from_json('{"counts":{"18446744073709551615":1}}'),
+    fn () => Fixture\Shipment::from_json('{"kind":"Of","counts":{"18446744073709551615":1}}'),
 ];
 foreach ($refused as $number => $call) {
     try { $call(); echo "call $number accepted a number out of range\n"; exit(1); } catch (Exception $e) {}
