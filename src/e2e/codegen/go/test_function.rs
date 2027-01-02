@@ -772,6 +772,23 @@ fn render_http_test_function(out: &mut String, fixture: &Fixture) {
     client::http_call::render_http_test(out, &GoTestClientRenderer, fixture);
 }
 
+/// The failure condition and wanted value of a header token, or `None` for an exact expectation.
+fn header_token_check(escaped_name: &str, expected: &str) -> Option<(String, &'static str)> {
+    let values = format!("resp.Header.Values({escaped_name})");
+    match expected {
+        "<<absent>>" => Some((format!("len({values}) != 0"), "none")),
+        "<<present>>" => Some((format!("len({values}) == 0"), "a value")),
+        "<<uuid>>" => Some((
+            format!(
+                "!regexp.MustCompile(`(?i)^[0-9a-f]{{8}}-[0-9a-f]{{4}}-[0-9a-f]{{4}}-[0-9a-f]{{4}}-[0-9a-f]{{12}}$`)\
+                 .MatchString(resp.Header.Get({escaped_name}))"
+            ),
+            "a UUID",
+        )),
+        _ => None,
+    }
+}
+
 struct GoTestClientRenderer;
 
 impl client::TestClientRenderer for GoTestClientRenderer {
@@ -891,13 +908,19 @@ impl client::TestClientRenderer for GoTestClientRenderer {
     }
 
     fn render_assert_header(&self, out: &mut String, _response_var: &str, name: &str, expected: &str) {
-        if matches!(expected, "<<absent>>" | "<<present>>" | "<<uuid>>") {
-            return;
-        }
         if name.eq_ignore_ascii_case("connection") {
             return;
         }
         let escaped_name = go_string_literal(name);
+        if let Some((condition, want)) = header_token_check(&escaped_name, expected) {
+            let _ = writeln!(out, "\tif {condition} {{");
+            let _ = writeln!(
+                out,
+                "\t\tt.Fatalf(\"header %s: got %q want {want}\", {escaped_name}, resp.Header.Values({escaped_name}))"
+            );
+            let _ = writeln!(out, "\t}}");
+            return;
+        }
         let escaped_value = go_string_literal(expected);
         let _ = writeln!(
             out,

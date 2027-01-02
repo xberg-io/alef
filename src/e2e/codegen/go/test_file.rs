@@ -317,6 +317,9 @@ pub(super) fn render_test_file(category: &str, fixtures: &[&Fixture], context: G
     if needs_reflect || code_references(&body, "big.Rat") {
         let _ = writeln!(out, "\t\"reflect\"");
     }
+    if code_references(&body, "regexp.") {
+        let _ = writeln!(out, "\t\"regexp\"");
+    }
     if needs_strconv {
         let _ = writeln!(out, "\t\"strconv\"");
     }
