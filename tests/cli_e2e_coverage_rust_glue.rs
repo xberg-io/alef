@@ -323,3 +323,50 @@ fn a_run_that_measures_nothing_fails() {
         assert!(!coverage.status.success(), "{}", text(&coverage));
     }
 }
+
+/// Go, Java and C# stage and load the FFI library, so the FFI crate's `before` hook has to run
+/// ahead of every suite, and again, instrumented, ahead of its own.
+#[test]
+fn every_before_hook_runs_ahead_of_the_suites_and_an_instrumented_one_runs_again() {
+    let dir = tempfile::tempdir().expect("workspace");
+    let root = dir.path();
+    ffi_project(root);
+    write(
+        root,
+        "alef.toml",
+        r#"
+[workspace]
+languages = ["ffi", "go"]
+
+[[crates]]
+name = "lib"
+sources = ["src/lib.rs"]
+[crates.e2e]
+fixtures = "fixtures"
+output = "e2e"
+[crates.e2e.call]
+function = "run"
+
+[crates.test.ffi]
+precondition = "true"
+before = 'echo "ffi-build ${RUSTC_WORKSPACE_WRAPPER:+instrumented}" >> order'
+e2e = "true"
+
+[crates.test.go]
+precondition = "true"
+e2e = "true"
+e2e_coverage = "echo go-suite >> order"
+"#,
+    );
+
+    // The FFI suite itself fails: its stand-in `before` compiles nothing.
+    let test = alef(root, &["test", "--e2e", "--coverage"]);
+
+    let order = std::fs::read_to_string(root.join("order")).unwrap_or_else(|_| panic!("{}", text(&test)));
+    assert_eq!(
+        order.lines().map(str::trim_end).collect::<Vec<_>>(),
+        ["ffi-build", "go-suite", "ffi-build instrumented"],
+        "{}",
+        text(&test)
+    );
+}

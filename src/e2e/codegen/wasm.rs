@@ -215,13 +215,10 @@ impl E2eCodegen for WasmCodegen {
         let package_json_path = output_base.join("package.json");
         let extras = e2e_config.harness_extras.get("wasm");
         let package_json = render_package_json(&pkg_name, &pkg_path, &pkg_version, e2e_config.dep_mode, extras);
+        let floored =
+            crate::scaffold::version_floor::floor_e2e_package_json(&package_json, config, &package_json_path, extras);
         files.push(GeneratedFile {
-            content: crate::scaffold::version_floor::floor_e2e_package_json(
-                &package_json,
-                config,
-                &package_json_path,
-                extras,
-            ),
+            content: coverage_provider_follows_vitest(floored, extras),
             path: package_json_path,
             generated_header: false,
         });
@@ -556,6 +553,31 @@ fn render_package_json(
     match extras {
         Some(e) if !e.is_empty() => crate::e2e::codegen::typescript::config::inject_package_json_extras(&rendered, e),
         _ => rendered,
+    }
+}
+
+/// Vitest refuses a coverage provider of another version, so the provider takes whatever range
+/// `vitest` ended up with, unless `harness_extras` pins the provider itself.
+fn coverage_provider_follows_vitest(
+    package_json: String,
+    extras: Option<&crate::core::config::manifest_extras::ManifestExtras>,
+) -> String {
+    const PROVIDER: &str = "@vitest/coverage-v8";
+    if extras.is_some_and(|extras| extras.dev_dependencies.contains_key(PROVIDER)) {
+        return package_json;
+    }
+    let versions = serde_json::from_str::<serde_json::Value>(&package_json)
+        .ok()
+        .and_then(|parsed| {
+            let version = |name: &str| parsed["devDependencies"][name].as_str().map(str::to_string);
+            Some((version("vitest")?, version(PROVIDER)?))
+        });
+    match versions {
+        Some((vitest, provider)) => package_json.replace(
+            &format!("\"{PROVIDER}\": {}", serde_json::Value::from(provider)),
+            &format!("\"{PROVIDER}\": {}", serde_json::Value::from(vitest)),
+        ),
+        None => package_json,
     }
 }
 

@@ -55,7 +55,7 @@ pub(super) fn wasm_package(config: &ResolvedCrateConfig) -> String {
 }
 
 /// Vitest's V8 coverage over the package's JavaScript, which is outside the suite's own root. The
-/// WebAssembly itself cannot be instrumented: the target has no profiler runtime. The suite needs
+/// WebAssembly itself cannot be instrumented: the target has no profiler runtime. The generated suite declares
 /// `@vitest/coverage-v8`; `CI` keeps Vitest from offering to install it.
 pub(super) fn wasm(config: &ResolvedCrateConfig) -> Option<Vec<String>> {
     let dir = suite_dir(config, "wasm")?;

@@ -50,17 +50,29 @@ fn crate_dir(config: &ResolvedCrateConfig, lang: Language) -> Option<String> {
 /// The compiler wrapper: instruments the crate in `crate_dir` and passes every other one through.
 ///
 /// A static library does not carry the profiler runtime its objects refer to, so it is added to the
-/// archive. A Node test runner kills its workers, so on macOS their counters are written as they
-/// change, which needs page-aligned sections.
-fn wrapper(crate_dir: &Path, lang: Language) -> String {
+/// archive. A Node test runner kills its workers, so their counters are written as they change
+/// ([`profile_pattern`]); `os` says what that takes: page-aligned sections on macOS, relocatable
+/// counters elsewhere.
+fn wrapper(crate_dir: &Path, lang: Language, os: &str) -> String {
     let mut flags = "-C instrument-coverage".to_string();
-    if lang == Language::Node && cfg!(target_os = "macos") {
+    if lang == Language::Node && os == "macos" {
         for section in ["cnts", "data", "bits"] {
             flags.push_str(&format!(
                 " -C link-arg=-Wl,-sectalign,__DATA,__llvm_prf_{section},0x4000"
             ));
         }
+    } else if lang == Language::Node {
+        flags.push_str(" -C llvm-args=-runtime-counter-relocation");
     }
+    // Nothing at a Linux link asks an archive for the profiler runtime, as clang's `-u` would, so
+    // the runtime is linked into the crate's own object, which the consumer does pull.
+    let add_runtime = if os == "linux" {
+        r#"(cd "$members" && ar x "$archive") &&
+    (cd "$members" && ld -r -o "$runtime/alef-$stem.o" "$stem".*.o "$runtime"/*.o && ar d "$archive" "$stem".*.o) &&
+    (cd "$runtime" && ar rs "$archive" "alef-$stem.o")"#
+    } else {
+        r#"(cd "$runtime" && ar rs "$archive" ./*.o)"#
+    };
     let crate_dir = quote_word(&crate_dir.display().to_string());
     format!(
         r#"#!/bin/sh
@@ -91,19 +103,31 @@ done
 case $kinds in *staticlib*) ;; *) exit 0 ;; esac
 archive=$out/lib$stem.a
 # `llvm-cov` cannot read the archive, so a crate built only as one is reported from its objects.
+members=$out/lib$stem.alef-objects
+rm -rf "$members" && mkdir "$members" || exit
 if [ ! -f "$out/lib$stem.rlib" ] && [ ! -f "$out/lib$stem.dylib" ] && [ ! -f "$out/lib$stem.so" ]; then
-    members=$out/lib$stem.alef-objects
-    rm -rf "$members" && mkdir "$members" && (cd "$members" && ar x "$archive") || exit
+    (cd "$members" && ar x "$archive") || exit
     for object in "$members/$stem".*.o; do
         if grep -q __llvm_covmap "$object"; then printf '%s\n' "$object" >>"$ALEF_COVERAGE_OBJECTS"; fi
     done
 fi
 libdir=$("$rustc" --print target-libdir ${{target:+--target "$target"}}) &&
     runtime=$(mktemp -d) &&
-    (cd "$runtime" && ar x "$libdir"/libprofiler_builtins-*.rlib && ar rs "$archive" ./*.o) &&
+    (cd "$runtime" && ar x "$libdir"/libprofiler_builtins-*.rlib && rm -f lib.rmeta*) &&
+    {add_runtime} &&
     rm -rf "$runtime"
 "#
     )
+}
+
+/// The name of the raw profiles. `%c` writes a Node binding's counters as they change, so that a
+/// killed test worker keeps them.
+fn profile_pattern(lang: Language) -> &'static str {
+    if lang == Language::Node {
+        "%c%p-%m.profraw"
+    } else {
+        "%p-%m.profraw"
+    }
 }
 
 fn make_executable(path: &Path) -> anyhow::Result<()> {
@@ -140,7 +164,8 @@ pub(super) fn instrumentation(
         "[{lang}] no binding crate with `src/lib.rs` at {crate_dir}"
     );
     let script = reports.join(format!("{lang}.rustc-wrapper.sh"));
-    std::fs::write(&script, wrapper(&source, lang)).with_context(|| format!("failed to write {}", script.display()))?;
+    std::fs::write(&script, wrapper(&source, lang, std::env::consts::OS))
+        .with_context(|| format!("failed to write {}", script.display()))?;
     make_executable(&script)?;
 
     let glue = RustGlue {
@@ -151,11 +176,6 @@ pub(super) fn instrumentation(
         profiles: reports.join(format!("{lang}-profraw")),
         report: reports.join(format!("{lang}.lcov")),
     };
-    let continuous = if lang == Language::Node && cfg!(target_os = "macos") {
-        "%c"
-    } else {
-        ""
-    };
     let text = |path: &Path| path.display().to_string();
     Ok(Some(Instrumentation {
         env: vec![
@@ -163,10 +183,7 @@ pub(super) fn instrumentation(
             // A compiler cache would answer from its store without running the wrapper.
             ("RUSTC_WRAPPER", String::new()),
             ("ALEF_COVERAGE_OBJECTS", text(&glue.objects)),
-            (
-                "LLVM_PROFILE_FILE",
-                text(&glue.profiles.join(format!("{continuous}%p-%m.profraw"))),
-            ),
+            ("LLVM_PROFILE_FILE", text(&glue.profiles.join(profile_pattern(lang)))),
         ],
         rust_glue: Some(glue),
         ..Instrumentation::default()
@@ -331,6 +348,22 @@ mod tests {
         let moved = config("[crates.output]\nnode = \"bindings/node/src/\"\nffi = \"bindings/ffi/src/\"\n");
         assert_eq!(crate_dir(&moved, Language::Node), some("bindings/node"));
         assert_eq!(crate_dir(&moved, Language::C), some("bindings/ffi"));
+    }
+
+    #[test]
+    fn a_node_binding_writes_its_counters_as_they_change_on_macos_and_linux() {
+        let dir = Path::new("/work/crates/lib-node");
+        let flags = |lang, os| wrapper(dir, lang, os);
+
+        assert!(flags(Language::Node, "linux").contains("-C llvm-args=-runtime-counter-relocation"));
+        assert!(flags(Language::Node, "macos").contains("__llvm_prf_cnts,0x4000"));
+        assert!(!flags(Language::Node, "linux").contains("sectalign"));
+        assert!(!flags(Language::Ffi, "linux").contains("relocation"));
+        // Nothing at a Linux link pulls the profiler runtime out of an archive, so it joins the crate.
+        assert!(flags(Language::R, "linux").contains("ld -r -o"));
+        assert!(!flags(Language::R, "macos").contains("ld -r -o"));
+        assert_eq!(profile_pattern(Language::Node), "%c%p-%m.profraw");
+        assert_eq!(profile_pattern(Language::Ffi), "%p-%m.profraw");
     }
 
     #[cfg(unix)]

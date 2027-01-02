@@ -18,9 +18,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `swift test --enable-code-coverage` with `llvm-cov`, and `mix test` under Erlang's `cover`. Elixir modules that load
   a NIF are not counted (#1297).
 - `alef test --e2e --coverage` measures the Rust binding crate for Node, PHP, R, C and the FFI layer with LLVM source
-  coverage, and the WebAssembly package's JavaScript with Vitest's V8 provider (the suite needs `@vitest/coverage-v8`).
+  coverage, and the WebAssembly package's JavaScript with Vitest's V8 provider.
   The Rust languages rebuild their crate through the suite's own `before` or `e2e` commands and fail when it was not
   compiled or nothing of it ran. Zig is still not instrumented (#1297).
+- The generated `e2e/wasm/package.json` declares `@vitest/coverage-v8` in the version of `vitest`; regenerate and
+  refresh its lockfile (#1297).
 - Rust, C# and Go e2e suites run a fixture's `setup` calls, and the new `cleanup` call of each `setup` entry also
   when a call or an assertion fails. Other targets leave such a fixture out with a reason; Ruby keeps running `setup`
   without `cleanup` (#1554).

@@ -450,7 +450,7 @@ Alef instruments these languages:
   classes and the R wrapper functions are not measured, and `c` counts the FFI crate as the C suite exercises it.
 - WebAssembly runs `vitest` with V8 coverage in place of the configured `e2e` command and measures the package's
   JavaScript, most of it wasm-bindgen's glue; the Rust cannot be instrumented for `wasm32-unknown-unknown`. The suite
-  needs `@vitest/coverage-v8` in the same version as `vitest`.
+  needs `@vitest/coverage-v8` in the same version as `vitest`; the generated `package.json` declares it.
 
 Zig has no built-in instrumentation (the compiler offers none), so it needs `[crates.test.zig] e2e_coverage`, for
 example with `kcov`. Build the bindings first (`alef build`, or `before` as above): a suite that cannot load its

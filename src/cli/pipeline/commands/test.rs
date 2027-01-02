@@ -193,8 +193,17 @@ pub fn test(config: &ResolvedCrateConfig, languages: &[Language], e2e: bool, cov
             },
         )
     };
+    // Every `before` hook runs ahead of every suite: Go, Java and C# stage and load the FFI library
+    // that the FFI crate's hook builds. ~keep
+    prepare_suites(
+        config,
+        &langs_to_test,
+        e2e,
+        &mut |lang, lang_test| run_before(lang, lang_test.before.as_ref()),
+        &mut post_build,
+    )?;
     // A binding written in Rust is compiled for coverage by its own `before` hook, so that hook runs
-    // with the instrumentation, right ahead of its suite. ~keep
+    // a second time, with the instrumentation, right ahead of its suite. ~keep
     let (rebuilt, langs_in_parallel): (Vec<Language>, Vec<Language>) =
         langs_to_test.iter().copied().partition(|&lang| {
             let lang_test = config.test_config_for_language(lang);
@@ -204,14 +213,6 @@ pub fn test(config: &ResolvedCrateConfig, languages: &[Language], e2e: bool, cov
                 && lang_test.e2e_coverage.is_none()
                 && super::coverage::builds_rust_binding(lang)
         });
-    prepare_suites(
-        config,
-        &langs_in_parallel,
-        e2e,
-        &mut |lang, lang_test| run_before(lang, lang_test.before.as_ref()),
-        &mut post_build,
-    )?;
-
     if e2e {
         let host_target =
             crate::publish::platform::host_target().context("failed to detect host target for FFI staging")?;
