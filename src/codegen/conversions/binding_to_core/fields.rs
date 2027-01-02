@@ -383,6 +383,19 @@ fn map_of_bytes_jsvalue_shape(ty: &TypeRef, optional: bool) -> Option<bool> {
 
 /// Binding→core field conversion with backend-specific config (i64 casts, etc.).
 pub fn field_conversion_to_core_cfg(name: &str, ty: &TypeRef, optional: bool, config: &ConversionConfig) -> String {
+    if config.map_integers_as_i64
+        && let Some(source) = containers::rekeyed(
+            &format!("val.{name}"),
+            ty,
+            containers::Ints::ToCore(name, config.enum_string_names),
+        )
+    {
+        let kept = ConversionConfig {
+            map_integers_as_i64: false,
+            ..config.clone()
+        };
+        return field_conversion_to_core_cfg(name, ty, optional, &kept).replace(&format!("val.{name}"), &source);
+    }
     let millis = if config.cast_large_ints_to_i64 || config.cast_large_ints_to_f64 {
         int_cast("v", "u64", name, config)
     } else {

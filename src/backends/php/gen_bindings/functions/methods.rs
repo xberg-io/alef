@@ -270,7 +270,7 @@ pub(crate) fn gen_instance_method(
         &method.params,
         opaque_types,
         &mapper.enum_names,
-        false,
+        mapper.returns_checked(&method.return_type),
     );
 
     let mut out = String::new();
@@ -444,7 +444,7 @@ pub(crate) fn gen_instance_method_non_opaque(
         &method.params,
         opaque_types,
         &mapper.enum_names,
-        converts_receiver,
+        converts_receiver || mapper.returns_checked(&method.return_type),
     );
 
     let trait_allow = if generators::is_trait_method_name(&method.name) {
@@ -586,7 +586,7 @@ pub(crate) fn gen_static_method(
         &method.params,
         opaque_types,
         &mapper.enum_names,
-        false,
+        mapper.returns_checked(&method.return_type),
     );
 
     let mut out = String::new();
@@ -684,7 +684,7 @@ pub(crate) fn gen_function_as_static_method(
         &visible_params,
         type_sets.opaque,
         type_sets.enums,
-        false,
+        mapper.returns_checked(&func.return_type),
     );
 
     let mut out = String::new();

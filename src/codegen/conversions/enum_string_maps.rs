@@ -1,5 +1,6 @@
 //! Maps keyed or valued by a unit enum that the binding holds as its wire string.
 
+use super::containers::{Ints, recast_side};
 use super::{ConversionConfig, field_conversion_from_core_cfg, field_conversion_to_core_cfg};
 use crate::core::ir::TypeRef;
 use ahash::AHashSet;
@@ -57,8 +58,10 @@ pub(super) fn from_core(
         Some(true) => {
             format!("serde_json::to_value({var}).ok().and_then(|s| s.as_str().map(String::from)).unwrap_or_default()")
         }
-        _ => side_conversion(ty, var, name, |side_name, leaf, optional| {
-            field_conversion_from_core_cfg(side_name, leaf, optional, false, opaque_types, config)
+        _ => recast_side(var, ty, Ints::from_core(name, config)).unwrap_or_else(|| {
+            side_conversion(ty, var, name, |side_name, leaf, optional| {
+                field_conversion_from_core_cfg(side_name, leaf, optional, false, opaque_types, config)
+            })
         }),
     };
     let entries = format!(
@@ -85,8 +88,10 @@ pub(super) fn to_core(name: &str, ty: &TypeRef, optional: bool, config: &Convers
             )
         }
         _ => {
-            let converted = side_conversion(ty, var, name, |side_name, leaf, optional| {
-                field_conversion_to_core_cfg(side_name, leaf, optional, config)
+            let converted = recast_side(var, ty, Ints::to_core(name, config)).unwrap_or_else(|| {
+                side_conversion(ty, var, name, |side_name, leaf, optional| {
+                    field_conversion_to_core_cfg(side_name, leaf, optional, config)
+                })
             });
             format!("Ok::<_, String>({converted})")
         }

@@ -411,6 +411,20 @@ pub fn field_conversion_from_core_cfg(
     opaque_types: &AHashSet<String>,
     config: &ConversionConfig,
 ) -> String {
+    if config.map_integers_as_i64
+        && let Some(source) = containers::rekeyed(
+            &format!("val.{name}"),
+            ty,
+            containers::Ints::FromCore(name, config.enum_string_names),
+        )
+    {
+        let kept = ConversionConfig {
+            map_integers_as_i64: false,
+            ..config.clone()
+        };
+        return field_conversion_from_core_cfg(name, ty, optional, sanitized, opaque_types, &kept)
+            .replace(&format!("val.{name}"), &source);
+    }
     if let Some(conversion) = enum_string_maps::from_core(name, ty, optional, sanitized, opaque_types, config) {
         return conversion;
     }

@@ -237,6 +237,7 @@ pub(super) fn gen_php_field_expr(field: &FieldDef, context: PhpFieldExprContext)
             core_wrapper: &field.core_wrapper,
             has_default: typ_has_default,
             core_path,
+            enum_names,
         },
     )
 }
@@ -251,9 +252,24 @@ struct PhpFieldExprByTypeContext<'a> {
     core_wrapper: &'a CoreWrapper,
     has_default: bool,
     core_path: &'a str,
+    enum_names: &'a AHashSet<String>,
 }
 
+/// [`gen_php_field_expr_of_type`] with the keys of a map of bytes recast first.
 fn gen_php_field_expr_by_type(ty: &TypeRef, context: PhpFieldExprByTypeContext) -> String {
+    let source = format!("self.{}.clone()", context.name);
+    let full_ty = if context.optional {
+        TypeRef::Optional(Box::new(ty.clone()))
+    } else {
+        ty.clone()
+    };
+    match containers::rekeyed(&source, &full_ty, Ints::ToCore(context.name, None)) {
+        Some(rekeyed) => gen_php_field_expr_of_type(ty, context).replace(&source, &rekeyed),
+        None => gen_php_field_expr_of_type(ty, context),
+    }
+}
+
+fn gen_php_field_expr_of_type(ty: &TypeRef, context: PhpFieldExprByTypeContext) -> String {
     let PhpFieldExprByTypeContext {
         name,
         optional,
@@ -261,10 +277,15 @@ fn gen_php_field_expr_by_type(ty: &TypeRef, context: PhpFieldExprByTypeContext) 
         core_wrapper,
         has_default,
         core_path,
+        enum_names,
     } = context;
-    if let Some(durations) =
-        containers::from_self(name, ty, optional, &checked_millis_expr("v", name), Ints::ToCore(name))
-    {
+    if let Some(durations) = containers::from_self(
+        name,
+        ty,
+        optional,
+        &checked_millis_expr("v", name),
+        Ints::ToCore(name, Some(enum_names)),
+    ) {
         return durations;
     }
     match ty {

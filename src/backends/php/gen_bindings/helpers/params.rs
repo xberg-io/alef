@@ -1,5 +1,5 @@
 use crate::backends::php::type_map::PhpMapper;
-use crate::codegen::conversions::containers::{Ints, converts_elements, mapped as mapped_elements};
+use crate::codegen::conversions::containers::{Ints, converts_elements, mapped as mapped_elements, rekeyed};
 use crate::codegen::conversions::helpers::map_holds_named;
 use crate::codegen::generators::binding_helpers::map_argument;
 use crate::codegen::generators::binding_helpers::opaque_optional_arg;
@@ -155,9 +155,24 @@ fn named_value_map_argument(
     ))
 }
 
+/// The argument for a map of `Json` or bytes with integer keys PHP holds as `i64`.
+fn rekeyed_argument(p: &ParamDef, php_name: &str, enum_names: &AHashSet<String>) -> Option<String> {
+    let ty = if p.optional {
+        TypeRef::Optional(Box::new(p.ty.clone()))
+    } else {
+        p.ty.clone()
+    };
+    let mut rekeyed_param = p.clone();
+    rekeyed_param.name = rekeyed(php_name, &ty, Ints::ToCore(&p.name, Some(enum_names)))?;
+    map_argument(&rekeyed_param, &rekeyed_param.name, true).or_else(|| {
+        let borrow = if p.is_ref { "&" } else { "" };
+        Some(format!("{borrow}{}", rekeyed_param.name))
+    })
+}
+
 /// The argument for a list or map whose elements PHP holds as another type: a `Duration` as integer
 /// milliseconds and the integers of a map as `i64`. The collected type is named where the core signature cannot supply it through a borrow.
-fn container_argument(p: &ParamDef, php_name: &str) -> Option<String> {
+fn container_argument(p: &ParamDef, php_name: &str, enum_names: &AHashSet<String>) -> Option<String> {
     let turbofish = match &p.ty {
         TypeRef::Vec(_) => "::<Vec<_>>",
         TypeRef::Map(_, _) if p.map_is_btree => "::<std::collections::BTreeMap<_, _>>",
@@ -166,7 +181,7 @@ fn container_argument(p: &ParamDef, php_name: &str) -> Option<String> {
         TypeRef::Map(_, _) => "::<std::collections::HashMap<_, _>>",
         _ => return None,
     };
-    let ints = Ints::ToCore(&p.name);
+    let ints = Ints::ToCore(&p.name, Some(enum_names));
     if !converts_elements(&p.ty, ints) || map_holds_named(&p.ty) || p.sanitized || p.newtype_wrapper.is_some() {
         return None;
     }
@@ -407,10 +422,13 @@ pub(crate) fn gen_php_call_args_vec(
                 if let Some(converted) = php_newtype_argument(&php_name, p) {
                     return converted;
                 }
-                if let Some(argument) = container_argument(p, &php_name) {
+                if let Some(argument) = container_argument(p, &php_name, enum_names) {
                     return argument;
                 }
                 if let Some(argument) = named_value_map_argument(p, &php_name, opaque_types, enum_names) {
+                    return argument;
+                }
+                if let Some(argument) = rekeyed_argument(p, &php_name, enum_names) {
                     return argument;
                 }
                 if let Some(argument) = map_argument(p, &php_name, true) {
@@ -682,10 +700,13 @@ pub(crate) fn gen_php_call_args_with_let_bindings_vec(
                 if let Some(converted) = php_newtype_argument(&php_name, p) {
                     return converted;
                 }
-                if let Some(argument) = container_argument(p, &php_name) {
+                if let Some(argument) = container_argument(p, &php_name, enum_names) {
                     return argument;
                 }
                 if let Some(argument) = named_value_map_argument(p, &php_name, opaque_types, enum_names) {
+                    return argument;
+                }
+                if let Some(argument) = rekeyed_argument(p, &php_name, enum_names) {
                     return argument;
                 }
                 if let Some(argument) = map_argument(p, &php_name, true) {

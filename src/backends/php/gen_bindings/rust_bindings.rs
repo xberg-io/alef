@@ -19,7 +19,7 @@ use crate::backends::php::gen_bindings::types::{
 use crate::backends::php::gen_bindings::variant_names::{VARIANT_NAME_TRAIT, variant_name_impl};
 use crate::backends::php::layout::php_class_output_dir;
 use crate::backends::php::naming::{php_autoload_namespace, php_ext_api_class_name, php_root_exception_name};
-use crate::backends::php::type_map::PhpMapper;
+use crate::backends::php::type_map::{PhpMapper, range_checked_types};
 use crate::codegen::builder::RustFileBuilder;
 use crate::codegen::conversions::ConversionConfig;
 use crate::codegen::generators::{self, RustBindingConfig};
@@ -88,6 +88,7 @@ pub(super) fn generate_bindings(api: &ApiSurface, config: &ResolvedCrateConfig) 
             .cloned()
             .collect(),
         debug_enum_names,
+        checked_return_names: range_checked_types(api),
     };
     let default_types: AHashSet<String> = api
         .types
@@ -780,6 +781,7 @@ pub(super) fn generate_bindings(api: &ApiSurface, config: &ResolvedCrateConfig) 
             enum_def,
             &core_import,
             Some(enabled_features.as_slice()),
+            &mapper.enum_names,
         ));
         for variant in &enum_def.variants {
             for field in &variant.fields {

@@ -260,6 +260,7 @@ fn converted_default(
         untagged_data_enum_names,
         json_string_enum_names: AHashSet::new(),
         debug_enum_names: AHashSet::new(),
+        checked_return_names: Default::default(),
     };
     let mut return_type = match &field.ty {
         // The module has no imports, so a class is named from the crate root. ~keep

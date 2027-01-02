@@ -192,6 +192,12 @@ fn should_convert_the_keys_of_duration_maps() {
 
 #[test]
 #[ignore = "requires PHP development headers"]
+fn should_check_the_integers_of_enum_json_and_bytes_maps() {
+    probe_omitted_keys(CHECKED_MAPS_CORE, CHECKED_MAPS_PROBE);
+}
+
+#[test]
+#[ignore = "requires PHP development headers"]
 fn should_convert_the_keys_and_values_of_integer_maps() {
     probe_omitted_keys(INTEGER_MAPS_CORE, INTEGER_MAPS_PROBE);
 }
@@ -785,6 +791,97 @@ if ($api::tallies([2 => $tally]) !== 22 || array_keys($api::talliesBack()) !== [
 if ($api::levels([5 => 'High', 6 => 'Low']) !== 5) { echo "enum values\\n"; exit(1); }
 foreach ([['plainKeys', [-1 => 3]], ['plainValues', ['a' => -1]], ['levels', [-1 => 'Low']]] as [$method, $argument]) {
     try { $api::$method($argument); echo "$method accepted a negative number\n"; exit(1); } catch (Exception $e) {}
+}
+echo "omitted keys passed\n";
+"#;
+
+const CHECKED_MAPS_CORE: &str = r#"
+use std::collections::HashMap;
+#[derive(Clone, Copy, Default, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
+pub enum Level { #[default] Low, High }
+#[derive(Clone, Default, serde::Serialize, serde::Deserialize)]
+pub struct Ranked {
+    #[serde(default)] pub narrow: HashMap<u32, Level>,
+    #[serde(default)] pub wide: HashMap<u64, Level>,
+    #[serde(default)] pub ranks: HashMap<Level, u64>,
+}
+impl Ranked {
+    pub fn total(&self) -> u64 {
+        self.narrow.keys().map(|k| u64::from(*k)).sum::<u64>() + self.wide.keys().sum::<u64>()
+            + self.ranks.values().sum::<u64>()
+    }
+}
+pub fn total_ranked(ranked: Ranked) -> u64 { ranked.total() }
+pub fn ranked_levels(rows: HashMap<u32, Level>) -> u64 { rows.keys().map(|k| u64::from(*k)).sum() }
+pub fn levels_back() -> HashMap<u32, Level> { [(7, Level::High)].into_iter().collect() }
+pub fn ranks_sum(ranks: HashMap<Level, u64>) -> u64 { ranks.values().sum() }
+pub fn ranks_back() -> HashMap<Level, u64> { [(Level::Low, 8)].into_iter().collect() }
+#[derive(Clone, Default, serde::Serialize, serde::Deserialize)]
+pub struct Attached {
+    #[serde(default)] pub docs: HashMap<u64, serde_json::Value>,
+    #[serde(default)] pub blobs: HashMap<u32, Vec<u8>>,
+}
+impl Attached {
+    pub fn total(&self) -> u64 {
+        self.docs.keys().sum::<u64>() + self.blobs.keys().map(|k| u64::from(*k)).sum::<u64>()
+    }
+}
+pub fn total_attached(attached: Attached) -> u64 { attached.total() }
+pub fn blobs_sum(blobs: HashMap<u32, Vec<u8>>) -> u64 { blobs.iter().map(|(k, v)| u64::from(*k) * v.len() as u64).sum() }
+pub fn blobs_back() -> HashMap<u32, Vec<u8>> { [(10, vec![1])].into_iter().collect() }
+#[derive(Clone, Default, serde::Serialize, serde::Deserialize)]
+pub struct Huge { #[serde(default)] pub counts: HashMap<u64, u32> }
+#[derive(Clone, Default, serde::Serialize, serde::Deserialize)]
+#[serde(tag = "kind")]
+pub enum Packed {
+    #[default] Idle,
+    Blobs { blobs: HashMap<u32, Vec<u8>> },
+    Ranks { ranks: HashMap<u64, Level> },
+}
+pub fn total_packed(packed: Packed) -> u64 {
+    match packed {
+        Packed::Idle => 0,
+        Packed::Blobs { blobs } => blobs_sum(blobs),
+        Packed::Ranks { ranks } => ranks.keys().sum(),
+    }
+}
+pub fn maybe_blobs(blobs: Option<&HashMap<u32, Vec<u8>>>) -> u64 { blobs.map_or(0, |blobs| blobs.keys().map(|k| u64::from(*k)).sum()) }
+pub fn huge_keys() -> Huge { Huge { counts: [(u64::MAX, 1)].into_iter().collect() } }
+pub fn huge_values() -> HashMap<String, u64> { [("a".to_string(), u64::MAX)].into_iter().collect() }
+pub fn huge_ranks() -> HashMap<Level, u64> { [(Level::Low, u64::MAX)].into_iter().collect() }
+"#;
+
+const CHECKED_MAPS_PROBE: &str = r#"
+$api = Fixture\FixtureApi::class;
+$ranked = Fixture\Ranked::from_json('{"narrow":{"1":"High"},"wide":{"2":"Low"},"ranks":{"High":3}}');
+$got = [
+    $ranked->total(), $api::totalRanked($ranked), $ranked->narrow, $ranked->wide, $ranked->ranks,
+    $api::rankedLevels([4 => 'Low']), $api::levelsBack(), $api::ranksSum(['Low' => 5]), $api::ranksBack(),
+];
+$want = [6, 6, [1 => 'High'], [2 => 'Low'], ['High' => 3], 4, [7 => 'High'], 5, ['Low' => 8]];
+if ($got !== $want) { var_export($got); exit(1); }
+$attached = Fixture\Attached::from_json('{"docs":{"2":true},"blobs":{"3":[4]}}');
+$got = [
+    $attached->total(), $api::totalAttached($attached), array_keys($attached->blobs),
+    $api::blobsSum([12 => [1, 2]]), array_keys($api::blobsBack()),
+];
+if ($got !== [3, 5, [3], 24, [10]]) { var_export($got); exit(1); }
+$got = [
+    $api::totalPacked(Fixture\Packed::blobs([13 => [1]])), $api::totalPacked(Fixture\Packed::ranks([14 => 'Low'])),
+    $api::maybeBlobs([15 => [1]]), $api::maybeBlobs(),
+];
+if ($got !== [13, 14, 15, 0]) { var_export($got); exit(1); }
+$refused = [
+    fn () => $api::rankedLevels([-1 => 'Low']),
+    fn () => $api::rankedLevels([4294967296 => 'Low']),
+    fn () => $api::ranksSum(['Low' => -1]),
+    fn () => $api::blobsSum([4294967296 => [1]]),
+    fn () => $api::hugeKeys(),
+    fn () => $api::hugeValues(),
+    fn () => $api::hugeRanks(),
+];
+foreach ($refused as $number => $call) {
+    try { $call(); echo "call $number accepted a number out of range\n"; exit(1); } catch (Exception $e) {}
 }
 echo "omitted keys passed\n";
 "#;

@@ -879,12 +879,12 @@ pub(crate) fn gen_flat_data_enum_variant_constructors(
                         })
                     }
                     ty @ (TypeRef::Vec(_) | TypeRef::Map(_, _))
-                        if containers::converts_elements(ty, containers::Ints::ToCore(&p.name)) =>
+                        if containers::converts_elements(ty, containers::Ints::ToCore(&p.name, Some(enum_names))) =>
                     {
                         let cast = crate::codegen::checked_int::checked_int_expr("v", "u64", &p.name);
                         let element = format!("std::time::Duration::from_millis({cast})");
                         let php_name = to_php_name(&p.name);
-                        let ints = containers::Ints::ToCore(&p.name);
+                        let ints = containers::Ints::ToCore(&p.name, Some(enum_names));
                         Some(if p.optional {
                             format!("{php_name}.map(|v| {})", containers::mapped("v", ty, &element, ints))
                         } else {

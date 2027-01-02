@@ -5,6 +5,7 @@ use super::ConversionConfig;
 use super::helpers::{core_prim_str, needs_i64_cast};
 use crate::codegen::checked_int::checked_int_expr;
 use crate::core::ir::{PrimitiveType, TypeRef};
+use ahash::AHashSet;
 
 /// How the integers of a map cross: as the core declares them, or, for a host that holds every map
 /// key and every `u64` and `usize` as `i64`, range-checked towards one side. The name is that of the
@@ -12,22 +13,25 @@ use crate::core::ir::{PrimitiveType, TypeRef};
 #[derive(Clone, Copy)]
 pub(crate) enum Ints<'a> {
     Kept,
-    ToCore(&'a str),
-    FromCore(&'a str),
+    ToCore(&'a str, Enums<'a>),
+    FromCore(&'a str, Enums<'a>),
 }
 
+/// The unit enums the host holds as their wire strings.
+pub(crate) type Enums<'a> = Option<&'a AHashSet<String>>;
+
 impl<'a> Ints<'a> {
-    fn to_core(name: &'a str, config: &ConversionConfig) -> Self {
+    pub(super) fn to_core(name: &'a str, config: &ConversionConfig<'a>) -> Self {
         if config.map_integers_as_i64 {
-            Self::ToCore(name)
+            Self::ToCore(name, config.enum_string_names)
         } else {
             Self::Kept
         }
     }
 
-    fn from_core(name: &'a str, config: &ConversionConfig) -> Self {
+    pub(super) fn from_core(name: &'a str, config: &ConversionConfig<'a>) -> Self {
         if config.map_integers_as_i64 {
-            Self::FromCore(name)
+            Self::FromCore(name, config.enum_string_names)
         } else {
             Self::Kept
         }
@@ -37,8 +41,25 @@ impl<'a> Ints<'a> {
     fn checked(self, value: &str, primitive: &PrimitiveType) -> Option<String> {
         match self {
             Self::Kept => None,
-            Self::ToCore(name) => Some(checked_int_expr(value, core_prim_str(primitive), name)),
-            Self::FromCore(name) => Some(checked_int_expr(value, "i64", name)),
+            Self::ToCore(name, _) => Some(checked_int_expr(value, core_prim_str(primitive), name)),
+            Self::FromCore(name, _) => Some(checked_int_expr(value, "i64", name)),
+        }
+    }
+
+    /// The conversion of `value`, a unit enum on one side of the map and a string on the other.
+    fn enum_side(self, value: &str, ty: &TypeRef) -> Option<String> {
+        let TypeRef::Named(enum_name) = ty else {
+            return None;
+        };
+        let holds = |enums: Enums| enums.is_some_and(|enums| enums.contains(enum_name));
+        match self {
+            Self::ToCore(name, enums) if holds(enums) => Some(format!(
+                "serde_json::from_value(serde_json::Value::String({value})).unwrap_or_else(|_| panic!(\"`{name}` is not a valid {enum_name}\"))"
+            )),
+            Self::FromCore(_, enums) if holds(enums) => Some(format!(
+                "serde_json::to_value({value}).ok().and_then(|s| s.as_str().map(String::from)).unwrap_or_default()"
+            )),
+            _ => None,
         }
     }
 
@@ -46,7 +67,7 @@ impl<'a> Ints<'a> {
     fn key(self, key: &TypeRef) -> String {
         match key {
             TypeRef::Primitive(primitive) if is_recast_key(primitive) => self.checked("k", primitive),
-            _ => None,
+            _ => self.enum_side("k", key),
         }
         .unwrap_or_else(|| "k.into()".to_string())
     }
@@ -54,24 +75,6 @@ impl<'a> Ints<'a> {
     /// Whether `ty` holds a map with an integer this host holds as another type. A map holding
     /// `Json` or bytes has its own conversion.
     fn recasts(self, ty: &TypeRef) -> bool {
-        fn has_own_conversion(ty: &TypeRef) -> bool {
-            match ty {
-                TypeRef::Json | TypeRef::Bytes => true,
-                TypeRef::Optional(inner) | TypeRef::Vec(inner) | TypeRef::Map(_, inner) => has_own_conversion(inner),
-                _ => false,
-            }
-        }
-        fn has_wide(ty: &TypeRef) -> bool {
-            match ty {
-                TypeRef::Primitive(primitive) => needs_i64_cast(primitive),
-                TypeRef::Optional(inner) | TypeRef::Vec(inner) => has_wide(inner),
-                TypeRef::Map(key, value) => has_recast_map(key, value),
-                _ => false,
-            }
-        }
-        fn has_recast_map(key: &TypeRef, value: &TypeRef) -> bool {
-            matches!(key, TypeRef::Primitive(primitive) if is_recast_key(primitive)) || has_wide(value)
-        }
         fn has_map(ty: &TypeRef) -> bool {
             match ty {
                 TypeRef::Map(key, value) => has_recast_map(key, value),
@@ -81,6 +84,42 @@ impl<'a> Ints<'a> {
         }
         !matches!(self, Self::Kept) && has_map(ty) && !has_own_conversion(ty)
     }
+
+    /// Whether the map value `ty` holds an integer this host holds as another type.
+    fn recasts_value(self, ty: &TypeRef) -> bool {
+        !matches!(self, Self::Kept) && has_wide(ty) && !has_own_conversion(ty)
+    }
+}
+
+/// Whether `ty` holds a map whose conversion to `i64` can reject a value: one keyed by, or holding, a
+/// `u64`, `usize` or `isize`.
+pub(crate) fn holds_wide_map(ty: &TypeRef) -> bool {
+    match ty {
+        TypeRef::Optional(inner) | TypeRef::Vec(inner) => holds_wide_map(inner),
+        TypeRef::Map(key, value) => has_wide(key) || has_wide(value) || holds_wide_map(value),
+        _ => false,
+    }
+}
+
+fn has_own_conversion(ty: &TypeRef) -> bool {
+    match ty {
+        TypeRef::Json | TypeRef::Bytes => true,
+        TypeRef::Optional(inner) | TypeRef::Vec(inner) | TypeRef::Map(_, inner) => has_own_conversion(inner),
+        _ => false,
+    }
+}
+
+fn has_wide(ty: &TypeRef) -> bool {
+    match ty {
+        TypeRef::Primitive(primitive) => needs_i64_cast(primitive),
+        TypeRef::Optional(inner) | TypeRef::Vec(inner) => has_wide(inner),
+        TypeRef::Map(key, value) => has_recast_map(key, value),
+        _ => false,
+    }
+}
+
+fn has_recast_map(key: &TypeRef, value: &TypeRef) -> bool {
+    matches!(key, TypeRef::Primitive(primitive) if is_recast_key(primitive)) || has_wide(value)
 }
 
 fn is_recast_key(primitive: &PrimitiveType) -> bool {
@@ -88,6 +127,45 @@ fn is_recast_key(primitive: &PrimitiveType) -> bool {
         primitive,
         PrimitiveType::Bool | PrimitiveType::I64 | PrimitiveType::F32 | PrimitiveType::F64
     )
+}
+
+/// The conversion of one side of a map, held in `var` (`k` or `v`), when it holds an integer this
+/// host holds as another type.
+pub(super) fn recast_side(var: &str, ty: &TypeRef, ints: Ints) -> Option<String> {
+    match ty {
+        TypeRef::Primitive(primitive) if var == "k" => {
+            is_recast_key(primitive).then(|| ints.checked(var, primitive))?
+        }
+        _ if var == "v" && ints.recasts_value(ty) => Some(mapped(var, ty, var, ints)),
+        _ => None,
+    }
+}
+
+/// `source`, holding `ty`, with the keys of its maps recast, for a map of `Json` or bytes: its values
+/// have a conversion of their own, which then applies unchanged. `None` when nothing needs recasting.
+pub(crate) fn rekeyed(source: &str, ty: &TypeRef, ints: Ints) -> Option<String> {
+    match ty {
+        _ if matches!(ints, Ints::Kept) => None,
+        TypeRef::Optional(inner) => rekeyed("v", inner, ints).map(|inner| format!("{source}.map(|v| {inner})")),
+        TypeRef::Vec(inner) => {
+            rekeyed("v", inner, ints).map(|inner| format!("{source}.into_iter().map(|v| {inner}).collect::<Vec<_>>()"))
+        }
+        TypeRef::Map(key, value) if has_own_conversion(value) => {
+            let key = match key.as_ref() {
+                TypeRef::Primitive(primitive) if is_recast_key(primitive) => ints.checked("k", primitive),
+                _ => None,
+            };
+            let value = rekeyed("v", value, ints);
+            if key.is_none() && value.is_none() {
+                return None;
+            }
+            let (key, value) = (key.as_deref().unwrap_or("k"), value.as_deref().unwrap_or("v"));
+            Some(format!(
+                "{source}.into_iter().map(|(k, v)| ({key}, {value})).collect::<std::collections::HashMap<_, _>>()"
+            ))
+        }
+        _ => None,
+    }
 }
 
 /// Whether the elements of the list or map `ty` need converting one by one.
@@ -311,7 +389,9 @@ pub(crate) fn mapped(value: &str, ty: &TypeRef, leaf: &str, ints: Ints) -> Strin
         TypeRef::Primitive(primitive) if value == "v" && needs_i64_cast(primitive) => {
             ints.checked(value, primitive).unwrap_or_else(|| value.to_string())
         }
-        TypeRef::Named(_) if value == "v" && !matches!(ints, Ints::Kept) => "v.into()".to_string(),
+        TypeRef::Named(_) if value == "v" && !matches!(ints, Ints::Kept) => {
+            ints.enum_side(value, ty).unwrap_or_else(|| "v.into()".to_string())
+        }
         _ => value.to_string(),
     }
 }
@@ -574,12 +654,13 @@ mod tests {
         let convert = |ty: &TypeRef, keys| conversion("waits", ty, false, "f(v)", keys).unwrap_or_default();
 
         let wide = keyed(PrimitiveType::U64);
-        assert!(convert(&wide, Ints::ToCore("waits")).contains("(u64::try_from(k).unwrap_or_else("));
-        assert!(convert(&wide, Ints::FromCore("waits")).contains("(i64::try_from(k).unwrap_or_else("));
+        assert!(convert(&wide, Ints::ToCore("waits", None)).contains("(u64::try_from(k).unwrap_or_else("));
+        assert!(convert(&wide, Ints::FromCore("waits", None)).contains("(i64::try_from(k).unwrap_or_else("));
         assert!(convert(&wide, Ints::Kept).contains("(k.into(), f(v))"));
         assert!(
-            convert(&keyed(PrimitiveType::U32), Ints::ToCore("waits")).contains("(u32::try_from(k).unwrap_or_else(")
+            convert(&keyed(PrimitiveType::U32), Ints::ToCore("waits", None))
+                .contains("(u32::try_from(k).unwrap_or_else(")
         );
-        assert!(convert(&keyed(PrimitiveType::I64), Ints::ToCore("waits")).contains("(k.into(), f(v))"));
+        assert!(convert(&keyed(PrimitiveType::I64), Ints::ToCore("waits", None)).contains("(k.into(), f(v))"));
     }
 }
