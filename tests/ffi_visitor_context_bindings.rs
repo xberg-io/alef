@@ -451,7 +451,7 @@ fn should_pass_string_context_fields_to_a_go_visitor() {
         .args(["test", "-count=1", "-v", "-mod=mod", "."])
         .current_dir(&package_dir)
         .env("GOWORK", "off")
-        .env("CGO_LDFLAGS", format!("-L{}", library_dir.display()))
+        .env("CGO_LDFLAGS", format!("-L{0} -Wl,-rpath,{0}", library_dir.display()))
         .env("DYLD_LIBRARY_PATH", library_dir)
         .env("LD_LIBRARY_PATH", library_dir));
     assert!(printed.contains(SEEN), "{printed}");
@@ -713,7 +713,7 @@ fn should_keep_plain_go_wrappers_for_functions_the_visitor_path_cannot_take() {
         .args(["test", "-count=1", "-v", "-mod=mod", "."])
         .current_dir(&package_dir)
         .env("GOWORK", "off")
-        .env("CGO_LDFLAGS", format!("-L{}", library_dir.display()))
+        .env("CGO_LDFLAGS", format!("-L{0} -Wl,-rpath,{0}", library_dir.display()))
         .env("DYLD_LIBRARY_PATH", &library_dir)
         .env("LD_LIBRARY_PATH", &library_dir));
     assert!(printed.contains("--- PASS: TestProbe"), "{printed}");
