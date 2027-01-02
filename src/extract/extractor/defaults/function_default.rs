@@ -76,6 +76,23 @@ pub(crate) fn fold_constant_default_functions(
     }
 }
 
+/// The values [`fold_constant_default_functions`] read for `#[serde(default = "path")]` fields.
+pub(crate) fn path_default_values(fields: &[FieldDef]) -> std::collections::BTreeMap<String, DefaultValue> {
+    fields
+        .iter()
+        .filter(|field| {
+            field
+                .default
+                .as_deref()
+                .is_some_and(|default| default.starts_with("serde(default = "))
+        })
+        .filter_map(|field| match field.typed_default.as_ref()? {
+            DefaultValue::FunctionCall(_) | DefaultValue::Unresolved(_) => None,
+            value => Some((field.name.clone(), value.clone())),
+        })
+        .collect()
+}
+
 /// Resolve `path` — a bare free-function name (`default_page_number`) or a path ending in
 /// `Owner::method` (`Settings::default_retry_limit`, `crate::settings::Settings::default_retry_limit`)
 /// — to the function it names, and fold that function's body.
@@ -114,6 +131,10 @@ fn fold_function_call(
         );
     }
 
+    if is_type_zero_constructor(&segments) {
+        return Some(DefaultValue::Empty);
+    }
+
     let free_fn = free_functions.get(last)?;
     fold_zero_arg_function(
         "",
@@ -123,6 +144,38 @@ fn fold_function_call(
         field_ty,
         literal_consts,
     )
+}
+
+/// Whether the path names a constructor of the field type's zero that has no body to read:
+/// `Vec::new`, `String::new`, `Default::default`, `Mode::default`. The owner of `default` has to be a
+/// type, so that a module's own `default` function is not taken for the trait method. ~keep
+fn is_type_zero_constructor(segments: &[&str]) -> bool {
+    let [.., owner, method] = segments else {
+        return false;
+    };
+    match *method {
+        "default" => {
+            owner.starts_with(|first: char| first.is_ascii_uppercase())
+                || matches!(*owner, "bool" | "char" | "f32" | "f64")
+                || owner
+                    .strip_prefix(['u', 'i'])
+                    .is_some_and(|width| matches!(width, "8" | "16" | "32" | "64" | "128" | "size"))
+        }
+        "new" => matches!(
+            *owner,
+            "String"
+                | "PathBuf"
+                | "Vec"
+                | "VecDeque"
+                | "HashMap"
+                | "HashSet"
+                | "BTreeMap"
+                | "BTreeSet"
+                | "AHashMap"
+                | "AHashSet"
+        ),
+        _ => false,
+    }
 }
 
 /// Fold a zero-argument function's body to a [`DefaultValue`], or `None` when the function takes

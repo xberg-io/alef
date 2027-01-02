@@ -20,6 +20,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **Breaking** (Rust API): `SerdeDeserializationPolicy` gains the public fields `path_default_values` and
+  `nonzero_newtype_fields` (#1618).
+- A field that a `..base` expression fills in `impl Default` has an unreadable default, not the type's zero, so
+  generation reports `unreadable_field_default` for it (#1618).
+- **Breaking** (Elixir): the atom of an enum variant is the one the NIF takes, also for acronym names (`RDFa` is
+  `:rd_fa`, not `:rdfa`). Module functions, struct defaults, typespecs, tagged enum encoders, docs and e2e tests spelled
+  it differently and raised `:invalid_variant` or `ArgumentError`; code that passed `:rdfa` to a list of a tagged enum
+  must pass `:rd_fa`. The decoder of a data enum with struct fields still accepts `:rdfa` (#1614).
 - **Breaking** (Zig): a stream's `next()` returns `?std.json.Parsed(T)` instead of `?T`. Read the item from `value` and
   call `deinit()` on the result; the items were leaked before (#1590).
 - **Breaking** (Zig): service registration, variant and entrypoint methods take optional string, number, duration,
@@ -43,6 +51,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- A `#[serde(default = "path")]` naming a std constructor, such as `Vec::new`, `String::new` or `Default::default`,
+  is read as the field type's empty value, and for an enum as its default variant (#1618).
+  For a newtype whose own `Default` is not zero, such a default is left unread.
+- Zig no longer gives `0` to a `#[serde(default)]` field, field or container level, whose newtype has a non-zero
+  `Default`; the field is required (#1618).
+- Zig: a field serde fills when its key is absent has a default also when the struct implements `Default`, for
+  `#[serde(default)]`, `#[serde(default = "path")]` and a container-level `#[serde(default)]`. A `default = "path"`
+  field takes the value of that function, and stays required when alef cannot read it (#1618).
+- Ruby: a variant-level `#[serde(untagged)]` catch-all is kept, so a custom name serde accepts no longer raises
+  `TypeError` (#1619).
+- Elixir e2e tests and snippets render the object form of a tagged unit enum as an atom (#1613).
 - The Swift package compiles again when error cases carry introspection values: those values have defaults, so the
   `validation` error Swift raises for an unknown enum raw value needs only its message and source (#1612).
 - PHP e2e tests and snippets render an empty object inside a `from_json` document as `(object) []`, not `[]`, which

@@ -835,20 +835,39 @@ fn push_arg_value(name: &str, value: String, as_keyword: bool, parts: &mut Vec<S
 /// strings reached the decoder as binaries and failed with `expected Option<Vec<Feature>>` --
 /// every fixture setting `ProcessConfig.features` failed that way. The scalar branch already
 /// emitted an atom; the list form fell through to `render_elixir_value`. ~keep
-pub(super) fn render_enum_typed_value(value: &serde_json::Value, mock_base_var: Option<&str>) -> String {
+pub(super) fn render_enum_typed_value(
+    value: &serde_json::Value,
+    enum_def: Option<&crate::core::ir::EnumDef>,
+    mock_base_var: Option<&str>,
+) -> String {
     match value {
-        serde_json::Value::String(s) => format!(":{}", s.to_snake_case()),
+        serde_json::Value::String(s) => wire_name_atom(s, enum_def),
         serde_json::Value::Array(items) => {
             let rendered: Vec<String> = items
                 .iter()
                 .map(|item| match item.as_str() {
-                    Some(s) => format!(":{}", s.to_snake_case()),
+                    Some(s) => wire_name_atom(s, enum_def),
                     None => render_elixir_value(item, mock_base_var),
                 })
                 .collect();
             format!("[{}]", rendered.join(", "))
         }
         other => render_elixir_value(other, mock_base_var),
+    }
+}
+
+/// The atom of the variant serde spells `wire`, or `wire` in snake case when no variant is known.
+fn wire_name_atom(wire: &str, enum_def: Option<&crate::core::ir::EnumDef>) -> String {
+    let variant = enum_def.and_then(|enum_def| {
+        enum_def.variants.iter().find(|variant| {
+            let rename_all = enum_def.serde_rename_all.as_deref();
+            crate::codegen::naming::wire_variant_value(&variant.name, variant.serde_rename.as_deref(), rename_all)
+                == wire
+        })
+    });
+    match variant {
+        Some(variant) => format!(":{}", crate::codegen::naming::rustler_variant_atom(&variant.name)),
+        None => format!(":{}", wire.to_snake_case()),
     }
 }
 
@@ -875,11 +894,17 @@ fn render_elixir_value(value: &serde_json::Value, mock_base_var: Option<&str>) -
     }
 }
 
-/// Match an input JSON value (string) against a unit-only enum and return the
-/// corresponding Rustler atom literal (e.g. `:down`). Returns None if the enum
+/// Match an input JSON value against a unit-only enum and return the corresponding
+/// Rustler atom literal (e.g. `:down`). The value is the wire string, or for a
+/// tagged enum also the object `{"<tag>": "<wire>"}`. Returns None if the enum
 /// is not unit-only or the value does not match any variant.
 pub(super) fn match_unit_enum_atom(value: &serde_json::Value, enum_def: &crate::core::ir::EnumDef) -> Option<String> {
-    let s = value.as_str()?;
+    let s = match value {
+        serde_json::Value::Object(object) if object.len() == 1 => {
+            object.get(enum_def.serde_tag.as_deref()?)?.as_str()?
+        }
+        _ => value.as_str()?,
+    };
     if enum_def.variants.iter().any(|v| !v.fields.is_empty()) {
         return None;
     }
@@ -890,7 +915,10 @@ pub(super) fn match_unit_enum_atom(value: &serde_json::Value, enum_def: &crate::
             enum_def.serde_rename_all.as_deref(),
         );
         if wire_tag == s {
-            return Some(format!(":{}", variant.name.to_snake_case()));
+            return Some(format!(
+                ":{}",
+                crate::codegen::naming::rustler_variant_atom(&variant.name)
+            ));
         }
     }
     None
@@ -932,7 +960,7 @@ fn emit_tagged_enum_array(
             elements.push(json_to_elixir(item));
             continue;
         };
-        let variant_atom = format!(":{}", variant.name.to_snake_case());
+        let variant_atom = format!(":{}", crate::codegen::naming::rustler_variant_atom(&variant.name));
         if variant.fields.is_empty() {
             elements.push(variant_atom);
             continue;
@@ -947,7 +975,7 @@ fn emit_tagged_enum_array(
                 if let crate::core::ir::TypeRef::Named(type_name) = &field.ty {
                     all_enums
                         .iter()
-                        .find(|e| &e.name == type_name && e.serde_tag.is_none())
+                        .find(|e| &e.name == type_name)
                         .and_then(|nested| match_unit_enum_atom(field_val, nested))
                         .unwrap_or_else(|| json_to_elixir(field_val))
                 } else {

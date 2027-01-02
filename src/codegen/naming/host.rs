@@ -193,7 +193,8 @@ fn public_enum_variant_name(lang: Language, name: &str) -> String {
         // `crate::backends::java::gen_bindings::types::enums::gen_enum_class`, which now routes
         // its constant declarations through this same authority.
         Language::Python | Language::Ffi | Language::C | Language::Java => pascal_to_screaming_snake(name),
-        Language::Ruby | Language::Elixir | Language::R | Language::Zig => pascal_to_snake(name),
+        Language::Elixir => super::case::rustler_variant_atom(name),
+        Language::Ruby | Language::R | Language::Zig => pascal_to_snake(name),
         Language::Go => go_variant_name(name),
         Language::Csharp => csharp_variant_name(name),
         Language::Swift => crate::core::keywords::swift_enum_case_ident(&super::case::pascal_to_camel(name)),

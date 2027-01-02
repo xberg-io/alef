@@ -1,0 +1,391 @@
+//! #1618: a field serde fills when absent has a Zig default, whether or not the struct implements
+//! `Default`.
+
+use alef::core::backend::Backend;
+use alef::core::config::{ResolvedCrateConfig, new_config::NewAlefConfig};
+
+fn render(source: &str) -> String {
+    let directory = tempfile::tempdir().unwrap();
+    let path = directory.path().join("lib.rs");
+    std::fs::write(&path, source).unwrap();
+    let surface = alef::extract::extractor::extract(&[&path], "fixture", "1.0.0", None).unwrap();
+    let raw: NewAlefConfig =
+        toml::from_str("[workspace]\nlanguages = ['zig']\n[[crates]]\nname = 'fixture'\nsources = ['src/lib.rs']\n")
+            .unwrap();
+    let config: ResolvedCrateConfig = raw.resolve().unwrap().remove(0);
+    alef::backends::zig::ZigBackend
+        .generate_bindings(&surface, &config)
+        .unwrap()
+        .into_iter()
+        .map(|file| file.content)
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
+/// Runs the one Zig test of `probe` against the bindings generated for `source`.
+fn run_zig(source: &str, probe: &str) {
+    let directory = tempfile::tempdir().unwrap();
+    std::fs::write(directory.path().join("bindings.zig"), render(source)).unwrap();
+    std::fs::write(directory.path().join("probe.zig"), probe).unwrap();
+    let output = std::process::Command::new("zig")
+        .current_dir(directory.path())
+        .args(["test", "probe.zig"])
+        .output()
+        .unwrap();
+    assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+    assert!(String::from_utf8_lossy(&output.stderr).contains("All 1 tests passed."));
+}
+
+#[test]
+fn should_parse_the_documents_serde_accepts_into_the_generated_zig_structs() {
+    run_zig(
+        r#"
+fn default_true() -> bool {
+    true
+}
+
+#[derive(serde::Serialize, serde::Deserialize)]
+pub struct Manual {
+    #[serde(default)]
+    pub enabled: bool,
+    #[serde(default = "default_true")]
+    pub tables: bool,
+    #[serde(default)]
+    pub label: String,
+    pub name: String,
+}
+
+impl Default for Manual {
+    fn default() -> Self {
+        Self { enabled: false, tables: true, label: "x".to_string(), name: "n".to_string() }
+    }
+}
+
+fn computed() -> u32 {
+    let base = 2;
+    base * 2
+}
+
+#[derive(serde::Serialize, serde::Deserialize)]
+pub struct Disagreeing {
+    #[serde(default = "default_true")]
+    pub tables: bool,
+    #[serde(default = "computed")]
+    pub width: u32,
+}
+
+impl Default for Disagreeing {
+    fn default() -> Self {
+        Self { tables: false, width: 9 }
+    }
+}
+
+#[derive(serde::Serialize, serde::Deserialize)]
+#[serde(default)]
+pub struct Based {
+    pub named: u32,
+    pub rest: u32,
+}
+
+impl Based {
+    fn base() -> Self {
+        let seven = 7;
+        Self { named: seven, rest: seven }
+    }
+}
+
+impl Default for Based {
+    fn default() -> Self {
+        Self { named: 1, ..Self::base() }
+    }
+}
+
+#[derive(serde::Serialize, serde::Deserialize)]
+#[serde(default)]
+pub struct Container {
+    pub depth: u32,
+    pub label: String,
+}
+
+impl Default for Container {
+    fn default() -> Self {
+        Self { depth: 3, label: "deep".to_string() }
+    }
+}
+"#,
+        r#"
+const std = @import("std");
+const bindings = @import("bindings.zig");
+test "omitted fields" {
+    const allocator = std.testing.allocator;
+    const manual = try std.json.parseFromSlice(bindings.Manual, allocator, "{\"name\":\"a\"}", .{});
+    defer manual.deinit();
+    try std.testing.expectEqual(false, manual.value.enabled);
+    try std.testing.expectEqual(true, manual.value.tables);
+    // A bare field default is the field type's, not the struct's `Default`.
+    try std.testing.expectEqualStrings("", manual.value.label);
+    try std.testing.expectError(error.MissingField, std.json.parseFromSlice(bindings.Manual, allocator, "{}", .{}));
+
+    // serde reads the path function, whatever `Default` says.
+    const disagreeing = try std.json.parseFromSlice(bindings.Disagreeing, allocator, "{\"width\":1}", .{});
+    defer disagreeing.deinit();
+    try std.testing.expectEqual(true, disagreeing.value.tables);
+    // A path function alef cannot read, and a field left to `..base`, have no Zig default.
+    try std.testing.expectError(error.MissingField, std.json.parseFromSlice(bindings.Disagreeing, allocator, "{}", .{}));
+    try std.testing.expectError(error.MissingField, std.json.parseFromSlice(bindings.Based, allocator, "{}", .{}));
+    const based = try std.json.parseFromSlice(bindings.Based, allocator, "{\"rest\":5}", .{});
+    defer based.deinit();
+    try std.testing.expectEqual(@as(u32, 1), based.value.named);
+
+    const container = try std.json.parseFromSlice(bindings.Container, allocator, "{}", .{});
+    defer container.deinit();
+    try std.testing.expectEqual(@as(u32, 3), container.value.depth);
+    try std.testing.expectEqualStrings("deep", container.value.label);
+}
+"#,
+    );
+}
+
+/// `Owner` implements `Default` with other values, which serde never reads for these fields.
+#[test]
+fn should_default_a_field_whose_path_is_a_std_constructor_to_the_empty_value() {
+    run_zig(
+        r#"
+#[derive(serde::Serialize, serde::Deserialize)]
+pub struct Owner {
+    #[serde(default = "Vec::new")]
+    pub tags: Vec<String>,
+    #[serde(default = "String::new")]
+    pub label: String,
+    #[serde(default = "Default::default")]
+    pub count: u32,
+    #[serde(default = "bool::default")]
+    pub enabled: bool,
+}
+
+impl Default for Owner {
+    fn default() -> Self {
+        Self { tags: vec!["a".to_string()], label: "x".to_string(), count: 4, enabled: true }
+    }
+}
+"#,
+        r#"
+const std = @import("std");
+const bindings = @import("bindings.zig");
+test "std constructor paths" {
+    const owner = try std.json.parseFromSlice(bindings.Owner, std.testing.allocator, "{}", .{});
+    defer owner.deinit();
+    try std.testing.expectEqual(@as(usize, 0), owner.value.tags.len);
+    try std.testing.expectEqualStrings("", owner.value.label);
+    try std.testing.expectEqual(@as(u32, 0), owner.value.count);
+    try std.testing.expectEqual(false, owner.value.enabled);
+}
+"#,
+    );
+}
+
+#[test]
+fn should_default_an_enum_field_to_the_variant_its_path_function_returns() {
+    run_zig(
+        r#"
+#[derive(Default, serde::Serialize, serde::Deserialize)]
+pub enum Mode {
+    Slow,
+    #[default]
+    Fast,
+}
+
+#[derive(serde::Serialize, serde::Deserialize)]
+pub enum Level {
+    Low,
+    High,
+}
+
+impl Default for Level {
+    fn default() -> Self {
+        Self::High
+    }
+}
+
+fn default_mode() -> Mode {
+    Mode::default()
+}
+
+#[derive(serde::Serialize, serde::Deserialize)]
+pub struct Owner {
+    #[serde(default = "default_mode")]
+    pub called: Mode,
+    #[serde(default = "Mode::default")]
+    pub named: Mode,
+}
+
+impl Default for Owner {
+    fn default() -> Self {
+        Self { called: Mode::Slow, named: Mode::Slow }
+    }
+}
+
+#[derive(serde::Serialize, serde::Deserialize)]
+pub struct Plain {
+    #[serde(default = "Level::default")]
+    pub manual: Level,
+    #[serde(default = "default_mode")]
+    pub called: Mode,
+    #[serde(default = "Mode::default")]
+    pub named: Mode,
+}
+"#,
+        r#"
+const std = @import("std");
+const bindings = @import("bindings.zig");
+test "enum paths" {
+    const owner = try std.json.parseFromSlice(bindings.Owner, std.testing.allocator, "{}", .{});
+    defer owner.deinit();
+    try std.testing.expectEqual(bindings.Mode.fast, owner.value.called);
+    try std.testing.expectEqual(bindings.Mode.fast, owner.value.named);
+    const plain = try std.json.parseFromSlice(bindings.Plain, std.testing.allocator, "{}", .{});
+    defer plain.deinit();
+    try std.testing.expectEqual(bindings.Mode.fast, plain.value.called);
+    try std.testing.expectEqual(bindings.Mode.fast, plain.value.named);
+    try std.testing.expectEqual(bindings.Level.high, plain.value.manual);
+}
+"#,
+    );
+}
+
+/// A newtype becomes its inner integer, whose zero is not what a hand-written `impl Default` returns.
+#[test]
+fn should_not_default_a_resolved_newtype_to_zero_unless_its_default_is_zero() {
+    run_zig(
+        r#"
+#[derive(serde::Serialize, serde::Deserialize)]
+pub struct Timeout(pub u64);
+
+impl Default for Timeout {
+    fn default() -> Self {
+        Self(30)
+    }
+}
+
+#[derive(Default, serde::Serialize, serde::Deserialize)]
+pub struct Retries(pub u32);
+
+#[derive(serde::Serialize, serde::Deserialize)]
+pub struct Named {
+    #[serde(default = "Timeout::default")]
+    pub timeout: Timeout,
+}
+
+#[derive(serde::Serialize, serde::Deserialize)]
+pub struct Traited {
+    #[serde(default = "Default::default")]
+    pub timeout: Timeout,
+}
+
+#[derive(serde::Serialize, serde::Deserialize)]
+pub struct Owned {
+    #[serde(default = "Timeout::default")]
+    pub named: Timeout,
+    #[serde(default = "Default::default")]
+    pub traited: Timeout,
+}
+
+impl Default for Owned {
+    fn default() -> Self {
+        Self { named: Timeout(1), traited: Timeout(1) }
+    }
+}
+
+#[derive(serde::Serialize, serde::Deserialize)]
+pub struct Derived {
+    #[serde(default = "Retries::default")]
+    pub named: Retries,
+    #[serde(default = "Default::default")]
+    pub traited: Retries,
+}
+"#,
+        r#"
+const std = @import("std");
+const bindings = @import("bindings.zig");
+test "newtype defaults" {
+    inline for (.{ bindings.Named, bindings.Traited, bindings.Owned }) |T| {
+        try std.testing.expectError(error.MissingField, std.json.parseFromSlice(T, std.testing.allocator, "{}", .{}));
+    }
+    const derived = try std.json.parseFromSlice(bindings.Derived, std.testing.allocator, "{}", .{});
+    defer derived.deinit();
+    try std.testing.expectEqual(@as(u32, 0), derived.value.named);
+    try std.testing.expectEqual(@as(u32, 0), derived.value.traited);
+}
+"#,
+    );
+}
+
+#[test]
+fn should_require_a_serde_default_newtype_field_whose_own_default_is_not_zero() {
+    run_zig(
+        r#"
+#[derive(serde::Serialize, serde::Deserialize)]
+pub struct Timeout(pub u64);
+
+impl Default for Timeout {
+    fn default() -> Self {
+        Self(30)
+    }
+}
+
+#[derive(Default, serde::Serialize, serde::Deserialize)]
+pub struct Retries(pub u32);
+
+#[derive(serde::Serialize, serde::Deserialize)]
+pub struct Plain {
+    #[serde(default)]
+    pub timeout: Timeout,
+}
+
+#[derive(Default, serde::Serialize, serde::Deserialize)]
+pub struct Bare {
+    #[serde(default)]
+    pub timeout: Timeout,
+}
+
+#[derive(Default, serde::Serialize, serde::Deserialize)]
+#[serde(default)]
+pub struct Contained {
+    pub timeout: Timeout,
+}
+
+#[derive(serde::Serialize, serde::Deserialize)]
+#[serde(default)]
+pub struct Written {
+    pub timeout: Timeout,
+}
+
+impl Default for Written {
+    fn default() -> Self {
+        Self { timeout: Timeout::default() }
+    }
+}
+
+#[derive(Default, serde::Serialize, serde::Deserialize)]
+#[serde(default)]
+pub struct Zeroed {
+    pub retries: Retries,
+    #[serde(default)]
+    pub again: Retries,
+}
+"#,
+        r#"
+const std = @import("std");
+const bindings = @import("bindings.zig");
+test "newtype serde defaults" {
+    inline for (.{ bindings.Plain, bindings.Bare, bindings.Contained, bindings.Written }) |T| {
+        try std.testing.expectError(error.MissingField, std.json.parseFromSlice(T, std.testing.allocator, "{}", .{}));
+    }
+    const zeroed = try std.json.parseFromSlice(bindings.Zeroed, std.testing.allocator, "{}", .{});
+    defer zeroed.deinit();
+    try std.testing.expectEqual(@as(u32, 0), zeroed.value.retries);
+    try std.testing.expectEqual(@as(u32, 0), zeroed.value.again);
+}
+"#,
+    );
+}

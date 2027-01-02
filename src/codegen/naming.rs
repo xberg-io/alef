@@ -31,6 +31,7 @@ pub mod wire;
 
 pub(crate) use python_enum::python_enum_payload_getter_name;
 
+pub(crate) use case::rustler_variant_atom;
 pub use case::{
     pascal_to_camel, pascal_to_pascal, pascal_to_screaming_snake, pascal_to_snake, to_class_name, to_constant_name,
     underscore_camel_case,
