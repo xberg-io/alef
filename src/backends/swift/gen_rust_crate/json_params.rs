@@ -18,8 +18,8 @@ pub(crate) fn bind_decoded(bindings: &mut Vec<String>, name: &str, mutable: bool
     bound
 }
 
-/// The core argument for a `char`, or a list of `char`, JSON or path values, which cross swift-bridge
-/// as plain strings. `None` for any other parameter.
+/// The core argument for a `char` or JSON value, or a list of `char`, JSON or path values, which cross
+/// swift-bridge as plain strings. `None` for any other parameter.
 pub(crate) fn string_argument(p: &ParamDef, name: &str, redact: &str, bindings: &mut Vec<String>) -> Option<String> {
     let (element, is_list) = match &p.ty {
         TypeRef::Vec(element) => (element.as_ref(), true),
@@ -28,7 +28,7 @@ pub(crate) fn string_argument(p: &ParamDef, name: &str, redact: &str, bindings: 
     let one = match element {
         _ if p.sanitized => return None,
         TypeRef::Char => "value.parse::<char>()".to_string(),
-        TypeRef::Json if is_list => format!("::serde_json::from_str::<::serde_json::Value>(&value){redact}"),
+        TypeRef::Json => format!("::serde_json::from_str::<::serde_json::Value>(&value){redact}"),
         TypeRef::Path if is_list => "std::path::PathBuf::from(value)".to_string(),
         _ => return None,
     };
@@ -37,7 +37,8 @@ pub(crate) fn string_argument(p: &ParamDef, name: &str, redact: &str, bindings: 
     let all = if rejects { "Result<Vec<_>, _>" } else { "Vec<_>" };
     let list = |values: &str| format!("{values}.into_iter().map(|value| {one}).collect::<{all}>()");
     let converted = match (is_list, p.optional) {
-        (false, false) => format!("{name}.parse::<char>()"),
+        (false, false) if matches!(element, TypeRef::Char) => format!("{name}.parse::<char>()"),
+        (false, false) => format!("::serde_json::from_str::<::serde_json::Value>(&{name}){redact}"),
         (false, true) => format!("{name}.map(|value| {one}).transpose()"),
         (true, false) => list(name),
         (true, true) if rejects => format!("{name}.map(|values| {}).transpose()", list("values")),
@@ -48,8 +49,12 @@ pub(crate) fn string_argument(p: &ParamDef, name: &str, redact: &str, bindings: 
         TypeRef::Json => format!("{converted}.map_err(|error| format!(\"invalid JSON for {name}: {{error}}\"))?"),
         _ => converted,
     };
-    bindings.push(format!("    let {bound} = {checked};"));
+    let mutability = if p.is_mut { "mut " } else { "" };
+    bindings.push(format!("    let {mutability}{bound} = {checked};"));
     Some(match (p.is_ref, p.optional) {
+        (true, true) if p.is_mut && is_list => format!("{bound}.as_deref_mut()"),
+        (true, true) if p.is_mut => format!("{bound}.as_mut()"),
+        (true, false) if p.is_mut => format!("&mut {bound}"),
         (true, true) if is_list => format!("{bound}.as_deref()"),
         (true, true) => format!("{bound}.as_ref()"),
         (true, false) => format!("&{bound}"),

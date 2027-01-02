@@ -50,7 +50,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Breaking** (Kotlin Android): the bridge exception constructor the native layer calls takes `isTransient` and
   `errorType` too; the four-argument form shipped in 1.6.0 is gone. Regenerate the JNI crate and the Kotlin sources
   together (#1539).
-- **Breaking** (Swift): client-class methods that take an enum, `char`, map or list argument, or return an enum, are `throws`
+- **Breaking** (Swift): client-class methods that take an enum, `char`, JSON value, map or list argument, or return an enum, are `throws`
   (#1528).
 - **Breaking** (Swift): a `RustBridge` type constructor that takes JSON text or a `char` is a throwing static
   function, `try Type.new(...)`, not an initializer (#1528).
@@ -71,6 +71,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Swift: a `RustBridge` type constructor throws, instead of aborting the process or keeping the first character,
   for a `char` argument that is not one character, and throws for invalid text where a map or nested list needs JSON.
   A JSON field of a serde type still takes text that is not JSON as a string (#1528).
+- Swift: an instance method of a first-class DTO with a `char` or JSON value argument compiles (#1629).
+- Swift: a client-class method throws for a JSON value argument that is not JSON instead of passing `null`, and one
+  taking `&Value`, `Option<Value>` or `Option<&Value>` compiles (#1630).
 - Zig defaults a `#[serde(default)]` struct field to `.{}` when every member of that struct defaults to what its
   `Default` gives; otherwise the field stays required (#1620).
 - Kotlin with `ffi_style = "jni"` beside `kotlin_android` leaves the shared source set to the Android backend, so the

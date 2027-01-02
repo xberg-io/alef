@@ -54,6 +54,10 @@ impl Runner {
         let _ = shape;
         self.offset
     }
+
+    pub fn note(&self, value: serde_json::Value) -> u32 {
+        u32::from(value.is_null())
+    }
 }
 "#;
 
@@ -114,6 +118,14 @@ mod probe {
     }
 
     #[test]
+    fn a_method_rejects_a_value_argument_that_is_not_json() {
+        let runner = super::Runner(sample_core::Runner::default());
+        let message = rejection(super::runner_note(&runner, "{".to_string()));
+        assert!(message.contains("invalid JSON for value"), "{message}");
+        assert_eq!(super::runner_note(&runner, "null".to_string()).ok(), Some(1));
+    }
+
+    #[test]
     fn a_mutably_borrowed_data_enum_comes_back_updated() {
         let circle = r#"{"kind":"circle","radius":1}"#.to_string();
         let Ok(updated) = super::retune(circle) else {
@@ -152,5 +164,5 @@ fn should_return_an_error_for_rejected_input_and_write_back_a_data_enum() {
         "{stdout}\n{}",
         String::from_utf8_lossy(&output.stderr)
     );
-    assert!(stdout.contains("4 passed"), "{stdout}");
+    assert!(stdout.contains("5 passed"), "{stdout}");
 }

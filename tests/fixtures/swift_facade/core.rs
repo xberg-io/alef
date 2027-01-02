@@ -153,6 +153,22 @@ impl Session {
         u32::from(path.is_some()) + many.map_or(0, |paths| paths.len() as u32)
     }
 
+    pub fn lone_value(&self, value: serde_json::Value) -> u32 {
+        u32::from(!value.is_null())
+    }
+
+    pub fn borrowed_value(&self, value: &serde_json::Value) -> u32 {
+        u32::from(!value.is_null())
+    }
+
+    pub fn maybe_value(&self, value: Option<serde_json::Value>) -> u32 {
+        u32::from(value.is_some())
+    }
+
+    pub fn maybe_borrowed_value(&self, value: Option<&serde_json::Value>) -> u32 {
+        u32::from(value.is_some())
+    }
+
     pub fn fill(&self, bag: Bag) -> u32 {
         bag.groups.len() as u32
     }
@@ -193,4 +209,25 @@ pub fn free_mix(mark: char, maybe: Option<char>, marks: Vec<char>, paths: Vec<st
 pub struct Versioned {
     pub weights: HashMap<String, u32>,
     pub initial: char,
+}
+
+/// A first-class DTO whose instance methods take a `char`.
+#[derive(Clone, Default, Serialize, Deserialize)]
+pub struct Stamp {
+    pub label: String,
+}
+
+impl Stamp {
+    pub fn mark(&self, mark: char, maybe: Option<char>) -> String {
+        let _ = maybe;
+        format!("{}{mark}", self.label)
+    }
+
+    pub fn annotate(&self, value: serde_json::Value, maybe: Option<&serde_json::Value>) -> String {
+        format!("{}{value}{maybe:?}", self.label)
+    }
+}
+
+pub fn restamp(stamp: Stamp) -> Stamp {
+    stamp
 }
