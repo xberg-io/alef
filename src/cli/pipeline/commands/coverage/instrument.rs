@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 
 use anyhow::Context as _;
 
-use super::{coverage_dir, python_package};
+use super::{RustGlue, coverage_dir, python_package, rust_glue};
 use crate::core::config::shell::quote_word;
 use crate::core::config::{Language, ResolvedCrateConfig};
 use crate::core::template_versions::maven;
@@ -60,6 +60,9 @@ pub struct Instrumentation {
     pub before: Vec<String>,
     /// Commands run after the e2e commands succeed, without `env`.
     pub after: Vec<String>,
+    /// Set for a binding written in Rust: `env` then also applies to the suite's `before` commands,
+    /// which build the binding, and this reports the result.
+    pub rust_glue: Option<RustGlue>,
 }
 
 /// `value` after whatever `name` already holds in this process, so that nothing configured is lost.
@@ -97,7 +100,11 @@ pub fn instrumentation(
     base_dir: &Path,
     lang: Language,
 ) -> anyhow::Result<Option<Instrumentation>> {
-    if !matches!(lang, Language::Python | Language::Ruby | Language::Csharp) && !JACOCO_LANGUAGES.contains(&lang) {
+    let rust = super::builds_rust_binding(lang);
+    if !rust
+        && !matches!(lang, Language::Python | Language::Ruby | Language::Csharp)
+        && !JACOCO_LANGUAGES.contains(&lang)
+    {
         return Ok(None);
     }
     let base_dir = base_dir
@@ -107,6 +114,9 @@ pub fn instrumentation(
     let reports = base_dir.join(coverage_dir(config));
     std::fs::create_dir_all(&reports).with_context(|| format!("failed to create {}", reports.display()))?;
 
+    if rust {
+        return rust_glue::instrumentation(config, &base_dir, &reports, lang);
+    }
     let prepared = match lang {
         Language::Python => python(config, &reports),
         Language::Ruby => ruby(config, &base_dir, &reports)?,
@@ -196,6 +206,7 @@ fn jacoco(reports: &Path, lang: Language, package: &str, classes: &Classes) -> I
                 quote_word(&text(&reports.join(jacoco_report(lang)))),
             )
         }],
+        ..Instrumentation::default()
     }
 }
 

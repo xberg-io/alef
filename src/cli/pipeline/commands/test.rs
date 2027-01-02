@@ -178,26 +178,38 @@ pub fn test(config: &ResolvedCrateConfig, languages: &[Language], e2e: bool, cov
         })
         .collect();
     ensure_requested_suites_will_run(languages, &langs_to_test)?;
+    // `alef test` never runs `cargo build` itself, so it cannot name a single profile the way
+    // `alef build`'s own post-build dispatch can -- ask for whichever is on disk. ~keep
+    let mut post_build = |lang, bc: &BuildConfig| {
+        post_build_suite(
+            lang,
+            bc,
+            &mut |lang, bc| {
+                super::run_post_build(lang, bc, config, &base_dir, super::StagingProfile::PreferOnDisk).map(drop)
+            },
+            &mut |lang| {
+                let only = std::collections::HashSet::from([lang]);
+                crate::cli::pipeline::format_generated_reporting(config, &base_dir, Some(&only), false).map(drop)
+            },
+        )
+    };
+    // A binding written in Rust is compiled for coverage by its own `before` hook, so that hook runs
+    // with the instrumentation, right ahead of its suite. ~keep
+    let (rebuilt, langs_in_parallel): (Vec<Language>, Vec<Language>) =
+        langs_to_test.iter().copied().partition(|&lang| {
+            let lang_test = config.test_config_for_language(lang);
+            coverage
+                && e2e
+                && lang_test.e2e.is_some()
+                && lang_test.e2e_coverage.is_none()
+                && super::coverage::builds_rust_binding(lang)
+        });
     prepare_suites(
         config,
-        &langs_to_test,
+        &langs_in_parallel,
         e2e,
         &mut |lang, lang_test| run_before(lang, lang_test.before.as_ref()),
-        // `alef test` never runs `cargo build` itself, so it cannot name a single profile the
-        // way `alef build`'s own post-build dispatch can -- ask for whichever is on disk. ~keep
-        &mut |lang, bc| {
-            post_build_suite(
-                lang,
-                bc,
-                &mut |lang, bc| {
-                    super::run_post_build(lang, bc, config, &base_dir, super::StagingProfile::PreferOnDisk).map(drop)
-                },
-                &mut |lang| {
-                    let only = std::collections::HashSet::from([lang]);
-                    crate::cli::pipeline::format_generated_reporting(config, &base_dir, Some(&only), false).map(drop)
-                },
-            )
-        },
+        &mut post_build,
     )?;
 
     if e2e {
@@ -240,49 +252,84 @@ pub fn test(config: &ResolvedCrateConfig, languages: &[Language], e2e: bool, cov
         }
     }
 
-    let results: Vec<(Language, anyhow::Result<()>)> = langs_to_test
+    let run_unit = |lang: Language, lang_test: &TestConfig| -> anyhow::Result<()> {
+        if let Some(cmd_list) = resolve_command_list(lang_test, coverage)
+            && check_precondition(lang, lang_test.precondition.as_deref())
+        {
+            for cmd in cmd_list.commands() {
+                run_command_streamed_with_env(cmd, Some(&lang.to_string()), &env_vars)?;
+            }
+        }
+        Ok(())
+    };
+    let run_commands = |lang: Language, commands: &[String], env: &[(&str, String)]| -> anyhow::Result<()> {
+        for cmd in commands {
+            run_command_streamed_with_envs(cmd, Some(&lang.to_string()), &env_vars, env)?;
+        }
+        Ok(())
+    };
+    let run_e2e = |lang: Language, commands: Vec<String>, around: Instrumentation| -> anyhow::Result<()> {
+        let instrumented = merged_env(&e2e_env, &around.env);
+        run_commands(lang, &around.before, &e2e_env)?;
+        run_commands(lang, &commands, &instrumented)?;
+        run_commands(lang, &around.after, &e2e_env)?;
+        around.rust_glue.map_or(Ok(()), |glue| glue.report())
+    };
+    let runs_e2e = |lang: Language, lang_test: &TestConfig| {
+        e2e && lang_test.e2e.is_some() && check_e2e_precondition(lang, lang_test)
+    };
+
+    let mut results: Vec<(Language, anyhow::Result<()>)> = langs_in_parallel
         .par_iter()
-        .map(|lang| {
-            let label = lang.to_string();
-            let lang_test = config.test_config_for_language(*lang);
-
-            let test_cmds = resolve_command_list(&lang_test, coverage);
-
-            if let Some(cmd_list) = test_cmds
-                && check_precondition(*lang, lang_test.precondition.as_deref())
-            {
-                for cmd in cmd_list.commands() {
-                    if let Err(e) = run_command_streamed_with_env(cmd, Some(&label), &env_vars) {
-                        return (*lang, Err(e));
-                    }
+        .map(|&lang| {
+            let lang_test = config.test_config_for_language(lang);
+            let run = || -> anyhow::Result<()> {
+                run_unit(lang, &lang_test)?;
+                if runs_e2e(lang, &lang_test)
+                    && let Some(plain) = &lang_test.e2e
+                {
+                    let (commands, around) = e2e_commands(config, &base_dir, lang, &lang_test, plain, coverage)?;
+                    run_e2e(lang, commands, around)?;
                 }
-            }
-            if e2e
-                && let Some(e2e_cmd_list) = &lang_test.e2e
-                && check_e2e_precondition(*lang, &lang_test)
-            {
-                let run = || -> anyhow::Result<()> {
-                    let (commands, around) =
-                        e2e_commands(config, &base_dir, *lang, &lang_test, e2e_cmd_list, coverage)?;
-                    let instrumented = merged_env(&e2e_env, &around.env);
-                    for (phase, env) in [
-                        (&around.before, &e2e_env),
-                        (&commands, &instrumented),
-                        (&around.after, &e2e_env),
-                    ] {
-                        for cmd in phase {
-                            run_command_streamed_with_envs(cmd, Some(&label), &env_vars, env)?;
-                        }
-                    }
-                    Ok(())
-                };
-                if let Err(e) = run() {
-                    return (*lang, Err(e));
-                }
-            }
-            (*lang, Ok(()))
+                Ok(())
+            };
+            (lang, run())
         })
         .collect();
+    // One at a time, after the others: their builds replace the libraries that other suites load.
+    for lang in rebuilt {
+        let lang_test = config.test_config_for_language(lang);
+        let mut run = || -> anyhow::Result<()> {
+            let Some(plain) = &lang_test.e2e else {
+                return Ok(());
+            };
+            let (commands, around) = e2e_commands(config, &base_dir, lang, &lang_test, plain, coverage)?;
+            if let Some(glue) = &around.rust_glue {
+                glue.start()?;
+            }
+            let instrumented = merged_env(&e2e_env, &around.env);
+            prepare_suites(
+                config,
+                &[lang],
+                e2e,
+                &mut |lang, lang_test| {
+                    let before = lang_test.before.as_ref().map(StringOrVec::commands).unwrap_or_default();
+                    let before: Vec<String> = before.into_iter().map(str::to_string).collect();
+                    run_commands(lang, &before, &instrumented)
+                },
+                &mut post_build,
+            )?;
+            run_unit(lang, &lang_test)?;
+            if let Some(glue) = &around.rust_glue {
+                glue.discard_counts()?;
+            }
+            if runs_e2e(lang, &lang_test) {
+                run_e2e(lang, commands, around)?;
+            }
+            Ok(())
+        };
+        results.push((lang, run()));
+    }
 
     let mut first_error: Option<anyhow::Error> = None;
     for (lang, result) in results {

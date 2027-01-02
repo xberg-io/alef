@@ -442,8 +442,19 @@ Alef instruments these languages:
   command needs (a mock server, extra variables) calls for `e2e_coverage`. Elixir modules that load a NIF are not
   counted.
 
-Node, WebAssembly, PHP, R, Zig, C and the FFI layer need `[crates.test.<lang>] e2e_coverage`. Build the bindings first
-(`alef build`, or `before` as above): a suite that cannot load its library reports partial coverage or none.
+- Node, PHP, R, C and the FFI layer measure the Rust binding crate (`crates/<name>-node`, `-php`, `-ffi`, and
+  `packages/r/src/rust`) with LLVM source coverage. Its build must be in `[crates.test.<lang>] before` or `e2e`: under
+  `--coverage` that `before` hook runs instrumented, and these suites run one at a time after the others. The run fails
+  when the crate was not compiled or the suite ran none of it. It needs a Unix shell and the toolchain's `llvm-tools`
+  component, and turns off a `RUSTC_WRAPPER` such as sccache for those builds. The instrumented libraries stay in `target/` until the next ordinary build. The JavaScript loader, the PHP
+  classes and the R wrapper functions are not measured, and `c` counts the FFI crate as the C suite exercises it.
+- WebAssembly runs `vitest` with V8 coverage in place of the configured `e2e` command and measures the package's
+  JavaScript, most of it wasm-bindgen's glue; the Rust cannot be instrumented for `wasm32-unknown-unknown`. The suite
+  needs `@vitest/coverage-v8` in the same version as `vitest`.
+
+Zig has no built-in instrumentation (the compiler offers none), so it needs `[crates.test.zig] e2e_coverage`, for
+example with `kcov`. Build the bindings first (`alef build`, or `before` as above): a suite that cannot load its
+library reports partial coverage or none.
 
 For Go, `[crates.go] wrapper_tests = true` adds tests of the generated wrappers to the measurement. An `error` fixture
 reaches the error types, which success fixtures never touch.

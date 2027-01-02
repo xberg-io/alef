@@ -17,6 +17,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   the configured command (`mvn` must be available); the other three replace it with `dart test --coverage-path`,
   `swift test --enable-code-coverage` with `llvm-cov`, and `mix test` under Erlang's `cover`. Elixir modules that load
   a NIF are not counted (#1297).
+- `alef test --e2e --coverage` measures the Rust binding crate for Node, PHP, R, C and the FFI layer with LLVM source
+  coverage, and the WebAssembly package's JavaScript with Vitest's V8 provider (the suite needs `@vitest/coverage-v8`).
+  The Rust languages rebuild their crate through the suite's own `before` or `e2e` commands and fail when it was not
+  compiled or nothing of it ran. Zig is still not instrumented (#1297).
 - Rust, C# and Go e2e suites run a fixture's `setup` calls, and the new `cleanup` call of each `setup` entry also
   when a call or an assertion fails. Other targets leave such a fixture out with a reason; Ruby keeps running `setup`
   without `cleanup` (#1554).
@@ -29,6 +33,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Breaking**: `alef test --e2e --coverage` runs a built-in command for Dart, Swift and Elixir in place of the
   configured `e2e` one, which it ran uninstrumented before. Set `[crates.test.<lang>] e2e_coverage` to keep a command
   of your own, such as one that starts a mock server (#1297).
+- **Breaking**: `alef test --e2e --coverage` runs `vitest` with coverage options in place of the configured WebAssembly
+  `e2e` command, and for Node, PHP, R, C and the FFI layer runs the `before` hook instrumented and can now fail a suite
+  that passed uninstrumented (#1297).
 - **Breaking** (Rust API): `SerdeDeserializationPolicy` gains the public fields `path_default_values` and
   `nonzero_newtype_fields` (#1618).
 - A field that a `..base` expression fills in `impl Default` has an unreadable default, not the type's zero, so
