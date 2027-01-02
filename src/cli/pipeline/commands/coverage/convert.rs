@@ -90,6 +90,34 @@ pub(super) fn repository_paths(report: &str, base_dir: &Path, python_source: Opt
     out
 }
 
+/// Rewrite the `SF:` paths of a report whose relative ones start at the repository directory `dir`,
+/// resolving their `..` components.
+pub(super) fn relative_to(report: &str, dir: &str) -> String {
+    let mut out = String::with_capacity(report.len());
+    for line in report.lines() {
+        match line.strip_prefix("SF:") {
+            Some(path) if !Path::new(path).is_absolute() => {
+                let mut parts: Vec<&str> = Vec::new();
+                let path = path.replace('\\', "/");
+                for part in dir.split('/').chain(path.split('/')) {
+                    match part {
+                        "" | "." => {}
+                        ".." if parts.last().is_some_and(|last| *last != "..") => {
+                            parts.pop();
+                        }
+                        _ => parts.push(part),
+                    }
+                }
+                out.push_str("SF:");
+                out.push_str(&parts.join("/"));
+            }
+            _ => out.push_str(line),
+        }
+        out.push('\n');
+    }
+    out
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -104,6 +132,16 @@ mod tests {
         let lcov = jacoco_to_lcov(report, |file| Some(format!("src/{file}"))).expect("converts");
 
         assert_eq!(lcov, "TN:\nSF:src/com/example/A.java\nDA:3,1\nDA:5,0\nend_of_record\n");
+    }
+
+    #[test]
+    fn paths_relative_to_a_suite_become_repository_paths() {
+        let report = "SF:../../crates/lib-wasm/pkg/nodejs/lib.js\nDA:1,1\nSF:helper.js\n";
+
+        assert_eq!(
+            relative_to(report, "e2e/wasm"),
+            "SF:crates/lib-wasm/pkg/nodejs/lib.js\nDA:1,1\nSF:e2e/wasm/helper.js\n"
+        );
     }
 
     #[test]

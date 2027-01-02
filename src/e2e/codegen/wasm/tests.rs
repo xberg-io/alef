@@ -337,3 +337,29 @@ fn node_globals_used_by_the_suite_are_declared_and_typed() {
     let tsconfig: serde_json::Value = serde_json::from_str(&render_tsconfig()).expect("tsconfig.json");
     assert_eq!(tsconfig["compilerOptions"]["types"], serde_json::json!(["node"]));
 }
+
+/// `alef test --e2e --coverage` runs Vitest's V8 provider, which has to match Vitest's version.
+#[test]
+fn the_package_json_declares_the_coverage_provider_in_vitest_s_version() {
+    let dev = |content: &str| {
+        let parsed: serde_json::Value = serde_json::from_str(content).expect("package.json");
+        let value = |name: &str| parsed["devDependencies"][name].as_str().map(str::to_string);
+        (value("vitest"), value("@vitest/coverage-v8"))
+    };
+    let mode = crate::e2e::config::DependencyMode::Local;
+    let rendered = super::render_package_json("pkg", "../pkg", "1.0.0", mode, None);
+
+    let (vitest, coverage) = dev(&rendered);
+    assert!(vitest.is_some());
+    assert_eq!(coverage, vitest);
+
+    let raised = rendered.replacen(
+        &format!("\"vitest\": \"{}\"", vitest.expect("vitest")),
+        "\"vitest\": \"^9.0.0\"",
+        1,
+    );
+    assert_eq!(
+        dev(&super::coverage_provider_follows_vitest(raised, None)).1.as_deref(),
+        Some("^9.0.0")
+    );
+}

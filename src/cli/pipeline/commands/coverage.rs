@@ -14,9 +14,11 @@ use crate::core::config::{Language, ResolvedCrateConfig, resolve_output_dir};
 mod commands;
 mod convert;
 mod instrument;
+mod rust_glue;
 
 use instrument::{CSHARP_RESULTS, JACOCO_LANGUAGES, jacoco_report};
 pub use instrument::{Instrumentation, instrumentation};
+pub use rust_glue::RustGlue;
 
 /// Where coverage data lands, relative to the workspace root.
 pub const COVERAGE_DIR: &str = "target/coverage";
@@ -27,6 +29,9 @@ const BUILT_IN_REPORT: &str = "info";
 
 /// Prefix of the generated wrapper-test sources, which must not count toward the coverage they measure.
 const TEST_SOURCE_PREFIX: &str = "alef_wrapper";
+
+/// Vitest's report directory for the WebAssembly package.
+const WASM_RESULTS: &str = "wasm-vitest";
 
 /// Per-file hit counts by line.
 type Files = BTreeMap<String, BTreeMap<u32, u64>>;
@@ -55,7 +60,7 @@ pub fn remove_reports(config: &ResolvedCrateConfig, base_dir: &Path, lang: Langu
         let entry = entry.with_context(|| format!("failed to read {}", dir.display()))?;
         let name = entry.file_name().to_string_lossy().into_owned();
         let remove = || format!("failed to remove {}", entry.path().display());
-        if name == CSHARP_RESULTS && lang == Language::Csharp {
+        if (name == CSHARP_RESULTS && lang == Language::Csharp) || (name == WASM_RESULTS && lang == Language::Wasm) {
             std::fs::remove_dir_all(entry.path()).with_context(remove)?;
         } else if name.starts_with(&report) || (name.starts_with(&profile) && name.ends_with(".coverprofile")) {
             std::fs::remove_file(entry.path()).with_context(remove)?;
@@ -69,10 +74,20 @@ fn go_package_dir(config: &ResolvedCrateConfig) -> String {
     dir.trim_end_matches('/').to_string()
 }
 
+/// Whether `lang`'s binding is a Rust crate that its suite loads natively, so that coverage means
+/// building that crate instrumented.
+pub fn builds_rust_binding(lang: Language) -> bool {
+    matches!(
+        lang,
+        Language::Node | Language::Php | Language::R | Language::Ffi | Language::C
+    )
+}
+
 /// The built-in instrumented e2e commands for `lang`, or none when alef has no instrumentation for it.
 pub fn default_e2e_coverage(config: &ResolvedCrateConfig, lang: Language) -> Option<Vec<String>> {
     match lang {
         Language::Go => go_e2e_coverage(config),
+        Language::Wasm => commands::wasm(config),
         Language::Dart => commands::dart(config),
         Language::Swift => commands::swift(config),
         Language::Elixir => commands::elixir(config),
@@ -240,6 +255,19 @@ fn convert_reports(config: &ResolvedCrateConfig, base_dir: &Path, dir: &Path) ->
         }
         if !lcov.is_empty() {
             write("csharp.lcov", &convert::repository_paths(&lcov, base_dir, None))?;
+        }
+    }
+
+    // Vitest names files relative to the suite's directory.
+    let wasm = dir.join(WASM_RESULTS).join("lcov.info");
+    if wasm.is_file()
+        && let Some(e2e) = &config.e2e
+    {
+        let suite = format!("{}/wasm", e2e.effective_output().trim_end_matches('/'));
+        let mapped = convert::relative_to(&read(&wasm)?, &suite);
+        let kept = convert::under(&mapped, &commands::wasm_package(config));
+        if !kept.is_empty() {
+            write("wasm.lcov", &kept)?;
         }
     }
 
@@ -551,8 +579,10 @@ package = "com.example"
         );
         assert_eq!((java.before.len(), java.after.len()), (2, 1));
         let kotlin = prepare(Language::Kotlin).expect("kotlin");
+        // The version comes from the `Cargo.toml` of the directory the test runs in.
+        let jar = crate::e2e::codegen::kotlin::binding_jar(&bindings(), None);
         assert!(
-            kotlin.after[0].contains("build/libs/my_lib-0.1.0.jar'"),
+            kotlin.after[0].contains(&format!("build/libs/{jar}'")),
             "an earlier version's jar must not be measured: {kotlin:?}"
         );
         let stale = workspace.path().join("e2e/kotlin_android/build/test-results");
@@ -563,7 +593,7 @@ package = "com.example"
             value(&android, "JAVA_TOOL_OPTIONS").contains("kotlin_android.exec"),
             "{android:?}"
         );
-        assert!(prepare(Language::Node).is_none());
+        assert!(prepare(Language::Wasm).is_none());
     }
 
     #[test]
@@ -605,6 +635,26 @@ package = "com.example"
         );
         let kept = std::fs::read_to_string(dir.join("dart.lcov")).expect("dart.lcov");
         assert_eq!(kept, report);
+    }
+
+    #[test]
+    fn a_vitest_report_counts_the_wasm_package_and_is_removed_with_its_language() {
+        let config = config("");
+        let workspace = tempfile::tempdir().expect("temporary workspace");
+        let dir = workspace.path().join(COVERAGE_DIR).join("lib");
+        std::fs::create_dir_all(dir.join(WASM_RESULTS)).expect("coverage directory");
+        std::fs::write(
+            dir.join(WASM_RESULTS).join("lcov.info"),
+            "SF:../../crates/lib-wasm/pkg/nodejs/lib.js\nDA:1,1\nDA:2,0\nend_of_record\n\
+             SF:helper.js\nDA:1,1\nend_of_record\n",
+        )
+        .expect("write report");
+
+        let rows = collect(&config, workspace.path(), &[Language::Wasm]).expect("collect");
+
+        assert_eq!((rows[0].covered, rows[0].total), (1, 2));
+        remove_reports(&config, workspace.path(), Language::Wasm).expect("remove");
+        assert_eq!(std::fs::read_dir(&dir).expect("coverage directory").count(), 0);
     }
 
     #[test]
