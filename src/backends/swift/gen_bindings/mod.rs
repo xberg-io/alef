@@ -1160,6 +1160,8 @@ sources = ["src/lib.rs"]
     }
 }
 
+pub(crate) use client::bridge_call_can_fail;
+
 /// The DTO names whose Swift conversion can throw, for callers outside the backend.
 pub(crate) fn throwing_dto_names(api: &crate::core::ir::ApiSurface) -> std::collections::HashSet<String> {
     let no_exclusions = std::collections::HashSet::new();

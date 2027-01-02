@@ -74,6 +74,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Swift: an instance method of a first-class DTO with a `char` or JSON value argument compiles (#1629).
 - Swift: a client-class method throws for a JSON value argument that is not JSON instead of passing `null`, and one
   taking `&Value`, `Option<Value>` or `Option<&Value>` compiles (#1630).
+- Swift API docs mark a function or method `throws`, and its example uses `try`, also when only an argument can be
+  rejected (#1630).
 - Zig defaults a `#[serde(default)]` struct field to `.{}` when every member of that struct defaults to what its
   `Default` gives; otherwise the field stays required (#1620).
 - Kotlin with `ffi_style = "jni"` beside `kotlin_android` leaves the shared source set to the Android backend, so the

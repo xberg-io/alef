@@ -645,6 +645,7 @@ pub(super) fn render_method(
         lang,
         ffi_prefix,
         docs_override.as_ref().map(|override_| &override_.example),
+        api,
     ));
     let signal = takes_abort_signal(lang, method.is_async);
     push_parameters_table(

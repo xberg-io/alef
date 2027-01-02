@@ -38,7 +38,7 @@ pub(crate) fn render_function_example_with_api(
         return example;
     }
     let call = function_call_expression(func, lang, ffi_prefix, crate_name, api, true, dart_bridge_class);
-    function_example(func, lang, ffi_prefix, &call)
+    function_example(func, lang, ffi_prefix, api, &call)
 }
 
 /// The Elixir example of a function a trait bridge keeps positional.
@@ -47,16 +47,32 @@ pub(crate) fn render_positional_elixir_example(func: &FunctionDef, ffi_prefix: &
         return example;
     }
     let call = function_call_expression(func, Language::Elixir, ffi_prefix, &api.crate_name, api, false, "");
-    function_example(func, Language::Elixir, ffi_prefix, &call)
+    function_example(func, Language::Elixir, ffi_prefix, api, &call)
 }
 
-fn function_example(func: &FunctionDef, lang: Language, ffi_prefix: &str, call: &str) -> String {
+/// Whether the example call of a function or method has to handle a failure.
+fn example_can_fail(
+    params: &[ParamDef],
+    error_type: Option<&String>,
+    is_async: bool,
+    lang: Language,
+    api: &ApiSurface,
+) -> bool {
+    match lang {
+        Language::Swift => {
+            crate::backends::swift::gen_bindings::bridge_call_can_fail(params, error_type, is_async, api)
+        }
+        _ => error_type.is_some(),
+    }
+}
+
+fn function_example(func: &FunctionDef, lang: Language, ffi_prefix: &str, api: &ApiSurface, call: &str) -> String {
     render_example_block(
         lang,
         render_call_statement(
             call,
             &func.return_type,
-            func.error_type.is_some(),
+            example_can_fail(&func.params, func.error_type.as_ref(), func.is_async, lang, api),
             // Every generated Dart function returns a `Future`, whatever the Rust one does.
             func.is_async || lang == Language::Dart,
             lang,
@@ -67,7 +83,7 @@ fn function_example(func: &FunctionDef, lang: Language, ffi_prefix: &str, call: 
 
 #[allow(dead_code)]
 pub(crate) fn render_method_example(method: &MethodDef, owner_type: &str, lang: Language, ffi_prefix: &str) -> String {
-    render_method_example_with_override(method, owner_type, lang, ffi_prefix, None)
+    render_method_example_with_override(method, owner_type, lang, ffi_prefix, None, &ApiSurface::default())
 }
 
 #[derive(Debug, Clone, Default)]
@@ -81,6 +97,7 @@ pub(crate) fn render_method_example_with_override(
     lang: Language,
     ffi_prefix: &str,
     example_override: Option<&MethodExampleOverride>,
+    api: &ApiSurface,
 ) -> String {
     if let Some(example) = authored_example_block(&method.doc, lang) {
         return example;
@@ -94,7 +111,7 @@ pub(crate) fn render_method_example_with_override(
         render_call_statement(
             &call,
             &method.return_type,
-            method.error_type.is_some(),
+            example_can_fail(&method.params, method.error_type.as_ref(), method.is_async, lang, api),
             method.is_async,
             lang,
             ffi_prefix,

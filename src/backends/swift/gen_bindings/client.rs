@@ -44,6 +44,21 @@ fn path_text(param: &crate::core::ir::ParamDef) -> Option<String> {
     Some(format!("let {name} = {value}"))
 }
 
+/// Whether the bridge call behind a Swift function or method can fail: for the Rust error, as a spawned
+/// async task, or for an argument the bridge rejects. ~keep
+pub(crate) fn bridge_call_can_fail(
+    params: &[crate::core::ir::ParamDef],
+    error_type: Option<&String>,
+    is_async: bool,
+    api: &crate::core::ir::ApiSurface,
+) -> bool {
+    error_type.is_some()
+        || is_async
+        || forces_fallible_argument_bridge(params, error_type, |name| {
+            api.enums.iter().any(|item| item.name == name)
+        })
+}
+
 pub(super) fn first_param_is(func_def: &FunctionDef, ty: &TypeRef) -> bool {
     func_def.params.first().map(|p| &p.ty == ty).unwrap_or(false)
 }
