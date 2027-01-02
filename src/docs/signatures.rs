@@ -511,17 +511,12 @@ pub(crate) fn render_method_signature_with_override(
                     }
                 })
                 .collect();
-            let throws = crate::backends::swift::gen_bindings::effects_clause(
+            let throws = crate::backends::swift::gen_bindings::declared_effects(
                 &method.params,
                 &method.return_type,
-                crate::backends::swift::gen_bindings::bridge_call_can_fail(
-                    &method.params,
-                    method.error_type.as_ref(),
-                    method.is_async,
-                    api,
-                ),
+                method.error_type.as_ref(),
                 method.is_async,
-                &crate::backends::swift::gen_bindings::throwing_dto_names(api),
+                api,
             );
             // ~keep A static `new` returning `Self` is a Swift initializer, not a member named
             // `init` -- `public static func init(...)` is a syntax error no identifier fix can

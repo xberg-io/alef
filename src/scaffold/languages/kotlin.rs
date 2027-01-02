@@ -50,6 +50,12 @@ fn scaffold_kotlin_jvm(api: &ApiSurface, config: &ResolvedCrateConfig) -> anyhow
     let jvm_target = toolchain::KOTLIN_JVM_TARGET;
     let kotlin_artifact_id = format!("{}-kotlin", config.name);
 
+    // The shared mapper of the JNI bridge is a Kotlin one. ~keep
+    let jackson_kotlin = if config.kotlin_ffi_style() == crate::core::config::KotlinFfiStyle::Jni {
+        format!("  implementation(\"com.fasterxml.jackson.module:jackson-module-kotlin:{jackson}\")\n")
+    } else {
+        String::new()
+    };
     let vanniktech = maven::VANNIKTECH_MAVEN_PUBLISH;
     let repo_url = meta.configured_repository.clone().ok_or_else(|| {
         anyhow::anyhow!(
@@ -139,7 +145,7 @@ dependencies {{
   api("com.fasterxml.jackson.core:jackson-annotations:{jackson_annotations}")
   api("com.fasterxml.jackson.core:jackson-databind:{jackson}")
   api("com.fasterxml.jackson.datatype:jackson-datatype-jdk8:{jackson}")
-  // jspecify ships the `@Nullable` / `@NonNull` annotations referenced by the
+{jackson_kotlin}  // jspecify ships the `@Nullable` / `@NonNull` annotations referenced by the
   // alef-emitted Java facade; it must be on the api configuration so Kotlin
   // consumers see the annotations on cross-language types.
   api("org.jspecify:jspecify:{jspecify}")
@@ -222,6 +228,7 @@ mavenPublishing {{
         package = kotlin_package,
         version = version,
         jackson = jackson,
+        jackson_kotlin = jackson_kotlin,
         jspecify = jspecify,
         kotlin_artifact_id = kotlin_artifact_id,
         scm_connection = scm_connection,
@@ -624,5 +631,35 @@ mod migrate_tests {
         let changed = migrate_kotlin_build_gradle(dir.path()).expect("must not error");
         assert!(!changed);
         assert!(!dir.path().join("packages/kotlin/build.gradle.kts").exists());
+    }
+}
+
+#[cfg(test)]
+mod jni_dependency_tests {
+    use super::*;
+
+    /// The JNI bridge's shared mapper is a Kotlin one, which Jackson ships separately.
+    #[test]
+    fn the_jni_bridge_declares_the_jackson_kotlin_module() {
+        let gradle = |ffi_style: &str| {
+            let toml = format!(
+                "[workspace]\nlanguages = [\"kotlin\"]\n[[crates]]\nname = \"demo\"\nsources = [\"src/lib.rs\"]\n\
+                 [crates.kotlin]\npackage = \"dev.sample\"\n{ffi_style}\n[crates.scaffold]\n\
+                 repository = \"https://example.com/demo\"\nauthors = [\"Demo\"]\nlicense = \"MIT\"\n"
+            );
+            let config = toml::from_str::<crate::core::config::NewAlefConfig>(&toml)
+                .unwrap()
+                .resolve()
+                .unwrap()
+                .remove(0);
+            let files = scaffold_kotlin(&ApiSurface::default(), &config).unwrap();
+            files
+                .into_iter()
+                .find(|file| file.path.ends_with("build.gradle.kts"))
+                .expect("build file")
+                .content
+        };
+        assert!(gradle("ffi_style = \"jni\"").contains("jackson-module-kotlin"));
+        assert!(!gradle("").contains("jackson-module-kotlin"));
     }
 }

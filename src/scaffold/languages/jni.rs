@@ -141,6 +141,11 @@ pub(crate) fn scaffold_jni(api: &ApiSurface, config: &ResolvedCrateConfig) -> an
     for (needed, name, version) in [
         (has_bytes || has_trait_bridges, "base64", tv::cargo::BASE64),
         (has_trait_bridges, "tracing", tv::cargo::TRACING),
+        (
+            crate::backends::jni::jni_errors_need_serde(api, config),
+            "serde",
+            tv::cargo::SERDE,
+        ),
     ] {
         if needed {
             dep_lines.push(crate::scaffold::render_workspace_dep_or(

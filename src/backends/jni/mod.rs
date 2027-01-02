@@ -27,4 +27,4 @@ mod template_env;
 pub mod trait_bridge;
 
 pub use gen_shims::JniBackend;
-pub(crate) use gen_shims::jni_error_source_crates;
+pub(crate) use gen_shims::{jni_error_source_crates, jni_errors_need_serde};

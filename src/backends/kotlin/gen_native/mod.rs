@@ -7,6 +7,7 @@
 
 pub(crate) mod cinterop_def;
 mod codec;
+mod error_properties;
 mod marshal;
 mod methods;
 pub(crate) mod native_build_gradle;
@@ -92,11 +93,9 @@ fn emit_kotlin_source(api: &ApiSurface, config: &ResolvedCrateConfig) -> anyhow:
     let excluded: Vec<String> = exclude_types.iter().map(|name| (*name).to_owned()).collect();
     let prefix = config.ffi_prefix();
     let records = Records::new(api, &enums, &excluded, &prefix, &exports);
-    let taxonomy = api.error_taxonomy();
     let target = Crate {
         prefix: &prefix,
         errors: &api.errors,
-        taxonomy: &taxonomy,
         enums: &enums,
         records: &records,
     };
@@ -114,8 +113,9 @@ fn emit_kotlin_source(api: &ApiSurface, config: &ResolvedCrateConfig) -> anyhow:
         body.push('\n');
     }
 
+    let captured = crate::codegen::error_gen::last_error_fields(&api.errors);
     for error in &api.errors {
-        native_types::emit_native_error(error, &mut body);
+        native_types::emit_native_error(error, &captured, &mut body);
         body.push('\n');
     }
 
@@ -273,6 +273,16 @@ fn emit_native_object(
     let mut used = used_records(&all, target.records);
     used.extend(methods.receivers.iter().cloned());
     out.push_str(&target.records.emit(&used));
+    let captured = crate::codegen::error_gen::last_error_fields(target.errors);
+    for error in target.errors {
+        let thrown = all
+            .iter()
+            .any(|f| declared_error(f, target.errors).is_some_and(|declared| declared.name == error.name));
+        if thrown {
+            out.push('\n');
+            out.push_str(&error_properties::factory(error, &captured, target.prefix));
+        }
+    }
     out
 }
 
@@ -284,12 +294,10 @@ pub(crate) fn emit_actual_object(
     config: &ResolvedCrateConfig,
 ) -> String {
     let prefix = config.ffi_prefix();
-    let taxonomy = api.error_taxonomy();
     let records = Records::default();
     let target = Crate {
         prefix: &prefix,
         errors: &api.errors,
-        taxonomy: &taxonomy,
         enums,
         records: &records,
     };
@@ -309,9 +317,18 @@ pub(crate) fn emit_actual_object(
 struct Crate<'a> {
     prefix: &'a str,
     errors: &'a [crate::core::ir::ErrorDef],
-    taxonomy: &'a [crate::core::ir::ErrorTaxonomy],
     enums: &'a [EnumDef],
     records: &'a Records<'a>,
+}
+
+/// The error class of the error `f` returns, when the bindings declare one.
+fn declared_error<'a>(
+    f: &FunctionDef,
+    errors: &'a [crate::core::ir::ErrorDef],
+) -> Option<&'a crate::core::ir::ErrorDef> {
+    let error_type = f.error_type.as_deref()?;
+    let name = error_type.rsplit("::").next().unwrap_or(error_type);
+    errors.iter().find(|error| error.name == name)
 }
 
 /// `modifier` precedes `fun`: empty, or `actual` with `suspend` where the function is async.
@@ -356,7 +373,6 @@ fn emit_wrapper(callable: Callable<'_>, target: Crate<'_>, out: &mut String) -> 
     let Crate {
         prefix,
         errors,
-        taxonomy,
         enums,
         records,
     } = target;
@@ -427,7 +443,7 @@ fn emit_wrapper(callable: Callable<'_>, target: Crate<'_>, out: &mut String) -> 
         },
     ));
     if f.error_type.is_some() {
-        emit_native_error_handling(f, prefix, errors, taxonomy, out);
+        emit_native_error_handling(f, prefix, errors, out);
     }
     let expr = marshal::return_expr(&ret, prefix, records);
     let expr = if presence.is_some() {
@@ -451,13 +467,7 @@ fn emit_wrapper(callable: Callable<'_>, target: Crate<'_>, out: &mut String) -> 
     Ok(())
 }
 
-fn emit_native_error_handling(
-    f: &FunctionDef,
-    prefix: &str,
-    errors: &[crate::core::ir::ErrorDef],
-    taxonomy: &[crate::core::ir::ErrorTaxonomy],
-    out: &mut String,
-) {
+fn emit_native_error_handling(f: &FunctionDef, prefix: &str, errors: &[crate::core::ir::ErrorDef], out: &mut String) {
     let error_code_sym = c_consumer::last_error_code_symbol(prefix);
     let error_context_sym = c_consumer::last_error_context_symbol(prefix);
     out.push_str(&crate::backends::kotlin::template_env::render(
@@ -473,28 +483,16 @@ fn emit_native_error_handling(
             error_context_sym => error_context_sym,
         },
     ));
-    if let Some(error_type) = f.error_type.as_deref()
-        && let Some(error) = errors
-            .iter()
-            .find(|error| error.name == error_type.rsplit("::").next().unwrap_or(error_type))
-    {
-        for variant in error.variants.iter().filter(|variant| variant.is_unit) {
-            let Some(metadata) = taxonomy
-                .iter()
-                .find(|entry| entry.error_type == error.rust_path && entry.variant == variant.name)
-            else {
-                continue;
-            };
-            out.push_str(&format!(
-                "                if (_code == {}) throw {}.{}\n",
-                metadata.code, error.name, variant.name
-            ));
-        }
-    }
     out.push_str(&format!(
         "                if (_code == {}) throw kotlin.coroutines.cancellation.CancellationException(_msg)\n",
         crate::core::ir::ApiSurface::FFI_ERROR_CODE_CANCELLED
     ));
+    if let Some(error) = declared_error(f, errors) {
+        out.push_str(&format!(
+            "                {}(_msg)?.let {{ throw it }}\n",
+            error_properties::factory_name(&error.name)
+        ));
+    }
     out.push_str("                throw RuntimeException(\"[${_code}] ${_msg}\")\n");
     out.push_str("            }\n");
 }
@@ -564,9 +562,10 @@ pub(crate) fn native_type_str(ty: &TypeRef, optional: bool) -> String {
 #[cfg(test)]
 mod typed_error_tests {
     use super::*;
+    use crate::core::ir::PrimitiveType;
 
     #[test]
-    fn native_function_maps_taxonomy_code_to_unit_variant() {
+    fn native_function_throws_the_typed_error_of_the_failed_call() {
         let error = crate::core::ir::ErrorDef {
             exception_base: None,
             name: "RequestError".to_string(),
@@ -591,9 +590,6 @@ mod typed_error_tests {
             error_type: Some("RequestError".to_string()),
             ..Default::default()
         };
-        let taxonomy = error.variants[0]
-            .taxonomy(&error.rust_path)
-            .expect("explicit test error code");
         let mut output = String::new();
 
         emit_native_function(
@@ -602,7 +598,6 @@ mod typed_error_tests {
             Crate {
                 prefix: "sample",
                 errors: std::slice::from_ref(&error),
-                taxonomy: std::slice::from_ref(&taxonomy),
                 enums: &[],
                 records: &Default::default(),
             },
@@ -610,11 +605,60 @@ mod typed_error_tests {
         )
         .expect("supported shape");
 
-        assert!(output.contains(&format!(
-            "if (_code == {}) throw RequestError.InvalidInput",
-            taxonomy.code
-        )));
+        assert!(output.contains("lastRequestError(_msg)?.let { throw it }"), "{output}");
         assert!(output.contains("throw RuntimeException(\"[${_code}] ${_msg}\")"));
+    }
+
+    #[test]
+    fn a_thrown_native_error_carries_the_values_of_its_methods() {
+        let method = |name: &str, return_type| crate::core::ir::MethodDef {
+            name: name.to_string(),
+            return_type,
+            ..Default::default()
+        };
+        let error = crate::core::ir::ErrorDef {
+            exception_base: None,
+            name: "RequestError".to_string(),
+            rust_path: "sample::RequestError".to_string(),
+            variants: vec![crate::core::ir::ErrorVariant {
+                name: "InvalidInput".to_string(),
+                is_unit: true,
+                error_code: Some(1500),
+                ..Default::default()
+            }],
+            original_rust_path: String::new(),
+            doc: String::new(),
+            methods: vec![
+                method("status_code", TypeRef::Primitive(PrimitiveType::U16)),
+                method("error_type", TypeRef::String),
+                method("retry_after", TypeRef::Optional(Box::new(TypeRef::Duration))),
+            ],
+            binding_excluded: false,
+            binding_exclusion_reason: None,
+            version: Default::default(),
+        };
+        let function = FunctionDef {
+            name: "execute".to_string(),
+            rust_path: "sample::execute".to_string(),
+            return_type: TypeRef::Unit,
+            error_type: Some("RequestError".to_string()),
+            ..Default::default()
+        };
+        let captured = crate::codegen::error_gen::last_error_fields(std::slice::from_ref(&error));
+        let output = error_properties::factory(&error, &captured, "sample");
+        assert!(declared_error(&function, std::slice::from_ref(&error)).is_some());
+
+        assert!(
+            output.contains("\"InvalidInput\" -> RequestError.InvalidInput()"),
+            "{output}"
+        );
+        for read in [
+            "it.statusCode = sample_last_error_status_code().toInt()",
+            "it.errorType = sample_last_error_error_type()?.toKString() ?: \"\"",
+            "it.retryAfter = sample_last_error_retry_after()",
+        ] {
+            assert!(output.contains(read), "{read} is missing:\n{output}");
+        }
     }
 
     #[test]
@@ -650,7 +694,6 @@ mod typed_error_tests {
             Crate {
                 prefix: "sample",
                 errors: std::slice::from_ref(&error),
-                taxonomy: &[],
                 enums: &[],
                 records: &Default::default(),
             },

@@ -162,8 +162,9 @@ fn emit_common(api: &ApiSurface, config: &ResolvedCrateConfig) -> String {
         native_types::emit_native_enum(en, &mpp_package(config), &mut body);
         body.push('\n');
     }
+    let captured = crate::codegen::error_gen::last_error_fields(&api.errors);
     for error in &api.errors {
-        native_types::emit_native_error(error, &mut body);
+        native_types::emit_native_error(error, &captured, &mut body);
         body.push('\n');
     }
 

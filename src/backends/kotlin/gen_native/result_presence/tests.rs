@@ -35,7 +35,6 @@ fn render(func: &FunctionDef) -> String {
         Crate {
             prefix: PREFIX,
             errors: &[],
-            taxonomy: &[],
             enums: &[],
             records: &Default::default(),
         },

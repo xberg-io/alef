@@ -17,6 +17,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   the configured command (`mvn` must be available); the other three replace it with `dart test --coverage-path`,
   `swift test --enable-code-coverage` with `llvm-cov`, and `mix test` under Erlang's `cover`. Elixir modules that load
   a NIF are not counted (#1297).
+- `alef test --e2e --coverage` measures the Rust binding crate for Node, PHP, R, C and the FFI layer with LLVM source
+  coverage, and the WebAssembly package's JavaScript with Vitest's V8 provider.
+  The Rust languages rebuild their crate through the suite's own `before` or `e2e` commands and fail when it was not
+  compiled or nothing of it ran. Their libraries (untracked, regular files only) are removed before that rebuild,
+  so that a step which skips on existing outputs runs again. Zig is still not instrumented (#1297).
+- The generated `e2e/wasm/package.json` declares `@vitest/coverage-v8` in the version of `vitest`; regenerate and
+  refresh its lockfile (#1297).
 - Rust, C# and Go e2e suites run a fixture's `setup` calls, and the new `cleanup` call of each `setup` entry also
   when a call or an assertion fails. Other targets leave such a fixture out with a reason; Ruby keeps running `setup`
   without `cleanup` (#1554).
@@ -29,6 +36,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Breaking**: `alef test --e2e --coverage` runs a built-in command for Dart, Swift and Elixir in place of the
   configured `e2e` one, which it ran uninstrumented before. Set `[crates.test.<lang>] e2e_coverage` to keep a command
   of your own, such as one that starts a mock server (#1297).
+- **Breaking**: `alef test --e2e --coverage` runs `vitest` with coverage options in place of the configured WebAssembly
+  `e2e` command, and for Node, PHP, R, C and the FFI layer runs the `before` hook instrumented and can now fail a suite
+  that passed uninstrumented (#1297).
 - **Breaking** (Rust API): `SerdeDeserializationPolicy` gains the public fields `path_default_values` and
   `nonzero_newtype_fields` (#1618).
 - A field that a `..base` expression fills in `impl Default` has an unreadable default, not the type's zero, so
@@ -58,7 +68,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   mean in Rust, including `#[serde(default)]` values, flattened fields and tagged enums. It rejects a missing
   required field and other values the Rust type rejects. camelCase keys and a `Duration` as integer milliseconds are
   still accepted, including camelCase keys of struct-variant fields; a field with `deserialize_with` receives its
-  value unchanged. Structs holding an opaque or sanitized field that serde reads keep the previous decoding (#1540).
+  value unchanged. Only a struct the binding cannot build from the Rust value keeps the previous decoding (#1540).
 - **Breaking** (Kotlin Android): the error classes changed shape so that the native layer can throw them. A variant
   without fields is a `class`, not an `object`. A `message` field whose `#[error]` text is not just `{message}` is
   `messageValue`, and `message` is the whole error text. A field that clashes with a bridge exception member, or with a
@@ -91,6 +101,38 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Swift: a free function taking a JSON value is declared instead of left out, and throws for invalid JSON (#1643).
 - **Breaking** (Swift): a type constructor with a sanitized field is a throwing static function and rejects invalid
   JSON for that field instead of keeping the default (#1644).
+- The snippet gap check no longer reports a documented `docs.coverage_exceptions` cell as a missing language variant,
+  which failed `alef all` with `snippet gap validation failed` (#1653).
+- Swift decoders fill an omitted key with what serde gives it: the `#[serde(default = "path")]` value where alef can
+  read it, and the field type's default under a bare `#[serde(default)]`, instead of the value of the struct's
+  `Default`. An omitted `#[serde(default)]` `serde_json::Value` no longer throws. A key stays required where the
+  default function cannot be read and the struct has no `Default`, and for a struct type Swift cannot construct
+  without arguments (#1616).
+- Kotlin JVM in `jni` mode emits the typed sealed error classes the native layer throws, and its scaffolded
+  `build.gradle.kts` declares `jackson-module-kotlin` (#1641).
+- **Breaking** (Kotlin `jni` mode): generation leaves an existing `build.gradle.kts` as it is, and the generated
+  `<Crate>Json.kt` now needs Jackson's Kotlin module. Add
+  `implementation("com.fasterxml.jackson.module:jackson-module-kotlin:2.23.1")` to its dependencies (#1641).
+- Kotlin error messages escape quotes, backslashes and `$` from the Rust `#[error]` text. A variant field named
+  `cause` is declared as `causeValue`, and Kotlin/Native messages name a renamed field by its new name; the classes
+  did not compile otherwise (#1539).
+- Kotlin Android: a `status_code`, `is_transient`, `error_type` or `retry_after` method of another return type than
+  the bridge exception's returns the core error's value instead of zero, and a non-null `Duration` property no longer
+  defaults to `null`, which did not compile (#1539).
+- **Breaking** (Kotlin/Native, including Multiplatform native targets): every error variant is thrown as its typed
+  class, not only a unit variant with an `error_code`; the others were a `RuntimeException`. The Multiplatform JVM
+  target still throws the Java facade's exceptions. The message is the Rust error's own text. A unit
+  variant is a `class`, and a variant's fields are nullable and `null` on a thrown error, except a `String` that is the
+  whole message; a field named `message` that is not is `messageValue` (#1539).
+- Kotlin/Native and Multiplatform error classes compile again, and interpolate placeholders such as `{provider}` into
+  their messages. A thrown error carries the values of its `status_code`, `is_transient`, `error_type` and
+  `retry_after` methods (#1642, #1539).
+- Docs: a Swift client method that is `throws` only because its returned value is decoded is documented so, and
+  Swift examples write `try` for DTO conversions and `try await` for async calls (#1640).
+- JNI: a `u64` map key above `Long.MAX_VALUE` in a typed error field no longer merges with another one or breaks
+  decoding. It keeps its 64 bits and reads as a negative `Long` (`toULong()` gives the Rust value), also inside named
+  structs and newtype keys, and text keys stay as written. The JNI manifest declares `serde` when a field needs it
+  (#1639).
 - The Swift package compiles for a client class with a static method (left out, as the bridge has no function for
   it), for a method that mixes a string with an enum, map or string list parameter, for a string list or optional map
   parameter, and for a unit enum in a crate without an error type (#1528).

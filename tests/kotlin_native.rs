@@ -6,6 +6,7 @@ mod ffi_cancel;
 
 use alef::backends::kotlin::KotlinBackend;
 use alef::core::backend::Backend;
+use alef::core::config::KotlinTarget;
 use ffi_cancel::{run, write};
 use std::path::PathBuf;
 use std::process::Command;
@@ -77,6 +78,88 @@ fn should_pass_every_converted_shape_from_kotlin_native() {
 
     let output = run(Command::new(root.join("probe.kexe")).env("LD_LIBRARY_PATH", &lib));
     assert_eq!(output.trim_end(), "kotlin/native: 91 checks passed");
+}
+
+const ERRORS: &str = include_str!("fixtures/kotlin_native/errors.rs.txt");
+const ERROR_PROBE: &str = include_str!("fixtures/kotlin_native/ErrorProbe.kt");
+
+/// Compiles the generated error classes and throw sites to a klib, for `KOTLIN_NATIVE_TARGET` or
+/// the host. Nothing is linked or run, so a host that cannot link its own binaries can cross-compile.
+#[test]
+#[ignore = "requires Cargo FFI dependencies and a Kotlin/Native distribution"]
+fn should_compile_every_typed_error_shape_for_kotlin_native() {
+    for mode in ["native", "multiplatform"] {
+        compile_errors(mode);
+    }
+}
+
+fn compile_errors(mode: &str) {
+    let directory = tempfile::tempdir().expect("native fixture");
+    let root = directory.path();
+    let (api, mut config) = ffi_cancel::prepare(root, &format!("{FIXTURE}{ERRORS}"));
+    config.kotlin.as_mut().expect("kotlin").target = match mode {
+        "native" => KotlinTarget::Native,
+        _ => KotlinTarget::Multiplatform,
+    };
+    ffi_cancel::build_library(root, &api, &config);
+
+    let mut common = Vec::new();
+    let mut native = Vec::new();
+    let mut definition = None;
+    for file in KotlinBackend.generate_bindings(&api, &config).expect("bindings") {
+        let path = root.join(&file.path);
+        write(&path, &file.content);
+        let text = path.to_string_lossy().into_owned();
+        if text.ends_with(".def") {
+            definition = Some(path);
+        } else if text.contains("/commonMain/") {
+            common.push(path);
+        } else if text.ends_with(".kt") && !text.contains("/jvmMain/") {
+            native.push(path);
+        }
+    }
+    // The probe is a native source of the same module.
+    let probe = root.join("ErrorProbe.kt");
+    let package = config.kotlin_package();
+    let package = match mode {
+        "multiplatform" if package == config.java_package() => format!("{package}.kt"),
+        _ => package,
+    };
+    write(
+        &probe,
+        &ERROR_PROBE.replacen("package sample", &format!("package {package}"), 1),
+    );
+    native.push(probe);
+
+    let target = std::env::var("KOTLIN_NATIVE_TARGET").ok();
+    let mut cinterop = tool("cinterop");
+    let mut konanc = tool("konanc");
+    if let Some(target) = &target {
+        cinterop.arg("-target").arg(target);
+        konanc.arg("-target").arg(target);
+    }
+    run(cinterop
+        .arg("-def")
+        .arg(definition.expect("cinterop definition"))
+        .arg("-compiler-option")
+        .arg(format!("-I{}", root.join("crates/sample-core-ffi/include").display()))
+        .arg("-o")
+        .arg(root.join("sample"))
+        .current_dir(root));
+    if !common.is_empty() {
+        let list = |paths: &[PathBuf]| paths.iter().map(|path| path.display().to_string()).collect::<Vec<_>>();
+        konanc.args(["-Xmulti-platform", "-Xexpect-actual-classes"]);
+        konanc.arg(format!("-Xcommon-sources={}", list(&common).join(",")));
+    }
+    run(konanc
+        .args(&common)
+        .args(&native)
+        .arg("-library")
+        .arg(root.join("sample.klib"))
+        .args(["-p", "library"])
+        .arg("-o")
+        .arg(root.join("bindings"))
+        .current_dir(root));
 }
 
 /// CI installs the compiler version the generated Gradle build asks for.

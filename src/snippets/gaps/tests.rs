@@ -6,7 +6,8 @@
 use super::*;
 use crate::e2e::fixture::SideEffectClass;
 use crate::e2e::snippets::{
-    COVERAGE_MANIFEST_VERSION, GeneratedSnippetMetadata, MissingSnippet, SnippetCoverageKey, SnippetCoverageLedger,
+    COVERAGE_MANIFEST_VERSION, DocumentedSnippetException, GeneratedSnippetMetadata, MissingSnippet,
+    SnippetCoverageKey, SnippetCoverageLedger,
 };
 
 #[test]
@@ -208,17 +209,19 @@ fn coverage_ledger(format_version: u32) -> SnippetCoverageLedger {
     }
 }
 
-/// Build a coverage ledger and matching snippet tree for three fixtures under `snippets_root`,
+/// Build a coverage ledger and matching snippet tree for five fixtures under `snippets_root`,
 /// mirroring a real e2e-generated tree: `download` was dropped for `java` by
 /// `exclude_functions` (never enters `expected`), `other` genuinely has both languages, and
 /// `flaky` was expected to have both but `java` never got generated -- a real gap that must
-/// keep failing. Returns the snippet root. ~keep
+/// keep failing. `excepted` records `java` and `ruby` as documented exceptions, and `shared`
+/// excepts `node` but not `wasm`, which is the same snippet language. Returns the snippet root. ~keep
 fn ledger_backed_tree_with_an_excluded_and_a_genuine_gap(snippets_root: &Path) -> PathBuf {
     let generated_root = snippets_root.join("generated");
     let mut generated_paths = Vec::new();
     let mut generated_metadata = Vec::new();
     let mut expected = Vec::new();
     let mut generated_keys = Vec::new();
+    let mut documented_exceptions = Vec::new();
 
     // (fixture, language, expected?, generated?)
     let cells = [
@@ -228,7 +231,14 @@ fn ledger_backed_tree_with_an_excluded_and_a_genuine_gap(snippets_root: &Path) -
         ("other", "java", true, true),
         ("flaky", "python", true, true),
         ("flaky", "java", true, false), // expected, but generation genuinely never produced it
+        ("excepted", "python", true, true),
+        ("excepted", "java", true, false),
+        ("excepted", "ruby", true, false), // the only fixture that expects ruby
+        ("shared", "python", true, true),
+        ("shared", "node", true, false),
+        ("shared", "wasm", true, false), // expected, no exception: a real TypeScript gap
     ];
+    let excepted = [("excepted", "java"), ("excepted", "ruby"), ("shared", "node")];
     for (fixture, language, is_expected, is_generated) in cells {
         let key = SnippetCoverageKey {
             fixture_id: fixture.into(),
@@ -236,6 +246,13 @@ fn ledger_backed_tree_with_an_excluded_and_a_genuine_gap(snippets_root: &Path) -
         };
         if is_expected {
             expected.push(key.clone());
+        }
+        if excepted.contains(&(fixture, language)) {
+            documented_exceptions.push(DocumentedSnippetException {
+                key: key.clone(),
+                reason: "not expressible".to_string(),
+                reference: "docs/limitations.md".to_string(),
+            });
         }
         if is_generated {
             let relative = PathBuf::from(language).join(fixture).join("generated.md");
@@ -265,7 +282,7 @@ fn ledger_backed_tree_with_an_excluded_and_a_genuine_gap(snippets_root: &Path) -
         expected,
         generated: generated_keys,
         missing: Vec::new(),
-        documented_exceptions: Vec::new(),
+        documented_exceptions,
     };
     std::fs::write(
         generated_root.join(crate::e2e::snippets::COVERAGE_MANIFEST),
@@ -324,6 +341,49 @@ fn a_language_the_ledger_expected_but_never_generated_still_reports_a_gap() {
         "flaky was expected to have a java variant and never generated one -- that is a real gap: {:?}",
         report.missing_language_variants
     );
+}
+
+#[test]
+fn a_documented_coverage_exception_is_not_reported_as_a_missing_language_variant() {
+    let directory = tempfile::tempdir().expect("temporary directory");
+    let snippets = ledger_backed_tree_with_an_excluded_and_a_genuine_gap(directory.path());
+
+    let report = detect_gaps(&GapConfig {
+        snippet_dirs: vec![snippets],
+        required_languages: vec![Language::Python, Language::Java, Language::Ruby],
+        ..GapConfig::default()
+    })
+    .expect("gap detection");
+
+    let excepted: Vec<_> = report
+        .missing_language_variants
+        .iter()
+        .filter(|variant| variant.group.ends_with("excepted/generated.md"))
+        .collect();
+    assert!(
+        excepted.is_empty(),
+        "documented exceptions reported as gaps: {excepted:?}"
+    );
+}
+
+#[test]
+fn a_documented_exception_for_one_target_keeps_the_gap_of_another_with_the_same_language() {
+    let directory = tempfile::tempdir().expect("temporary directory");
+    let snippets = ledger_backed_tree_with_an_excluded_and_a_genuine_gap(directory.path());
+
+    let report = detect_gaps(&GapConfig {
+        snippet_dirs: vec![snippets],
+        required_languages: vec![Language::Python, Language::TypeScript],
+        ..GapConfig::default()
+    })
+    .expect("gap detection");
+
+    let groups: Vec<_> = report
+        .missing_language_variants
+        .iter()
+        .map(|variant| (variant.language, variant.group.ends_with("shared/generated.md")))
+        .collect();
+    assert_eq!(groups, vec![(Language::TypeScript, true)]);
 }
 
 #[test]

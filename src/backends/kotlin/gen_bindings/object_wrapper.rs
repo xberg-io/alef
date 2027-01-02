@@ -31,6 +31,7 @@ pub(crate) use dto::emit_type_with_imports;
 pub(crate) use enums::{emit_enum, enum_uses_declarative_polymorphism};
 pub(crate) use errors::{
     NativeThrow, emit_error_class, emit_error_factory, emit_error_type_with_imports, error_factory_name,
+    interpolate_error_message_template,
 };
 pub(crate) use methods::{emit_function, format_param_with_imports};
 pub(crate) use types::{default_constructible_type_names, kotlin_field_default, kotlin_type_with_string_imports};

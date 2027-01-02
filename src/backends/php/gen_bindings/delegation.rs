@@ -1,7 +1,8 @@
 //! `from_json` through the core type's own `Deserialize`.
 //!
 //! A mirror struct's derived `Deserialize` restates serde field by field and gets defaults wrong.
-//! Where the core value converts back without loss, the mirror reads the core type and converts it.
+//! Where the core value converts back, the mirror reads the core type and converts it. A field the
+//! conversion fills with a placeholder (opaque, sanitized) is one the mirror never read either.
 //! What the mirror also accepted (camelCase and Rust field names, a `Duration` as integer
 //! milliseconds) is rewritten to the wire form first, following the types into nested structs,
 //! lists, maps and enum payloads. ~keep
@@ -9,7 +10,7 @@
 use super::types::{php_binding_keeps_field, ty_is_or_wraps_json};
 use crate::codegen::naming::{to_php_name, wire_field_name, wire_variant_value};
 use crate::codegen::serde_enum_repr::{SerdeEnumRepr, serde_enum_repr};
-use crate::core::ir::{ApiSurface, CoreWrapper, EnumDef, EnumVariant, FieldDef, TypeDef, TypeRef};
+use crate::core::ir::{ApiSurface, EnumDef, EnumVariant, FieldDef, TypeDef, TypeRef};
 use ahash::{AHashMap, AHashSet};
 use std::collections::BTreeMap;
 
@@ -18,8 +19,6 @@ pub(super) struct Eligibility<'a> {
     pub(super) api: &'a ApiSurface,
     pub(super) exclude_types: &'a [String],
     pub(super) core_to_binding: &'a AHashSet<String>,
-    pub(super) opaque_names: &'a [String],
-    pub(super) never_skip_cfg_field_names: &'a [String],
 }
 
 /// The structs whose `from_json` reads the core type.
@@ -33,21 +32,8 @@ pub(super) fn delegated_types(input: &Eligibility<'_>) -> AHashSet<String> {
         .iter()
         .filter(|typ| typ.has_serde && !typ.is_trait && !typ.is_opaque)
         .filter(|typ| !input.exclude_types.contains(&typ.name) && input.core_to_binding.contains(&typ.name))
-        .filter(|typ| !loses_a_parsed_value(typ, input))
         .map(|typ| typ.name.clone())
         .collect()
-}
-
-/// Whether `From<core>` would replace a value core parsed with a placeholder.
-fn loses_a_parsed_value(typ: &TypeDef, input: &Eligibility<'_>) -> bool {
-    typ.fields
-        .iter()
-        // Core never reads a `#[serde(skip)]` field. ~keep
-        .filter(|field| !field.serde_skip && php_binding_keeps_field(field, input.never_skip_cfg_field_names))
-        .any(|field| {
-            (field.sanitized && field.core_wrapper != CoreWrapper::Cow)
-                || crate::codegen::generators::structs::field_references_opaque_type(&field.ty, input.opaque_names)
-        })
 }
 
 /// The delegating `Deserialize` impls, and the `alias_keys` module they call.
@@ -370,8 +356,6 @@ mod tests {
             api: &api,
             exclude_types: &[],
             core_to_binding: &names,
-            opaque_names: &["Handle".to_string()],
-            never_skip_cfg_field_names: &[],
         })
         .into_iter()
         .collect();
@@ -392,22 +376,18 @@ mod tests {
     fn a_struct_core_cannot_be_read_for_keeps_its_derived_deserialize() {
         let mut no_serde = config("NoSerde", vec![field("a", TypeRef::String)]);
         no_serde.has_serde = false;
+        assert_eq!(delegated(vec![no_serde]), [""; 0]);
+    }
+
+    /// The mirror never reads an opaque or sanitized field either: it is `serde(skip)` there, so
+    /// reading the core type loses nothing and gets the other fields' defaults right.
+    #[test]
+    fn a_struct_with_an_opaque_or_sanitized_field_delegates() {
         let opaque = config("Opaque", vec![field("handle", TypeRef::Named("Handle".to_string()))]);
         let mut sanitized = field("a", TypeRef::String);
         sanitized.sanitized = true;
         let sanitized = config("Sanitized", vec![sanitized]);
-        assert_eq!(delegated(vec![no_serde, opaque, sanitized]), [""; 0]);
-    }
-
-    /// Core never reads a `#[serde(skip)]` field, so the conversion drops nothing it parsed.
-    #[test]
-    fn a_lossy_field_serde_skips_does_not_keep_a_struct_from_delegating() {
-        let mut handle = field("handle", TypeRef::Named("Handle".to_string()));
-        handle.serde_skip = true;
-        let mut sanitized = field("callback", TypeRef::String);
-        sanitized.sanitized = true;
-        sanitized.serde_skip = true;
-        assert_eq!(delegated(vec![config("Config", vec![handle, sanitized])]), ["Config"]);
+        assert_eq!(delegated(vec![opaque, sanitized]), ["Opaque", "Sanitized"]);
     }
 
     #[test]

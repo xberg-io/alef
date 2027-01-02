@@ -17,5 +17,6 @@ internal fun {{ function }}(kind: String, fields: String?): {{ name }}? {
 {% endif %}
 {% endfor %}
         else -> null
-    }
+    }{% if assignments %}?.also { {{ assignments | join("; ") }} }{% endif %}
+
 }

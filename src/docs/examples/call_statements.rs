@@ -38,7 +38,7 @@ pub(super) fn render_call_statement(
         Language::R => bind_expression(call, returns_value, "result <- ", ""),
         Language::Rust => render_rust_call(call, returns_value, fallible, is_async),
         Language::Kotlin | Language::KotlinAndroid => bind_expression(call, returns_value, "val result = ", ""),
-        Language::Swift | Language::Zig => render_try_call(call, returns_value, fallible, lang),
+        Language::Swift | Language::Zig => render_try_call(call, returns_value, fallible, is_async, lang),
         Language::Gleam => bind_expression(call, returns_value, "let result = ", ""),
     }
 }
@@ -88,12 +88,13 @@ fn render_rust_call(call: &str, returns_value: bool, fallible: bool, is_async: b
     bind_expression(&expression, returns_value, "let result = ", ";")
 }
 
-fn render_try_call(call: &str, returns_value: bool, fallible: bool, lang: Language) -> String {
-    let expression = if fallible {
-        format!("try {call}")
+fn render_try_call(call: &str, returns_value: bool, fallible: bool, is_async: bool, lang: Language) -> String {
+    let awaited = if is_async && lang == Language::Swift {
+        format!("await {call}")
     } else {
         call.to_string()
     };
+    let expression = if fallible { format!("try {awaited}") } else { awaited };
     let (binding, terminator) = if lang == Language::Swift {
         ("let result = ", "")
     } else {
@@ -321,12 +322,12 @@ mod tests {
             [
                 "run()",
                 "try run()",
-                "run()",
-                "try run()",
+                "await run()",
+                "try await run()",
                 "let result = run()",
                 "let result = try run()",
-                "let result = run()",
-                "let result = try run()",
+                "let result = await run()",
+                "let result = try await run()",
             ],
         ),
         (

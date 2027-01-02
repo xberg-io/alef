@@ -1,7 +1,7 @@
 //! Instrumented e2e commands for the suites whose coverage option lives on the command line, so that
 //! the environment cannot add it. They replace the configured e2e command.
 
-use super::{BUILT_IN_REPORT, coverage_dir};
+use super::{BUILT_IN_REPORT, WASM_RESULTS, coverage_dir};
 use crate::core::config::shell::quote_word;
 use crate::core::config::{Language, ResolvedCrateConfig};
 
@@ -47,6 +47,34 @@ fn enter(config: &ResolvedCrateConfig, dir: &str) -> String {
         quote_word(&coverage_dir(config)),
         quote_word(dir)
     )
+}
+
+/// The wasm-bindgen package the suite loads, relative to the workspace root.
+pub(super) fn wasm_package(config: &ResolvedCrateConfig) -> String {
+    config.wasm_crate_path().trim_start_matches("../").to_string()
+}
+
+/// Vitest's V8 coverage over the package's JavaScript, which is outside the suite's own root. The
+/// WebAssembly itself cannot be instrumented: the target has no profiler runtime. The generated suite declares
+/// `@vitest/coverage-v8`; `CI` keeps Vitest from offering to install it.
+pub(super) fn wasm(config: &ResolvedCrateConfig) -> Option<Vec<String>> {
+    let dir = suite_dir(config, "wasm")?;
+    let pm = config.tools.node_pm();
+    let vitest = match pm {
+        "npm" => "npm exec -- vitest",
+        "yarn" => "yarn vitest",
+        _ => "pnpm exec vitest",
+    };
+    let up = "../".repeat(dir.split('/').filter(|part| !part.is_empty() && *part != ".").count());
+    // Vitest empties this directory before it writes, so the report has one of its own.
+    let reports = format!("{up}{}/{WASM_RESULTS}", coverage_dir(config));
+    Some(vec![format!(
+        "{} && {pm} install && CI=true {vitest} run --coverage.enabled --coverage.provider=v8 \
+         --coverage.reporter=lcovonly --coverage.reportsDirectory={} --coverage.allowExternal \
+         --coverage.include='**/pkg/**/*.js'",
+        enter(config, &dir),
+        quote_word(&reports),
+    )])
 }
 
 /// `package:coverage`, which `dart test` drives, over the binding package only.

@@ -95,11 +95,15 @@ pub(super) fn emit_decoder_init(
     out: &mut String,
 ) -> anyhow::Result<()> {
     let skipped_assignments = super::skipped_fields::assignments(ty, fields)?;
-    let fields: Vec<_> = fields
+    let decoded: Vec<FieldDef> = fields
         .iter()
-        .copied()
         .filter(|field| !field.serde_skip && !field.serde_flatten)
+        .map(|field| FieldDef {
+            typed_default: super::field_defaults::omitted_value(ty, field),
+            ..(*field).clone()
+        })
         .collect();
+    let fields: Vec<_> = decoded.iter().collect();
     let aliases = AliasDecoding::new(ty, &fields, setup.wire_key_type)?;
     super::decoder::emit_decoder_init_with_aliases(
         mapper,

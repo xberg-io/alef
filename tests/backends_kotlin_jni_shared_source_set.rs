@@ -4,7 +4,10 @@
 use alef::backends::{kotlin::KotlinBackend, kotlin_android::KotlinAndroidBackend};
 use alef::core::backend::{Backend, GeneratedFile};
 use alef::core::config::{NewAlefConfig, ResolvedCrateConfig};
-use alef::core::ir::{ApiSurface, EnumDef, EnumVariant, FieldDef, MethodDef, ParamDef, ReceiverKind, TypeDef, TypeRef};
+use alef::core::ir::{
+    ApiSurface, EnumDef, EnumVariant, ErrorDef, ErrorVariant, FieldDef, MethodDef, ParamDef, ReceiverKind, TypeDef,
+    TypeRef,
+};
 
 fn config(languages: &str, extra: &str) -> ResolvedCrateConfig {
     let toml = format!(
@@ -95,8 +98,50 @@ fn client_api() -> ApiSurface {
             has_serde: true,
             ..Default::default()
         }],
+        errors: vec![ErrorDef {
+            exception_base: None,
+            name: "DemoError".into(),
+            rust_path: "demo::DemoError".into(),
+            original_rust_path: String::new(),
+            variants: vec![ErrorVariant {
+                name: "Rejected".into(),
+                fields: vec![field("document", TypeRef::Named("Document".into()))],
+                ..Default::default()
+            }],
+            doc: String::new(),
+            methods: Vec::new(),
+            binding_excluded: false,
+            binding_exclusion_reason: None,
+            version: Default::default(),
+        }],
         ..Default::default()
     }
+}
+
+#[test]
+fn desktop_jni_mode_emits_the_typed_error_classes_the_native_layer_throws() {
+    let files = generate(&KotlinBackend, &config(r#""kotlin""#, ""));
+    let content = |name: &str| {
+        files
+            .iter()
+            .find(|file| file.path.file_name().is_some_and(|file| file == name))
+            .unwrap_or_else(|| panic!("{name} is not generated"))
+            .content
+            .clone()
+    };
+    let error = content("DemoError.kt");
+    assert!(
+        error.contains("sealed class DemoError(message: String) : DemoBridgeException(message)"),
+        "{error}"
+    );
+    assert!(error.contains("fun demoErrorFromNative("), "{error}");
+    let exception = content("DemoBridgeException.kt");
+    assert!(
+        exception.contains("\"DemoError\" -> demoErrorFromNative(kind, fields)"),
+        "{exception}"
+    );
+    content("DemoBridgeJson.kt");
+    content("Document.kt");
 }
 
 fn generate(backend: &dyn Backend, config: &ResolvedCrateConfig) -> Vec<GeneratedFile> {

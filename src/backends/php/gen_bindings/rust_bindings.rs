@@ -208,8 +208,6 @@ pub(super) fn generate_bindings(api: &ApiSurface, config: &ResolvedCrateConfig) 
             api,
             exclude_types: &exclude_types,
             core_to_binding: &core_to_binding,
-            opaque_names: &opaque_names_vec_php,
-            never_skip_cfg_field_names: &never_skip_cfg_field_names,
         })
     } else {
         AHashSet::new()
