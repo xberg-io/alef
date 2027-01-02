@@ -1,6 +1,12 @@
 use crate::core::hash::{self, CommentStyle};
 use crate::core::template_versions::{maven, toolchain};
 
+/// The file name of the binding jar under `packages/kotlin/build/libs`.
+pub(super) fn jar_file(pkg_name: &str, pkg_version: &str) -> String {
+    let name = pkg_name.rsplit(':').next().unwrap_or(pkg_name).replace('-', "_");
+    format!("{name}-{pkg_version}.jar")
+}
+
 /// Render build.gradle.kts for the kotlin e2e project.
 pub(crate) fn render_build_gradle(
     pkg_name: &str,
@@ -34,7 +40,7 @@ pub(crate) fn render_build_gradle(
             // We must also pull in the binding's runtime dependencies (JNA,
             // Jackson, jspecify, kotlinx-coroutines) since `files()` does not
             // resolve transitive metadata.
-            let jar_name = pkg_name.rsplit(':').next().unwrap_or(pkg_name).replace('-', "_");
+            let jar = jar_file(pkg_name, pkg_version);
             let jna = maven::JNA;
             let jackson = maven::JACKSON_E2E;
             // jackson-annotations dropped patch-version releases after 2.19.x (2.20, 2.21,
@@ -50,7 +56,7 @@ pub(crate) fn render_build_gradle(
             let jspecify = maven::JSPECIFY;
             let coroutines = maven::KOTLINX_COROUTINES_CORE;
             format!(
-                r#"    testImplementation(files("../../packages/kotlin/build/libs/{jar_name}-{pkg_version}.jar"))
+                r#"    testImplementation(files("../../packages/kotlin/build/libs/{jar}"))
     testImplementation("net.java.dev.jna:jna:{jna}")
     testImplementation("com.fasterxml.jackson.core:jackson-annotations:{jackson_annotations}")
     testImplementation("com.fasterxml.jackson.core:jackson-databind:{jackson}")

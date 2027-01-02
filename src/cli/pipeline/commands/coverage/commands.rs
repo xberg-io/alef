@@ -1,7 +1,7 @@
 //! Instrumented e2e commands for the suites whose coverage option lives on the command line, so that
 //! the environment cannot add it. They replace the configured e2e command.
 
-use super::coverage_dir;
+use super::{BUILT_IN_REPORT, coverage_dir};
 use crate::core::config::shell::quote_word;
 use crate::core::config::{Language, ResolvedCrateConfig};
 
@@ -37,7 +37,7 @@ fn suite_dir(config: &ResolvedCrateConfig, name: &str) -> Option<String> {
 /// `lang`'s report as seen from `dir`.
 fn report_from(config: &ResolvedCrateConfig, dir: &str, lang: Language) -> String {
     let up = "../".repeat(dir.split('/').filter(|part| !part.is_empty() && *part != ".").count());
-    format!("{up}{}/{lang}.lcov", coverage_dir(config))
+    format!("{up}{}/{lang}.{BUILT_IN_REPORT}", coverage_dir(config))
 }
 
 /// The command that creates the report directory and enters the suite.

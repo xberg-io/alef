@@ -907,20 +907,17 @@ fn generate_jni(api: &ApiSurface, config: &ResolvedCrateConfig) -> anyhow::Resul
         content: crate::backends::kotlin_android::gen_bindings::bridge_exception_source(&package, &exception_class),
         generated_header: true,
     });
+    let excluded = exported.excluded_type_paths.keys().cloned().collect();
     let mut emitted_dispatcher = false;
     for bridge_cfg in config.trait_bridges_for(Language::Kotlin) {
-        if bridge_cfg.register_fn.is_none() {
+        // The bridge object declares no external for a bridge excluded from `kotlin_android`. ~keep
+        if bridge_cfg.register_fn.is_none() || bridge_cfg.exclude_languages.iter().any(|l| l == "kotlin_android") {
             continue;
         }
         if let Some(trait_def) = api.types.iter().find(|t| t.is_trait && t.name == bridge_cfg.trait_name) {
             for (filename, content) in
                 crate::backends::kotlin_android::gen_bindings::trait_interfaces::trait_bridge_sources(
-                    &exported,
-                    config,
-                    bridge_cfg,
-                    trait_def,
-                    &exported.excluded_type_paths.keys().cloned().collect(),
-                    &package,
+                    &exported, config, bridge_cfg, trait_def, &excluded, &package,
                 )
             {
                 files.push(GeneratedFile {
@@ -942,6 +939,16 @@ fn generate_jni(api: &ApiSurface, config: &ResolvedCrateConfig) -> anyhow::Resul
             ),
             generated_header: true,
         });
+        // The `I<Trait>` signatures name the binding's data classes and enums.
+        for (filename, content) in
+            crate::backends::kotlin_android::gen_bindings::data_type_sources(&exported, config, &package, &excluded)
+        {
+            files.push(GeneratedFile {
+                path: jni_emitter::jni_output_path(config, &filename),
+                content,
+                generated_header: true,
+            });
+        }
     }
     Ok(files)
 }

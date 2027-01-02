@@ -260,8 +260,12 @@ fn kotlin(
         let package = crate::backends::kotlin_android::naming::kotlin_package(config);
         (package, Classes::AndroidUnitTests(build))
     } else {
-        let jars = base_dir.join(config.package_dir(Language::Kotlin)).join("build/libs");
-        (config.kotlin_package(), Classes::At(jars))
+        // `build/libs` keeps the jars of earlier versions, so name the one the suite tests.
+        let jar = base_dir
+            .join(config.package_dir(Language::Kotlin))
+            .join("build/libs")
+            .join(crate::e2e::codegen::kotlin::binding_jar(config, config.e2e.as_ref()));
+        (config.kotlin_package(), Classes::At(jar))
     };
     let mut prepared = jacoco(reports, lang, &package, &classes);
     prepared.env.push((

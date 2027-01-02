@@ -173,7 +173,8 @@ fn kotlin_suite_measures_the_binding_jar() {
         "packages/kotlin/settings.gradle.kts",
         "rootProject.name = \"lib\"\n",
     );
-    write(root, "packages/kotlin/build.gradle.kts", plugin);
+    let versioned = format!("{plugin}version = \"0.1.0\"\n");
+    write(root, "packages/kotlin/build.gradle.kts", &versioned);
     write(
         root,
         "packages/kotlin/src/main/kotlin/dev/lib/Lib.kt",
@@ -185,7 +186,7 @@ fn kotlin_suite_measures_the_binding_jar() {
         root,
         "e2e/kotlin/build.gradle.kts",
         &format!(
-            "{plugin}dependencies {{\n    testImplementation(files(\"../../packages/kotlin/build/libs/lib.jar\"))\n    \
+            "{plugin}dependencies {{\n    testImplementation(files(\"../../packages/kotlin/build/libs/lib-0.1.0.jar\"))\n    \
              testImplementation(kotlin(\"test\"))\n    testImplementation(\"org.junit.jupiter:junit-jupiter:6.1.3\")\n    \
              testRuntimeOnly(\"org.junit.platform:junit-platform-launcher:6.1.3\")\n}}\n\
              tasks.withType<Test> {{ useJUnitPlatform() }}\n"

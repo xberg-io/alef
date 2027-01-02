@@ -65,6 +65,10 @@ fn e2e_commands(
         return Ok((commands(plain), instrumentation));
     }
     if let Some(own) = super::coverage::default_e2e_coverage(config, lang) {
+        warn!(
+            "[{lang}] coverage runs a built-in command instead of `{}`; set `e2e_coverage` to keep your own",
+            commands(plain).join(" && ")
+        );
         return Ok((own, Instrumentation::default()));
     }
     warn!("[{lang}] no e2e coverage command; running e2e without coverage");
@@ -830,6 +834,58 @@ e2e = "true"
         let added = ["RUBYOPT", "RUBYLIB", "ALEF_COVERAGE_REPORT"].map(|name| (name, "2".to_string()));
         let merged: Vec<String> = merged_env(&base, &added).into_iter().map(|(_, value)| value).collect();
         assert_eq!(merged, ["1 2", "1:2", "2"]);
+    }
+
+    #[test]
+    fn replacing_a_configured_e2e_command_for_coverage_is_logged() {
+        #[derive(Clone, Default)]
+        struct Log(std::sync::Arc<std::sync::Mutex<Vec<u8>>>);
+        impl std::io::Write for Log {
+            fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+                self.0.lock().expect("log").extend_from_slice(bytes);
+                Ok(bytes.len())
+            }
+            fn flush(&mut self) -> std::io::Result<()> {
+                Ok(())
+            }
+        }
+        let toml: NewAlefConfig = toml::from_str(
+            r#"
+[workspace]
+languages = ["dart"]
+[[crates]]
+name = "lib"
+sources = ["src/lib.rs"]
+[crates.e2e]
+fixtures = "fixtures"
+output = "e2e"
+[crates.e2e.call]
+function = "run"
+[crates.test.dart]
+e2e = "with-mock-server.sh dart test"
+"#,
+        )
+        .expect("config parses");
+        let config = toml.resolve().expect("config resolves").remove(0);
+        let lang_test = config.test_config_for_language(Language::Dart);
+        let plain = lang_test.e2e.clone().expect("e2e command");
+        let log = Log::default();
+        let writer = log.clone();
+        let subscriber = tracing_subscriber::fmt()
+            .with_ansi(false)
+            .with_writer(move || writer.clone())
+            .finish();
+        let workspace = tempfile::tempdir().expect("temporary workspace");
+
+        tracing::subscriber::with_default(subscriber, || {
+            e2e_commands(&config, workspace.path(), Language::Dart, &lang_test, &plain, true).expect("plan")
+        });
+
+        let text = String::from_utf8(log.0.lock().expect("log").clone()).expect("utf-8");
+        assert!(
+            text.contains("with-mock-server.sh dart test") && text.contains("e2e_coverage"),
+            "{text}"
+        );
     }
 
     #[test]

@@ -69,16 +69,14 @@ pub(super) fn effective_excluded_type_names(config: &ResolvedCrateConfig) -> std
     effective_excluded_types
 }
 
-/// Emit all Kotlin source files for the AAR module.
-///
-/// `kotlin_source_dir` is the resolved Kotlin source destination —
-/// `<project_root>/src/main/kotlin/<dotted_package_as_path>/` in the Gradle
-/// Android source-set layout.
-pub fn emit(api: &ApiSurface, config: &ResolvedCrateConfig, kotlin_source_dir: &Path) -> Vec<GeneratedFile> {
-    let package = kotlin_package(config);
+/// The data class and enum files the binding declares, as `(file name, content)`.
+pub(crate) fn data_type_sources(
+    api: &ApiSurface,
+    config: &ResolvedCrateConfig,
+    package: &str,
+    excluded_types: &std::collections::HashSet<String>,
+) -> Vec<(String, String)> {
     let mut files = Vec::new();
-
-    let effective_excluded_types = effective_excluded_type_names(config);
 
     // Enums without a declared `#[default]` variant map to an empty string;
     let enum_defaults: std::collections::HashMap<String, String> = api
@@ -123,27 +121,11 @@ pub fn emit(api: &ApiSurface, config: &ResolvedCrateConfig, kotlin_source_dir: &
         serde_type_names: &serde_type_names,
     };
 
-    let mut bridge_file = emit_jni_bridge_object(api, config);
-    bridge_file.path = kotlin_source_dir.join(bridge_file.path.file_name().expect("bridge file must have a filename"));
-    files.push(bridge_file);
-
-    let exception_class = format!("{bridge_class}Exception");
-    files.push(GeneratedFile {
-        path: kotlin_source_dir.join(format!("{exception_class}.kt")),
-        content: bridge_exception_source(&package, &exception_class),
-        generated_header: false,
-    });
-
-    if let Some(mut client_file) = emit_jni_client_class(api, config, Some(&package)) {
-        client_file.path = kotlin_source_dir.join("DefaultClient.kt");
-        files.push(client_file);
-    }
-
     for ty in &api.types {
         if ty.is_opaque || ty.is_trait || ty.binding_excluded {
             continue;
         }
-        if effective_excluded_types.contains(&ty.name) {
+        if excluded_types.contains(&ty.name) {
             continue;
         }
         let mut imports: BTreeSet<String> = BTreeSet::new();
@@ -151,12 +133,12 @@ pub fn emit(api: &ApiSurface, config: &ResolvedCrateConfig, kotlin_source_dir: &
         let needs_field_filter = ty
             .fields
             .iter()
-            .any(|f| effective_excluded_types.iter().any(|name| f.ty.references_named(name)));
+            .any(|f| excluded_types.iter().any(|name| f.ty.references_named(name)));
         if needs_field_filter {
             let mut filtered = ty.clone();
             filtered
                 .fields
-                .retain(|f| !effective_excluded_types.iter().any(|name| f.ty.references_named(name)));
+                .retain(|f| !excluded_types.iter().any(|name| f.ty.references_named(name)));
             // The data class no longer carries every field of the core struct, so the
             // JSON it serialises cannot be trusted to rebuild the core receiver.
             // Methods are dropped rather than bridged against a lossy payload.
@@ -183,12 +165,8 @@ pub fn emit(api: &ApiSurface, config: &ResolvedCrateConfig, kotlin_source_dir: &
         if body.trim().is_empty() {
             continue;
         }
-        let content = assemble_kt_content(&package, &imports, &body);
-        files.push(GeneratedFile {
-            path: kotlin_source_dir.join(format!("{}.kt", ty.name)),
-            content,
-            generated_header: false,
-        });
+        let content = assemble_kt_content(package, &imports, &body);
+        files.push((format!("{}.kt", ty.name), content));
     }
 
     let text_types = &config.untagged_union_text_types;
@@ -197,13 +175,49 @@ pub fn emit(api: &ApiSurface, config: &ResolvedCrateConfig, kotlin_source_dir: &
             continue;
         }
         let mut body = String::new();
-        emit_enum_pub(en, &mut body, &package, text_types);
+        emit_enum_pub(en, &mut body, package, text_types);
         if body.trim().is_empty() {
             continue;
         }
-        let content = assemble_kt_content(&package, &BTreeSet::new(), &body);
+        let content = assemble_kt_content(package, &BTreeSet::new(), &body);
+        files.push((format!("{}.kt", en.name), content));
+    }
+
+    files
+}
+
+/// Emit all Kotlin source files for the AAR module.
+///
+/// `kotlin_source_dir` is the resolved Kotlin source destination —
+/// `<project_root>/src/main/kotlin/<dotted_package_as_path>/` in the Gradle
+/// Android source-set layout.
+pub fn emit(api: &ApiSurface, config: &ResolvedCrateConfig, kotlin_source_dir: &Path) -> Vec<GeneratedFile> {
+    let package = kotlin_package(config);
+    let mut files = Vec::new();
+
+    let effective_excluded_types = effective_excluded_type_names(config);
+
+    let bridge_class = bridge_class_name(&config.name);
+
+    let mut bridge_file = emit_jni_bridge_object(api, config);
+    bridge_file.path = kotlin_source_dir.join(bridge_file.path.file_name().expect("bridge file must have a filename"));
+    files.push(bridge_file);
+
+    let exception_class = format!("{bridge_class}Exception");
+    files.push(GeneratedFile {
+        path: kotlin_source_dir.join(format!("{exception_class}.kt")),
+        content: bridge_exception_source(&package, &exception_class),
+        generated_header: false,
+    });
+
+    if let Some(mut client_file) = emit_jni_client_class(api, config, Some(&package)) {
+        client_file.path = kotlin_source_dir.join("DefaultClient.kt");
+        files.push(client_file);
+    }
+
+    for (filename, content) in data_type_sources(api, config, &package, &effective_excluded_types) {
         files.push(GeneratedFile {
-            path: kotlin_source_dir.join(format!("{}.kt", en.name)),
+            path: kotlin_source_dir.join(filename),
             content,
             generated_header: false,
         });
