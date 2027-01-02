@@ -39,7 +39,7 @@ dependencies = [
 
 [[package]]
 name = "alef"
-version = "1.6.0"
+version = "1.7.0"
 dependencies = [
  "ahash",
  "alef-component-runtime",
@@ -94,11 +94,11 @@ dependencies = [
 
 [[package]]
 name = "alef-component-abi"
-version = "1.6.0"
+version = "1.7.0"
 
 [[package]]
 name = "alef-component-runtime"
-version = "1.6.0"
+version = "1.7.0"
 dependencies = [
  "alef-component-abi",
  "base64",
@@ -210,9 +210,9 @@ dependencies = [
 
 [[package]]
 name = "anyhow"
-version = "1.0.106"
+version = "1.0.107"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "a5b13bfb3f64e9155c470b8d0b16e1dd2d18bb800d6733af3e0eb9815c32edc2"
+checksum = "12af172ee5656e51f33162e634a41a7db8a55e48108da58621a9ae7d6cba28d2"
 
 [[package]]
 name = "ar_archive_writer"
@@ -3313,9 +3313,9 @@ checksum = "29666d0abbfad1e3dc4dcf6144730dd3a3ab225bbbdac83319345b1b44ccfc1b"
 
 [[package]]
 name = "zopfli"
-version = "0.8.4"
+version = "0.8.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "aaf7fc5d30c28483d93805c4a5e12b05bbb52407fa67c5f8bd552374cd01fb11"
+checksum = "72632562bee56eeaae7c8c723e0cbcb7250af319cfd8f1fdf0c1c8bdb6616101"
 dependencies = [
  "bumpalo",
  "crc32fast",

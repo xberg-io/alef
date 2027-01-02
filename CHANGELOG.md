@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.7.0] - 2027-01-02
+
 ### Added
 
 - **Breaking** (Rust API): `SetupCall` gains the public field `cleanup` (#1554).
@@ -170,7 +172,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - R builds struct and `u64` values in maps keyed by a newtype, and a struct with a map of structs;
   its constructor leaves such a map at its default (#1625).
 - Dart and Swift build an `Arc<HashMap<..>>` field keyed by a newtype (#1622).
-
 - Dart, Swift and WASM: a `Vec` of a `serde_json::Value` newtype field compiles. Dart also parses the elements of a
   `Vec<serde_json::Value>` field as JSON, where it turned each one into a JSON string (#1622).
 - PHP: a method on a plain struct that takes a list is generated, not left out without an error, and a list of `u64`,
