@@ -80,6 +80,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Async methods on plain structs are bound: PHP no longer leaves them out, the Python dataclass in `options.py` forwards
+  them as `async def`, and Node async static methods await the core call. A PHP async call with a JSON argument now
+  compiles (#1657).
 - R: a struct method that extendr cannot bind is reported with a warning instead of left out silently (#1651).
 - **Breaking** (Node): a map with integer or `bool` keys is a map with string keys on the binding; a key the
   core type cannot hold is rejected (#1633).

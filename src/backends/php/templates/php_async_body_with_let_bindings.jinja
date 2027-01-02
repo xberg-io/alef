@@ -1,2 +1,2 @@
-{{ let_bindings }}let result = WORKER_RUNTIME.block_on(async { {{ core_call }}.await })?;
+{{ let_bindings }}let result = {# An argument decoded with `?` needs a block that can fail. #}WORKER_RUNTIME.block_on(async { {{ "Ok::<_, ext_php_rs::exception::PhpException>(" if ")?" in core_call else "" }}{{ core_call }}.await{{ ")" if ")?" in core_call else "" }} })?{{ "?" if ")?" in core_call else "" }};
     {% if fallible %}Ok({{ result_wrap }}){% else %}{{ result_wrap }}{% endif %}

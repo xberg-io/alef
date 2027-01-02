@@ -1,11 +1,11 @@
-    def {{ name }}({{ signature }}) -> {{ return_type }}:
+    {{ "async " if is_async else "" }}def {{ name }}({{ signature }}) -> {{ return_type }}:
         """{{ doc }}"""
         from .api import {{ to_native }}  # noqa: PLC0415
 {% if converts_result %}
-        result = {{ to_native }}(self).{{ name }}({{ call_args }})
+        result = {% if is_async %}await {% endif %}{{ to_native }}(self).{{ name }}({{ call_args }})
         return {{ result_expr }}
 {% elif returns_unit %}
-        {{ to_native }}(self).{{ name }}({{ call_args }})
+        {{ "await " if is_async else "" }}{{ to_native }}(self).{{ name }}({{ call_args }})
 {% else %}
-        return {{ to_native }}(self).{{ name }}({{ call_args }})
+        return {% if is_async %}await {% endif %}{{ to_native }}(self).{{ name }}({{ call_args }})
 {% endif %}

@@ -451,9 +451,3 @@ pub(crate) fn gen_async_instance_method(
     }
     out
 }
-
-/// Generate an async static method binding for PHP (block on runtime).
-pub(crate) fn gen_async_static_method(type_name: &str, method: &MethodDef) -> String {
-    warn_omitted(type_name, &method.name, "async static methods are not supported");
-    String::new()
-}

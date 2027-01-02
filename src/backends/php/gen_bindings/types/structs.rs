@@ -9,8 +9,7 @@ use ahash::{AHashMap, AHashSet};
 use heck::ToPascalCase;
 
 use super::super::functions::{
-    gen_async_instance_method, gen_async_static_method, gen_instance_method, gen_instance_method_non_opaque,
-    gen_static_method,
+    gen_async_instance_method, gen_instance_method, gen_instance_method_non_opaque, gen_static_method,
 };
 use super::enums::ty_references_untagged_data_enum;
 
@@ -222,18 +221,14 @@ pub(crate) fn gen_opaque_struct_methods_with_exclude(
             continue;
         }
 
-        if method.is_async {
-            impl_builder.add_method(&gen_async_static_method(&typ.name, method));
-        } else {
-            impl_builder.add_method(&gen_static_method(
-                method,
-                mapper,
-                opaque_types,
-                typ,
-                mutex_types,
-                core_import,
-            ));
-        }
+        impl_builder.add_method(&gen_static_method(
+            method,
+            mapper,
+            opaque_types,
+            typ,
+            mutex_types,
+            core_import,
+        ));
     }
 
     if typ.is_variant_wrapper
@@ -980,52 +975,32 @@ fn gen_struct_methods_impl(
 
     // emitted here — a `serde_json::Value`-taking helper inside `#[php_impl]` would fail ext-php-rs's
 
-    let empty_adapter_bodies: crate::adapters::AdapterBodies = Default::default();
-
     let (instance, statics) = partition_methods(&typ.methods);
 
     for method in &instance {
-        if method.is_async {
-            impl_builder.add_method(&gen_async_instance_method(
-                method,
-                mapper,
-                false,
-                &typ.name,
-                opaque_types,
-                &mapper.enum_names,
-                core_import,
-                &empty_adapter_bodies,
-                &AHashSet::new(),
-            ));
-        } else {
-            impl_builder.add_method(&gen_instance_method_non_opaque(
-                method,
-                mapper,
-                typ,
-                core_import,
-                opaque_types,
-                enums,
-                bridge_type_aliases,
-                mutex_types,
-            ));
-        }
+        impl_builder.add_method(&gen_instance_method_non_opaque(
+            method,
+            mapper,
+            typ,
+            core_import,
+            opaque_types,
+            enums,
+            bridge_type_aliases,
+            mutex_types,
+        ));
     }
     for method in &statics {
         if exclude_functions.contains(&method.name) {
             continue;
         }
-        if method.is_async {
-            impl_builder.add_method(&gen_async_static_method(&typ.name, method));
-        } else {
-            impl_builder.add_method(&gen_static_method(
-                method,
-                mapper,
-                opaque_types,
-                typ,
-                mutex_types,
-                core_import,
-            ));
-        }
+        impl_builder.add_method(&gen_static_method(
+            method,
+            mapper,
+            opaque_types,
+            typ,
+            mutex_types,
+            core_import,
+        ));
     }
 
     let all_opaque_types: AHashSet<String> = opaque_types.iter().chain(bridge_type_aliases.iter()).cloned().collect();

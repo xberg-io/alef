@@ -40,13 +40,13 @@ fn static_methods_taking_maps_and_borrowed_structs_are_bound() {
 }
 
 #[test]
-fn async_static_methods_are_not_bound() {
+fn async_static_methods_are_bound() {
     let method = MethodDef {
         is_async: true,
         ..static_method(Vec::new())
     };
 
-    assert!(!binds_static_method(&method, &AHashSet::new()));
+    assert!(binds_static_method(&method, &AHashSet::new()));
 }
 
 /// Regression: the PHPStan stub unconditionally emitted a full field-derived

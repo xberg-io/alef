@@ -1,4 +1,4 @@
 {{ attrs }}#[napi(js_name = "{{ js_name }}")]
-pub fn {{ rust_name }}({{ params }}) -> {{ return_annotation }} {
+pub {{ async_kw }}fn {{ rust_name }}({{ params }}) -> {{ return_annotation }} {
 {{ body }}
 }

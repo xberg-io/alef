@@ -106,12 +106,7 @@ pub(in crate::backends::pyo3::gen_bindings) fn delegated_methods<'a>(
 }
 
 fn method_qualifies(method: &MethodDef, field_names: &AHashSet<String>, simple_enums: &AHashSet<&str>) -> bool {
-    if method.is_static
-        || method.is_async
-        || method.binding_excluded
-        || method.sanitized
-        || method.receiver != Some(ReceiverKind::Ref)
-    {
+    if method.is_static || method.binding_excluded || method.sanitized || method.receiver != Some(ReceiverKind::Ref) {
         return false;
     }
     if method.name == "from_json"
@@ -282,6 +277,7 @@ pub(in crate::backends::pyo3::gen_bindings) fn render_delegated_methods(
                 to_native => &to_native,
                 call_args => call_args,
                 returns_unit => returns_unit,
+                is_async => method.is_async,
                 converts_result => result_expr != "result",
                 result_expr => result_expr,
             },

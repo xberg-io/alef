@@ -884,6 +884,7 @@ pub(super) fn gen_dto_method_fns(
         let call_args_str = super::inputs::call_args(call_args_str, inputs, &method.params);
         dto_let_bindings.push_str(&napi_method_param_bindings(&method.params, method.is_async));
 
+        let await_kw = if method.is_async { ".await" } else { "" };
         let body = if is_static {
             let core_call = if method.name == "from" && method.params.len() == 1 {
                 let param = &method.params[0];
@@ -905,7 +906,7 @@ pub(super) fn gen_dto_method_fns(
 
                 format!("let _arg: {core_param_type} = {param_expr};\n    {core_type_path}::from(_arg)",)
             } else {
-                format!("{core_type_path}::{}({call_args_str})", method.name)
+                format!("{core_type_path}::{}({call_args_str}){await_kw}", method.name)
             };
             if method.error_type.is_some() {
                 let err_conv = ".map_err(alef_napi_err)";
@@ -951,6 +952,7 @@ pub(super) fn gen_dto_method_fns(
                         core_type_path => core_type_path,
                         method_name => method.name,
                         call_args => call_args_str,
+                        await_kw => await_kw,
                     },
                 )
             } else {
@@ -1003,6 +1005,7 @@ pub(super) fn gen_dto_method_fns(
         out.push_str(&crate::backends::napi::template_env::render(
             "struct_static_method_wrapper.jinja",
             crate::alef_context! {
+                async_kw => if method.is_async { "async " } else { "" },
                 attrs => attrs,
                 js_name => full_js_name,
                 rust_name => full_rust_name,

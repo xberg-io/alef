@@ -1,3 +1,3 @@
-{{ let_bindings }}let result = WORKER_RUNTIME.block_on(async { {{ core_call }}.await })?
+{{ let_bindings }}let result = {# An argument decoded with `?` needs a block that can fail. #}WORKER_RUNTIME.block_on(async { {{ "Ok::<_, ext_php_rs::exception::PhpException>(" if ")?" in core_call else "" }}{{ core_call }}.await{{ ")" if ")?" in core_call else "" }} })?{{ "?" if ")?" in core_call else "" }}
         .map_err({% if error_converter %}{{ error_converter }}{% else %}alef_php_err{% endif %})?;
     Ok({{ result_wrap }})

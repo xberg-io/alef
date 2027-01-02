@@ -147,3 +147,6 @@ fn should_rename_an_elixir_parameter_named_like_its_function() {
 
     assert!(source.contains("fn holder(holder_arg: rustler::Term)"), "{source}");
 }
+
+const ASYNC_STRUCT_METHODS: &str = include_str!("fixtures/binding_gaps/async_struct_methods.rs");
+compile_tests!(async_struct_methods, ASYNC_STRUCT_METHODS, r: R, ExtendrBackend, "requires R with development headers");

@@ -1,5 +1,5 @@
 use crate::adapters::AdapterBodies;
-use crate::backends::php::gen_bindings::callbacks::{borrowed, busy_checks, pin, refuse_busy, route};
+use crate::backends::php::gen_bindings::callbacks::{borrowed, busy_checks, pin, refuse_busy, route, route_blocking};
 use crate::backends::php::type_map::PhpMapper;
 use crate::codegen::doc_emission;
 use crate::codegen::generators;
@@ -358,7 +358,8 @@ pub(crate) fn gen_instance_method_non_opaque(
             .params
             .iter()
             .any(|p| param_conversion_is_fallible(p, opaque_types, &mapper.enum_names));
-    let json_wrap = method.error_type.is_none() && decodes_fallibly;
+    // Starting the shared runtime can fail, so an async method throws even when the core call cannot. ~keep
+    let json_wrap = method.error_type.is_none() && (decodes_fallibly || method.is_async);
     let mut return_annotation = mapper.wrap_return(&return_type, method.error_type.is_some() || json_wrap);
     if is_php_bytes_return(&method.return_type) {
         return_annotation = override_bytes_return_type(&return_annotation);
@@ -389,10 +390,12 @@ pub(crate) fn gen_instance_method_non_opaque(
             enums,
         );
         let field_conversions = format!("{let_bindings}{field_conversions}");
-        let core_call = route(
-            format!("core_self.{}({})", method.name, call_args),
-            &borrowed(true, &method.params, opaque_types),
-        );
+        let call = format!("core_self.{}({})", method.name, call_args);
+        let core_call = if method.is_async {
+            blocking(&call)
+        } else {
+            route(call, &borrowed(true, &method.params, opaque_types))
+        };
 
         let wrapped_call = php_wrap_return(
             &apply_return_newtype_unwrap(&core_call, &method.return_newtype_wrapper),
@@ -467,6 +470,11 @@ pub(crate) fn gen_instance_method_non_opaque(
         return String::new();
     };
     let body = if json_wrap { wrap_body_in_ok(&body) } else { body };
+    let body = if method.is_async {
+        route_blocking(body, &borrowed(true, &method.params, opaque_types))
+    } else {
+        body
+    };
     let checks = busy_checks(Some(&typ.name), &method.params, mutex_types);
     let (body, return_annotation) = refuse_busy(body, return_annotation, checks);
     let converts_receiver =
@@ -512,7 +520,17 @@ pub(crate) fn gen_instance_method_non_opaque(
 /// Whether the binding declares this static method. `type_stubs.rs` calls it too, so a stub never
 /// promises a method the extension does not define.
 pub(crate) fn binds_static_method(method: &MethodDef, opaque_types: &AHashSet<String>) -> bool {
-    !method.is_async && shared::can_auto_delegate_with_named_let_bindings(method, opaque_types)
+    shared::can_auto_delegate_with_named_let_bindings(method, opaque_types)
+}
+
+/// `call` run to completion on the extension's shared runtime.
+fn blocking(call: &str) -> String {
+    // An argument decoded with `?` needs a block that can fail. ~keep
+    if call.contains(")?") {
+        format!("WORKER_RUNTIME.block_on(async {{ Ok::<_, ext_php_rs::exception::PhpException>({call}.await) }})??")
+    } else {
+        format!("WORKER_RUNTIME.block_on(async {{ {call}.await }})?")
+    }
 }
 
 /// Generate a static method binding.
@@ -534,7 +552,7 @@ pub(crate) fn gen_static_method(
             .params
             .iter()
             .any(|p| param_conversion_is_fallible(p, opaque_types, &mapper.enum_names));
-    let json_wrap = method.error_type.is_none() && decodes_fallibly;
+    let json_wrap = method.error_type.is_none() && (decodes_fallibly || method.is_async);
     let mut return_annotation = mapper.wrap_return(&return_type, method.error_type.is_some() || json_wrap);
     if is_php_bytes_return(&method.return_type) {
         return_annotation = override_bytes_return_type(&return_annotation);
@@ -545,13 +563,18 @@ pub(crate) fn gen_static_method(
     let call_args = gen_php_call_args_with_let_bindings(&method.params, opaque_types, &mapper.enum_names, mutex_types);
 
     let body = if binds_static_method(method, opaque_types) {
-        let core_call = crate::codegen::handle_locks::locked_call(
-            format!("{core_type_path}::{}({call_args})", method.name),
-            &method.params,
-            mutex_types,
-            None,
-        );
-        let core_call = route(core_call, &borrowed(false, &method.params, opaque_types));
+        let call = format!("{core_type_path}::{}({call_args})", method.name);
+        let core_call = if method.is_async {
+            crate::codegen::handle_locks::locked_await(&call, &method.params, mutex_types, None).map_or_else(
+                || blocking(&call),
+                |locked| format!("WORKER_RUNTIME.block_on(async move {{ {locked} }})?"),
+            )
+        } else {
+            route(
+                crate::codegen::handle_locks::locked_call(call, &method.params, mutex_types, None),
+                &borrowed(false, &method.params, opaque_types),
+            )
+        };
         let is_enum_return =
             matches!(&method.return_type, TypeRef::Named(n) if mapper.debug_enum_names.contains(n.as_str()));
         if method.error_type.is_some() {
@@ -602,6 +625,11 @@ pub(crate) fn gen_static_method(
     };
     let body = format!("{let_bindings}{body}");
     let body = if json_wrap { wrap_body_in_ok(&body) } else { body };
+    let body = if method.is_async {
+        route_blocking(body, &borrowed(false, &method.params, opaque_types))
+    } else {
+        body
+    };
     let checks = busy_checks(None, &method.params, mutex_types);
     let (body, return_annotation) = refuse_busy(body, return_annotation, checks);
     let (body, return_annotation) = guard_panics(
