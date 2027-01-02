@@ -76,6 +76,71 @@ pub(crate) fn core_container_type(ty: &TypeRef, type_paths: Option<&ahash::AHash
     }
 }
 
+/// The direction of [`convert_plain_leaves`].
+#[derive(Clone, Copy)]
+pub(crate) enum PlainLeaves {
+    /// From the shape JSON carries them in: a `Duration` as milliseconds and a path as text.
+    ToCore,
+    FromCore,
+}
+
+/// `expr` with every `Duration` and path of `ty` converted between core's type and the type JSON
+/// carries it as. `None` where `ty` holds neither. Maps collect into `map`.
+pub(crate) fn convert_plain_leaves(expr: &str, ty: &TypeRef, direction: PlainLeaves, map: &str) -> Option<String> {
+    let each = |value: &str, ty: &TypeRef| convert_plain_leaves(value, ty, direction, map);
+    match (ty, direction) {
+        (TypeRef::Duration, PlainLeaves::ToCore) => Some(format!("std::time::Duration::from_millis({expr})")),
+        (TypeRef::Duration, PlainLeaves::FromCore) => Some(format!("{expr}.as_millis() as u64")),
+        (TypeRef::Path, PlainLeaves::ToCore) => Some(format!("std::path::PathBuf::from({expr})")),
+        (TypeRef::Path, PlainLeaves::FromCore) => Some(format!("{expr}.to_string_lossy().into_owned()")),
+        (TypeRef::Optional(inner), _) => each("value", inner).map(|value| format!("({expr}).map(|value| {value})")),
+        (TypeRef::Vec(inner), _) => {
+            each("item", inner).map(|item| format!("({expr}).into_iter().map(|item| {item}).collect::<Vec<_>>()"))
+        }
+        (TypeRef::Map(key, value), _) => {
+            let converted_key = each("k", key);
+            let converted_value = each("v", value);
+            if converted_key.is_none() && converted_value.is_none() {
+                return None;
+            }
+            let key = converted_key.unwrap_or_else(|| "k".to_string());
+            let value = converted_value.unwrap_or_else(|| "v".to_string());
+            Some(format!(
+                "({expr}).into_iter().map(|(k, v)| ({key}, {value})).collect::<{map}<_, _>>()"
+            ))
+        }
+        _ => None,
+    }
+}
+
+/// `expr`, a conversion out of core that is about to be serialized, collecting into a sorted map: the
+/// IR does not say whether core's map is ordered, and a `HashMap` would shuffle a `BTreeMap`'s keys.
+/// Only where `ty`'s keys are sure to be `Ord`. A binding struct declares a `HashMap`, so a result
+/// stored in one must not pass through here. ~keep
+pub(crate) fn sort_map_keys(expr: String, ty: &TypeRef) -> String {
+    if !has_ordered_keys(ty) {
+        return expr;
+    }
+    expr.replace(
+        "collect::<std::collections::HashMap<_, _>>()",
+        "collect::<std::collections::BTreeMap<_, _>>()",
+    )
+}
+
+/// Whether every map in `ty` is keyed by a scalar.
+pub(crate) fn has_ordered_keys(ty: &TypeRef) -> bool {
+    match ty {
+        TypeRef::Optional(inner) | TypeRef::Vec(inner) => has_ordered_keys(inner),
+        TypeRef::Map(key, value) => {
+            matches!(
+                key.as_ref(),
+                TypeRef::String | TypeRef::Char | TypeRef::Path | TypeRef::Primitive(_)
+            ) && has_ordered_keys(value)
+        }
+        _ => true,
+    }
+}
+
 pub(crate) fn explicit_newtype_covers_non_identity_leaves(ty: &TypeRef, optional: bool, wrapper: &str) -> bool {
     let decoded = NewtypeWrapper::decode(wrapper).expect("newtype metadata must be validated before codegen");
     let mut path = Vec::new();
@@ -192,6 +257,10 @@ fn apply_field_newtype_to_core_with_collections(
     let path = decoded.tuple_path().expect("legacy wrapper must have a tuple path");
     match ty {
         TypeRef::Optional(_) => format!("({expr}).map({path})"),
+        // The closure names `Vec` so that a `collect()` ending `expr` has a target. ~keep
+        TypeRef::Vec(_) if optional => {
+            format!("({expr}).map(|values: Vec<_>| values.into_iter().map({path}).collect())")
+        }
         TypeRef::Vec(_) => {
             let inner_expr = type_intermediate_vec_collect(expr);
             let turbofish = vec_collection.map_or_else(String::new, |vec| format!("::<{vec}>"));
@@ -202,14 +271,15 @@ fn apply_field_newtype_to_core_with_collections(
     }
 }
 
+/// Name a trailing `collect()` of `expr`, possibly the last call of a closure, whose result is
+/// iterated again and so has no target of its own.
 pub(crate) fn type_intermediate_vec_collect(expr: &str) -> String {
+    const NAMED: &str = ".collect::<Vec<_>>()";
     if let Some(prefix) = expr.strip_suffix(".collect()") {
-        return format!("{prefix}.collect::<Vec<_>>()");
+        return format!("{prefix}{NAMED}");
     }
-    if let Some(inner) = expr.strip_prefix('(').and_then(|expr| expr.strip_suffix(')'))
-        && let Some(prefix) = inner.strip_suffix(".collect()")
-    {
-        return format!("({prefix}.collect::<Vec<_>>())");
+    if let Some(prefix) = expr.strip_suffix(".collect())") {
+        return format!("{prefix}{NAMED})");
     }
     expr.to_string()
 }
@@ -221,6 +291,9 @@ pub(crate) fn apply_field_newtype_from_core(expr: &str, ty: &TypeRef, optional: 
     }
     match ty {
         TypeRef::Optional(_) => format!("({expr}).map(|value| value.0)"),
+        TypeRef::Vec(_) if optional => {
+            format!("({expr}).map(|values| values.into_iter().map(|value| value.0).collect())")
+        }
         TypeRef::Vec(_) => format!("({expr}).into_iter().map(|value| value.0).collect()"),
         _ if optional => format!("({expr}).map(|value| value.0)"),
         _ => format!("({expr}).0"),
@@ -286,21 +359,18 @@ fn apply_at_container_paths(expr: &str, paths: &[ConversionPath<'_>], direction:
         NewtypeContainer::Optional => {
             let nested = advance_uniform_paths(paths, NewtypeContainer::Optional);
             let converted = apply_at_container_paths("value", &nested, direction);
-            format!("({expr}).map(|value| {converted})")
+            let typed_expr = if nested.iter().any(|path| !path.containers.is_empty()) {
+                type_intermediate_vec_collect(expr)
+            } else {
+                expr.to_string()
+            };
+            format!("({typed_expr}).map(|value| {converted})")
         }
         NewtypeContainer::Vec => {
             let nested = advance_uniform_paths(paths, NewtypeContainer::Vec);
             let converted = apply_at_container_paths("value", &nested, direction);
             let collect = collection_suffix(direction, "Vec<_>");
-            let typed_expr = if let Some(prefix) = expr.strip_suffix(".collect()") {
-                format!("{prefix}.collect::<Vec<_>>()")
-            } else if let Some(inner) = expr.strip_prefix('(').and_then(|expr| expr.strip_suffix(')'))
-                && let Some(prefix) = inner.strip_suffix(".collect()")
-            {
-                format!("({prefix}.collect::<Vec<_>>())")
-            } else {
-                expr.to_string()
-            };
+            let typed_expr = type_intermediate_vec_collect(expr);
             format!("({typed_expr}).into_iter().map(|value| {converted}).collect{collect}")
         }
         NewtypeContainer::MapKey | NewtypeContainer::MapValue => {
@@ -324,7 +394,8 @@ fn apply_at_container_paths(expr: &str, paths: &[ConversionPath<'_>], direction:
                 apply_at_container_paths("value", &value_paths, nested_direction)
             };
             let collect = collection_suffix(direction, "std::collections::HashMap<_, _>");
-            format!("({expr}).into_iter().map(|(key, value)| ({key}, {value})).collect{collect}")
+            let typed_expr = type_intermediate_vec_collect(expr);
+            format!("({typed_expr}).into_iter().map(|(key, value)| ({key}, {value})).collect{collect}")
         }
     }
 }

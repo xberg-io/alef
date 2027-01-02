@@ -463,7 +463,7 @@ fn kotlin_android_suite_reaches_the_authored_stub() {
 fn kotlin_jvm_without_the_java_binding_disables_the_test_and_says_why() {
     let source = generate_with("kotlin", "ContractTest.kt", "[crates.kotlin]\nffi_style = \"jni\"");
     assert!(
-        source.contains("@org.junit.jupiter.api.Disabled(\"") && source.contains("declares no trait interface"),
+        source.contains("@org.junit.jupiter.api.Disabled(\"") && source.contains("only the `jvm` Panama mode wraps"),
         "{source}"
     );
     assert!(!source.contains("TestStub"), "{source}");

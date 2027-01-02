@@ -13,6 +13,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `[[workspace.poly.file-safety-jobs]]` scopes poly's `file_safety` checks in the generated `poly.toml`, so a file can
   be exempt from one check and keep the others (#1514).
 - `[crates.test.<lang>] coverage_min` sets a line-coverage target per language for `alef coverage` (#1297).
+- `alef test --e2e --coverage` instruments Kotlin, Kotlin Android, Dart, Swift and Elixir. Kotlin uses JaCoCo and keeps
+  the configured command (`mvn` must be available); the other three replace it with `dart test --coverage-path`,
+  `swift test --enable-code-coverage` with `llvm-cov`, and `mix test` under Erlang's `cover`. Elixir modules that load
+  a NIF are not counted (#1297).
 - Rust, C# and Go e2e suites run a fixture's `setup` calls, and the new `cleanup` call of each `setup` entry also
   when a call or an assertion fails. Other targets leave such a fixture out with a reason; Ruby keeps running `setup`
   without `cleanup` (#1554).
@@ -20,6 +24,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **Breaking** (Rust API): `SerdeDeserializationPolicy` gains the public fields `path_default_values`,
+  `nonzero_newtype_fields` and `derived_default` (#1618, #1620).
+- **Breaking**: `alef test --e2e --coverage` runs a built-in command for Dart, Swift and Elixir in place of the
+  configured `e2e` one, which it ran uninstrumented before. Set `[crates.test.<lang>] e2e_coverage` to keep a command
+  of your own, such as one that starts a mock server (#1297).
 - **Breaking** (Rust API): `SerdeDeserializationPolicy` gains the public fields `path_default_values` and
   `nonzero_newtype_fields` (#1618).
 - A field that a `..base` expression fills in `impl Default` has an unreadable default, not the type's zero, so
@@ -62,6 +71,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Swift: a `RustBridge` type constructor throws, instead of aborting the process or keeping the first character,
   for a `char` argument that is not one character, and throws for invalid text where a map or nested list needs JSON.
   A JSON field of a serde type still takes text that is not JSON as a string (#1528).
+- Zig defaults a `#[serde(default)]` struct field to `.{}` when every member of that struct defaults to what its
+  `Default` gives; otherwise the field stays required (#1620).
+- Kotlin with `ffi_style = "jni"` beside `kotlin_android` leaves the shared source set to the Android backend, so the
+  two no longer emit one file with different content (#1403).
+- Kotlin with `ffi_style = "jni"` compiles again: it emits the `<Crate>BridgeException` class its bridge names,
+  and with a trait bridge the `I<Trait>` interface, the `<Trait>Bridge` registration object and the data classes and
+  enums they name. A bridge excluded from `kotlin_android`, which has no native declaration, is left out (#1403).
 - A `#[serde(default = "path")]` naming a std constructor, such as `Vec::new`, `String::new` or `Default::default`,
   is read as the field type's empty value, and for an enum as its default variant (#1618).
   For a newtype whose own `Default` is not zero, such a default is left unread.
@@ -70,6 +86,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Zig: a field serde fills when its key is absent has a default also when the struct implements `Default`, for
   `#[serde(default)]`, `#[serde(default = "path")]` and a container-level `#[serde(default)]`. A `default = "path"`
   field takes the value of that function, and stays required when alef cannot read it (#1618).
+- Bindings no longer drop the wrapper of a tuple newtype used as a key or value of a map field, which failed to build
+  with `From<String>` unsatisfied (#1610).
+- A `Vec` or `Option<Vec>` field of a `serde_json::Value` newtype no longer breaks the PHP binding build, and neither
+  does an `Option<Vec<serde_json::Value>>` field in the PHP and Node bindings (#1609).
+- PHP: a struct method with a map argument is generated instead of being left out (#1608).
 - Ruby: a variant-level `#[serde(untagged)]` catch-all is kept, so a custom name serde accepts no longer raises
   `TypeError` (#1619).
 - Elixir e2e tests and snippets render the object form of a tagged unit enum as an atom (#1613).

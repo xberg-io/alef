@@ -639,7 +639,15 @@ fn gen_field_access_body(
                 .as_deref()
                 .filter(|wrapper| crate::codegen::conversions::helpers::is_explicit_newtype(wrapper))
             {
-                crate::codegen::conversions::helpers::apply_newtype_from_core_after_optionals("val.clone()", wrapper, 1)
+                // Behind a pointer, `val.clone()` would clone the pointer. ~keep
+                let owned = if field.core_wrapper == CoreWrapper::Arc || field.is_boxed {
+                    "(**val).clone()"
+                } else {
+                    "val.clone()"
+                };
+                let converted =
+                    crate::codegen::conversions::helpers::apply_newtype_from_core_after_optionals(owned, wrapper, 1);
+                crate::codegen::conversions::helpers::sort_map_keys(converted, &field.ty)
             } else if field.newtype_wrapper.is_some() && is_tuple_newtype_value(&field.ty) {
                 "val.0".to_string()
             } else if matches!(field.ty, TypeRef::Primitive(_)) {
@@ -686,7 +694,13 @@ fn gen_field_access_body(
             .as_deref()
             .filter(|wrapper| crate::codegen::conversions::helpers::is_explicit_newtype(wrapper))
         {
-            crate::codegen::conversions::helpers::apply_newtype_from_core(&format!("obj.{field_name}.clone()"), wrapper)
+            let owned = if field.core_wrapper == CoreWrapper::Arc || field.is_boxed {
+                format!("(*obj.{field_name}).clone()")
+            } else {
+                format!("obj.{field_name}.clone()")
+            };
+            let converted = crate::codegen::conversions::helpers::apply_newtype_from_core(&owned, wrapper);
+            crate::codegen::conversions::helpers::sort_map_keys(converted, &field.ty)
         } else if field.newtype_wrapper.is_some() && is_tuple_newtype_value(&field.ty) {
             format!("obj.{field_name}.0")
         } else if field.core_wrapper == CoreWrapper::Arc || field.is_boxed {

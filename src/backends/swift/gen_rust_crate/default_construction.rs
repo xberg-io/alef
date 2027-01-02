@@ -11,7 +11,8 @@ use crate::backends::swift::gen_rust_crate::type_bridge::{
     enum_from_string_fn_name, field_needs_json_bridge, needs_json_bridge, swift_bridge_rust_type,
 };
 use crate::codegen::conversions::helpers::{
-    apply_explicit_field_newtype_to_core, apply_field_newtype_to_core, is_explicit_newtype, is_legacy_scalar_newtype,
+    apply_explicit_field_newtype_to_core, apply_field_newtype_to_core, core_container_type, is_explicit_newtype,
+    is_legacy_scalar_newtype,
 };
 use crate::core::ir::{CoreWrapper, FieldDef, TypeDef, TypeRef};
 use heck::ToSnakeCase;
@@ -157,7 +158,7 @@ pub(crate) fn emit_default_construction_body(
             .filter(|wrapper| is_explicit_newtype(wrapper))
         {
             let binding_expr = if field_needs_json_bridge(&f.ty, f.optional) {
-                let native_ty = swift_bridge_rust_type(&f.ty);
+                let native_ty = explicit_newtype_decode_type(&f.ty);
                 let binding_ty = if f.optional {
                     format!("Option<{native_ty}>")
                 } else {
@@ -479,7 +480,7 @@ pub(crate) fn emit_direct_field_inits(
                 format!("            {name}: {value}")
             } else if let Some(converted) = apply_explicit_field_newtype_to_core(
                 &if needs_json_bridge(&f.ty) {
-                    let native_ty = swift_bridge_rust_type(&f.ty);
+                    let native_ty = explicit_newtype_decode_type(&f.ty);
                     let binding_ty = if f.optional {
                         format!("Option<{native_ty}>")
                     } else {
@@ -627,6 +628,22 @@ fn bytes_field_value(name: &str, field: &FieldDef) -> String {
         (false, true) => format!("std::sync::Arc::new({name}.into())"),
         (true, false) => format!("{name}.map(Into::into)"),
         (true, true) => format!("{name}.map(|v| std::sync::Arc::new(v.into()))"),
+    }
+}
+
+/// The type the JSON of a field with an explicit newtype decodes into: core's own shape below the
+/// newtypes, which is what the getter serializes. A named leaf is left to inference, since the bridge
+/// declares a wrapper under its name.
+fn explicit_newtype_decode_type(ty: &TypeRef) -> String {
+    let of = explicit_newtype_decode_type;
+    match ty {
+        TypeRef::Named(_) => "_".to_string(),
+        TypeRef::Path => "std::path::PathBuf".to_string(),
+        TypeRef::Duration => "std::time::Duration".to_string(),
+        TypeRef::Optional(inner) => format!("Option<{}>", of(inner)),
+        TypeRef::Vec(inner) => format!("Vec<{}>", of(inner)),
+        TypeRef::Map(key, value) => format!("std::collections::HashMap<{}, {}>", of(key), of(value)),
+        _ => core_container_type(ty, None),
     }
 }
 

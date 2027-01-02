@@ -661,6 +661,12 @@ impl Backend for KotlinBackend {
             return Ok(files);
         }
         if config.kotlin_ffi_style() == KotlinFfiStyle::Jni {
+            // The Android backend writes this source set from its own view of the API (its
+            // exclusions, features and private accessors). Any file emitted here too would differ
+            // from its one, and generation rejects that. ~keep
+            if jni_emitter::android_owns_jni_sources(config) {
+                return Ok(Vec::new());
+            }
             let mut files = generate_jni(api, config)?;
             post_process_kotlin_files(&mut files);
             return Ok(files);
@@ -897,33 +903,35 @@ fn generate_jni(api: &ApiSurface, config: &ResolvedCrateConfig) -> anyhow::Resul
     // The JNI crate exports nothing for an excluded type, so the bridge declares nothing for it. ~keep
     let exported = crate::backends::kotlin_android::api_without_excluded_types(api, &jni_unexported_types(config));
     let mut files = vec![jni_emitter::emit_jni_bridge_object(&exported, config)];
-    if let Some(client_file) = jni_emitter::emit_jni_client_class(&exported, config, None) {
-        files.push(client_file);
-    }
+    let client_file = jni_emitter::emit_jni_client_class(&exported, config, None);
+    let has_client = client_file.is_some();
+    files.extend(client_file);
     let package = jni_emitter::jni_kotlin_package(config);
+    let exception_class = format!("{}Exception", bridge_class_name(&config.name));
+    files.push(GeneratedFile {
+        path: jni_emitter::jni_output_path(config, &format!("{exception_class}.kt")),
+        content: crate::backends::kotlin_android::gen_bindings::bridge_exception_source(&package, &exception_class),
+        generated_header: true,
+    });
+    let excluded = exported.excluded_type_paths.keys().cloned().collect();
     let mut emitted_dispatcher = false;
     for bridge_cfg in config.trait_bridges_for(Language::Kotlin) {
-        if bridge_cfg.register_fn.is_none() {
+        // The bridge object declares no external for a bridge excluded from `kotlin_android`. ~keep
+        if bridge_cfg.register_fn.is_none() || bridge_cfg.exclude_languages.iter().any(|l| l == "kotlin_android") {
             continue;
         }
         if let Some(trait_def) = api.types.iter().find(|t| t.is_trait && t.name == bridge_cfg.trait_name) {
-            let mapper_object = format!("{}Json", bridge_class_name(&config.name));
-            let (filename, content) =
-                crate::backends::kotlin_android::trait_bridge::gen_jni_dispatcher_file_with_exceptions(
-                    &package,
-                    &bridge_cfg.trait_name,
-                    bridge_cfg,
-                    trait_def,
-                    api,
-                    &std::collections::HashSet::new(),
-                    config.trait_bridge_preserves_error_source(Language::Jni),
-                    &mapper_object,
-                );
-            files.push(GeneratedFile {
-                path: jni_emitter::jni_output_path(config, &filename),
-                content,
-                generated_header: true,
-            });
+            for (filename, content) in
+                crate::backends::kotlin_android::gen_bindings::trait_interfaces::trait_bridge_sources(
+                    &exported, config, bridge_cfg, trait_def, &excluded, &package,
+                )
+            {
+                files.push(GeneratedFile {
+                    path: jni_emitter::jni_output_path(config, &filename),
+                    content,
+                    generated_header: true,
+                });
+            }
             emitted_dispatcher = true;
         }
     }
@@ -937,6 +945,18 @@ fn generate_jni(api: &ApiSurface, config: &ResolvedCrateConfig) -> anyhow::Resul
             ),
             generated_header: true,
         });
+    }
+    // The client's methods and the `I<Trait>` signatures name the binding's data classes and enums.
+    if has_client || emitted_dispatcher {
+        for (filename, content) in
+            crate::backends::kotlin_android::gen_bindings::data_type_sources(&exported, config, &package, &excluded)
+        {
+            files.push(GeneratedFile {
+                path: jni_emitter::jni_output_path(config, &filename),
+                content,
+                generated_header: true,
+            });
+        }
     }
     Ok(files)
 }
