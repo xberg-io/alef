@@ -29,7 +29,32 @@ pub fn free_ids(ids: Vec<u64>) -> u64 { ids.len() as u64 }
 pub fn free_paths(paths: Vec<PathBuf>) -> u64 { paths.len() as u64 }
 pub fn free_json(value: serde_json::Value) -> u64 { let _ = value; 0 }
 pub fn free_json_ref(value: &serde_json::Value) -> u64 { let _ = value; 0 }
+pub fn free_checked_ref(value: &serde_json::Value) -> Result<u64, std::io::Error> { let _ = value; Ok(0) }
 pub fn free_wait(wait: Duration) -> Duration { wait }
+pub fn free_slice() -> &'static [u32] { &[] }
+pub fn free_chs(chs: Vec<char>) -> u64 { chs.len() as u64 }
+pub fn free_waits(waits: Vec<Duration>) -> u64 { waits.len() as u64 }
+pub fn free_values(values: Vec<serde_json::Value>) -> u64 { values.len() as u64 }
+
+#[derive(Clone, Default, serde::Serialize, serde::Deserialize)]
+pub struct Meter { pub unit: String }
+
+impl Meter {
+    pub fn totals(&self) -> &[u32] { &[] }
+    pub fn sizes(&self) -> Vec<u32> { Vec::new() }
+    pub fn big(&self) -> Vec<u64> { Vec::new() }
+    pub fn maybe(&self) -> Option<&[u32]> { None }
+}
+
+#[derive(Clone)]
+pub struct Client { secret: String }
+
+impl Client {
+    pub fn open(secret: String) -> Client { Client { secret } }
+    pub fn totals(&self) -> &[u32] { &[] }
+    pub fn pick(&self, c: char) -> u64 { c as u64 }
+    pub fn look(&self, document: &serde_json::Value) -> Result<u64, std::io::Error> { let _ = document; Ok(0) }
+}
 "#;
 
 fn generate(language: Language) -> String {
@@ -138,4 +163,64 @@ fn swift_passes_a_duration_to_a_free_function_as_a_duration() {
 #[test]
 fn swift_converts_a_struct_argument_of_a_value_method() {
     assert_contains(Language::Swift, &["__self.merge(&other.0)"]);
+}
+
+#[test]
+fn node_rejects_text_that_is_not_one_character_and_negative_durations() {
+    assert_contains(Language::Node, &["must be a single character", "u64::try_from(value)"]);
+    let generated = generate(Language::Node);
+    assert!(
+        !generated.contains("chars().next().unwrap_or_default()"),
+        "a character is truncated"
+    );
+}
+
+#[test]
+fn a_bad_element_is_an_error_of_the_host_and_not_a_panic() {
+    for language in [Language::Python, Language::Ruby] {
+        assert_contains(
+            language,
+            &[
+                "alef_require_chars(\"c\", &c)",
+                "alef_require_json(\"values\", &values)",
+            ],
+        );
+    }
+    assert_contains(Language::Wasm, &["wasm_bindgen::throw_str("]);
+}
+
+#[test]
+fn invalid_json_for_a_borrowed_value_is_rejected() {
+    for language in [Language::Python, Language::Ruby] {
+        assert_contains(language, &["alef_require_json(\"value\", &value)"]);
+    }
+    assert_contains(Language::Dart, &["value is not valid JSON"]);
+}
+
+#[test]
+fn a_returned_list_of_numbers_is_copied_from_a_slice_and_checked_for_r() {
+    for language in [Language::Python, Language::Ruby, Language::Node, Language::Php] {
+        assert_contains(language, &["totals().to_vec()"]);
+    }
+    assert_contains(Language::R, &["i32::try_from(v)", "f64::MANTISSA_DIGITS"]);
+}
+
+#[test]
+fn c_copies_an_optional_returned_slice() {
+    assert_contains(Language::Ffi, &["result.map(|v| v.to_vec())"]);
+}
+
+#[test]
+fn a_dart_handle_method_converts_a_character_and_rejects_invalid_json() {
+    assert_contains(Language::Dart, &["document is not valid JSON"]);
+    let generated: String = generate(Language::Dart).split_whitespace().collect();
+    assert!(!generated.contains("inner.pick(c)"), "{generated}");
+}
+
+#[test]
+fn a_free_function_returning_a_borrowed_slice_of_numbers_copies_it() {
+    assert_contains(Language::Python, &["detach(sample_core::free_slice).to_vec()"]);
+    for language in [Language::Node, Language::Wasm, Language::Elixir] {
+        assert_contains(language, &["free_slice().to_vec()"]);
+    }
 }

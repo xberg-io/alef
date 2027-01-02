@@ -87,7 +87,8 @@ fn cast_return_expr(
             };
             let target = wide_int_cast_target(prim, cast_large_ints_to_f64, cast_uints_to_i32)?;
             Some(format!(
-                "{expr}.into_iter().map(|v| v as {target}).collect::<Vec<{target}>>()"
+                "{expr}{}",
+                super::binding_helpers::host_list_suffix(prim, target)
             ))
         }
         TypeRef::Optional(inner) => match inner.as_ref() {
@@ -100,9 +101,8 @@ fn cast_return_expr(
                     return None;
                 };
                 let target = wide_int_cast_target(prim, cast_large_ints_to_f64, cast_uints_to_i32)?;
-                Some(format!(
-                    "{expr}.map(|xs| xs.into_iter().map(|v| v as {target}).collect::<Vec<{target}>>())"
-                ))
+                let list = super::binding_helpers::host_list_suffix(prim, target);
+                Some(format!("{expr}.map(|xs| xs{list})"))
             }
             _ => None,
         },
@@ -402,6 +402,7 @@ pub fn gen_function_with_mutex(
             let wrap_return = |expr: &str| -> String {
                 let unwrapped = apply_return_newtype_unwrap(expr, &func.return_newtype_wrapper);
                 let expr = unwrapped.as_str();
+                let expr = &*super::binding_helpers::copy_lent_numbers(expr, &func.return_type, returns_ref);
                 if let Some(cast) = cast_return_expr(
                     &func.return_type,
                     expr,
@@ -655,6 +656,7 @@ pub fn gen_function_with_mutex(
         let wrap_return = |expr: &str| -> String {
             let unwrapped = apply_return_newtype_unwrap(expr, &func.return_newtype_wrapper);
             let expr = unwrapped.as_str();
+            let expr = &*super::binding_helpers::copy_lent_numbers(expr, &func.return_type, returns_ref);
             match &func.return_type {
                 TypeRef::Named(name) if opaque_types.contains(name.as_str()) => {
                     let mapped_name = mapper.named(name);

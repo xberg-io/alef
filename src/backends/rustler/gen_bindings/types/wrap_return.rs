@@ -11,6 +11,14 @@ pub(in crate::backends::rustler::gen_bindings) fn gen_rustler_wrap_return(
     returns_ref: bool,
     returns_cow: bool,
 ) -> String {
+    // A slice is copied first, as every binding declares the return as a vector. ~keep
+    let owned = returns_ref
+        .then(|| crate::codegen::generators::binding_helpers::owned_number_slice(expr, return_type))
+        .flatten();
+    let (expr, returns_ref) = match &owned {
+        Some(owned) => (owned.as_str(), false),
+        None => (expr, returns_ref),
+    };
     match return_type {
         TypeRef::Named(n) if opaque_types.contains(n.as_str()) => {
             if returns_ref {

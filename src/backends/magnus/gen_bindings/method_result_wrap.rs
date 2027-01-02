@@ -13,6 +13,11 @@ pub(super) fn function_bytes_result(func: &FunctionDef, expr: &str) -> Option<St
 }
 
 pub(super) fn non_opaque_method_result_wrap(method: &MethodDef) -> String {
+    if method.returns_ref
+        && let Some(copy) = crate::codegen::generators::binding_helpers::owned_number_slice("", &method.return_type)
+    {
+        return copy;
+    }
     match &method.return_type {
         TypeRef::Named(_) if method.returns_cow => ".into_owned().into()".to_string(),
         TypeRef::Named(_) | TypeRef::String | TypeRef::Char | TypeRef::Path => ".into()".to_string(),

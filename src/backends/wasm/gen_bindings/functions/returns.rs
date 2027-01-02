@@ -100,6 +100,14 @@ pub(in crate::backends::wasm::gen_bindings) fn wasm_wrap_return(
     prefix: &str,
     mutex_types: &AHashSet<String>,
 ) -> String {
+    // A slice is copied first, as every binding declares the return as a vector. ~keep
+    let owned = returns_ref
+        .then(|| crate::codegen::generators::binding_helpers::owned_number_slice(expr, return_type))
+        .flatten();
+    let (expr, returns_ref) = match &owned {
+        Some(owned) => (owned.as_str(), false),
+        None => (expr, returns_ref),
+    };
     match return_type {
         TypeRef::Named(n) if n == type_name && self_is_opaque => {
             if wasm_expr_is_already_arc(expr) {
@@ -245,6 +253,14 @@ pub(super) fn wasm_wrap_return_fn(
     prefix: &str,
     mutex_types: &AHashSet<String>,
 ) -> String {
+    // A slice is copied first, as every binding declares the return as a vector. ~keep
+    let owned = returns_ref
+        .then(|| crate::codegen::generators::binding_helpers::owned_number_slice(expr, return_type))
+        .flatten();
+    let (expr, returns_ref) = match &owned {
+        Some(owned) => (owned.as_str(), false),
+        None => (expr, returns_ref),
+    };
     match return_type {
         TypeRef::Named(n) if opaque_types.contains(n.as_str()) => {
             if wasm_expr_is_already_arc(expr) {

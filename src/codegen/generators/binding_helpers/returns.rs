@@ -8,6 +8,7 @@ use ahash::AHashSet;
 /// Backends that remap numeric types (extendr maps `u8/u16/u32/i8/i16 → i32` and
 /// `u64/i64/usize/isize/f32 → f64`) must cast the core return value to the binding type. Returns an
 /// empty string when no remap applies (the common case for backends that preserve numeric widths).
+/// A list element the host number cannot hold panics instead of being truncated.
 pub fn primitive_return_cast_suffix(
     return_type: &TypeRef,
     cast_uints_to_i32: bool,
@@ -27,10 +28,10 @@ pub fn primitive_return_cast_suffix(
             Some(_) => ".map(|v| v as f64)",
             None => "",
         },
-        TypeRef::Vec(inner) => match target(inner) {
-            Some("i32") => ".into_iter().map(|v| v as i32).collect::<Vec<_>>()",
-            Some(_) => ".into_iter().map(|v| v as f64).collect::<Vec<_>>()",
-            None => "",
+        TypeRef::Vec(inner) => match (target(inner), inner.as_ref()) {
+            (Some(target), TypeRef::Primitive(p)) => host_list_suffix(p, target),
+            (Some(_), _) => ".into_iter().map(|v| v as f64).collect::<Vec<_>>()",
+            (None, _) => "",
         },
         other => match target(other) {
             Some("i32") => " as i32",
@@ -38,6 +39,41 @@ pub fn primitive_return_cast_suffix(
             None => "",
         },
     }
+}
+
+/// The conversion of a list of `primitive` into the host's `target` numbers. It reads through
+/// `iter` so that it applies to an owned list and a slice alike.
+pub fn host_list_suffix(primitive: &crate::core::ir::PrimitiveType, target: &str) -> &'static str {
+    use crate::core::ir::PrimitiveType;
+    match primitive {
+        PrimitiveType::U32 if target == "i32" => {
+            ".iter().map(|&v| i32::try_from(v).expect(\"value does not fit an R integer\")).collect::<Vec<i32>>()"
+        }
+        PrimitiveType::U64 | PrimitiveType::I64 | PrimitiveType::Usize | PrimitiveType::Isize => {
+            ".iter().map(|&v| { assert!((v as i128).unsigned_abs() <= 1 << f64::MANTISSA_DIGITS, \"value does not fit an R double exactly\"); v as f64 }).collect::<Vec<f64>>()"
+        }
+        _ if target == "i32" => ".iter().map(|&v| v as i32).collect::<Vec<i32>>()",
+        _ => ".iter().map(|&v| v as f64).collect::<Vec<f64>>()",
+    }
+}
+
+/// The owned copy of a returned slice of numbers, as every binding declares the return as a vector.
+pub fn owned_number_slice(expr: &str, return_type: &TypeRef) -> Option<String> {
+    let numbers =
+        |ty: &TypeRef| matches!(ty, TypeRef::Vec(element) if matches!(element.as_ref(), TypeRef::Primitive(_)));
+    match return_type {
+        TypeRef::Optional(inner) if numbers(inner) => Some(format!("{expr}.map(|v| v.to_vec())")),
+        _ if numbers(return_type) => Some(format!("{expr}.to_vec()")),
+        _ => None,
+    }
+}
+
+/// `expr`, copied when it is a slice of numbers that the core lends.
+pub fn copy_lent_numbers<'a>(expr: &'a str, return_type: &TypeRef, returns_ref: bool) -> std::borrow::Cow<'a, str> {
+    returns_ref
+        .then(|| owned_number_slice(expr, return_type))
+        .flatten()
+        .map_or(expr.into(), Into::into)
 }
 
 /// Helper: wrap an opaque inner value in the correct smart pointer expression.
@@ -117,6 +153,9 @@ pub fn wrap_return_with_mutex_mapped(
     returns_cow: bool,
     mapper: &dyn TypeMapper,
 ) -> String {
+    if returns_ref && let Some(owned) = owned_number_slice(expr, return_type) {
+        return owned;
+    }
     let self_arc = arc_wrap("", type_name, mutex_types);
     let _ = self_arc;
     match return_type {

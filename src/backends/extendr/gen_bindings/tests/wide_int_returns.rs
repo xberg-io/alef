@@ -48,7 +48,7 @@ fn extendr_vec_usize_return_casts_each_element_to_f64() {
         "signature should map Vec<usize> → Vec<f64>:\n{out}"
     );
     assert!(
-        out.contains(".into_iter().map(|v| v as f64).collect::<Vec<f64>>()"),
+        out.contains(".iter().map(|&v| ") && out.contains("v as f64 }).collect::<Vec<f64>>()"),
         "Vec return should cast each element to f64:\n{out}"
     );
 }
@@ -76,7 +76,7 @@ fn extendr_option_vec_usize_return_maps_nested_cast_to_f64() {
         "signature should map Option<Vec<usize>> → Option<Vec<f64>>:\n{out}"
     );
     assert!(
-        out.contains(".map(|xs| xs.into_iter().map(|v| v as f64).collect::<Vec<f64>>())"),
+        out.contains(".map(|xs| xs.iter().map(|&v| ") && out.contains("v as f64 }).collect::<Vec<f64>>())"),
         "Option<Vec> return should map-cast each inner element to f64:\n{out}"
     );
 }

@@ -697,7 +697,11 @@ fn gen_method_wrapper_impl(
                     TypeRef::String => {
                         out.push_str("    let result = result.map(str::to_owned);\n");
                     }
-                    TypeRef::Named(_) | TypeRef::Char | TypeRef::Vec(_) | TypeRef::Map(_, _) => {
+                    // The core may lend a slice, which only `to_vec` can copy. ~keep
+                    TypeRef::Vec(_) => {
+                        out.push_str("    let result = result.map(|v| v.to_vec());\n");
+                    }
+                    TypeRef::Named(_) | TypeRef::Char | TypeRef::Map(_, _) => {
                         out.push_str("    let result = result.cloned();\n");
                     }
                     _ => {}

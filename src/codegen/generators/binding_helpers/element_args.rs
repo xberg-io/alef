@@ -3,6 +3,7 @@
 
 use crate::codegen::checked_int::checked_r_number_expr;
 use crate::codegen::conversions::helpers::{map_holds_named, needs_f64_cast, needs_i32_cast};
+use crate::codegen::element_errors::{NOT_JSON, NOT_ONE_CHARACTER};
 use crate::core::ir::{CoreWrapper, ParamDef, TypeRef};
 
 #[derive(Clone, Copy, Default)]
@@ -77,7 +78,7 @@ fn element(ty: &TypeRef, value: &str, name: &str, numbers: HostNumbers) -> Optio
     match ty {
         TypeRef::Char => Some(format!(
             "{{ let text = {value}; let mut chars = text.chars(); match (chars.next(), chars.next()) \
-             {{ (Some(c), None) => c, _ => panic!(\"`{name}` must be a single character\") }} }}"
+             {{ (Some(c), None) => c, _ => panic!(\"`{name}` {NOT_ONE_CHARACTER}\") }} }}"
         )),
         TypeRef::Path => Some(format!("std::path::PathBuf::from({value})")),
         TypeRef::Duration if numbers.large_ints_to_f64 => Some(format!(
@@ -86,7 +87,7 @@ fn element(ty: &TypeRef, value: &str, name: &str, numbers: HostNumbers) -> Optio
         )),
         TypeRef::Duration => Some(format!("std::time::Duration::from_millis({value})")),
         TypeRef::Json => Some(format!(
-            "serde_json::from_str::<serde_json::Value>(&{value}).unwrap_or_else(|error| panic!(\"`{name}` is not valid JSON: {{error}}\"))"
+            "serde_json::from_str::<serde_json::Value>(&{value}).unwrap_or_else(|error| panic!(\"`{name}` {NOT_JSON}: {{error}}\"))"
         )),
         TypeRef::Primitive(primitive) if numbers.recasts(primitive) => {
             Some(checked_r_number_expr(value, primitive, name))
@@ -142,17 +143,27 @@ pub(crate) fn opaque_optional_arg(name: &str, p: &ParamDef) -> String {
 /// A JSON value parsed from the string the binding holds, borrowed where the core borrows it.
 pub(super) fn json_argument(p: &ParamDef, unwrap_suffix: &str, promoted: bool) -> String {
     let name = &p.name;
-    if p.optional {
-        let parsed = format!("{name}.as_ref().and_then(|s| serde_json::from_str(s).ok())");
-        if p.is_ref { format!("{parsed}.as_ref()") } else { parsed }
+    // A borrowed value is decoded here and nowhere else, so invalid JSON must not become null. ~keep
+    let decoded = |text: &str| {
+        format!(
+            "serde_json::from_str::<serde_json::Value>({text}).unwrap_or_else(|error| panic!(\"`{name}` {NOT_JSON}: {{error}}\"))"
+        )
+    };
+    if p.optional && p.is_ref {
+        format!("{name}.as_ref().map(|s| {}).as_ref()", decoded("s"))
+    } else if p.optional {
+        format!("{name}.as_ref().and_then(|s| serde_json::from_str(s).ok())")
     } else {
         let source = if promoted {
             format!("{name}{unwrap_suffix}")
         } else {
             name.clone()
         };
-        let borrow = if p.is_ref { "&" } else { "" };
-        format!("{borrow}serde_json::from_str(&{source}).unwrap_or_default()")
+        if p.is_ref {
+            format!("&{}", decoded(&format!("&{source}")))
+        } else {
+            format!("serde_json::from_str(&{source}).unwrap_or_default()")
+        }
     }
 }
 

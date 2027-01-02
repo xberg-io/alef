@@ -93,7 +93,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   reported with a warning. Methods taking a borrowed struct or enum, and client methods taking a list of structs or
   enums, compile (#1638, #1647).
 - `char`, path, `Duration` and JSON list arguments and `&serde_json::Value` compile in Python, Ruby, Node, PHP, R,
-  Elixir, the C FFI, Dart and WASM. Text that is not one character is rejected (#1645).
+  Elixir, the C FFI, Dart and WASM. Text that is not one character, a JSON list element that is not JSON and
+  a negative duration element are rejected: Python, Ruby, Node and WASM raise their own error. A `&[char]`
+  argument still reads the first character of each text (#1645).
+- Invalid JSON for a borrowed `serde_json::Value` argument is rejected instead of becoming `null` in Python,
+  Ruby and R, and in Dart when the function returns `Result` (#1645).
+- A function or method returning a borrowed slice of numbers compiles, as does an optional one in the C FFI.
+  A Dart handle method taking a `char` compiles. **Breaking** (R): a returned list holding a number R
+  cannot represent exactly raises an error instead of being truncated (#1647).
 - Python, Ruby, PHP and WASM functions and methods returning `Duration` or `char`, Node functions returning
   `Option<Duration>`, and Ruby client methods taking a list of structs or enums compile (#1647).
 - Swift: value-type methods taking a struct, unit enum, bytes or `Duration`, and free functions taking `Duration`,

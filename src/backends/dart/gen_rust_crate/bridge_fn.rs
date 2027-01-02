@@ -498,7 +498,7 @@ fn dart_call_arg_with_mirror_transmute(
 /// A JSON-typed parameter arrives as a string. The call converts it with `from_str(..).ok()`
 /// or `unwrap_or(Null)`, so invalid text would reach the core call as `None` or `null`. This
 /// binding rejects the text first and names the parameter.
-fn append_json_param_check(bindings: &mut Vec<String>, param: &ParamDef) {
+pub(super) fn append_json_param_check(bindings: &mut Vec<String>, param: &ParamDef) {
     if !is_json_param(&param.ty) {
         return;
     }

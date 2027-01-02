@@ -22,6 +22,7 @@ pub(crate) mod core_cancellation;
 pub mod crate_attributes;
 pub mod defaults;
 pub mod doc_emission;
+pub(crate) mod element_errors;
 pub mod enum_variant_size;
 pub mod error_gen;
 pub mod field_init;

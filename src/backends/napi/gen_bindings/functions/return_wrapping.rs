@@ -222,6 +222,14 @@ pub(in crate::backends::napi::gen_bindings) fn napi_wrap_return_fn(
     capsule_types: Option<&std::collections::HashMap<String, crate::core::config::NodeCapsuleTypeConfig>>,
     mutex_types: &AHashSet<String>,
 ) -> String {
+    // A slice is copied first, as the binding declares the return as a vector. ~keep
+    let owned = returns_ref
+        .then(|| crate::codegen::generators::binding_helpers::owned_number_slice(expr, return_type))
+        .flatten();
+    let (expr, returns_ref) = match &owned {
+        Some(owned) => (owned.as_str(), false),
+        None => (expr, returns_ref),
+    };
     if let Some(wrapped) = text_keyed_return(expr, return_type, returns_ref) {
         return wrapped;
     }

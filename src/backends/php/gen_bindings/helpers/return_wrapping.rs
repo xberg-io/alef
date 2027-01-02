@@ -67,6 +67,14 @@ pub(crate) fn php_wrap_return(
     json_string_enum_names: &ahash::AHashSet<String>,
     string_enum_names: &ahash::AHashSet<String>,
 ) -> String {
+    // A slice is copied first, so that the conversions below take its numbers by value. ~keep
+    let owned = returns_ref
+        .then(|| crate::codegen::generators::binding_helpers::owned_number_slice(expr, return_type))
+        .flatten();
+    let (expr, returns_ref) = match &owned {
+        Some(owned) => (owned.as_str(), false),
+        None => (expr, returns_ref),
+    };
     if let Some(converted) = container_return(expr, return_type, returns_ref, returns_cow, string_enum_names) {
         return converted;
     }
