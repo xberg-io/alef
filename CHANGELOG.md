@@ -51,6 +51,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- The Elixir NIF crate declares `async-trait` for a trait bridge with no async method (#1632).
 - **Breaking:** Rustler trait bridge `register_fn`, `unregister_fn` and `clear_fn` return
   `{:error, message}` with the core's error message instead of a bare `:error`. Match `{:error, _}`
   where Elixir code matched `:error` (#1628).

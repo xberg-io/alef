@@ -63,7 +63,10 @@ pub(crate) fn scaffold_elixir_cargo(
                 &config.trait_bridge_error_constructor_without_source(&bridge.trait_name),
                 api,
             )?;
-            if output.code.contains("#[async_trait::async_trait") {
+            // A trait with no async method imports the macro without writing the attribute. ~keep
+            if output.imports.iter().any(|import| import.starts_with("async_trait::"))
+                || output.code.contains("#[async_trait::async_trait")
+            {
                 uses_async_trait = true;
                 break;
             }

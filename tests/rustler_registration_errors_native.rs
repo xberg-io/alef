@@ -2,8 +2,9 @@
 
 use alef::backends::rustler::RustlerBackend;
 use alef::core::backend::Backend;
-use alef::core::config::{Language, NewAlefConfig};
-use std::path::Path;
+use alef::core::config::{Language, NewAlefConfig, ResolvedCrateConfig};
+use alef::core::ir::ApiSurface;
+use std::path::{Path, PathBuf};
 use std::process::Command;
 
 const CORE: &str = include_str!("fixtures/rustler_registration_errors/core.rs");
@@ -48,11 +49,8 @@ fn run(command: &mut Command) -> String {
     String::from_utf8(output.stdout).expect("UTF-8 output")
 }
 
-#[test]
-#[ignore = "requires Cargo Rustler dependencies and Elixir"]
-fn should_return_the_core_message_when_a_lifecycle_call_fails() {
-    let directory = tempfile::tempdir().expect("tempdir");
-    let root = directory.path();
+/// Write the core crate and its Elixir binding under `root`.
+fn generate(root: &Path) -> (ApiSurface, ResolvedCrateConfig, PathBuf) {
     let source = root.join("crates/sample-core/src/lib.rs");
     write(&source, CORE);
     write(
@@ -80,13 +78,27 @@ fn should_return_the_core_message_when_a_lifecycle_call_fails() {
     assert_eq!(manifests.len(), 1, "{manifests:?}");
     let manifest = manifests.remove(0);
     let content = std::fs::read_to_string(&manifest).expect("manifest");
-    // The scaffold leaves `async-trait` out for a trait with no async method, whose bridge still
-    // imports it.
-    let mut content = content.replace("[dependencies]\n", "[dependencies]\nasync-trait = \"0.1\"\n");
     if !content.contains("\n[workspace]") {
-        content.push_str("\n[workspace]\n");
+        write(&manifest, &format!("{content}\n[workspace]\n"));
     }
-    write(&manifest, &content);
+    (api, config, manifest)
+}
+
+#[test]
+fn should_declare_async_trait_for_a_bridge_with_no_async_method() {
+    let directory = tempfile::tempdir().expect("tempdir");
+    let (_, _, manifest) = generate(directory.path());
+
+    let content = std::fs::read_to_string(manifest).expect("manifest");
+    assert!(content.contains("\nasync-trait = "), "{content}");
+}
+
+#[test]
+#[ignore = "requires Cargo Rustler dependencies and Elixir"]
+fn should_return_the_core_message_when_a_lifecycle_call_fails() {
+    let directory = tempfile::tempdir().expect("tempdir");
+    let root = directory.path();
+    let (api, config, manifest) = generate(root);
     let target =
         std::env::var_os("ALEF_NIF_LOAD_TARGET_DIR").map_or_else(|| root.join("target"), std::path::PathBuf::from);
     run(Command::new("cargo")
