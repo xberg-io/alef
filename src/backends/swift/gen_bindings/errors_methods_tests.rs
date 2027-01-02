@@ -50,10 +50,10 @@ fn bridge_payload_carries_the_introspection_method_values() {
 #[test]
 fn generated_error_properties_return_the_bridged_values_in_swift() {
     let directory = tempfile::tempdir().unwrap();
-    let Ok(swiftc) = which::which_in("swiftc", std::env::var_os("PATH"), directory.path()) else {
-        assert!(std::env::var_os("ALEF_REQUIRE_SWIFT").is_none(), "swiftc required");
+    let Some(swift) = crate::test_support::toolchain::SWIFT.open() else {
         return;
     };
+    let swiftc = swift.with_file_name("swiftc");
     let mut declaration = String::new();
     emit_errors(&[extracted_error()], "SampleCore", &mut declaration, &SwiftMapper);
     let source = crate::backends::swift::template_env::render(
