@@ -96,6 +96,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - FFI: a static method named like a field no longer fails generation. The field accessor keeps the symbol and the
   method is left out of the C ABI, and of the Go, C# and Zig bindings on it, with a warning; their e2e suites skip its
   calls. Python, Node, PHP and the other bindings that call Rust directly keep it (#1652).
+- The published crate builds: `jni/gen_shims/error_variant_tests.rs`, which `gen_shims.rs` includes, is no longer
+  left out of the package.
 - The snippet gap check no longer reports a documented `docs.coverage_exceptions` cell as a missing language variant,
   which failed `alef all` with `snippet gap validation failed` (#1653).
 - Swift decoders fill an omitted key with what serde gives it: the `#[serde(default = "path")]` value where alef can
