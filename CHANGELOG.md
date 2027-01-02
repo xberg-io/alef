@@ -70,6 +70,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Swift decoders fill an omitted key with what serde gives it: the `#[serde(default = "path")]` value where alef can
+  read it, and the field type's default under a bare `#[serde(default)]`, instead of the value of the struct's
+  `Default`. An omitted `#[serde(default)]` `serde_json::Value` no longer throws. A key stays required where the
+  default function cannot be read and the struct has no `Default`, and for a struct type Swift cannot construct
+  without arguments (#1616).
 - Kotlin JVM in `jni` mode emits the typed sealed error classes the native layer throws, and its scaffolded
   `build.gradle.kts` declares `jackson-module-kotlin` (#1641).
 - Kotlin Android: error properties of methods beyond `statusCode`, `isTransient`, `errorType` and `retryAfter`

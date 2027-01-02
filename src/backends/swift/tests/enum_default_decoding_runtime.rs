@@ -1,10 +1,11 @@
 //! GH#1616: a `#[serde(default)]` enum field may be absent from the JSON, so the Swift decoder
-//! fills it with the variant Rust would.
+//! fills it with the variant Rust would. The same holds for every other defaulted field Swift can
+//! spell.
 
 use crate::backends::swift::SwiftBackend;
 use crate::core::backend::Backend;
 use crate::core::config::NewAlefConfig;
-use crate::core::ir::{ApiSurface, DefaultValue, EnumDef, EnumVariant, FieldDef, TypeDef, TypeRef};
+use crate::core::ir::{ApiSurface, DefaultValue, EnumDef, EnumVariant, FieldDef, PrimitiveType, TypeDef, TypeRef};
 use crate::test_support::{spawn_from_stable_dir, toolchain};
 
 fn variant(name: &str, is_default: bool) -> EnumVariant {
@@ -72,10 +73,55 @@ fn sample_api() -> ApiSurface {
         fields: vec![enum_field("kind", "Kind", "Heading", false)],
         ..Default::default()
     };
+    let bare = |name: &str, ty: TypeRef, owner_default: Option<DefaultValue>| FieldDef {
+        name: name.into(),
+        ty,
+        default: Some("/* serde(default) */".into()),
+        typed_default: owner_default.or(Some(DefaultValue::Empty)),
+        ..Default::default()
+    };
+    // The owner's `impl Default` says 9 and "owner"; an omitted key gets what serde gives it.
+    let mut settings = TypeDef {
+        name: "Settings".into(),
+        rust_path: "sample::Settings".into(),
+        has_serde: true,
+        has_default: true,
+        fields: vec![
+            bare("initial", TypeRef::Char, None),
+            bare("root", TypeRef::Path, None),
+            bare("extra", TypeRef::Json, None),
+            bare("wait", TypeRef::Duration, None),
+            bare(
+                "level",
+                TypeRef::Primitive(PrimitiveType::U32),
+                Some(DefaultValue::IntLiteral(9)),
+            ),
+            FieldDef {
+                name: "retries".into(),
+                ty: TypeRef::Primitive(PrimitiveType::U32),
+                default: Some("serde(default = \"three\")".into()),
+                typed_default: Some(DefaultValue::IntLiteral(9)),
+                ..Default::default()
+            },
+            FieldDef {
+                name: "mode".into(),
+                ty: TypeRef::Named("Kind".into()),
+                default: Some("serde(default = \"heading\")".into()),
+                typed_default: Some(DefaultValue::FunctionCall("heading".into())),
+                ..Default::default()
+            },
+        ],
+        ..Default::default()
+    };
+    settings.serde_deserialization.path_default_values = [
+        ("retries".to_string(), DefaultValue::IntLiteral(3)),
+        ("mode".to_string(), DefaultValue::EnumVariant("Heading".into())),
+    ]
+    .into();
     ApiSurface {
         crate_name: "sample".into(),
         enums: enums.to_vec(),
-        types: vec![chunk, options],
+        types: vec![chunk, options, settings],
         ..Default::default()
     }
 }
@@ -119,6 +165,8 @@ fn generated_program() -> String {
         "public enum Format:",
         "public struct Chunk:",
         "public struct Options:",
+        "public struct Settings:",
+        "public enum JSONValue:",
     ] {
         program.push_str(declaration(source, marker));
         program.push('\n');
@@ -129,6 +177,9 @@ let chunk = try JSONDecoder().decode(Chunk.self, from: Data(#"{"content":"x"}"#.
 print(chunk.kind == .unknown, chunk.format == .native)
 let options = try JSONDecoder().decode(Options.self, from: Data("{}".utf8))
 print(options.kind == .heading)
+let settings = try JSONDecoder().decode(Settings.self, from: Data("{}".utf8))
+print(settings.initial == nil, settings.root == nil, settings.extra == .null, settings.wait == nil)
+print(settings.level, settings.retries, settings.mode == .heading)
 "##,
     );
     program
@@ -147,5 +198,8 @@ fn should_decode_a_document_that_omits_defaulted_enum_fields() {
         "{}\n{program}",
         String::from_utf8_lossy(&output.stderr)
     );
-    assert_eq!(String::from_utf8_lossy(&output.stdout), "true true\ntrue\n");
+    assert_eq!(
+        String::from_utf8_lossy(&output.stdout),
+        "true true\ntrue\ntrue true true true\n0 3 true\n"
+    );
 }
