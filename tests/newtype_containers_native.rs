@@ -12,6 +12,7 @@ use alef::backends::pyo3::Pyo3Backend;
 use alef::backends::rustler::RustlerBackend;
 use alef::backends::swift::SwiftBackend;
 use alef::backends::wasm::WasmBackend;
+use alef::core::backend::Backend;
 use alef::core::config::Language;
 
 #[path = "support/binding_compile.rs"]
@@ -19,6 +20,9 @@ mod binding_compile;
 
 const CORE: &str = include_str!("fixtures/newtype_containers/core.rs");
 const VALUE_LISTS: &str = include_str!("fixtures/newtype_containers/value_lists.rs");
+const CONVERTED_VALUES: &str = include_str!("fixtures/newtype_containers/converted_values.rs");
+const KEYED_METHODS: &str = include_str!("fixtures/newtype_containers/keyed_methods.rs");
+const SHARED_MAP: &str = include_str!("fixtures/newtype_containers/shared_map.rs");
 const METHODS: &str = include_str!("fixtures/newtype_containers/methods.rs");
 
 #[test]
@@ -54,6 +58,28 @@ fn should_compile_the_node_binding_with_lists_of_json_newtypes() {
 }
 
 #[test]
+fn should_read_an_ordered_newtype_map_into_an_ordered_map() {
+    for (language, backend) in [
+        (Language::Ffi, &FfiBackend as &dyn Backend),
+        (Language::Wasm, &WasmBackend),
+    ] {
+        let root = tempfile::tempdir().expect("tempdir");
+        let manifest = binding_compile::generate(root.path(), language, backend, CORE);
+        let source = std::fs::read_to_string(manifest.with_file_name("src").join("lib.rs")).expect("binding source");
+
+        let reads: Vec<&str> = source
+            .match_indices(".sorted.clone()")
+            .map(|(at, _)| &source[at..source.len().min(at + 160)])
+            .collect();
+        assert!(!reads.is_empty(), "{language:?}: no read of the ordered map");
+        for read in reads {
+            let statement = read.split(';').next().unwrap_or(read);
+            assert!(!statement.contains("HashMap"), "{language:?}: {statement}");
+        }
+    }
+}
+
+#[test]
 fn should_rewrap_newtype_map_keys_and_values() {
     let root = tempfile::tempdir().expect("tempdir");
     let manifest = binding_compile::generate(root.path(), Language::Php, &PhpBackend, CORE);
@@ -67,6 +93,39 @@ fn should_rewrap_newtype_map_keys_and_values() {
         source.contains("(key, sample_core::Id(value))"),
         "a map value lost its newtype"
     );
+}
+
+macro_rules! fixture_tests {
+    ($($name:ident: $language:ident, $backend:expr, $core:expr, $target:expr;)*) => {
+        $(
+            #[test]
+            #[ignore = "requires the host toolchain and Cargo dependencies"]
+            fn $name() {
+                binding_compile::compile(Language::$language, &$backend, $core, $target);
+            }
+        )*
+    };
+}
+
+// Dart and Swift do not yet rebuild a newtype map held behind an `Arc`.
+fixture_tests! {
+    converted_values_swift: Swift, SwiftBackend, CONVERTED_VALUES, None;
+    converted_values_wasm: Wasm, WasmBackend, CONVERTED_VALUES, Some("wasm32-unknown-unknown");
+    converted_values_php: Php, PhpBackend, CONVERTED_VALUES, None;
+    converted_values_node: Node, NapiBackend, CONVERTED_VALUES, None;
+    converted_values_python: Python, Pyo3Backend, CONVERTED_VALUES, None;
+    converted_values_ruby: Ruby, MagnusBackend, CONVERTED_VALUES, None;
+    converted_values_elixir: Elixir, RustlerBackend, CONVERTED_VALUES, None;
+    converted_values_dart: Dart, DartBackend, CONVERTED_VALUES, None;
+    converted_values_ffi: Ffi, FfiBackend, CONVERTED_VALUES, None;
+    keyed_methods_php: Php, PhpBackend, KEYED_METHODS, None;
+    shared_map_php: Php, PhpBackend, SHARED_MAP, None;
+    shared_map_node: Node, NapiBackend, SHARED_MAP, None;
+    shared_map_python: Python, Pyo3Backend, SHARED_MAP, None;
+    shared_map_ruby: Ruby, MagnusBackend, SHARED_MAP, None;
+    shared_map_elixir: Elixir, RustlerBackend, SHARED_MAP, None;
+    shared_map_ffi: Ffi, FfiBackend, SHARED_MAP, None;
+    shared_map_wasm: Wasm, WasmBackend, SHARED_MAP, Some("wasm32-unknown-unknown");
 }
 
 macro_rules! compile_tests {

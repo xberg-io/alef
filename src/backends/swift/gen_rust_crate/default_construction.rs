@@ -626,21 +626,19 @@ fn bytes_field_value(name: &str, field: &FieldDef) -> String {
     }
 }
 
-/// The type the JSON of a field with an explicit newtype decodes into. The bridge carries a JSON value
-/// as its text, which the newtype's conversion cannot take, so such a field decodes into core's shape.
+/// The type the JSON of a field with an explicit newtype decodes into: core's own shape below the
+/// newtypes, which is what the getter serializes. A named leaf is left to inference, since the bridge
+/// declares a wrapper under its name.
 fn explicit_newtype_decode_type(ty: &TypeRef) -> String {
-    fn holds_json(ty: &TypeRef) -> bool {
-        match ty {
-            TypeRef::Json => true,
-            TypeRef::Optional(inner) | TypeRef::Vec(inner) => holds_json(inner),
-            TypeRef::Map(key, value) => holds_json(key) || holds_json(value),
-            _ => false,
-        }
-    }
-    if holds_json(ty) {
-        core_container_type(ty, None)
-    } else {
-        swift_bridge_rust_type(ty)
+    let of = explicit_newtype_decode_type;
+    match ty {
+        TypeRef::Named(_) => "_".to_string(),
+        TypeRef::Path => "std::path::PathBuf".to_string(),
+        TypeRef::Duration => "std::time::Duration".to_string(),
+        TypeRef::Optional(inner) => format!("Option<{}>", of(inner)),
+        TypeRef::Vec(inner) => format!("Vec<{}>", of(inner)),
+        TypeRef::Map(key, value) => format!("std::collections::HashMap<{}, {}>", of(key), of(value)),
+        _ => core_container_type(ty, None),
     }
 }
 

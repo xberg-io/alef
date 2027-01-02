@@ -1,9 +1,10 @@
 use crate::codegen::conversions::ConversionConfig;
 use crate::codegen::conversions::bytes_vec::{bytes_list_from_core, is_bytes_list, jsvalue_bytes_list_from_core};
 use crate::codegen::conversions::helpers::{
-    apply_field_newtype_from_core, core_type_path_remapped, explicit_newtype_replaces_base_conversion,
-    explicit_newtype_uses_wasm_jsvalue, field_references_excluded_type, is_newtype, is_tuple_type_name,
-    needs_clippy_allow, text_value_companion, text_value_field_is_optional,
+    PlainLeaves, apply_field_newtype_from_core, convert_plain_leaves, core_type_path_remapped,
+    explicit_newtype_replaces_base_conversion, explicit_newtype_uses_wasm_jsvalue, field_references_excluded_type,
+    has_ordered_keys, is_newtype, is_tuple_type_name, needs_clippy_allow, sort_map_keys, text_value_companion,
+    text_value_field_is_optional,
 };
 use crate::core::ir::{CoreWrapper, FieldDef, TypeDef, TypeRef};
 use ahash::AHashSet;
@@ -98,9 +99,28 @@ pub fn gen_from_core_to_binding_cfg(
             |wrapper| {
                 let wasm_jsvalue =
                     config.wasm_explicit_newtype_containers_use_jsvalue && explicit_newtype_uses_wasm_jsvalue(wrapper);
-                let source =
-                    apply_field_newtype_from_core(&format!("val.{}", field.name), &field.ty, field.optional, wrapper);
+                // Behind a pointer the value is cloned out: the conversion consumes it. ~keep
+                let held = format!("val.{}", field.name);
+                // A required field is cloned out below, with every other shared one.
+                let held = if field.optional && field.core_wrapper == CoreWrapper::Arc {
+                    format!("{held}.map(|value| (*value).clone())")
+                } else {
+                    held
+                };
+                let source = apply_field_newtype_from_core(&held, &field.ty, field.optional, wrapper);
                 if wasm_jsvalue {
+                    let source = sort_map_keys(source, &field.ty);
+                    let map = if has_ordered_keys(&field.ty) {
+                        "std::collections::BTreeMap"
+                    } else {
+                        "std::collections::HashMap"
+                    };
+                    let value = if field.optional { "value" } else { &source };
+                    let source = match convert_plain_leaves(value, &field.ty, PlainLeaves::FromCore, map) {
+                        Some(converted) if field.optional => format!("({source}).map(|value| {converted})"),
+                        Some(converted) => converted,
+                        None => source,
+                    };
                     if field.optional {
                         format!(
                             "{}: ({source}).map(|value| serde_wasm_bindgen::to_value(&value).unwrap_or_else(|error| \

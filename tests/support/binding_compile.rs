@@ -25,7 +25,7 @@ pub fn generate(root: &Path, language: Language, backend: &dyn Backend, core: &s
         &root.join("crates/sample-core/Cargo.toml"),
         &format!(
             "[package]\nname = \"sample-core\"\nversion = \"0.1.0\"\nedition = \"2024\"\n\
-             [dependencies]\nserde = {{ version = \"1\", features = [\"derive\"] }}\n\
+             [dependencies]\nserde = {{ version = \"1\", features = [\"derive\", \"rc\"] }}\n\
              ahash = \"0.8\"\nserde_json = \"1\"\n{features}"
         ),
     );

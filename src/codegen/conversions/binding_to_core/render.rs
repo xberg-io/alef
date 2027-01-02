@@ -1,9 +1,10 @@
 use crate::codegen::conversions::ConversionConfig;
 use crate::codegen::conversions::bytes_vec::{bytes_list_to_core, is_bytes_list, jsvalue_bytes_list_to_core};
 use crate::codegen::conversions::helpers::{
-    apply_field_newtype_to_core, clippy_allow_attr_line, core_container_type, core_prim_str, core_type_path_remapped,
-    explicit_newtype_replaces_base_conversion, explicit_newtype_uses_wasm_jsvalue, field_references_excluded_type,
-    is_newtype, is_tuple_type_name, needs_clippy_allow, needs_f64_cast, needs_i32_cast, needs_i64_cast,
+    PlainLeaves, apply_field_newtype_to_core, clippy_allow_attr_line, convert_plain_leaves, core_container_type,
+    core_prim_str, core_type_path_remapped, explicit_newtype_replaces_base_conversion,
+    explicit_newtype_uses_wasm_jsvalue, field_references_excluded_type, is_newtype, is_tuple_type_name,
+    needs_clippy_allow, needs_f64_cast, needs_i32_cast, needs_i64_cast,
 };
 use crate::core::ir::{CoreWrapper, FieldDef, MethodDef, TypeDef, TypeRef};
 
@@ -486,10 +487,12 @@ pub(super) fn field_core_conversion(
             let binding_ty = core_container_type(&field.ty, config.core_type_paths);
             let redact = crate::codegen::secret_errors::redact_value(&binding_ty);
             let deserialize = |value: &str| {
-                format!(
+                let decoded = format!(
                     "serde_wasm_bindgen::from_value::<{binding_ty}>({value}){redact}.unwrap_or_else(|error| \
                      wasm_bindgen::throw_val(wasm_bindgen::JsValue::from_str(&error.to_string())))"
-                )
+                );
+                let map = "std::collections::HashMap";
+                convert_plain_leaves(&decoded, &field.ty, PlainLeaves::ToCore, map).unwrap_or(decoded)
             };
             if conversion_optional {
                 format!(
